@@ -5,6 +5,9 @@
 #   /server/user-data,meta-data   a cloud-init seed read from the ISO itself
 #                                 (ds=nocloud;s=/cdrom/server/) that starts it
 #   the GRUB kernel lines  `autoinstall ds=nocloud\;s=/cdrom/server/`
+# A fourth addition, the "Secours Hearthrack" boot entry: the same live system started with
+# hearthrack.mode=rescue and NO autoinstall argument. Its service (frame-rescue) is the text menu of
+# internal/rescue: read-only inventory, boot repair and reinstall, each write behind the retyped disk serial.
 # Without an autoinstall document the installer waits; the assistant writes one
 # (spike S0) from the person's answers. No network seed, no provisiond, and
 # NOTHING secret on the medium: the assistant makes a one-time token at boot and
@@ -51,6 +54,17 @@ for f in /boot/grub/grub.cfg /boot/grub/loopback.cfg; do
   # Every casper kernel line must have been patched, not just one.
   [ "$(grep -cE '^\s*linux\s+/casper/' "$l")" = "$(grep -cE '^\s*linux\s+/casper/.*ds=nocloud' "$l")" ] \
     || { echo "$f: a casper kernel line was not patched (no trailing --- on it?)" >&2; exit 1; }
+  # The rescue entry: a copy of the first entry (the stock kernel), same seed, no autoinstall.
+  awk '
+    /^menuentry/ && !done { inb=1; blk="" }
+    { print }
+    inb { blk = blk $0 "\n" }
+    inb && /^}/ { inb=0; done=1
+      r=blk; sub(/menuentry "[^"]*"/, "menuentry \"Secours Hearthrack (rescue)\"", r)
+      gsub(/autoinstall /, "hearthrack.mode=rescue ", r); printf "%s", r }
+  ' "$l" >"$l.rescue" && mv "$l.rescue" "$l"
+  [ "$(grep -c 'hearthrack.mode=rescue' "$l")" = 1 ] && ! grep 'hearthrack.mode=rescue' "$l" | grep -q autoinstall \
+    || { echo "$f: the rescue entry was not added exactly once, or carries autoinstall" >&2; exit 1; }
   maps+=(-map "$l" "$f")
 done
 
@@ -67,6 +81,8 @@ write_files:
       [Unit]
       Description=Hearthrack guided installer
       Conflicts=getty@tty8.service
+      # Not in the rescue entry: that one has its own service below.
+      ConditionKernelCommandLine=!hearthrack.mode=rescue
       # Once a document is written the installation is under way: never start a second assistant.
       ConditionPathExists=!/autoinstall.yaml
       [Service]
@@ -77,9 +93,25 @@ write_files:
       Restart=on-failure
       StandardOutput=journal+console
       StandardError=journal+console
+  - path: /etc/systemd/system/frame-rescue.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Hearthrack rescue menu
+      Conflicts=getty@tty8.service
+      ConditionKernelCommandLine=hearthrack.mode=rescue
+      [Service]
+      # No listener of any kind, no ssh: the menu on its own terminal, and only there.
+      ExecStart=/usr/local/bin/frame-installer --mode rescue --console /dev/tty8
+      Restart=on-failure
+      StandardOutput=journal+console
+      StandardError=journal+console
 runcmd:
-  - [ sh, -c, "install -m 0755 /cdrom/frame/installer /usr/local/bin/frame-installer && systemctl daemon-reload && systemctl start --no-block frame-installer" ]
+  - [ sh, -c, "install -m 0755 /cdrom/frame/installer /usr/local/bin/frame-installer && systemctl daemon-reload && systemctl start --no-block frame-installer frame-rescue" ]
 YAML
+  # Test builds only: a root shell over the same key. The `installer` user's login is the installer's own
+  # interface and takes no command, so the rescue bench could not look inside the live system without it.
+  if [ -n "$sshkey" ]; then printf '  - [ sh, -c, "install -d -m 700 /root/.ssh && echo %s > /root/.ssh/authorized_keys" ]\n' "$(cut -d' ' -f1,2 "$sshkey")"; fi
 } >"$w/server/user-data"
 if grep -q 'PRIVATE KEY' "$w/server/user-data"; then echo "refusing: private key material in the seed" >&2; exit 1; fi
 maps+=()
