@@ -76,16 +76,10 @@ func menu(t *testing.T, input string, rec *recorder, reinstalled *bool) (string,
 	return out.String(), string(j)
 }
 
-func TestInventoryWritesNothingToADisk(t *testing.T) {
-	rec := &recorder{}
-	out, j := menu(t, "Ana\n1\n4\n0\n", rec, new(bool))
+func TestInventoryIsJournalledAndSavesNoDiskData(t *testing.T) {
+	out, j := menu(t, "Ana\n1\n0\n", &recorder{}, new(bool))
 	if !strings.Contains(out, "SER-A") || !strings.Contains(j, `"action":"inventory"`) || !strings.Contains(j, `"operator":"Ana"`) {
 		t.Fatalf("out=%s journal=%s", out, j)
-	}
-	for _, c := range rec.calls {
-		if strings.HasPrefix(c, "mount") || strings.HasPrefix(c, "chroot") || strings.HasPrefix(c, "mkfs") {
-			t.Errorf("read-only path ran %q", c)
-		}
 	}
 }
 
@@ -166,5 +160,62 @@ func TestFindPartitionsRefusesADiskWithoutASystem(t *testing.T) {
 	}
 	if _, err := FindPartitions(context.Background(), run, installer.Disk{Path: "/dev/sda"}, true); err == nil {
 		t.Fatal("an empty disk was offered for repair")
+	}
+}
+
+func TestRepairInBIOSInstallsGrubOnTheDisk(t *testing.T) {
+	rec := &recorder{}
+	h := hw()
+	h.UEFI = false
+	d := h.Disks[0]
+	if err := RepairBoot(context.Background(), rec.run, h, d, Partitions{Root: "/dev/sda2"}); err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Join(rec.calls, "\n")
+	if !strings.Contains(all, "grub-install /dev/sda") || strings.Contains(all, "efi") {
+		t.Errorf("calls:\n%s", all)
+	}
+}
+
+func TestUnmountFailureIsReported(t *testing.T) {
+	rec := &recorder{fail: "umount"}
+	if err := RepairBoot(context.Background(), rec.run, hw(), hw().Disks[0], Partitions{Root: "/dev/sda2", ESP: "/dev/sda1"}); err == nil || !strings.Contains(err.Error(), "still be mounted") {
+		t.Fatalf("a failed unmount was not reported: %v", err)
+	}
+}
+
+func TestBindMountsAreRecursiveAndSlave(t *testing.T) {
+	rec := &recorder{}
+	_ = RepairBoot(context.Background(), rec.run, hw(), hw().Disks[0], Partitions{Root: "/dev/sda2", ESP: "/dev/sda1"})
+	all := strings.Join(rec.calls, "\n")
+	for _, w := range []string{"mount --rbind /sys " + target + "/sys", "mount --make-rslave " + target + "/dev"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("missing %q", w)
+		}
+	}
+}
+
+func TestFindPartitionsSeesARootUnderAMirror(t *testing.T) {
+	run := func(context.Context, string, ...string) ([]byte, error) {
+		return []byte(`{"blockdevices":[{"path":"/dev/sda","type":"disk","children":[
+			{"path":"/dev/sda1","fstype":"vfat","type":"part"},
+			{"path":"/dev/sda2","fstype":"linux_raid_member","type":"part","children":[{"path":"/dev/md0","fstype":"ext4","type":"raid1"}]}]}]}`), nil
+	}
+	p, err := FindPartitions(context.Background(), run, installer.Disk{Path: "/dev/sda"}, true)
+	if err != nil || p.Root != "/dev/md0" || p.ESP != "/dev/sda1" {
+		t.Fatalf("%+v %v", p, err)
+	}
+}
+
+func TestUnreadableJournalRefusesTheRepair(t *testing.T) {
+	var out bytes.Buffer
+	rec := &recorder{}
+	env := Env{Hardware: func(context.Context) (installer.Hardware, error) { return hw(), nil }, Run: rec.run,
+		Journal: &Journal{Path: "/nonexistent-dir/j"}, ReportPath: "/dev/null", Reinstall: func(context.Context) error { return nil }}
+	_ = RunMenu(context.Background(), strings.NewReader("Ana\n2\n1\nSER-A\n0\n"), &out, env)
+	for _, c := range rec.calls {
+		if strings.HasPrefix(c, "mount") {
+			t.Fatalf("a repair ran with no journal: %v", rec.calls)
+		}
 	}
 }

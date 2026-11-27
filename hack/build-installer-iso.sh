@@ -103,7 +103,7 @@ write_files:
       [Service]
       # No listener of any kind, no ssh: the menu on its own terminal, and only there.
       ExecStart=/usr/local/bin/frame-installer --mode rescue --console /dev/tty8
-      Restart=on-failure
+      Restart=always
       StandardOutput=journal+console
       StandardError=journal+console
 runcmd:
@@ -126,7 +126,7 @@ mv "$out.tmp" "$out"
 # A release image carries none of the test additions.
 if [ -z "$sshkey" ]; then
   xorriso -indev "$out" -find /frame/TEST-BUILD 2>/dev/null | grep -q TEST-BUILD && { echo "release image carries the test marker" >&2; exit 1; }
-  grep -qE 'ssh_authorized_keys|ttyS0' "$w/server/user-data" "$w/grub.cfg" && { echo "release image carries a test addition" >&2; exit 1; }
+  grep -qE 'authorized_keys|ttyS0' "$w/server/user-data" "$w/grub.cfg" && { echo "release image carries a test addition" >&2; exit 1; }
 fi
 sha256sum "$out"
 # casper's "Check disk integrity" menu entry will report this image as modified (md5sum.txt is not regenerated).

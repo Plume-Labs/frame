@@ -146,29 +146,34 @@ func FindPartitions(ctx context.Context, run Runner, d installer.Disk, uefi bool
 	if err != nil {
 		return Partitions{}, fmt.Errorf("lsblk %s: %w", d.Path, err)
 	}
-	var doc struct {
-		Blockdevices []struct {
-			Path, Fstype, Type string
-			Children           []struct{ Path, Fstype, Type string }
-		}
+	type node struct {
+		Path, Fstype, Type string
+		Children           []node
 	}
+	var doc struct{ Blockdevices []node }
 	if err := json.Unmarshal(out, &doc); err != nil {
 		return Partitions{}, fmt.Errorf("lsblk output: %w", err)
 	}
+	// Any depth: in a mirror the ext4 root sits on an md device under the partitions.
 	var p Partitions
-	for _, bd := range doc.Blockdevices {
-		for _, c := range bd.Children {
-			switch c.Fstype {
-			case "vfat":
-				if p.ESP == "" {
-					p.ESP = c.Path
-				}
-			case "ext4":
-				if p.Root == "" {
-					p.Root = c.Path
-				}
+	var walk func(n node)
+	walk = func(n node) {
+		switch n.Fstype {
+		case "vfat":
+			if p.ESP == "" {
+				p.ESP = n.Path
+			}
+		case "ext4":
+			if p.Root == "" {
+				p.Root = n.Path
 			}
 		}
+		for _, c := range n.Children {
+			walk(c)
+		}
+	}
+	for _, bd := range doc.Blockdevices {
+		walk(bd)
 	}
 	if p.Root == "" || (uefi && p.ESP == "") {
 		return p, errors.New("no ext4 root (and, in UEFI, no vfat ESP) found on the disk: boot repair has nothing to repair, reinstall instead")
@@ -191,7 +196,9 @@ func RepairBoot(ctx context.Context, run Runner, hw installer.Hardware, d instal
 		steps = append(steps, []string{"mount", p.ESP, target + "/boot/efi"})
 	}
 	for _, m := range []string{"dev", "proc", "sys"} {
-		steps = append(steps, []string{"mount", "--bind", "/" + m, target + "/" + m})
+		// rbind brings /dev/pts and efivars along; rslave keeps the later umount -R from
+		// propagating back and unmounting the live system's own mounts.
+		steps = append(steps, []string{"mount", "--rbind", "/" + m, target + "/" + m}, []string{"mount", "--make-rslave", target + "/" + m})
 	}
 	if hw.UEFI {
 		steps = append(steps, []string{"chroot", target, "grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=ubuntu", "--recheck"})
@@ -207,7 +214,9 @@ func RepairBoot(ctx context.Context, run Runner, hw installer.Hardware, d instal
 		}
 	}
 	// Undo the mounts whatever happened: the live system must not keep the disk busy.
-	_, _ = run(context.WithoutCancel(ctx), "umount", "-R", target)
+	if out, err := run(context.WithoutCancel(ctx), "umount", "-R", target); err != nil && failed == nil {
+		failed = fmt.Errorf("umount -R %s: %w: %s (the root may still be mounted read-write: restart before anything else)", target, err, oneLine(string(out)))
+	}
 	return failed
 }
 
@@ -289,7 +298,13 @@ func RunMenu(ctx context.Context, in io.Reader, out io.Writer, env Env) error {
 				say("  refused: %v", err)
 				continue
 			}
-			return env.Reinstall(ctx)
+			rerr := env.Reinstall(ctx)
+			res := "assistant finished"
+			if rerr != nil {
+				res = "assistant ended: " + rerr.Error()
+			}
+			logf("reinstall", "", res)
+			return rerr
 		default:
 			say("  %q is not a choice.", oneLine(c))
 		}
