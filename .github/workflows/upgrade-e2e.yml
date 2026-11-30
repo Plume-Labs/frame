@@ -10,6 +10,7 @@ on:
     branches: [main, develop]
     tags: ['v*']
   pull_request:
+    paths-ignore: [docs/**, "**/*.md"]
 
 permissions: {}
 

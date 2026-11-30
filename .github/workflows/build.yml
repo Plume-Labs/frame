@@ -6,6 +6,8 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+    # Une PR de doc ne relance pas la CI (aucun check n'est requis sur le dépôt).
+    paths-ignore: [docs/**, "**/*.md"]
 
 # Deny by default, re-grant per job — the pattern lint.yml, test.yml and
 # test-e2e.yml already use. Without this, quality/iac/integration inherit the
@@ -147,6 +149,9 @@ jobs:
     name: Build (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Sur PR rien n'est poussé : le job scan construit déjà chaque image (même
+    # Dockerfile, mêmes build-args), la construire deux fois n'ajoute rien.
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       packages: write
