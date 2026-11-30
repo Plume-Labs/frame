@@ -32,6 +32,16 @@ import (
 
 // ── zpool list -Hp ─────────────────────────────────────────────────────────
 
+// parseInt32 reads a count that must fit an int32; unparsable or out-of-range
+// input reads as 0, like parseInt64, instead of silently wrapping.
+func parseInt32(s string) int32 {
+	v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 32)
+	if err != nil {
+		return 0
+	}
+	return int32(v)
+}
+
 func parseInt64(s string) int64 {
 	v, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64)
 	if err != nil {
@@ -325,9 +335,7 @@ func parseMdstat(data string) []framev1beta1.MDArray {
 			continue
 		}
 		if m := mdCounts.FindStringSubmatch(line); m != nil {
-			raid, _ := strconv.Atoi(m[1])
-			active, _ := strconv.Atoi(m[2])
-			cur.RaidDisks, cur.ActiveDisks = int32(raid), int32(active)
+			cur.RaidDisks, cur.ActiveDisks = parseInt32(m[1]), parseInt32(m[2])
 			cur.Slots = clipRunes(m[3], 64)
 		}
 		if m := mdSync.FindStringSubmatch(line); m != nil {
@@ -434,8 +442,8 @@ func parseLVM(pvOut, vgOut, lvOut string) ([]framev1beta1.LVMPhysicalVolume, []f
 			Name:      clipRunes(r["vg_name"], 128),
 			SizeBytes: parseInt64(r["vg_size"]),
 			FreeBytes: parseInt64(r["vg_free"]),
-			PVCount:   int32(parseInt64(r["pv_count"])),
-			LVCount:   int32(parseInt64(r["lv_count"])),
+			PVCount:   parseInt32(r["pv_count"]),
+			LVCount:   parseInt32(r["lv_count"]),
 			Attr:      clipRunes(r["vg_attr"], 16),
 		})
 	}

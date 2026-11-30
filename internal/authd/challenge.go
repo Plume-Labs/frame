@@ -27,6 +27,13 @@ func NewChallengeCodec(key []byte) *ChallengeCodec {
 
 var errBadChallenge = errors.New("challenge is missing, expired or has been tampered with")
 
+// maxSealedData caps what Seal accepts: sealed values travel in cookies and
+// URLs, so anything near this size is a bug, and the cap keeps 8+len(data)
+// far from overflow.
+const maxSealedData = 1 << 20
+
+var errSealTooLarge = errors.New("sealed data exceeds the size limit")
+
 // Purpose domain-separates one class of sealed token from another. The same
 // HMAC key seals both the WebAuthn ceremony challenge and the session
 // cookie; without a purpose baked into the signature, a value sealed for one
@@ -66,6 +73,9 @@ const (
 // mixed into the signature (not stored in the payload itself) so a token
 // sealed under one purpose never verifies when opened under another.
 func (c *ChallengeCodec) Seal(purpose Purpose, data []byte, ttl time.Duration) (string, error) {
+	if len(data) > maxSealedData {
+		return "", errSealTooLarge
+	}
 	payload := make([]byte, 8+len(data))
 	binary.BigEndian.PutUint64(payload[:8], uint64(time.Now().Add(ttl).Unix()))
 	copy(payload[8:], data)

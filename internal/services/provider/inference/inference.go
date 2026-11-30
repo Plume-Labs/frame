@@ -383,7 +383,9 @@ func generateAPIKey() (string, error) {
 // apiKeyDigest fingerprints token for apiKeyDigestAnnotation: a one-way hash
 // lets the pod template change whenever the token does — the actual
 // requirement, see where the annotation is set — without the template itself
-// ever carrying the credential.
+// ever carrying the credential. The token is a random high-entropy key, not a
+// password, so a fast unsalted hash is the right tool (CodeQL
+// go/weak-sensitive-data-hashing does not apply).
 func apiKeyDigest(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
