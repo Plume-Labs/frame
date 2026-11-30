@@ -221,12 +221,20 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
+      # Semaine ISO passée en build-arg : les couches `apk/apt upgrade` sont
+      # reconstruites chaque semaine au lieu d'être rejouées du cache GHA, sinon le
+      # gate Trivy lit des paquets périmés (libxml2 sur alpine).
+      - name: ISO week for the upgrade layers
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          build-args: CACHE_WEEK=${{ steps.week.outputs.week }}
           # amd64 everywhere; amd64+arm64 on release tags only (see QEMU step).
           platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ github.event_name != 'pull_request' }}
@@ -330,16 +338,23 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Semaine ISO passée en build-arg : les couches `apk/apt upgrade` sont
+      # reconstruites chaque semaine au lieu d'être rejouées du cache GHA, sinon le
+      # gate Trivy lit des paquets périmés (libxml2 sur alpine).
+      - name: ISO week for the upgrade layers
+        id: week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
       - name: Build image locally
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          build-args: CACHE_WEEK=${{ steps.week.outputs.week }}
           push: false
           load: true
           tags: frame-${{ matrix.name }}:scan
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=build-${{ matrix.name }}
 
       - name: Generate SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0

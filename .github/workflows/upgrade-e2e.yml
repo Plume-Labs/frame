@@ -7,6 +7,8 @@ name: Upgrade e2e
 
 on:
   push:
+    branches: [main, develop]
+    tags: ['v*']
   pull_request:
 
 permissions: {}
