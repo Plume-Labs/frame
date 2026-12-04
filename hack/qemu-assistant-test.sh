@@ -97,9 +97,10 @@ while [ $SECONDS -lt $end ]; do
   fi
   # Keep the last view of the live installer: without it a stuck install leaves nothing to read.
   # The 'installer' user ignores the command: it replays the installer's events and
-  # exits non-zero, so only ssh's own failure (255) discards the view.
+  # follows them (hence the timeout: the connection hangs across the reboot) or exits
+  # non-zero, so only ssh's own failure (255) discards the view.
   rc=0
-  "${SSH[@]}" "$user@127.0.0.1" 'date; cut -d" " -f1 /proc/uptime; ls -l /autoinstall.yaml; systemctl is-active snap.subiquity.subiquity-server frame-installer; sudo -n tail -n 80 /var/log/installer/subiquity-server-debug.log' >"$w/live.tmp" 2>&1 </dev/null || rc=$?
+  timeout 60 "${SSH[@]}" "$user@127.0.0.1"'date; cut -d" " -f1 /proc/uptime; ls -l /autoinstall.yaml; systemctl is-active snap.subiquity.subiquity-server frame-installer; sudo -n tail -n 80 /var/log/installer/subiquity-server-debug.log' >"$w/live.tmp" 2>&1 </dev/null || rc=$?
   [ "$rc" = 255 ] || mv "$w/live.tmp" "$w/live.log"
   ! grep -qs '^An error occurred. Press enter to start a shell' "$w/live.log" || die "FAIL ($mode): the live installer stopped on an error (see $w/live.log)"
   sleep 30
