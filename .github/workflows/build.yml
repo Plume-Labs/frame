@@ -226,12 +226,13 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
-      # Semaine ISO passée en build-arg : les couches `apk/apt upgrade` sont
-      # reconstruites chaque semaine au lieu d'être rejouées du cache GHA, sinon le
-      # gate Trivy lit des paquets périmés (libxml2 sur alpine).
-      - name: ISO week for the upgrade layers
+      # Date du jour passée en build-arg (CACHE_WEEK, nom gardé) : les couches
+      # `apk/apt upgrade` sont reconstruites chaque jour au lieu d'être rejouées
+      # du cache GHA, sinon le gate Trivy lit des paquets périmés (libxml2 sur
+      # alpine ; openssl publié en cours de semaine, 04/12).
+      - name: Date for the upgrade layers
         id: week
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         id: build
@@ -343,12 +344,13 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      # Semaine ISO passée en build-arg : les couches `apk/apt upgrade` sont
-      # reconstruites chaque semaine au lieu d'être rejouées du cache GHA, sinon le
-      # gate Trivy lit des paquets périmés (libxml2 sur alpine).
-      - name: ISO week for the upgrade layers
+      # Date du jour passée en build-arg (CACHE_WEEK, nom gardé) : les couches
+      # `apk/apt upgrade` sont reconstruites chaque jour au lieu d'être rejouées
+      # du cache GHA, sinon le gate Trivy lit des paquets périmés (libxml2 sur
+      # alpine ; openssl publié en cours de semaine, 04/12).
+      - name: Date for the upgrade layers
         id: week
-        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
 
       - name: Build image locally
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
