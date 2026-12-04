@@ -33,6 +33,7 @@ case "$mode" in
         fw+=(-drive "if=pflash,format=raw,unit=0,readonly=on,file=$code" -drive "if=pflash,format=raw,unit=1,file=$w/vars.fd") ;;
   *) die "mode must be bios or uefi" ;;
 esac
+case ${SECBOOT:-0} in 0|1) ;; *) die "SECBOOT must be 0 or 1" ;; esac
 [ "${SECBOOT:-0}" != 1 ] || [ "$mode" = uefi ] || die "SECBOOT=1 needs uefi"
 ssh-keygen -q -t ed25519 -N '' -C qemu-bench -f "$w/key"
 cleanup() { [ -f "$w/qemu.pid" ] && kill "$(cat "$w/qemu.pid")" 2>/dev/null || true; [ -f "$w/tunnel.pid" ] && kill "$(cat "$w/tunnel.pid")" 2>/dev/null || true; }
@@ -88,8 +89,8 @@ while [ $SECONDS -lt $end ]; do
     [ "$(sed -n 1p <<<"$got")" = "$uid" ] || die "FAIL ($mode): UID $(sed -n 1p <<<"$got") is not the one returned ($uid)"
     [ "$(sed -n 2p <<<"$got")" = worker ] || die "FAIL ($mode): role not recorded"
     if [ "${SECBOOT:-0}" = 1 ]; then
-      sb=$("${SSH[@]}" frame@127.0.0.1 'mokutil --sb-state')
-      grep -qx 'SecureBoot enabled' <<<"$sb" || die "FAIL ($mode): the installed system did not boot with Secure Boot: $sb"
+      sb=$("${SSH[@]}" frame@127.0.0.1 'mokutil --sb-state' 2>&1) || die "FAIL ($mode): cannot read the Secure Boot state: $sb"
+      { grep -qx 'SecureBoot enabled' <<<"$sb" && ! grep -q 'validation is disabled' <<<"$sb"; } || die "FAIL ($mode): the installed system did not boot with Secure Boot: $sb"
       echo "secure boot: the installed system reports '$sb'"
     fi
     echo "PASS ($mode): the assistant drove an unattended install; the installed system carries UID $uid and role worker"
@@ -100,9 +101,9 @@ while [ $SECONDS -lt $end ]; do
   # follows them (hence the timeout: the connection hangs across the reboot) or exits
   # non-zero, so only ssh's own failure (255) discards the view.
   rc=0
-  timeout 60 "${SSH[@]}" "$user@127.0.0.1"'date; cut -d" " -f1 /proc/uptime; ls -l /autoinstall.yaml; systemctl is-active snap.subiquity.subiquity-server frame-installer; sudo -n tail -n 80 /var/log/installer/subiquity-server-debug.log' >"$w/live.tmp" 2>&1 </dev/null || rc=$?
+  timeout 60 "${SSH[@]}" "$user@127.0.0.1" 'date;cut -d" " -f1 /proc/uptime; ls -l /autoinstall.yaml; systemctl is-active snap.subiquity.subiquity-server frame-installer; sudo -n tail -n 80 /var/log/installer/subiquity-server-debug.log' >"$w/live.tmp" 2>&1 </dev/null || rc=$?
   [ "$rc" = 255 ] || mv "$w/live.tmp" "$w/live.log"
-  ! grep -qs '^An error occurred. Press enter to start a shell' "$w/live.log" || die "FAIL ($mode): the live installer stopped on an error (see $w/live.log)"
+  ! grep -qs 'An error occurred. Press enter to start a shell' "$w/serial.log" "$w/live.log" || die "FAIL ($mode): the live installer stopped on an error (see $w/serial.log and $w/live.log)"
   sleep 30
 done
 die "FAIL ($mode): no installed system after ${TIMEOUT}s (last view of the installer: $w/live.log)"
