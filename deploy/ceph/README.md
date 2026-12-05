@@ -140,6 +140,15 @@ data:
 
 ## Usage
 
+Application data lives on Ceph: `ceph-rbd` is the default class, new clusters
+start k3s with `--disable local-storage`, and `no-local-path.yaml` refuses new
+`local-path` claims. A namespace that needs one opts out with
+`kubectl label ns <ns> frame.plume-labs.io/local-storage=allowed`.
+
+**Upgrading:** `inference-up.sh` now creates its cache on `ceph-rbd`. On a site
+whose claim is `local-path`, set `INFER_CACHE_CLAIM` to a new name and copy the
+weights, or keep `INFER_CACHE_CLASS=local-path` and label the namespace.
+
 ### Create a PVC
 
 ```yaml

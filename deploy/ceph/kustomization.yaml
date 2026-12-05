@@ -2,6 +2,7 @@ resources:
   - namespace.yaml
   - cluster.yaml
   - storage-classes.yaml
+  - no-local-path.yaml
   - toolbox.yaml
 
 namespace: rook-ceph
