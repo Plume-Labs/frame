@@ -134,6 +134,9 @@ func TestJoinInitNeedsNoToken(t *testing.T) {
 	if !strings.Contains(joined, "--cluster-init") {
 		t.Errorf("no --cluster-init in:\n%s", joined)
 	}
+	if !strings.Contains(joined, "--disable local-storage") {
+		t.Errorf("local-path storage is left on, so data can land on the system disk:\n%s", joined)
+	}
 	if !strings.Contains(joined, `INSTALL_K3S_VERSION='v1.33.4+k3s1'`) {
 		t.Error("the k3s version is not pinned")
 	}

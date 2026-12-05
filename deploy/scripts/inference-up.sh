@@ -19,7 +19,9 @@
 #   INFER_CTX         context length                  (default: 65536)
 #   INFER_PARALLEL    llama.cpp slots, sharing -c     (default: 1)
 #   INFER_THREADS     CPU threads for expert tensors  (default: 6)
-#   INFER_CACHE_SIZE  node-local weight cache limit   (default: 30Gi)
+#   INFER_CACHE_SIZE  weight cache size               (default: 30Gi)
+#   INFER_CACHE_CLASS storage class of the cache      (default: ceph-rbd)
+#   INFER_CACHE_CLAIM claim name of the cache         (default: llamacpp-models)
 #   LLAMACPP_NGL      layers to put on the GPU        (default: 99 = all)
 #   LLAMACPP_OFFLOAD  tensor-offload args             (default: -ot exps=CPU)
 #   LLAMACPP_REASONING_BUDGET  thinking tokens per reply (default: 1024; -1 = unbounded, 0 = off)
@@ -35,7 +37,7 @@
 #
 # The defaults below are EXAMPLES, not requirements: they were tuned on one
 # node with a single 8 GB Pascal card (a Tesla P4, ~7.68 GB usable), a 10-core
-# CPU and a local-path cache volume. The measurements quoted next to them are
+# CPU and a cache volume. The measurements quoted next to them are
 # from that node. Every one is overridden by the env var named above — set
 # the ones that differ for your GPU, CPU and disk rather than editing them.
 #
@@ -75,6 +77,9 @@ THREADS="${INFER_THREADS:-6}"
 # is bound, a smaller value here makes the apply fail rather than resize, so
 # keep INFER_CACHE_SIZE at (or above) what the first run created.
 CACHE_SIZE="${INFER_CACHE_SIZE:-30Gi}"
+# ceph-rbd-retain keeps the weights if the claim is deleted.
+CACHE_CLASS="${INFER_CACHE_CLASS:-ceph-rbd}"
+CACHE_CLAIM="${INFER_CACHE_CLAIM:-llamacpp-models}"
 
 say() { echo -e "\n\033[1;35m==>\033[0m $*"; }
 
@@ -210,30 +215,22 @@ ${ARGS}
             failureThreshold: 120
       volumes:
         - name: models
-          # Node-local on purpose. A re-downloadable ~18.5GB weight cache must not
-          # sit on 3x-replicated ceph-rbd: a 25Gi PVC of it consumed ~55GB raw and
-          # filled the entire Ceph cluster, blocking writes for every workload.
-          # Cost of node-local: a re-download whenever the pod moves nodes.
-          #
-          # REQUIREMENT: the GPU node needs a root disk sized for this cache ON TOP
-          # of the usual image churn. On the default 51GB the cache plus ~23GB of
-          # container images drove the node to DiskPressure, which evicted pods and
-          # failed unrelated image pulls with ENOSPC. Budget the model size + 40GB;
-          # the node these defaults were tuned on was grown to 119GB.
+          # On Ceph: a download of tens of GB to the system disk, next to etcd,
+          # stalled writeback long enough to panic the node. Ceph keeps three
+          # copies, so size the pool for 3x CACHE_SIZE.
           # A PVC, not an emptyDir: an emptyDir dies with the pod, so every
           # restart re-downloaded ~18.5GB and left the assistant without
-          # inference for ~25 minutes — twice in one morning during routine
-          # config changes. local-path keeps the same node-local guarantee (no
-          # Ceph, no replication, no network on the read path) while surviving
-          # the pod. The re-download on a node move is unchanged.
-          persistentVolumeClaim: { claimName: llamacpp-models }
+          # inference for ~25 minutes.
+          # An existing claim cannot change class: set CACHE_CLAIM to a new
+          # name and copy the weights over.
+          persistentVolumeClaim: { claimName: ${CACHE_CLAIM} }
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
-metadata: { name: llamacpp-models, namespace: ${NS} }
+metadata: { name: ${CACHE_CLAIM}, namespace: ${NS} }
 spec:
   accessModes: [ReadWriteOnce]
-  storageClassName: local-path
+  storageClassName: ${CACHE_CLASS}
   resources:
     requests: { storage: ${CACHE_SIZE} }
 ---
