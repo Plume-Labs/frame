@@ -20,7 +20,7 @@ spec:
   validations:
     # The default class is already filled in when validation runs.
     - expression: "!has(object.spec.storageClassName) || object.spec.storageClassName != 'local-path'"
-      message: "local-path is refused: application data goes on Ceph (ceph-rbd or ceph-rbd-retain)"
+      message: "local-path is refused: application data goes on Ceph (for example ceph-rbd)"
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

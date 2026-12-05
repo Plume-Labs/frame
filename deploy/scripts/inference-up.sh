@@ -77,7 +77,7 @@ THREADS="${INFER_THREADS:-6}"
 # is bound, a smaller value here makes the apply fail rather than resize, so
 # keep INFER_CACHE_SIZE at (or above) what the first run created.
 CACHE_SIZE="${INFER_CACHE_SIZE:-30Gi}"
-# ceph-rbd-retain keeps the weights if the claim is deleted.
+# Upgrading a site whose cache claim is local-path: see the check before apply.
 CACHE_CLASS="${INFER_CACHE_CLASS:-ceph-rbd}"
 CACHE_CLAIM="${INFER_CACHE_CLAIM:-llamacpp-models}"
 
@@ -179,6 +179,16 @@ fi
 # The label stays app=llamacpp for both engines on purpose: it is the selector
 # the Service, the InferencePool and llm-d-up.sh's EPP all route on. Renaming it
 # per engine would silently detach the routing layer.
+# A claim cannot change class. Refuse before anything is applied: the Deployment
+# comes first in the stream and would be changed before the claim is rejected.
+if [ "${INFER_RENDER_ONLY:-0}" != 1 ]; then
+  current=$(kubectl -n "$NS" get pvc "$CACHE_CLAIM" --ignore-not-found -o jsonpath='{.spec.storageClassName}')
+  if [ -n "$current" ] && [ "$current" != "$CACHE_CLASS" ]; then
+    echo "claim $CACHE_CLAIM is of class $current, not $CACHE_CLASS: set INFER_CACHE_CLAIM to a new name and copy the weights, or INFER_CACHE_CLASS=$current" >&2
+    exit 1
+  fi
+fi
+
 "${APPLY[@]}" <<YAML
 apiVersion: v1
 kind: Namespace
