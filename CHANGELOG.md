@@ -6,6 +6,17 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — a FrameService can adopt a llama.cpp server that already runs
+
+- `parameters.adopt` manages an existing Deployment by name without recreating it, and
+  `paused`, or deleting the FrameService, hands it back running. Adoption that would
+  change the server beyond `parameters.acceptChanges` is refused, writing nothing.
+- `InferenceModel` gains `image`, `hfRepo`, `mmproj`, `imageMinTokens`, `specType`,
+  `specDraftMax`, `batchSize`, `ubatchSize`, `threadsBatch` and `extraArgs`, whose flags
+  the webhook holds to a list.
+- An inference FrameService that does not adopt no longer adds its container to a
+  Deployment of the same name it did not make: `ForeignContainers`.
+
 ### Added — text assistant covers the whole configuration
 
 - installer: the text assistant now asks the keyboard layout first (switches the live

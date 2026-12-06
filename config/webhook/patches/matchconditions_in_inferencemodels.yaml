@@ -1,0 +1,11 @@
+# controller-gen has no marker for matchConditions. Without them the manager could
+# not seed the catalog before it serves this webhook. /webhooks/6 is
+# vinferencemodel-v1beta1.kb.io: same index caveat as the patch beside this one.
+- op: test
+  path: /webhooks/6/name
+  value: vinferencemodel-v1beta1.kb.io
+- op: add
+  path: /webhooks/6/matchConditions
+  value:
+  - name: extra-args-or-delete
+    expression: request.operation == 'DELETE' || has(object.spec.extraArgs)

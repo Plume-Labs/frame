@@ -927,6 +927,9 @@ provider behind the same `type`, not an API change.
 | `model` | string | yes | Name of an [InferenceModel](#inferencemodel). One that does not exist is refused, naming those that do |
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
+| `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
+| `acceptChanges` | string | no | What adoption may change on the running server, comma-separated: `image` or a llama.cpp flag |
+| `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
 Only a deliberately narrow slice of JSON Schema is enforced, on purpose: on
 the root schema, `Type` and `Required`; on each property, `Type`,
@@ -965,6 +968,24 @@ the instance is recreated.
 requests (including `nvidia.com/gpu`) and a node selector derived from
 `serviceClass`, a Service in front of it, and the two Secrets above.
 
+**Adopting a server that already runs.** With `adopt: "true"`, the Deployment and the
+Service of the FrameService's own name, and the claim `modelCache` names, are taken
+as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). Hearthrack
+writes an annotation on the Deployment, then the image and arguments of its one
+container when the InferenceModel changes, and nothing else: resources, labels,
+probes, placement and replicas stay yours, the Service and the claim are only read,
+and no object gets an owner reference. If the model describes what runs, adopting
+restarts nothing; otherwise it is refused with `TemplateDiffers`, naming each
+difference, until `acceptChanges` lists them. Other refusals, none of which writes
+anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux), `NotAdoptable`,
+`NothingToAdopt`. Once adopted, a change made by hand to the image or the arguments is
+undone within ten minutes: pause first.
+
+Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`
+leaves the server running. Resuming compares it with the model again.
+**An adopted server keeps the authentication it had, usually none**: Hearthrack
+generates no API key for it and writes no binding Secret.
+
 ---
 
 ### InferenceModel
@@ -972,7 +993,7 @@ requests (including `nvidia.com/gpu`) and a node selector derived from
 Cluster-scoped: `services.plume-labs.io/v1beta1`, plural `inferencemodels`. One
 entry of the catalog, with no status: nothing reconciles it, the `inference`
 provider reads it on each pass. The name is the file: `/models/<name>.gguf` on the
-instance's model cache.
+instance's model cache, unless `hfRepo` is set.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -986,8 +1007,15 @@ instance's model cache.
 | `threads` | no | `--threads`, and the pod's CPU. Absent keeps 4 CPUs. |
 | `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. |
 | `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. |
+| `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. |
+| `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances only. |
+| `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache. |
+| `imageMinTokens` | no | `--image-min-tokens`. |
+| `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
+| `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |
+| `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`. |
 
-An option left out adds no flag. The image is fixed per Hearthrack release, by digest
+An option left out adds no flag. The default image is fixed per Hearthrack release, by digest
 (`server-cuda-b11277`, the build served on a Tesla P4): moving it means checking the
 flags above on the new build, and restarts every instance. The manager creates the three defaults
 (`llama-3.1-8b-instruct`, `llama-3.1-70b-instruct`, `qwen2.5-7b-instruct`) when it

@@ -8,6 +8,7 @@
 package inference
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -230,6 +231,23 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 						"holds cached GGUF weights. Defaults to %q. This provider mounts it "+
 						"read-only rather than creating or populating it.", defaultModelCache),
 			},
+			adoptParam: {
+				Type: "string",
+				Description: "Set to \"true\" to manage the Deployment that already bears this name instead of " +
+					"creating one, and to \"paused\" to hand it back.",
+				Enum: []apiextensionsv1.JSON{{Raw: []byte(`"true"`)}, {Raw: []byte(`"paused"`)}},
+			},
+			acceptChangesParam: {
+				Type: "string",
+				Description: "What adoption may change on the running server, comma-separated: \"image\" " +
+					"or a llama.cpp flag. Any other difference is refused.",
+				Pattern: `^[a-z0-9,-]*$`,
+			},
+			endpointParam: {
+				Type:        "string",
+				Description: "URL an adopted instance is published at, such as its gateway's. Defaults to its Service.",
+				Pattern:     `^https?://[a-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9./_-]*)?$`,
+			},
 		},
 	}
 }
@@ -237,6 +255,10 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 // Size derives the footprint from the model and the requested context window,
 // and refuses anything that will not fit the card.
 func (p *Provider) Size(params map[string]string) (provider.Sizing, error) {
+	if params[adoptParam] == adoptPaused {
+		// Handing back must not wait on a catalog that moved.
+		return provider.Sizing{}, nil
+	}
 	m, err := p.lookup(params["model"])
 	if err != nil {
 		return provider.Sizing{}, err
@@ -249,6 +271,12 @@ func (p *Provider) Size(params map[string]string) (provider.Sizing, error) {
 // and arguments of another.
 func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, error) {
 	name := params["model"]
+	if err := ValidateModel(servicesv1beta1.InferenceModelSpec(m)); err != nil {
+		return provider.Sizing{}, fmt.Errorf("model %q: %w", name, err)
+	}
+	if m.HFRepo != "" && params[adoptParam] == "" {
+		return provider.Sizing{}, fmt.Errorf("model %q has hfRepo, which only an adopted instance serves", name)
+	}
 	ctx, err := resolveContextLength(params, m)
 	if err != nil {
 		return provider.Sizing{}, err
@@ -496,6 +524,9 @@ func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameSer
 // down inside a single container's Ports and Resources.
 func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
 	params := provider.Params(svc.Spec.Parameters)
+	if params[adoptParam] == adoptPaused {
+		return p.release(ctx, svc)
+	}
 	m, err := p.lookup(params["model"])
 	if err != nil {
 		return provider.Result{}, err
@@ -510,43 +541,15 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	}
 
 	cacheName := resolveModelCache(params)
-	var pvc corev1.PersistentVolumeClaim
-	// Deliberately p.apiReader, not p.client: see the field comment on
-	// apiReader for why this single named lookup must not go through the
-	// cached client.
-	if err := p.apiReader.Get(ctx, types.NamespacedName{Name: cacheName, Namespace: svc.Namespace}, &pvc); err != nil {
-		if apierrors.IsNotFound(err) {
-			// Not provisioning anything is the point: an operator reads why
-			// nothing started here, instead of finding a pod stuck failing to
-			// mount a volume that was never going to appear.
-			return provider.Result{
-				Ready:  false,
-				Reason: "ModelCacheMissing",
-				Message: fmt.Sprintf(
-					"PersistentVolumeClaim %q not found in namespace %q: create the model cache "+
-						"(or set parameters.modelCache to an existing one) before this instance can start",
-					cacheName, svc.Namespace),
-			}, nil
-		}
-		// Any other error — Forbidden included — means Frame could not
-		// determine whether the cache exists, which is not the same claim as
-		// ModelCacheMissing and must not be reported as it. Degrading with
-		// its own named reason, rather than returning a bare error here, is
-		// deliberate: a hard error takes FrameServiceReconciler's error path,
-		// which never calls setStatus, so the FrameService is left with
-		// empty status forever — nothing for kubectl describe to show,
-		// indistinguishable from a resource still being admitted. Returning
-		// a Result instead (nil error) keeps this on the same degradedRequeue
-		// cadence as every other degrade, so a permission fix, once granted,
-		// is picked up on the next scheduled pass without needing a restart
-		// or an edit to the object to force one.
-		return provider.Result{
-			Ready:  false,
-			Reason: "ModelCacheCheckFailed",
-			Message: fmt.Sprintf(
-				"checking for PersistentVolumeClaim %q in namespace %q: %v",
-				cacheName, svc.Namespace, err),
-		}, nil
+	if missing := p.checkModelCache(ctx, svc, cacheName); missing != nil {
+		return *missing, nil
+	}
+	args := serverArgs(params["model"], m, contextLength)
+	if params[adoptParam] != "" {
+		return p.adopt(ctx, svc, cacheName, m, args)
+	}
+	if refused, err := p.refuseForeign(ctx, svc); refused != nil || err != nil {
+		return *cmp.Or(refused, &provider.Result{}), err
 	}
 
 	// The API key Secret must exist before the Deployment that reads it: see
@@ -624,13 +627,6 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 			{Name: modelCacheVolumeName, MountPath: modelMountPath, ReadOnly: true},
 			{Name: tmpVolumeName, MountPath: tmpMountPath},
 		}
-		args := []string{
-			"--host", "0.0.0.0",
-			"--port", strconv.Itoa(containerPort),
-			"-m", modelPath(params["model"]),
-			"-c", strconv.FormatInt(contextLength, 10),
-		}
-		args = append(args, modelArgs(m)...)
 		// The API key reaches llama.cpp through the environment, sourced
 		// from the Secret ensureAPIKey just converged — never as a --api-key
 		// argument, which kubectl describe pod and Events would expose to
@@ -653,7 +649,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		// than being recomputed here, so the resources a pod actually gets
 		// are the ones the operator's request was costed against.
 		setContainer(&deployment.Spec.Template.Spec, containerName,
-			image, args, containerPort, mounts, env, sizing)
+			cmp.Or(m.Image, image), args, containerPort, mounts, env, sizing)
 		return controllerutil.SetControllerReference(svc, deployment, p.client.Scheme())
 	}); err != nil {
 		return provider.Result{}, fmt.Errorf("reconciling Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
@@ -675,6 +671,14 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		{APIVersion: "v1", Kind: "Service", Name: service.Name, Namespace: service.Namespace},
 	}
 
+	return p.readiness(ctx, svc, deployment, labels, provisioned)
+}
+
+// readiness reports whether the Deployment serves, and if not, why.
+func (p *Provider) readiness(
+	ctx context.Context, svc *servicesv1beta1.FrameService, deployment *appsv1.Deployment,
+	labels map[string]string, provisioned []servicesv1beta1.ProvisionedRef,
+) (provider.Result, error) {
 	// Ready means serving, not merely "the objects exist": CreateOrUpdate
 	// succeeding says the Deployment was created or converged, not that its
 	// pod ever started. deployment.Status here is whatever CreateOrUpdate's
@@ -770,6 +774,61 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	}, nil
 }
 
+// checkModelCache reports why the model cache cannot be mounted, nil when it can.
+func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string) *provider.Result {
+	var pvc corev1.PersistentVolumeClaim
+	// Deliberately p.apiReader, not p.client: see the field comment on
+	// apiReader for why this single named lookup must not go through the
+	// cached client.
+	if err := p.apiReader.Get(ctx, types.NamespacedName{Name: cacheName, Namespace: svc.Namespace}, &pvc); err != nil {
+		if apierrors.IsNotFound(err) {
+			// Not provisioning anything is the point: an operator reads why
+			// nothing started here, instead of finding a pod stuck failing to
+			// mount a volume that was never going to appear.
+			return &provider.Result{
+				Ready:  false,
+				Reason: "ModelCacheMissing",
+				Message: fmt.Sprintf(
+					"PersistentVolumeClaim %q not found in namespace %q: create the model cache "+
+						"(or set parameters.modelCache to an existing one) before this instance can start",
+					cacheName, svc.Namespace),
+			}
+		}
+		// Any other error — Forbidden included — means Frame could not
+		// determine whether the cache exists, which is not the same claim as
+		// ModelCacheMissing and must not be reported as it. Degrading with
+		// its own named reason, rather than returning a bare error here, is
+		// deliberate: a hard error takes FrameServiceReconciler's error path,
+		// which never calls setStatus, so the FrameService is left with
+		// empty status forever — nothing for kubectl describe to show,
+		// indistinguishable from a resource still being admitted. Returning
+		// a Result instead (nil error) keeps this on the same degradedRequeue
+		// cadence as every other degrade, so a permission fix, once granted,
+		// is picked up on the next scheduled pass without needing a restart
+		// or an edit to the object to force one.
+		return &provider.Result{
+			Ready:  false,
+			Reason: "ModelCacheCheckFailed",
+			Message: fmt.Sprintf(
+				"checking for PersistentVolumeClaim %q in namespace %q: %v",
+				cacheName, svc.Namespace, err),
+		}
+	}
+	return nil
+}
+
+// serverArgs is the whole llama.cpp command line.
+func serverArgs(name string, m model, contextLength int64) []string {
+	args := []string{"--host", "0.0.0.0", "--port", strconv.Itoa(containerPort)}
+	if m.HFRepo != "" {
+		args = append(args, "-hf", m.HFRepo)
+	} else {
+		args = append(args, "-m", modelPath(name))
+	}
+	args = append(args, "-c", strconv.FormatInt(contextLength, 10))
+	return append(args, modelArgs(m)...)
+}
+
 // modelArgs turns a model's options into llama.cpp flags, and an option left
 // unset into no flag at all: a model with none keeps the arguments it had.
 func modelArgs(m model) []string {
@@ -795,7 +854,27 @@ func modelArgs(m model) []string {
 		// The kubelet expands $(VAR) in args, and the API key is in the environment.
 		args = append(args, "--reasoning-budget-message", strings.ReplaceAll(m.ReasoningBudgetMessage, "$", "$$"))
 	}
-	return args
+	if m.MMProj != "" {
+		args = append(args, "--mmproj", modelMountPath+"/"+m.MMProj)
+	}
+	if m.SpecType != "" {
+		args = append(args, "--spec-type", m.SpecType)
+	}
+	for _, o := range []struct {
+		flag  string
+		value int32
+	}{
+		{"--image-min-tokens", m.ImageMinTokens},
+		{"--spec-draft-n-max", m.SpecDraftMax},
+		{"-b", m.BatchSize},
+		{"-ub", m.UBatchSize},
+		{"--threads-batch", m.ThreadsBatch},
+	} {
+		if o.value > 0 {
+			args = append(args, o.flag, strconv.Itoa(int(o.value)))
+		}
+	}
+	return append(args, m.ExtraArgs...)
 }
 
 // blockedWaitingReasons are the pod waiting reasons that mean "this container
@@ -1094,6 +1173,9 @@ func setServicePort(spec *corev1.ServiceSpec, port int32, targetPort intstr.IntO
 // agree on the same value.
 func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
 	endpoint := fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", svc.Name, svc.Namespace, containerPort)
+	if params := provider.Params(svc.Spec.Parameters); params[adoptParam] != "" {
+		return provider.Binding{Endpoint: cmp.Or(params[endpointParam], endpoint), None: true}, nil
+	}
 	token, err := p.readAPIKey(ctx, svc)
 	if err != nil {
 		return provider.Binding{}, err

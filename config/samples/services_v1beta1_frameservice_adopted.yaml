@@ -1,0 +1,45 @@
+# A llama.cpp Deployment, Service and claim that already exist, taken over by
+# name. Not in kustomization.yaml: without them there is nothing to adopt.
+apiVersion: services.plume-labs.io/v1beta1
+kind: FrameService
+metadata:
+  # The name of the Deployment and of its Service.
+  name: chat
+  namespace: models
+spec:
+  type: inference
+  parameters:
+    model: example-moe
+    modelCache: chat-models
+    # "paused" hands the server back, running. So does deleting this object.
+    adopt: "true"
+    # acceptChanges: image,--temp
+    # endpoint: http://gateway.models.svc.cluster.local
+---
+apiVersion: services.plume-labs.io/v1beta1
+kind: InferenceModel
+metadata:
+  name: example-moe
+spec:
+  image: ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  hfRepo: example-org/example-moe-GGUF:Q4_K_M
+  # On the GPU: every expert is in host memory.
+  weightsMiB: 3000
+  hostMemoryMiB: 32768
+  layers: 12
+  kvHeads: 2
+  headDim: 256
+  contextLength: 131072
+  parallel: 4
+  kvCacheType: q8_0
+  threads: 16
+  threadsBatch: 18
+  batchSize: 2048
+  ubatchSize: 512
+  imageMinTokens: 1024
+  specType: draft-mtp
+  specDraftMax: 1
+  reasoningBudget: 2000
+  reasoningBudgetMessage: I must stop thinking now and write the answer.
+  extraArgs: [--jinja, --metrics, --kv-unified, -ngl, "99", -cmoe, -lm, mmap, -lzm, "on",
+    -ot, per_layer_token_embd=CPU, --temp, "1.0", --top-p, "0.95", --top-k, "20", --min-p, "0"]

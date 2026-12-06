@@ -234,6 +234,10 @@ webhooks:
       namespace: {{ $ns }}
       path: /validate-services-plume-labs-io-v1beta1-inferencemodel
   failurePolicy: Fail
+  # The manager seeds the catalog before it serves this webhook.
+  matchConditions:
+  - name: extra-args-or-delete
+    expression: request.operation == 'DELETE' || has(object.spec.extraArgs)
   name: vinferencemodel-v1beta1.kb.io
   rules:
   - apiGroups:
@@ -241,6 +245,8 @@ webhooks:
     apiVersions:
     - v1beta1
     operations:
+    - CREATE
+    - UPDATE
     - DELETE
     resources:
     - inferencemodels

@@ -149,8 +149,6 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	// The real catalog, as in production: admission sizes against InferenceModels.
-	Expect(inference.SeedCatalog(ctx, k8sClient, k8sClient)).To(Succeed())
 	err = SetupFrameServiceWebhookWithManager(mgr, provider.NewRegistry(inference.New(7680, nil, mgr.GetAPIReader())))
 	Expect(err).NotTo(HaveOccurred())
 
@@ -176,6 +174,10 @@ var _ = BeforeSuite(func() {
 
 		return conn.Close()
 	}).Should(Succeed())
+
+	// The real catalog, as in production: admission sizes against InferenceModels.
+	// After the webhook, which envtest installs without its matchConditions.
+	Expect(inference.SeedCatalog(ctx, k8sClient, k8sClient)).To(Succeed())
 })
 
 var _ = AfterSuite(func() {

@@ -22,7 +22,7 @@ import (
 
 // InferenceModelSpec is what the inference provider needs to size a set of
 // weights and start llama.cpp on them. The weights themselves are
-// <name>.gguf on the instance's model cache.
+// <name>.gguf on the instance's model cache, unless HFRepo names them.
 type InferenceModelSpec struct {
 	// WeightsMiB is what the weights occupy on the GPU, with any CPU offload
 	// below already taken off.
@@ -102,12 +102,76 @@ type InferenceModelSpec struct {
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=1024
 	ReasoningBudgetMessage string `json:"reasoningBudgetMessage,omitempty"`
+
+	// Image is the llama.cpp build to run, by digest. Absent is the one this
+	// release ships.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^ghcr\.io/ggml-org/llama\.cpp(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$`
+	Image string `json:"image,omitempty"`
+
+	// HFRepo is llama.cpp's -hf, <org>/<repo>:<quant>: weights, and their vision
+	// projector, in a cache llama.cpp filled itself. It writes there, so only an
+	// adopted instance serves it: the others mount their cache read-only.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$`
+	HFRepo string `json:"hfRepo,omitempty"`
+
+	// MMProj is the vision projector, a file at the root of the model cache.
+	// +optional
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$`
+	MMProj string `json:"mmproj,omitempty"`
+
+	// ImageMinTokens is llama.cpp's --image-min-tokens.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65536
+	ImageMinTokens int32 `json:"imageMinTokens,omitempty"`
+
+	// SpecType is llama.cpp's --spec-type: draft-mtp drafts with the heads the
+	// model carries. Absent drafts nothing.
+	// +optional
+	// +kubebuilder:validation:Enum=draft-mtp
+	SpecType string `json:"specType,omitempty"`
+
+	// SpecDraftMax is llama.cpp's --spec-draft-n-max: tokens drafted ahead.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=64
+	SpecDraftMax int32 `json:"specDraftMax,omitempty"`
+
+	// BatchSize, UBatchSize and ThreadsBatch are llama.cpp's -b, -ub and
+	// --threads-batch.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65536
+	BatchSize int32 `json:"batchSize,omitempty"`
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65536
+	UBatchSize int32 `json:"ubatchSize,omitempty"`
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=256
+	ThreadsBatch int32 `json:"threadsBatch,omitempty"`
+
+	// ExtraArgs are further llama.cpp arguments, one token each. Only flags that
+	// tune the model are admitted: nothing that moves the listener, reads a file
+	// or touches authentication.
+	// +optional
+	// +listType=atomic
+	// +kubebuilder:validation:MaxItems=64
+	// +kubebuilder:validation:items:MaxLength=256
+	ExtraArgs []string `json:"extraArgs,omitempty"`
 }
 
 // +kubebuilder:object:root=true
 // +kubebuilder:resource:scope=Cluster
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.reasoningBudgetMessage) || has(self.spec.reasoningBudget)",message="reasoningBudgetMessage needs reasoningBudget"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.cpuMoELayers) || has(self.spec.hostMemoryMiB)",message="cpuMoELayers needs hostMemoryMiB: the experts live there"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.specDraftMax) || has(self.spec.specType)",message="specDraftMax needs specType"
 // +kubebuilder:printcolumn:name="Weights MiB",type=integer,JSONPath=`.spec.weightsMiB`
 // +kubebuilder:printcolumn:name="Context",type=integer,JSONPath=`.spec.contextLength`
 // +kubebuilder:printcolumn:name="KV cache",type=string,JSONPath=`.spec.kvCacheType`

@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	"github.com/Plume-Labs/frame/internal/services/provider/inference"
 )
 
 // SetupInferenceModelWebhookWithManager registers the webhook for InferenceModel.
@@ -36,28 +37,30 @@ func SetupInferenceModelWebhookWithManager(mgr ctrl.Manager) error {
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-services-plume-labs-io-v1beta1-inferencemodel,mutating=false,failurePolicy=fail,sideEffects=None,groups=services.plume-labs.io,resources=inferencemodels,verbs=delete,versions=v1beta1,name=vinferencemodel-v1beta1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-services-plume-labs-io-v1beta1-inferencemodel,mutating=false,failurePolicy=fail,sideEffects=None,groups=services.plume-labs.io,resources=inferencemodels,verbs=create;update;delete,versions=v1beta1,name=vinferencemodel-v1beta1.kb.io,admissionReviewVersions=v1
 
 // InferenceModelCustomValidator refuses to delete a model something serves: the
 // instance would keep running and report SizeRefused until someone puts the
-// model back. Everything else is the CRD's schema, so creating a model needs no
-// webhook, which is what lets the manager seed the catalog before it serves one.
+// model back. It also holds extraArgs to the flags the provider admits. Everything
+// else is the CRD's schema, and the configuration's matchConditions skip a model
+// without extraArgs, which is what lets the manager seed the catalog before it
+// serves this webhook.
 type InferenceModelCustomValidator struct {
 	Reader client.Reader
 }
 
-// ValidateCreate admits: the webhook is not called for it.
+// ValidateCreate checks extraArgs.
 func (v *InferenceModelCustomValidator) ValidateCreate(
-	context.Context, *servicesv1beta1.InferenceModel,
+	_ context.Context, model *servicesv1beta1.InferenceModel,
 ) (admission.Warnings, error) {
-	return nil, nil
+	return nil, inference.ValidateModel(model.Spec)
 }
 
-// ValidateUpdate admits: the webhook is not called for it.
+// ValidateUpdate checks extraArgs.
 func (v *InferenceModelCustomValidator) ValidateUpdate(
-	context.Context, *servicesv1beta1.InferenceModel, *servicesv1beta1.InferenceModel,
+	_ context.Context, _, model *servicesv1beta1.InferenceModel,
 ) (admission.Warnings, error) {
-	return nil, nil
+	return nil, inference.ValidateModel(model.Spec)
 }
 
 // ValidateDelete lists what would lose its model.
