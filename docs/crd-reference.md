@@ -970,7 +970,10 @@ requests (including `nvidia.com/gpu`) and a node selector derived from
 
 **Adopting a server that already runs.** With `adopt: "true"`, the Deployment and the
 Service of the FrameService's own name, and the claim `modelCache` names, are taken
-as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). Hearthrack
+as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). The
+Deployment must consent, with the annotation `services.plume-labs.io/allow-adoption:
+"true"`, so that creating a FrameService is no way to edit a Deployment; removing it
+hands the server back. Hearthrack
 writes an annotation on the Deployment, then the image and arguments of its one
 container when the InferenceModel changes, and nothing else: resources, labels,
 probes, placement and replicas stay yours, the Service and the claim are only read,
@@ -978,7 +981,9 @@ and no object gets an owner reference. If the model describes what runs, adoptin
 restarts nothing; otherwise it is refused with `TemplateDiffers`, naming each
 difference, until `acceptChanges` lists them. Other refusals, none of which writes
 anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux), `NotAdoptable`,
-`NothingToAdopt`. Once adopted, a change made by hand to the image or the arguments is
+`NothingToAdopt`. A server with a setting an InferenceModel cannot say (an API key, TLS,
+another `--host`, any unlisted flag, `envFrom` or `LLAMA_*` variable) is `NotAdoptable`
+on every pass, and `acceptChanges` does not lift it. Once adopted, a change made by hand to the image or the arguments is
 undone within ten minutes: pause first.
 
 Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`

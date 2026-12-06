@@ -52,6 +52,8 @@ const (
 	// forwards to. Fixed rather than configurable: nothing in spec.parameters
 	// needs to reach it, and the Deployment and Service must always agree.
 	containerPort = 8080
+	// listenHost is the address it binds.
+	listenHost = "0.0.0.0"
 	// serviceClassLabel is the label the FrameNode controller already writes
 	// on every node (see internal/controller/frame/framenode_controller.go).
 	// Reusing it as a nodeSelector is what places the pod on a node of the
@@ -819,7 +821,7 @@ func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.Fra
 
 // serverArgs is the whole llama.cpp command line.
 func serverArgs(name string, m model, contextLength int64) []string {
-	args := []string{"--host", "0.0.0.0", "--port", strconv.Itoa(containerPort)}
+	args := []string{"--host", listenHost, "--port", strconv.Itoa(containerPort)}
 	if m.HFRepo != "" {
 		args = append(args, "-hf", m.HFRepo)
 	} else {

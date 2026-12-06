@@ -212,7 +212,7 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 			m.Spec.UBatchSize = 256
 		}, "TemplateDiffers", "--ubatch-size"},
 		"adopted by a FrameService since recreated": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
-			d.Annotations = map[string]string{adoptedByAnnotation: "uid-0"}
+			d.Annotations[adoptedByAnnotation] = "uid-0"
 			m.Spec.UBatchSize = 256
 		}, "TemplateDiffers", "--ubatch-size"},
 		"sidecar": {pod(func(s *corev1.PodSpec) {
@@ -238,7 +238,15 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 		"not asked to adopt": {func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
 			delete(svc.Spec.Parameters, adoptParam)
 			m.Spec.HFRepo = ""
-		}, "ForeignContainers", "parameters.adopt"},
+		}, "ForeignDeployment", "parameters.adopt"},
+		"not asked to adopt, container of our name": {func(d *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
+			delete(svc.Spec.Parameters, adoptParam)
+			m.Spec.HFRepo = ""
+			d.Spec.Template.Spec.Containers[0].Name = containerName
+		}, "ForeignDeployment", "parameters.adopt"},
+		"no consent": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+			d.Annotations = nil
+		}, "AdoptionNotAllowed", allowAdoptionAnnotation},
 	} {
 		t.Run(name, func(t *testing.T) {
 			a := newAdoption(t, tc.edit)
@@ -276,7 +284,7 @@ func TestPausingHandsTheServerBack(t *testing.T) {
 	}
 	a.reconcile("Paused")
 	after := a.deployment()
-	if !reflect.DeepEqual(before.Spec, after.Spec) || len(after.Annotations) > 0 {
+	if !reflect.DeepEqual(before.Spec, after.Spec) || after.Annotations[adoptedByAnnotation] != "" {
 		t.Fatalf("not handed back as it was: %v", after.Annotations)
 	}
 
@@ -342,4 +350,130 @@ func TestAProjectorIsReadFromTheCache(t *testing.T) {
 		!slices.Equal(args["--model"], []string{"/models/x.gguf"}) {
 		t.Fatalf("%v", args)
 	}
+}
+
+// Whatever protects the server is refused before and after adoption, whatever is
+// accepted, and its value never reaches the status.
+func TestAProtectedServerIsNeverStrippedNorQuoted(t *testing.T) {
+	const secret = "s3cret"
+	args := func(extra ...string) func(*corev1.Container) {
+		return func(c *corev1.Container) { c.Args = append(c.Args, extra...) }
+	}
+	env := func(e corev1.EnvVar) func(*corev1.Container) {
+		return func(c *corev1.Container) { c.Env = append(c.Env, e) }
+	}
+	host := func(v string) func(*corev1.Container) {
+		return func(c *corev1.Container) { c.Args[slices.Index(c.Args, "--host")+1] = v }
+	}
+	for name, protect := range map[string]func(*corev1.Container){
+		"key":                  args("--api-key", secret),
+		"key like a flag":      args("--api-key", "-"+secret),
+		"key with equals":      args("--api-key=" + secret),
+		"key with underscores": args("--api_key", secret),
+		"key file":             args("--api-key-file", "/"+secret),
+		"TLS key":              args("--ssl-key-file", "/"+secret),
+		"TLS certificate":      args("--ssl-cert-file", "/"+secret),
+		"hub token":            args("--hf-token", secret),
+		"short hub token":      args("-hft", secret),
+		"no slots":             args("--no-slots"),
+		"from a variable":      args("$(FLAG)"),
+		"host":                 host("127.0.0.1"),
+		"host twice":           args("--host", "127.0.0.1"),
+		"host with equals":     args("--host=127.0.0.1"),
+		"no host": func(c *corev1.Container) {
+			i := slices.Index(c.Args, "--host")
+			c.Args = slices.Delete(c.Args, i, i+2)
+		},
+		"stray":        func(c *corev1.Container) { c.Args = append([]string{secret}, c.Args...) },
+		"key variable": env(corev1.EnvVar{Name: "LLAMA_API_KEY", Value: secret}),
+		"key variable from a Secret": env(corev1.EnvVar{Name: "LLAMA_API_KEY", ValueFrom: &corev1.EnvVarSource{
+			SecretKeyRef: &corev1.SecretKeySelector{Key: "k"},
+		}}),
+		"TLS variable":  env(corev1.EnvVar{Name: "LLAMA_ARG_SSL_KEY_FILE", Value: secret}),
+		"host variable": env(corev1.EnvVar{Name: "LLAMA_ARG_HOST", Value: "127.0.0.1"}),
+		"envFrom":       func(c *corev1.Container) { c.EnvFrom = []corev1.EnvFromSource{{}} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+				svc.Spec.Parameters[acceptChangesParam] = "image,--host,--api-key,--api-key-file,--ssl-key-file,--ssl-cert-file,--hf-token,--no-slots"
+			})
+			refused := func() {
+				t.Helper()
+				d := a.deployment()
+				protect(&d.Spec.Template.Spec.Containers[0])
+				if err := a.c.Update(context.Background(), d); err != nil {
+					t.Fatal(err)
+				}
+				if msg := a.reconcile("NotAdoptable"); strings.Contains(msg, secret) {
+					t.Errorf("the status quotes the secret: %s", msg)
+				}
+				a.wantWrites()
+			}
+			unprotected := a.deployment().Spec
+			refused()
+			d := a.deployment()
+			d.Spec = unprotected
+			if err := a.c.Update(context.Background(), d); err != nil {
+				t.Fatal(err)
+			}
+			a.reconcile("Adopted")
+			refused()
+		})
+	}
+}
+
+func TestDifferencesQuoteOnlyWhatTheProviderWrites(t *testing.T) {
+	diff := diffArgs([]string{"--api-key", "s3cret", "--token=s3cret", "-ub", "1"}, []string{"-ub", "2"})
+	for flag, text := range diff {
+		if strings.Contains(text, "s3cret") {
+			t.Errorf("%s: %s", flag, text)
+		}
+	}
+	if !strings.Contains(diff["--ubatch-size"], `"1"`) {
+		t.Errorf("a flag of the provider's own lost its value: %s", diff["--ubatch-size"])
+	}
+}
+
+func TestEveryRenderedFlagCanBeAdopted(t *testing.T) {
+	budget := int32(1)
+	full := model{
+		Parallel: 1, KVCacheType: "q8_0", CPUMoELayers: 1, Threads: 1, ReasoningBudget: &budget, ReasoningBudgetMessage: "x",
+		MMProj: "m.gguf", ImageMinTokens: 1, SpecType: "draft-mtp", SpecDraftMax: 1, BatchSize: 1, UBatchSize: 1, ThreadsBatch: 1,
+	}
+	hf := full
+	hf.HFRepo = "a/b"
+	for _, m := range []model{full, hf} {
+		for flag := range parseArgs(serverArgs("x", m, 1)) {
+			if !describable(flag) {
+				t.Errorf("%s is rendered, and a server that has it would be refused", flag)
+			}
+		}
+	}
+}
+
+func TestWithdrawingConsentHandsTheServerBack(t *testing.T) {
+	a := newAdoption(t, nil)
+	a.reconcile("Adopted")
+	d := a.deployment()
+	before := d.Spec
+	d.Annotations[allowAdoptionAnnotation] = "false"
+	if err := a.c.Update(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("AdoptionNotAllowed")
+	d = a.deployment()
+	if !reflect.DeepEqual(before, d.Spec) || d.Annotations[adoptedByAnnotation] != "" {
+		t.Fatalf("not handed back as it was: %v", d.Annotations)
+	}
+	a.reconcile("AdoptionNotAllowed")
+	a.wantWrites()
+
+	// Consent given again starts over: what changed meanwhile is not undone.
+	d.Annotations[allowAdoptionAnnotation] = "true"
+	d.Spec.Template.Spec.Containers[0].Image = "example.com/mine"
+	if err := a.c.Update(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("TemplateDiffers")
+	a.wantWrites()
 }

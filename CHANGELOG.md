@@ -15,7 +15,10 @@ release tags follow [Semantic Versioning](https://semver.org/).
   `specDraftMax`, `batchSize`, `ubatchSize`, `threadsBatch` and `extraArgs`, whose flags
   the webhook holds to a list.
 - An inference FrameService that does not adopt no longer adds its container to a
-  Deployment of the same name it did not make: `ForeignContainers`.
+  Deployment of the same name it did not make: `ForeignDeployment`.
+- Adoption takes the Deployment's consent, the annotation
+  `services.plume-labs.io/allow-adoption: "true"`, and never strips an API key, TLS or
+  a narrower `--host` off a server.
 
 ### Added — text assistant covers the whole configuration
 

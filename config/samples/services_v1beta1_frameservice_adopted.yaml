@@ -1,5 +1,7 @@
 # A llama.cpp Deployment, Service and claim that already exist, taken over by
-# name. Not in kustomization.yaml: without them there is nothing to adopt.
+# name. The Deployment must allow it:
+#   kubectl -n models annotate deployment chat services.plume-labs.io/allow-adoption=true
+# Not in kustomization.yaml: without them there is nothing to adopt.
 apiVersion: services.plume-labs.io/v1beta1
 kind: FrameService
 metadata:

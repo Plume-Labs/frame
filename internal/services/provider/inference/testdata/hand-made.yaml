@@ -6,6 +6,7 @@ metadata:
   name: chat
   namespace: models
   labels: {app: chat}
+  annotations: {services.plume-labs.io/allow-adoption: "true"}
 spec:
   replicas: 1
   selector: {matchLabels: {app: chat}}

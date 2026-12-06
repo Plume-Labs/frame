@@ -37,13 +37,16 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		Spec: servicesv1beta1.FrameServiceSpec{
 			Type: "inference", DeletionPolicy: "Delete",
 			Parameters: map[string]framev1beta1.ParameterValue{
-				"model": "m", "modelCache": "weights", "adopt": "true", "acceptChanges": "image,--host,--port,-m,-c",
+				"model": "m", "modelCache": "weights", "adopt": "true", "acceptChanges": "image,--port,-m,-c",
 			},
 		},
 	}
 	server := []client.Object{
 		&appsv1.Deployment{
-			ObjectMeta: at,
+			ObjectMeta: metav1.ObjectMeta{
+				Name: "chat", Namespace: "models",
+				Annotations: map[string]string{"services.plume-labs.io/allow-adoption": "true"},
+			},
 			Spec: appsv1.DeploymentSpec{
 				Selector: &metav1.LabelSelector{MatchLabels: app},
 				Strategy: appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType},
@@ -51,7 +54,8 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{Labels: app},
 					Spec: corev1.PodSpec{
 						Containers: []corev1.Container{{
-							Name: "server", VolumeMounts: []corev1.VolumeMount{{Name: "v", MountPath: "/models"}},
+							Name: "server", Args: []string{"--host", "0.0.0.0"},
+							VolumeMounts: []corev1.VolumeMount{{Name: "v", MountPath: "/models"}},
 						}},
 						Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{
 							PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "weights"},

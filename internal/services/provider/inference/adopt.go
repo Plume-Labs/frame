@@ -33,6 +33,10 @@ const (
 	// the finalizer could let go of it. A UID, so a FrameService recreated
 	// under the same name is checked against the server again.
 	adoptedByAnnotation = "services.plume-labs.io/adopted-by"
+	// allowAdoptionAnnotation, "true", is the Deployment's own consent. Without
+	// it, the right to create a FrameService would be the right to edit any
+	// Deployment beside it, by the manager's hand.
+	allowAdoptionAnnotation = "services.plume-labs.io/allow-adoption"
 )
 
 // managedElsewhere are the labels and annotations by which another tool says an
@@ -61,6 +65,15 @@ func (p *Provider) adopt(
 		}, nil
 	} else if err != nil {
 		return provider.Result{}, fmt.Errorf("reading Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
+	}
+	if d.Annotations[allowAdoptionAnnotation] != "true" {
+		if _, err := p.release(ctx, svc); err != nil {
+			return provider.Result{}, err
+		}
+		return provider.Result{
+			Reason:  "AdoptionNotAllowed",
+			Message: fmt.Sprintf("the Deployment does not carry the annotation %s=true", allowAdoptionAnnotation),
+		}, nil
 	}
 	if owner := ownerOf(&d); owner != "" {
 		return provider.Result{Reason: "OwnedElsewhere", Message: "Deployment is managed by " + owner}, nil
@@ -134,20 +147,18 @@ func (p *Provider) release(ctx context.Context, svc *servicesv1beta1.FrameServic
 }
 
 // refuseForeign keeps an instance that does not adopt off a Deployment it did not
-// make: it would add a second container, and a second GPU, to a running server.
+// make: that takes the Deployment's consent, and it would add a second container,
+// and a second GPU, to a running server.
 func (p *Provider) refuseForeign(ctx context.Context, svc *servicesv1beta1.FrameService) (*provider.Result, error) {
 	var d appsv1.Deployment
 	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d); err != nil {
 		return nil, client.IgnoreNotFound(err)
 	}
-	foreign := slices.ContainsFunc(d.Spec.Template.Spec.Containers, func(c corev1.Container) bool {
-		return c.Name != containerName
-	})
-	if _, adopted := d.Annotations[adoptedByAnnotation]; metav1.IsControlledBy(&d, svc) || (!foreign && !adopted) {
+	if metav1.IsControlledBy(&d, svc) {
 		return nil, nil
 	}
 	return &provider.Result{
-		Reason:  "ForeignContainers",
+		Reason:  "ForeignDeployment",
 		Message: fmt.Sprintf("Deployment %s was not made by Hearthrack: set parameters.adopt to manage it", svc.Name),
 	}, nil
 }
@@ -176,6 +187,9 @@ func unadoptable(d *appsv1.Deployment, service *corev1.Service, cacheName string
 	if len(c.Command) > 0 {
 		return "the container overrides the image's command"
 	}
+	if problem := undescribable(c); problem != "" {
+		return problem
+	}
 	if d.Spec.Strategy.Type != appsv1.RecreateDeploymentStrategyType {
 		return "the strategy must be Recreate: a surge pod waits for the GPU the old one holds"
 	}
@@ -196,6 +210,51 @@ func unadoptable(d *appsv1.Deployment, service *corev1.Service, cacheName string
 		return fmt.Sprintf("no Service %s selects the pod on port %d", d.Name, containerPort)
 	}
 	return ""
+}
+
+// undescribable says what about the container's settings an InferenceModel cannot
+// say, so that writing the model's arguments could drop it: an API key, TLS, a
+// narrower listener. It admits what is known rather than listing what protects, so
+// a spelling or a flag this code has never seen is refused too. It never shows a
+// value, and stops at the first unknown flag: what follows may be its secret.
+func undescribable(c *corev1.Container) string {
+	if len(c.EnvFrom) > 0 {
+		return "envFrom may configure the server: name each variable"
+	}
+	for _, e := range c.Env {
+		hostAsRendered := e.Name == "LLAMA_ARG_HOST" && e.Value == listenHost
+		if strings.HasPrefix(e.Name, "LLAMA_") && e.Name != "LLAMA_CACHE" && !hostAsRendered {
+			return fmt.Sprintf("the variable %s configures the server, and an InferenceModel cannot say so", e.Name)
+		}
+	}
+	for i, a := range c.Args {
+		if strings.Contains(strings.ReplaceAll(a, "$$", ""), "$(") {
+			return "an argument is read from a variable"
+		}
+		if i == 0 && !flagPattern.MatchString(a) {
+			return "the first argument is not a flag"
+		}
+		if flagPattern.MatchString(a) && !describable(canonicalFlag(a)) {
+			name, _, _ := strings.Cut(a, "=")
+			return fmt.Sprintf("the server has %s, which an InferenceModel cannot say", name)
+		}
+	}
+	if !slices.Equal(parseArgs(c.Args)["--host"], []string{listenHost}) {
+		return "--host must be given once, as " + listenHost
+	}
+	return ""
+}
+
+// renderedFlags are the flags serverArgs writes by itself.
+var renderedFlags = []string{
+	"--batch-size", "--cache-type-k", "--cache-type-v", "--ctx-size", "--gpu-layers", "--hf-repo", "--host",
+	"--image-min-tokens", "--mmproj", "--model", "--n-cpu-moe", "--parallel", "--port", "--reasoning-budget",
+	"--reasoning-budget-message", "--spec-draft-n-max", "--spec-type", "--threads", "--threads-batch", "--ubatch-size",
+}
+
+func describable(flag string) bool {
+	_, extra := extraFlags[flag]
+	return extra || slices.Contains(renderedFlags, flag)
 }
 
 // longFlags spells out the short flags a command line may use for the same thing.
@@ -237,7 +296,8 @@ func parseArgs(args []string) map[string][]string {
 	return out
 }
 
-// diffArgs describes, by flag, where two command lines differ.
+// diffArgs describes, by flag, where two command lines differ. It shows a value only
+// for a flag this provider writes: any other may be a secret, or hold one.
 func diffArgs(has, wants []string) map[string]string {
 	a, b, diff := parseArgs(has), parseArgs(wants), map[string]string{}
 	show := func(values []string, set bool) string {
@@ -251,6 +311,10 @@ func diffArgs(has, wants []string) map[string]string {
 			av, aSet := a[flag]
 			bv, bSet := b[flag]
 			if aSet != bSet || !slices.Equal(av, bv) {
+				if !describable(flag) {
+					diff[flag] = "an argument an InferenceModel cannot say"
+					continue
+				}
 				diff[flag] = fmt.Sprintf("%s: %s, the model says %s", flag, show(av, aSet), show(bv, bSet))
 			}
 		}
