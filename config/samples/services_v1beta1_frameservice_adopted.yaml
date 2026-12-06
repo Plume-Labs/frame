@@ -15,7 +15,7 @@ spec:
     modelCache: chat-models
     # "paused" hands the server back, running. So does deleting this object.
     adopt: "true"
-    # acceptChanges: image,--temp
+    # acceptChanges: the code the status gives beside a change, to apply it
     # endpoint: http://gateway.models.svc.cluster.local
 ---
 apiVersion: services.plume-labs.io/v1beta1

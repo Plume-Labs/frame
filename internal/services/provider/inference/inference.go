@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -241,9 +242,9 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			acceptChangesParam: {
 				Type: "string",
-				Description: "What adoption may change on the running server, comma-separated: \"image\" " +
-					"or a llama.cpp flag. Any other difference is refused.",
-				Pattern: `^[a-z0-9,-]*$`,
+				Description: "Approves one change to an adopted server, which it restarts: the code the status " +
+					"gives beside what would change. Good once.",
+				Pattern: `^([0-9a-f]{16})?$`,
 			},
 			endpointParam: {
 				Type:        "string",
@@ -275,6 +276,10 @@ func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, e
 	name := params["model"]
 	if err := ValidateModel(servicesv1beta1.InferenceModelSpec(m)); err != nil {
 		return provider.Sizing{}, fmt.Errorf("model %q: %w", name, err)
+	}
+	if m.Image == "" && params[adoptParam] != "" {
+		return provider.Sizing{}, fmt.Errorf("model %q has no image, which an adopted instance needs: "+
+			"the release's would change under it", name)
 	}
 	if m.HFRepo != "" && params[adoptParam] == "" {
 		return provider.Sizing{}, fmt.Errorf("model %q has hfRepo, which only an adopted instance serves", name)
@@ -451,6 +456,9 @@ func (p *Provider) ensureAPIKey(ctx context.Context, svc *servicesv1beta1.FrameS
 
 	var genErr error
 	if _, err := controllerutil.CreateOrUpdate(ctx, p.client, secret, func() error {
+		if err := ensureOwn(svc, "Secret", secret); err != nil {
+			return err
+		}
 		if len(secret.Data[apiKeyDataKey]) > 0 {
 			// Already generated on an earlier pass: reuse it rather than
 			// mint a second value that would invalidate every client
@@ -524,10 +532,21 @@ func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameSer
 // which is why this failure mode is invisible to a naive test and had to be
 // closed twice: first at the Containers-slice level, then again one level
 // down inside a single container's Ports and Resources.
-func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
+func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (result provider.Result, err error) {
 	params := provider.Params(svc.Spec.Parameters)
+	defer func() {
+		var foreign *foreignObject
+		if errors.As(err, &foreign) {
+			result, err = provider.Result{Reason: "ForeignObject", Message: foreign.Error()}, nil
+		}
+		if params[adoptParam] != "" {
+			// Not nil, which would keep what an earlier pass listed for
+			// deletionPolicy Delete to remove.
+			result.Provisioned = []servicesv1beta1.ProvisionedRef{}
+		}
+	}()
 	if params[adoptParam] == adoptPaused {
-		return p.release(ctx, svc)
+		return provider.Result{Reason: "Paused", Message: "Deployment handed back; nothing is managed"}, nil
 	}
 	m, err := p.lookup(params["model"])
 	if err != nil {
@@ -550,8 +569,8 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	if params[adoptParam] != "" {
 		return p.adopt(ctx, svc, cacheName, m, args)
 	}
-	if refused, err := p.refuseForeign(ctx, svc); refused != nil || err != nil {
-		return *cmp.Or(refused, &provider.Result{}), err
+	if err := p.ensureOwnAll(ctx, svc); err != nil {
+		return provider.Result{}, err
 	}
 
 	// The API key Secret must exist before the Deployment that reads it: see
@@ -577,6 +596,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		ObjectMeta: metav1.ObjectMeta{Name: svc.Name, Namespace: svc.Namespace},
 	}
 	if _, err := controllerutil.CreateOrUpdate(ctx, p.client, deployment, func() error {
+		if err := ensureOwn(svc, "Deployment", deployment); err != nil {
+			return err
+		}
 		replicas := int32(desiredReplicas)
 		deployment.Spec.Replicas = &replicas
 		// One card: a surge pod waits for the GPU the old pod holds, and the old
@@ -661,6 +683,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		ObjectMeta: metav1.ObjectMeta{Name: svc.Name, Namespace: svc.Namespace},
 	}
 	if _, err := controllerutil.CreateOrUpdate(ctx, p.client, service, func() error {
+		if err := ensureOwn(svc, "Service", service); err != nil {
+			return err
+		}
 		service.Spec.Selector = labels
 		setServicePort(&service.Spec, containerPort, intstr.FromInt32(int32(containerPort)))
 		return controllerutil.SetControllerReference(svc, service, p.client.Scheme())

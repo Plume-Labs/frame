@@ -3,22 +3,27 @@ package inference
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"os"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
+	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
 )
 
@@ -107,8 +112,9 @@ func (a *adoption) reconcile(reason string) string {
 	if r.Reason != reason {
 		a.t.Fatalf("reason %q (%s), want %q", r.Reason, r.Message, reason)
 	}
-	if len(r.Provisioned) > 0 {
-		a.t.Fatalf("reported %v as provisioned: deletionPolicy Delete would remove it", r.Provisioned)
+	// Empty, so a list from before the adoption goes; nil would keep it.
+	if a.svc.Spec.Parameters[adoptParam] != "" && (r.Provisioned == nil || len(r.Provisioned) > 0) {
+		a.t.Fatalf("reported %#v as provisioned: deletionPolicy Delete would remove it", r.Provisioned)
 	}
 	return r.Message
 }
@@ -140,20 +146,14 @@ func TestTheSampleRendersTheHandMadeServerArgumentByArgument(t *testing.T) {
 	}
 }
 
-func TestAdoptionOnlyAnnotatesAServerTheModelDescribes(t *testing.T) {
+func TestAdoptionWritesNothingToAServerTheModelDescribes(t *testing.T) {
 	a := newAdoption(t, nil)
 	before := a.deployment()
 	a.reconcile("Adopted")
-	a.wantWrites("update chat")
-	after := a.deployment()
-	if !reflect.DeepEqual(before.Spec, after.Spec) || !reflect.DeepEqual(before.Labels, after.Labels) {
-		t.Fatal("the Deployment's spec or labels moved: the server would restart")
-	}
-	if len(after.OwnerReferences) > 0 {
-		t.Fatalf("owner references %v would collect the server with the FrameService", after.OwnerReferences)
-	}
-	a.reconcile("Adopted")
 	a.wantWrites()
+	if !reflect.DeepEqual(before, a.deployment()) {
+		t.Fatal("the Deployment moved")
+	}
 
 	b, err := a.p.Bind(context.Background(), a.svc)
 	if err != nil || !b.None || b.Endpoint != "http://chat.models.svc.cluster.local:8080" {
@@ -161,27 +161,101 @@ func TestAdoptionOnlyAnnotatesAServerTheModelDescribes(t *testing.T) {
 	}
 }
 
-func TestAnAdoptedServerFollowsItsModel(t *testing.T) {
-	a := newAdoption(t, nil)
-	a.reconcile("Adopted")
+// approval reads the code the status gives.
+func (a *adoption) approval() framev1beta1.ParameterValue {
+	a.t.Helper()
+	code := regexp.MustCompile(`"([0-9a-f]{16})"`).FindStringSubmatch(a.reconcile("TemplateDiffers"))
+	if code == nil {
+		a.t.Fatal("the status gives no approval code")
+	}
+	a.wantWrites()
+	return framev1beta1.ParameterValue(code[1])
+}
+
+// setModel edits the model the server runs.
+func (a *adoption) setModel(edit func(*servicesv1beta1.InferenceModelSpec)) {
+	a.t.Helper()
 	var m servicesv1beta1.InferenceModel
 	if err := a.c.Get(context.Background(), client.ObjectKey{Name: "example-moe"}, &m); err != nil {
-		t.Fatal(err)
+		a.t.Fatal(err)
 	}
-	m.Spec.UBatchSize = 256
+	edit(&m.Spec)
 	if err := a.c.Update(context.Background(), &m); err != nil {
-		t.Fatal(err)
+		a.t.Fatal(err)
 	}
+	a.writes = nil
+}
+
+func TestEachChangeToAnAdoptedServerIsApprovedOnce(t *testing.T) {
+	a := newAdoption(t, nil)
+	a.reconcile("Adopted")
 	before := a.deployment()
+	a.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.UBatchSize = 256 })
+	first := a.approval()
+
+	// What is approved is that change, not whatever the model says by then.
+	a.svc.Spec.Parameters[acceptChangesParam] = first
+	a.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.BatchSize = 1024 })
+	a.reconcile("TemplateDiffers")
+	a.wantWrites()
+	a.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.BatchSize = 2048 })
+
 	a.reconcile("Adopted")
 	a.wantWrites("update chat")
 	after := a.deployment()
 	if got := parseArgs(after.Spec.Template.Spec.Containers[0].Args)["--ubatch-size"]; !slices.Equal(got, []string{"256"}) {
 		t.Fatalf("-ub is %q", got)
 	}
-	after.Spec.Template.Spec.Containers[0].Args = before.Spec.Template.Spec.Containers[0].Args
-	if !reflect.DeepEqual(before.Spec, after.Spec) {
+	unapplied := after.DeepCopy()
+	unapplied.Spec.Template.Spec.Containers[0].Args = before.Spec.Template.Spec.Containers[0].Args
+	if !reflect.DeepEqual(before.Spec, unapplied.Spec) {
 		t.Fatal("more than the arguments moved")
+	}
+
+	// Undone by hand, it is not applied again: the API server moves the
+	// generation with the spec, which the fake client does not.
+	unapplied.Generation += 2
+	if err := a.c.Update(context.Background(), unapplied); err != nil {
+		t.Fatal(err)
+	}
+	if second := a.approval(); second == first {
+		t.Fatal("the same approval would serve twice")
+	}
+}
+
+func TestAnAdoptedServersOwnParametersNeedApprovalToo(t *testing.T) {
+	a := newAdoption(t, nil)
+	a.reconcile("Adopted")
+	a.svc.Spec.Parameters["contextLength"] = "65536"
+	a.svc.Spec.Parameters[acceptChangesParam] = a.approval()
+	a.reconcile("Adopted")
+	a.wantWrites("update chat")
+}
+
+func TestAnAdoptedModelNeedsAnImage(t *testing.T) {
+	a := newAdoption(t, nil)
+	a.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.Image = "" })
+	if _, err := a.p.Reconcile(context.Background(), a.svc); err == nil || !strings.Contains(err.Error(), "has no image") {
+		t.Fatalf("got %v", err)
+	}
+	a.wantWrites()
+}
+
+func TestImagesAreComparedByDigest(t *testing.T) {
+	const digest = "@sha256:0123"
+	for _, tc := range []struct {
+		a, b string
+		same bool
+	}{
+		{"x" + digest, "x:tag" + digest, true},
+		{"x:tag", "x:tag", true},
+		{"x" + digest, "x@sha256:4567", false},
+		{"x:tag", "x:tag" + digest, false},
+		{"x:a", "x:b", false},
+	} {
+		if sameImage(tc.a, tc.b) != tc.same {
+			t.Errorf("%s and %s: same is not %t", tc.a, tc.b, tc.same)
+		}
 	}
 }
 
@@ -206,15 +280,6 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 		"argument": {pod(func(s *corev1.PodSpec) { s.Containers[0].Args[len(s.Containers[0].Args)-1] = "0.1" }),
 			"TemplateDiffers", "--min-p"},
 		"image": {pod(func(s *corev1.PodSpec) { s.Containers[0].Image = "example.com/other" }), "TemplateDiffers", "image"},
-		"one change of two accepted": {func(d *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
-			svc.Spec.Parameters[acceptChangesParam] = "image"
-			d.Spec.Template.Spec.Containers[0].Image = "example.com/other"
-			m.Spec.UBatchSize = 256
-		}, "TemplateDiffers", "--ubatch-size"},
-		"adopted by a FrameService since recreated": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
-			d.Annotations[adoptedByAnnotation] = "uid-0"
-			m.Spec.UBatchSize = 256
-		}, "TemplateDiffers", "--ubatch-size"},
 		"sidecar": {pod(func(s *corev1.PodSpec) {
 			s.Containers = append(s.Containers, corev1.Container{Name: "other"})
 		}), "NotAdoptable", "one container"},
@@ -234,16 +299,6 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 		"no Deployment": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
 			d.Name = "other"
 		}, "NothingToAdopt", "models/chat"},
-		// Without adopt, a pass would add a second container asking for a second GPU.
-		"not asked to adopt": {func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
-			delete(svc.Spec.Parameters, adoptParam)
-			m.Spec.HFRepo = ""
-		}, "ForeignDeployment", "parameters.adopt"},
-		"not asked to adopt, container of our name": {func(d *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
-			delete(svc.Spec.Parameters, adoptParam)
-			m.Spec.HFRepo = ""
-			d.Spec.Template.Spec.Containers[0].Name = containerName
-		}, "ForeignDeployment", "parameters.adopt"},
 		"no consent": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
 			d.Annotations = nil
 		}, "AdoptionNotAllowed", allowAdoptionAnnotation},
@@ -258,17 +313,100 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 	}
 }
 
-func TestAcceptedChangesAreApplied(t *testing.T) {
-	a := newAdoption(t, func(d *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
-		svc.Spec.Parameters[acceptChangesParam] = "image,-ub"
-		d.Spec.Template.Spec.Containers[0].Image = "example.com/other"
-		m.Spec.UBatchSize = 256
-	})
-	a.reconcile("Adopted")
-	if c := a.deployment().Spec.Template.Spec.Containers[0]; c.Image == "example.com/other" ||
-		!slices.Equal(parseArgs(c.Args)["--ubatch-size"], []string{"256"}) {
-		t.Fatalf("not applied: %s %v", c.Image, c.Args)
+func TestAServiceThatIsNotOursToTakeIsRefused(t *testing.T) {
+	for name, tc := range map[string]struct {
+		edit   func(*corev1.Service)
+		reason string
+	}{
+		"owned":       {func(s *corev1.Service) { s.OwnerReferences = []metav1.OwnerReference{{Kind: "X", Name: "x", UID: "x"}} }, "OwnedElsewhere"},
+		"no selector": {func(s *corev1.Service) { s.Spec.Selector = nil }, "NotAdoptable"},
+		"other port":  {func(s *corev1.Service) { s.Spec.Ports[0].Port = 80 }, "NotAdoptable"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newAdoption(t, nil)
+			var s corev1.Service
+			if err := a.c.Get(context.Background(), client.ObjectKeyFromObject(a.svc), &s); err != nil {
+				t.Fatal(err)
+			}
+			tc.edit(&s)
+			if err := a.c.Update(context.Background(), &s); err != nil {
+				t.Fatal(err)
+			}
+			a.reconcile(tc.reason)
+			a.wantWrites()
+		})
 	}
+}
+
+// Without adopt, anything already there under the names this provider writes is
+// refused, before any of the others is written.
+func TestAnInstanceWritesNoObjectItDidNotMake(t *testing.T) {
+	theirs := []metav1.OwnerReference{{APIVersion: "v1", Kind: "FrameService", Name: "chat", UID: "uid-0", Controller: new(true)}}
+	for kind, o := range map[string]client.Object{
+		"Deployment": &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models"}},
+		"Service":    &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models"}},
+		"Secret": &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: "chat-inference-key", Namespace: "models"},
+			Data:       map[string][]byte{apiKeyDataKey: []byte("theirs")},
+		},
+	} {
+		for name, owners := range map[string][]metav1.OwnerReference{"nobody's": nil, "another FrameService's": theirs} {
+			// Seen on a first look, and only when about to be written.
+			for _, late := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s %s late=%t", kind, name, late), func(t *testing.T) {
+					a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
+						delete(svc.Spec.Parameters, adoptParam)
+						m.Spec.HFRepo = ""
+					})
+					ctx := context.Background()
+					for _, hand := range []client.Object{&appsv1.Deployment{}, &corev1.Service{}} {
+						hand.SetName("chat")
+						hand.SetNamespace("models")
+						if err := a.c.Delete(ctx, hand); err != nil {
+							t.Fatal(err)
+						}
+					}
+					existing := o.DeepCopyObject().(client.Object)
+					existing.SetOwnerReferences(owners)
+					if err := a.c.Create(ctx, existing); err != nil {
+						t.Fatal(err)
+					}
+					if late {
+						a.p.client = &hidesOnce{Client: a.c, kind: reflect.TypeOf(o)}
+					}
+					if msg := a.reconcile("ForeignObject"); !strings.Contains(msg, kind+" "+o.GetName()) {
+						t.Errorf("message %q does not name it", msg)
+					}
+					if !late {
+						a.wantWrites()
+					}
+					now := o.DeepCopyObject().(client.Object)
+					if err := a.c.Get(ctx, client.ObjectKeyFromObject(o), now); err != nil {
+						t.Fatal(err)
+					}
+					if now.GetResourceVersion() != existing.GetResourceVersion() {
+						t.Error("it was written")
+					}
+				})
+			}
+		}
+	}
+}
+
+// hidesOnce answers NotFound to the first Get of a type: an object that appears
+// between the check and the write.
+type hidesOnce struct {
+	client.Client
+	kind reflect.Type
+	done bool
+}
+
+func (h *hidesOnce) Get(ctx context.Context, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+	if !h.done && reflect.TypeOf(o) == h.kind {
+		h.done = true
+		return apierrors.NewNotFound(schema.GroupResource{}, key.Name)
+	}
+	return h.Client.Get(ctx, key, o, opts...)
 }
 
 func TestPausingHandsTheServerBack(t *testing.T) {
@@ -284,8 +422,9 @@ func TestPausingHandsTheServerBack(t *testing.T) {
 	}
 	a.reconcile("Paused")
 	after := a.deployment()
-	if !reflect.DeepEqual(before.Spec, after.Spec) || after.Annotations[adoptedByAnnotation] != "" {
-		t.Fatalf("not handed back as it was: %v", after.Annotations)
+	a.wantWrites()
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("not handed back as it was")
 	}
 
 	// What is changed by hand meanwhile stays, and is checked again on resuming.
@@ -394,13 +533,21 @@ func TestAProtectedServerIsNeverStrippedNorQuoted(t *testing.T) {
 		"envFrom":       func(c *corev1.Container) { c.EnvFrom = []corev1.EnvFromSource{{}} },
 	} {
 		t.Run(name, func(t *testing.T) {
-			a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
-				svc.Spec.Parameters[acceptChangesParam] = "image,--host,--api-key,--api-key-file,--ssl-key-file,--ssl-cert-file,--hf-token,--no-slots"
-			})
+			a := newAdoption(t, nil)
 			refused := func() {
 				t.Helper()
 				d := a.deployment()
 				protect(&d.Spec.Template.Spec.Containers[0])
+				// Whoever approves what the model would write instead.
+				write := d.Spec.Template.Spec.Containers[0].DeepCopy()
+				m, err := a.p.lookup("example-moe")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if args := serverArgs("example-moe", m, m.ContextLength); len(diffArgs(write.Args, args)) > 0 {
+					write.Args = args
+				}
+				a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(approvalOf(d, write))
 				if err := a.c.Update(context.Background(), d); err != nil {
 					t.Fatal(err)
 				}
@@ -454,26 +601,13 @@ func TestEveryRenderedFlagCanBeAdopted(t *testing.T) {
 func TestWithdrawingConsentHandsTheServerBack(t *testing.T) {
 	a := newAdoption(t, nil)
 	a.reconcile("Adopted")
+	a.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.UBatchSize = 256 })
+	a.svc.Spec.Parameters[acceptChangesParam] = a.approval()
 	d := a.deployment()
-	before := d.Spec
-	d.Annotations[allowAdoptionAnnotation] = "false"
+	delete(d.Annotations, allowAdoptionAnnotation)
 	if err := a.c.Update(context.Background(), d); err != nil {
 		t.Fatal(err)
 	}
 	a.reconcile("AdoptionNotAllowed")
-	d = a.deployment()
-	if !reflect.DeepEqual(before, d.Spec) || d.Annotations[adoptedByAnnotation] != "" {
-		t.Fatalf("not handed back as it was: %v", d.Annotations)
-	}
-	a.reconcile("AdoptionNotAllowed")
-	a.wantWrites()
-
-	// Consent given again starts over: what changed meanwhile is not undone.
-	d.Annotations[allowAdoptionAnnotation] = "true"
-	d.Spec.Template.Spec.Containers[0].Image = "example.com/mine"
-	if err := a.c.Update(context.Background(), d); err != nil {
-		t.Fatal(err)
-	}
-	a.reconcile("TemplateDiffers")
 	a.wantWrites()
 }

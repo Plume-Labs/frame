@@ -3,6 +3,8 @@ package inference
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"maps"
 	"regexp"
@@ -11,7 +13,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
@@ -22,17 +23,11 @@ import (
 )
 
 const (
-	adoptParam         = "adopt"
+	adoptParam         = provider.AdoptParameter
 	adoptPaused        = "paused"
 	acceptChangesParam = "acceptChanges"
 	endpointParam      = "endpoint"
 
-	// adoptedByAnnotation holds the UID of the FrameService that adopted the
-	// Deployment. It stands in for an owner reference: with one, deleting the
-	// FrameService with --cascade=foreground would collect the server before
-	// the finalizer could let go of it. A UID, so a FrameService recreated
-	// under the same name is checked against the server again.
-	adoptedByAnnotation = "services.plume-labs.io/adopted-by"
 	// allowAdoptionAnnotation, "true", is the Deployment's own consent. Without
 	// it, the right to create a FrameService would be the right to edit any
 	// Deployment beside it, by the manager's hand.
@@ -50,10 +45,10 @@ var managedElsewhere = []string{
 	"helm.toolkit.fluxcd.io/name",
 }
 
-// adopt manages a Deployment this provider did not create. It writes the
-// adoption annotation, and the image and arguments of its one container; the
-// Service and the claim are only read, and nothing gets an owner reference. The
-// first pass refuses any change spec.parameters.acceptChanges does not name.
+// adopt manages a Deployment this provider did not create. All it ever writes is the
+// image and arguments of its one container, and only as parameters.acceptChanges
+// approves. Nothing is marked as ours, and nothing gets an owner reference: with one,
+// deleting the FrameService with --cascade=foreground would collect the server.
 func (p *Provider) adopt(
 	ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string, m model, args []string,
 ) (provider.Result, error) {
@@ -67,9 +62,6 @@ func (p *Provider) adopt(
 		return provider.Result{}, fmt.Errorf("reading Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
 	}
 	if d.Annotations[allowAdoptionAnnotation] != "true" {
-		if _, err := p.release(ctx, svc); err != nil {
-			return provider.Result{}, err
-		}
 		return provider.Result{
 			Reason:  "AdoptionNotAllowed",
 			Message: fmt.Sprintf("the Deployment does not carry the annotation %s=true", allowAdoptionAnnotation),
@@ -82,38 +74,36 @@ func (p *Provider) adopt(
 	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &service); client.IgnoreNotFound(err) != nil {
 		return provider.Result{}, fmt.Errorf("reading Service %s/%s: %w", svc.Namespace, svc.Name, err)
 	}
+	if owners := service.OwnerReferences; len(owners) > 0 {
+		return provider.Result{
+			Reason: "OwnedElsewhere", Message: "Service is managed by " + owners[0].Kind + " " + owners[0].Name,
+		}, nil
+	}
 	if problem := unadoptable(&d, &service, cacheName, m); problem != "" {
 		return provider.Result{Reason: "NotAdoptable", Message: problem}, nil
 	}
 
 	want := d.DeepCopy()
 	c := &want.Spec.Template.Spec.Containers[0]
-	changes := map[string]string{}
-	if wantImage := cmp.Or(m.Image, image); c.Image != wantImage {
-		changes["image"] = fmt.Sprintf("image: %s, the model says %s", c.Image, wantImage)
-		c.Image = wantImage
+	var changes []string
+	if !sameImage(c.Image, m.Image) {
+		changes = append(changes, fmt.Sprintf("image: %s, the model says %s", c.Image, m.Image))
+		c.Image = m.Image
 	}
 	// The same flags in another order or spelling are left as they are: writing
 	// them would restart the server for nothing.
 	if diff := diffArgs(c.Args, args); len(diff) > 0 {
-		maps.Copy(changes, diff)
+		changes = append(changes, slices.Sorted(maps.Values(diff))...)
 		c.Args = args
 	}
-
-	if d.Annotations[adoptedByAnnotation] != string(svc.UID) {
-		for name := range strings.SplitSeq(string(svc.Spec.Parameters[acceptChangesParam]), ",") {
-			delete(changes, canonicalFlag(name))
-		}
-		if len(changes) > 0 {
+	if len(changes) > 0 {
+		if approval := approvalOf(&d, c); string(svc.Spec.Parameters[acceptChangesParam]) != approval {
 			return provider.Result{
 				Reason: "TemplateDiffers",
-				Message: "adopting would change the running server, and parameters.acceptChanges does not say so: " +
-					strings.Join(slices.Sorted(maps.Values(changes)), "; "),
+				Message: fmt.Sprintf("the server is not what the model says, and is left as it is; to restart it with "+
+					"these changes, set parameters.acceptChanges to %q: %s", approval, strings.Join(changes, "; ")),
 			}, nil
 		}
-	}
-	metav1.SetMetaDataAnnotation(&want.ObjectMeta, adoptedByAnnotation, string(svc.UID))
-	if !equality.Semantic.DeepEqual(&d, want) {
 		if err := p.client.Update(ctx, want); err != nil {
 			return provider.Result{}, fmt.Errorf("updating Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
 		}
@@ -122,7 +112,6 @@ func (p *Provider) adopt(
 	if want.Spec.Replicas != nil && *want.Spec.Replicas == 0 {
 		return provider.Result{Reason: "Stopped", Message: "Deployment is scaled to zero"}, nil
 	}
-	// No Provisioned: deletionPolicy Delete removes what is listed there.
 	result, err := p.readiness(ctx, svc, want, want.Spec.Selector.MatchLabels, nil)
 	if err == nil && result.Ready {
 		result.Reason, result.Message = "Adopted", "Deployment adopted; it serves without an API key"
@@ -130,37 +119,63 @@ func (p *Provider) adopt(
 	return result, err
 }
 
-// release hands an adopted Deployment back, running as it is.
-func (p *Provider) release(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
-	var d appsv1.Deployment
-	err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d)
-	if client.IgnoreNotFound(err) != nil {
-		return provider.Result{}, fmt.Errorf("reading Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
-	}
-	if err == nil && d.Annotations[adoptedByAnnotation] == string(svc.UID) {
-		delete(d.Annotations, adoptedByAnnotation)
-		if err := p.client.Update(ctx, &d); err != nil {
-			return provider.Result{}, fmt.Errorf("releasing Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
-		}
-	}
-	return provider.Result{Reason: "Paused", Message: "Deployment handed back; nothing is managed"}, nil
+// approvalOf names one change to one Deployment as it stands. The generation is what
+// makes an approval serve once: applying it moves on, and so does undoing it by hand.
+func approvalOf(d *appsv1.Deployment, want *corev1.Container) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q %d %q %q", d.UID, d.Generation, want.Image, want.Args))
+	return hex.EncodeToString(sum[:8])
 }
 
-// refuseForeign keeps an instance that does not adopt off a Deployment it did not
-// make: that takes the Deployment's consent, and it would add a second container,
-// and a second GPU, to a running server.
-func (p *Provider) refuseForeign(ctx context.Context, svc *servicesv1beta1.FrameService) (*provider.Result, error) {
-	var d appsv1.Deployment
-	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d); err != nil {
-		return nil, client.IgnoreNotFound(err)
+// sameImage compares by digest where both have one: a tag or a mirror beside it
+// changes nothing that runs.
+func sameImage(a, b string) bool {
+	_, da, _ := strings.Cut(a, "@")
+	_, db, _ := strings.Cut(b, "@")
+	return a == b || (da != "" && da == db)
+}
+
+// foreignObject is an object where this instance would write one, and that it did
+// not make. Writing it would lend the manager's rights to whoever may create a
+// FrameService.
+type foreignObject struct{ kind, name string }
+
+func (f *foreignObject) Error() string {
+	return fmt.Sprintf("%s %s exists and is not this FrameService's: delete it, or name the FrameService otherwise. "+
+		"Only a Deployment set up by hand can be taken over, with parameters.adopt", f.kind, f.name)
+}
+
+// ensureOwn refuses an object that exists and that svc does not control.
+func ensureOwn(svc *servicesv1beta1.FrameService, kind string, o client.Object) error {
+	if o.GetResourceVersion() != "" && !metav1.IsControlledBy(o, svc) {
+		return &foreignObject{kind, o.GetName()}
 	}
-	if metav1.IsControlledBy(&d, svc) {
-		return nil, nil
+	return nil
+}
+
+// ensureOwnAll checks everything Reconcile writes before it writes any of it. Each
+// write checks again, on what it is about to overwrite.
+func (p *Provider) ensureOwnAll(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+	for _, o := range []struct {
+		kind, name string
+		object     client.Object
+	}{
+		{"Deployment", svc.Name, &appsv1.Deployment{}},
+		{"Service", svc.Name, &corev1.Service{}},
+		{"Secret", apiKeySecretName(svc.Name), &corev1.Secret{}},
+	} {
+		err := p.client.Get(ctx, client.ObjectKey{Namespace: svc.Namespace, Name: o.name}, o.object)
+		// A Secret this manager may not read, ensureAPIKey reports.
+		if apierrors.IsNotFound(err) || apierrors.IsForbidden(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("reading %s %s/%s: %w", o.kind, svc.Namespace, o.name, err)
+		}
+		if err := ensureOwn(svc, o.kind, o.object); err != nil {
+			return err
+		}
 	}
-	return &provider.Result{
-		Reason:  "ForeignDeployment",
-		Message: fmt.Sprintf("Deployment %s was not made by Hearthrack: set parameters.adopt to manage it", svc.Name),
-	}, nil
+	return nil
 }
 
 // ownerOf names what else manages the Deployment.

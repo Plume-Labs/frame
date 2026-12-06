@@ -42,6 +42,10 @@ func Params(in map[string]framev1beta1.ParameterValue) map[string]string {
 // refusal: the instance is as it was, and the controller retries.
 var ErrSizeUnread = errors.New("sizing input unread")
 
+// AdoptParameter, set, says an instance manages objects it did not create: deleting
+// the FrameService leaves them, whatever its deletionPolicy and status say.
+const AdoptParameter = "adopt"
+
 // Sizing is the resource footprint a provider derived from an instance's
 // parameters. Quantities are strings so they can be surfaced in status without
 // the caller reparsing them.

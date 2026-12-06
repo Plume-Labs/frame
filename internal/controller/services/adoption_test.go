@@ -30,6 +30,7 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	_ = appsv1.AddToScheme(sch)
 	_ = servicesv1beta1.AddToScheme(sch)
 
+	const image = "ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	at := metav1.ObjectMeta{Name: "chat", Namespace: "models"}
 	app := map[string]string{"app": "chat"}
 	svc := &servicesv1beta1.FrameService{
@@ -37,7 +38,7 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		Spec: servicesv1beta1.FrameServiceSpec{
 			Type: "inference", DeletionPolicy: "Delete",
 			Parameters: map[string]framev1beta1.ParameterValue{
-				"model": "m", "modelCache": "weights", "adopt": "true", "acceptChanges": "image,--port,-m,-c",
+				"model": "m", "modelCache": "weights", "adopt": "true",
 			},
 		},
 	}
@@ -54,7 +55,8 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{Labels: app},
 					Spec: corev1.PodSpec{
 						Containers: []corev1.Container{{
-							Name: "server", Args: []string{"--host", "0.0.0.0"},
+							Name: "server", Image: image,
+							Args:         []string{"--host", "0.0.0.0", "--port", "8080", "-m", "/models/m.gguf", "-c", "4096"},
 							VolumeMounts: []corev1.VolumeMount{{Name: "v", MountPath: "/models"}},
 						}},
 						Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{
@@ -68,10 +70,17 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		&corev1.Service{ObjectMeta: at, Spec: corev1.ServiceSpec{Selector: app, Ports: []corev1.ServicePort{{Port: 8080}}}},
 		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "weights", Namespace: "models"}},
 	}
+	// What it made itself before it adopted.
+	svc.Status.Provisioned = []servicesv1beta1.ProvisionedRef{
+		{APIVersion: "apps/v1", Kind: "Deployment", Name: "chat", Namespace: "models"},
+		{APIVersion: "v1", Kind: "Service", Name: "chat", Namespace: "models"},
+	}
+	early := svc.DeepCopy()
+	early.Finalizers = []string{frameServiceFinalizer}
 	c := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(svc).WithObjects(server...).WithObjects(svc,
 		&servicesv1beta1.InferenceModel{
 			ObjectMeta: metav1.ObjectMeta{Name: "m"},
-			Spec:       servicesv1beta1.InferenceModelSpec{WeightsMiB: 1, Layers: 1, KVHeads: 1, HeadDim: 1},
+			Spec:       servicesv1beta1.InferenceModelSpec{WeightsMiB: 1, Layers: 1, KVHeads: 1, HeadDim: 1, Image: image},
 		}).Build()
 	r := &FrameServiceReconciler{
 		Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(10),
@@ -85,6 +94,16 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		}
 	}
 
+	// Deleted before a pass could clear that list.
+	if _, err := (&FrameServiceReconciler{Client: c, Scheme: sch}).reconcileDelete(ctx, early); err != nil {
+		t.Logf("releasing a finalizer that is not stored: %v", err)
+	}
+	for _, o := range server {
+		if err := c.Get(ctx, client.ObjectKeyFromObject(o), o.DeepCopyObject().(client.Object)); err != nil {
+			t.Errorf("%T, deleted early: %v", o, err)
+		}
+	}
+
 	pass()
 	pass()
 	var got servicesv1beta1.FrameService
@@ -93,6 +112,9 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	}
 	if ready := meta.FindStatusCondition(got.Status.Conditions, "Ready"); ready == nil || ready.Reason != "Adopted" {
 		t.Fatalf("not adopted: %+v", ready)
+	}
+	if len(got.Status.Provisioned) > 0 {
+		t.Fatalf("still listed for deletion: %v", got.Status.Provisioned)
 	}
 
 	if err := c.Delete(ctx, &got); err != nil {

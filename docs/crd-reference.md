@@ -928,7 +928,7 @@ provider behind the same `type`, not an API change.
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
-| `acceptChanges` | string | no | What adoption may change on the running server, comma-separated: `image` or a llama.cpp flag |
+| `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
 | `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
 Only a deliberately narrow slice of JSON Schema is enforced, on purpose: on
@@ -966,28 +966,37 @@ the instance is recreated.
 
 **What it creates:** a Deployment running llama.cpp with the sized resource
 requests (including `nvidia.com/gpu`) and a node selector derived from
-`serviceClass`, a Service in front of it, and the two Secrets above.
+`serviceClass`, a Service in front of it, and the two Secrets above. One that already
+exists and is not this FrameService's is refused, before any is written: `ForeignObject`.
 
 **Adopting a server that already runs.** With `adopt: "true"`, the Deployment and the
 Service of the FrameService's own name, and the claim `modelCache` names, are taken
 as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). The
 Deployment must consent, with the annotation `services.plume-labs.io/allow-adoption:
 "true"`, so that creating a FrameService is no way to edit a Deployment; removing it
-hands the server back. Hearthrack
-writes an annotation on the Deployment, then the image and arguments of its one
-container when the InferenceModel changes, and nothing else: resources, labels,
-probes, placement and replicas stay yours, the Service and the claim are only read,
-and no object gets an owner reference. If the model describes what runs, adopting
-restarts nothing; otherwise it is refused with `TemplateDiffers`, naming each
-difference, until `acceptChanges` lists them. Other refusals, none of which writes
-anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux), `NotAdoptable`,
-`NothingToAdopt`. A server with a setting an InferenceModel cannot say (an API key, TLS,
-another `--host`, any unlisted flag, `envFrom` or `LLAMA_*` variable) is `NotAdoptable`
-on every pass, and `acceptChanges` does not lift it. Once adopted, a change made by hand to the image or the arguments is
-undone within ten minutes: pause first.
+hands the server back. All Hearthrack ever writes is the image and arguments of its
+one container; resources, labels, probes, placement and replicas stay yours, the Service
+and the claim are only read, and no object gets an owner reference.
+
+If the model describes what runs, adopting writes nothing and restarts nothing. Whenever
+it does not, at first or after an edit to the model, to the FrameService or by hand to the
+Deployment, the instance reports `TemplateDiffers` and the server is left as it is. To
+apply a change, copy the code the status gives into `acceptChanges`:
+
+```bash
+kubectl -n models get frameservice chat -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+kubectl -n models patch frameservice chat --type merge -p '{"spec":{"parameters":{"acceptChanges":"<code>"}}}'
+```
+
+A code approves those changes to the Deployment as it stands; after any edit to either,
+the status gives another. The model must state its `image`. Other refusals, none of which
+writes anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux),
+`NotAdoptable`, `NothingToAdopt`. A server with a setting an InferenceModel cannot say (an
+API key, TLS, another `--host`, any unlisted flag, `envFrom` or `LLAMA_*` variable) is
+`NotAdoptable` on every pass, and `acceptChanges` does not lift it.
 
 Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`
-leaves the server running. Resuming compares it with the model again.
+leaves the server running.
 **An adopted server keeps the authentication it had, usually none**: Hearthrack
 generates no API key for it and writes no binding Secret.
 

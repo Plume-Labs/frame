@@ -9,13 +9,14 @@ release tags follow [Semantic Versioning](https://semver.org/).
 ### Added — a FrameService can adopt a llama.cpp server that already runs
 
 - `parameters.adopt` manages an existing Deployment by name without recreating it, and
-  `paused`, or deleting the FrameService, hands it back running. Adoption that would
-  change the server beyond `parameters.acceptChanges` is refused, writing nothing.
+  `paused`, or deleting the FrameService, hands it back running. Nothing changes the
+  server until `parameters.acceptChanges` approves that change.
 - `InferenceModel` gains `image`, `hfRepo`, `mmproj`, `imageMinTokens`, `specType`,
   `specDraftMax`, `batchSize`, `ubatchSize`, `threadsBatch` and `extraArgs`, whose flags
   the webhook holds to a list.
-- An inference FrameService that does not adopt no longer adds its container to a
-  Deployment of the same name it did not make: `ForeignDeployment`.
+- An inference FrameService that does not adopt no longer writes a Deployment, Service or
+  API-key Secret it did not make: `ForeignObject`. One pre-created, or orphaned by an
+  earlier FrameService, must be deleted first.
 - Adoption takes the Deployment's consent, the annotation
   `services.plume-labs.io/allow-adoption: "true"`, and never strips an API key, TLS or
   a narrower `--host` off a server.

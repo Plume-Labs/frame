@@ -346,7 +346,7 @@ func (r *FrameServiceReconciler) reconcileDelete(ctx context.Context, svc *servi
 		return ctrl.Result{}, fmt.Errorf("deleting projected Secrets for %s/%s: %w", svc.Namespace, svc.Name, err)
 	}
 
-	if svc.Spec.DeletionPolicy == "Delete" {
+	if svc.Spec.DeletionPolicy == "Delete" && svc.Spec.Parameters[provider.AdoptParameter] == "" {
 		for _, ref := range svc.Status.Provisioned {
 			obj := &unstructured.Unstructured{}
 			obj.SetAPIVersion(ref.APIVersion)
