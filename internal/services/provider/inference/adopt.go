@@ -23,6 +23,7 @@ import (
 )
 
 const (
+	yes                = "true"
 	adoptParam         = provider.AdoptParameter
 	adoptPaused        = "paused"
 	acceptChangesParam = "acceptChanges"
@@ -49,6 +50,8 @@ var managedElsewhere = []string{
 // image and arguments of its one container, and only as parameters.acceptChanges
 // approves. Nothing is marked as ours, and nothing gets an owner reference: with one,
 // deleting the FrameService with --cascade=foreground would collect the server.
+//
+// nolint:gocyclo // one refusal after another, before the only write
 func (p *Provider) adopt(
 	ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string, m model, args []string,
 ) (provider.Result, error) {
@@ -61,7 +64,7 @@ func (p *Provider) adopt(
 	} else if err != nil {
 		return provider.Result{}, fmt.Errorf("reading Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
 	}
-	if d.Annotations[allowAdoptionAnnotation] != "true" {
+	if d.Annotations[allowAdoptionAnnotation] != yes {
 		return provider.Result{
 			Reason:  "AdoptionNotAllowed",
 			Message: fmt.Sprintf("the Deployment does not carry the annotation %s=true", allowAdoptionAnnotation),

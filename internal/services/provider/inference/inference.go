@@ -621,6 +621,8 @@ func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameSer
 // which is why this failure mode is invisible to a naive test and had to be
 // closed twice: first at the Containers-slice level, then again one level
 // down inside a single container's Ports and Resources.
+//
+// nolint:gocyclo // the passes of one reconcile, in order
 func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (result provider.Result, err error) {
 	params := provider.Params(svc.Spec.Parameters)
 	defer func() {

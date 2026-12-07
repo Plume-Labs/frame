@@ -142,7 +142,7 @@ func (p *Provider) SizeModel(ctx context.Context, m *servicesv1beta1.InferenceMo
 	case m.Annotations[TryAsAnnotation] != "":
 		return provider.Sizing{}, fmt.Errorf("%s is <namespace>/<serviceClass>/cpu", TryAsAnnotation)
 	case m.Spec.HFRepo != "":
-		params[adoptParam] = "true"
+		params[adoptParam] = yes
 	}
 	sizing, err := p.sizeOf(params, model(m.Spec))
 	if err != nil || len(at) != 3 {
@@ -173,7 +173,7 @@ func (p *Provider) room(ctx context.Context, self client.ObjectKey, class string
 	if err := p.apiReader.Get(ctx, client.ObjectKey{Name: self.Namespace}, &ns); client.IgnoreNotFound(err) != nil {
 		return fmt.Errorf("reading namespace %s: %w", self.Namespace, err)
 	}
-	if ns.Labels[modelsNamespaceLabel] != "true" {
+	if ns.Labels[modelsNamespaceLabel] != yes {
 		return fmt.Errorf("namespace %q is not set aside for new models: an administrator creates it and labels it %s=true",
 			self.Namespace, modelsNamespaceLabel)
 	}

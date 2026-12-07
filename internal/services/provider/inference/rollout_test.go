@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -390,11 +391,9 @@ func TestTheTrialFollowsNoRedirectAndBelievesNoError(t *testing.T) {
 func TestAnInstancesOwnSettingsWinOverItsModels(t *testing.T) {
 	r := newRollout(t, true)
 	r.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.MMProj = "eyes.gguf" })
-	for k, v := range map[string]framev1beta1.ParameterValue{
+	maps.Copy(r.svc.Spec.Parameters, map[string]framev1beta1.ParameterValue{
 		"parallel": "2", "threads": "6", "reasoningBudget": "0", "images": "false",
-	} {
-		r.svc.Spec.Parameters[k] = v
-	}
+	})
 	r.reconcile("RolloutInProgress")
 	got := parseArgs(r.args())
 	for flag, want := range map[string]string{"--parallel": "2", "--threads": "6", "--reasoning-budget": "0"} {

@@ -6,7 +6,8 @@ import "testing"
 // The FrameService webhook reads the same right, so this guards both.
 func TestOnlyAdministratorsWriteInferenceModels(t *testing.T) {
 	roles := ClusterRoles(t, tierRoleFiles(t)...)
-	viewer, editor, admin := AggregatedRules(roles, "viewer"), AggregatedRules(roles, "editor"), AggregatedRules(roles, "admin")
+	viewer, editor := AggregatedRules(roles, "viewer"), AggregatedRules(roles, "editor")
+	admin := AggregatedRules(roles, "admin")
 	for _, verb := range []string{"create", "update", "patch", "delete"} {
 		a := Access{Group: "services.plume-labs.io", Resource: "inferencemodels", Verb: verb}
 		if Grants(editor, a) || Grants(viewer, a) {
