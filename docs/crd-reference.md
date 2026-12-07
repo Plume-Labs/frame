@@ -1036,9 +1036,10 @@ The image is third-party, has no release default, and runs as root, without capa
   carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
   FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt`, `placement`, `parallel` and
   `reasoningBudget` are refused. It has no PriorityClass, so it evicts nothing.
-- **It is refused while another pod holds the card**, naming that pod.
+- **It is refused while another pod holds the card**, or waits for it, naming that pod.
 - **It is ready** once the model is loaded, half an hour or more the first time. Its trial
-  request is `/v1/chat/completions`. It has two minutes to stop.
+  request is `/v1/chat/completions`. It has two minutes to stop. A server whose engine has been
+  gone for 15 minutes is restarted: `/health` still answers 200, and only a request starts the engine again.
 - **An instance keeps its engine.** A model of the other one is refused with `EngineChange`,
   and what runs is left as it is.
 - **Every request needs the binding Secret's key**, `/metrics` too, whose names are not
@@ -1055,7 +1056,8 @@ kubectl apply -f config/samples/services_v1beta1_frameservice_strata.yaml
 kubectl -n models wait --for=condition=Ready frameservice/chat-strata --timeout=90m
 ```
 
-then send clients to its Service, with its key. A gateway can add the key; an InferencePool
+then send clients to its Service, with its key. A gateway can add the key, and have it before the
+switch if [you make it](#an-api-key-of-your-own); an InferencePool
 made for llama.cpp neither selects it nor reads its metrics. To return, send clients back, and:
 
 ```bash
@@ -1066,6 +1068,28 @@ kubectl -n models scale deployment chat --replicas=1
 
 The claim stays, so the next switch downloads nothing. A llama.cpp instance Hearthrack created
 keeps one replica: delete it and create it again instead of scaling it.
+
+#### An API key of your own
+
+Hearthrack makes the key of an instance it creates, in the Secret `<FrameService>-inference-key`. To choose it,
+create that Secret first, with the key under `apiKey` and the annotation
+`services.plume-labs.io/api-key-of: <FrameService>`. It is read, and never written or deleted; there is no binding
+Secret, and `spec.binding` is not read: whoever has the key has it from you. The manager needs `get` on that
+one name, and not `frame-manager-secret-writer`:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: frame-manager-chat-key, namespace: apps}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [chat-inference-key]
+    verbs: [get]
+```
+
+bound to the ServiceAccount `frame-controller-manager` of `frame-system`. Without the annotation, the Secret is
+refused with `ForeignObject`.
 
 ---
 

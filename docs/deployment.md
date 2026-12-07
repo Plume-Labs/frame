@@ -1116,6 +1116,7 @@ kubectl -n <namespace> create rolebinding frame-manager-secret-writer \
   --serviceaccount=frame-system:frame-controller-manager
 ```
 
+(an inference instance whose [API key is yours](crd-reference.md#an-api-key-of-your-own) needs only `get` on it),
 and add the same RoleBinding to `secret-access.yaml`, or the next
 `make deploy-production` won't carry it on a fresh install. When the last
 FrameService of a namespace goes, remove its binding the same way.

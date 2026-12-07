@@ -10,6 +10,7 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 - An InferenceModel with a `strata` block runs on Strata; every other one stays on llama.cpp,
   with the pods it had. See "Strata" in docs/crd-reference.md for switching, and back.
+- The API key of an inference instance may be a Secret of yours, on which the manager needs only `get`.
 
 ### Added — a model beside those that serve
 
