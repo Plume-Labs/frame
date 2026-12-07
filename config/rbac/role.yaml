@@ -36,7 +36,6 @@ rules:
   resources:
   - persistentvolumeclaims
   verbs:
-  - create
   - get
   - list
   - patch
@@ -254,6 +253,12 @@ rules:
   - nodes
   verbs:
   - get
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - pods
+  verbs:
+  - list
 - apiGroups:
   - objectbucket.io
   resources:

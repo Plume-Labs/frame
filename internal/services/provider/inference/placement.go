@@ -1,11 +1,11 @@
 package inference
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
 	"github.com/Plume-Labs/frame/internal/services/provider"
@@ -27,12 +28,13 @@ import (
 // it was given: it lives in a namespace set aside for it, where no Service, InferencePool
 // or claim of theirs is, and admission holds it to what the machine has left.
 //
-// +kubebuilder:rbac:groups="",resources=persistentvolumeclaims,verbs=create
+// Creating that claim is granted there only: config/rbac/models_role.yaml.
+//
 // +kubebuilder:rbac:groups=metrics.k8s.io,resources=nodes,verbs=get
+// +kubebuilder:rbac:groups=metrics.k8s.io,resources=pods,verbs=list
 
 const (
 	placementParam = "placement"
-	placementGPU   = "gpu"
 	placementCPU   = "cpu"
 
 	// modelsNamespaceLabel marks a namespace set aside for placed instances. Whoever
@@ -40,7 +42,7 @@ const (
 	// administrator who says which namespace nobody looks into.
 	modelsNamespaceLabel = "services.plume-labs.io/added-models"
 	// TryAsAnnotation, on a dry run of a model, says where it would go, as
-	// <namespace>/<serviceClass>/<placement>: a model not in the catalog yet cannot
+	// <namespace>/<serviceClass>/cpu: a model not in the catalog yet cannot
 	// be asked about through a FrameService.
 	TryAsAnnotation = "services.plume-labs.io/try-as"
 
@@ -51,6 +53,17 @@ const (
 	// cpuRequest is an instance's weight against the rest of the node when the CPU is
 	// short: next to none. Its threads are its limit.
 	cpuRequest = "100m"
+	// memoryRequest is far under what it uses, which makes it the first pod the kubelet
+	// evicts, and the kernel kills, when the node runs out: not one that was there
+	// before. Its limit is what it needs, and what admission counts.
+	memoryRequest = "128Mi"
+	// memoryMargin is the share of a node's memory nothing is added to: a tenth. Its
+	// readings leave out most of the page cache, where models are mapped, and the
+	// other pods grow past what they reserve.
+	memoryMargin = 10
+	// admittedFor is how long an instance just admitted holds its room by itself:
+	// by then it is in the cache.
+	admittedFor = time.Minute
 	// cpuOverheadMiB is llama.cpp's own buffers, beside weights and cache.
 	cpuOverheadMiB = 1024
 	// maxCPUContext keeps the arithmetic of the cache far from overflowing.
@@ -90,6 +103,9 @@ func validatePlacement(params map[string]string, m model) error {
 	switch {
 	case params[placementParam] == "":
 		return nil
+	case params[placementParam] != placementCPU:
+		// It would take the card without the runtime class that makes it usable.
+		return fmt.Errorf("parameters.placement is cpu: a model cannot be added on the card yet")
 	case params[adoptParam] != "":
 		return fmt.Errorf("parameters.placement is for a new instance, not an adopted one")
 	case params["modelCache"] != "":
@@ -111,7 +127,9 @@ func (p *Provider) Admit(ctx context.Context, svc *servicesv1beta1.FrameService,
 		return fmt.Errorf("metadata.name %q: at most %d lower-case letters, digits and dashes, starting with a letter",
 			svc.Name, maxPlacedName)
 	}
-	return p.room(ctx, svc.Namespace, svc.Name, string(svc.Spec.ServiceClass), placement, sizing)
+	req, err := admission.RequestFromContext(ctx)
+	dryRun := err == nil && req.DryRun != nil && *req.DryRun
+	return p.room(ctx, client.ObjectKeyFromObject(svc), string(svc.Spec.ServiceClass), sizing, !dryRun)
 }
 
 // SizeModel sizes a model that is not in the catalog yet.
@@ -119,10 +137,10 @@ func (p *Provider) SizeModel(ctx context.Context, m *servicesv1beta1.InferenceMo
 	params := map[string]string{"model": m.Name}
 	at := strings.Split(m.Annotations[TryAsAnnotation], "/")
 	switch {
-	case len(at) == 3 && (at[2] == placementCPU || at[2] == placementGPU):
+	case len(at) == 3 && at[2] == placementCPU:
 		params[placementParam] = at[2]
 	case m.Annotations[TryAsAnnotation] != "":
-		return provider.Sizing{}, fmt.Errorf("%s is <namespace>/<serviceClass>/<gpu or cpu>", TryAsAnnotation)
+		return provider.Sizing{}, fmt.Errorf("%s is <namespace>/<serviceClass>/cpu", TryAsAnnotation)
 	case m.Spec.HFRepo != "":
 		params[adoptParam] = "true"
 	}
@@ -130,26 +148,53 @@ func (p *Provider) SizeModel(ctx context.Context, m *servicesv1beta1.InferenceMo
 	if err != nil || len(at) != 3 {
 		return sizing, err
 	}
-	return sizing, p.room(ctx, at[0], "", at[1], at[2], sizing)
+	return sizing, p.room(ctx, client.ObjectKey{Namespace: at[0]}, at[1], sizing, false)
 }
 
-// room says whether a node of the class can take the instance beside all that runs there.
-func (p *Provider) room(ctx context.Context, namespace, name, class, placement string, sizing provider.Sizing) error {
+// admitted is an instance let in a moment ago.
+type admitted struct {
+	class string
+	needs corev1.ResourceList
+	until time.Time
+}
+
+func needsOf(sizing provider.Sizing) corev1.ResourceList {
+	return corev1.ResourceList{
+		corev1.ResourceMemory: resource.MustParse(sizing.Memory), corev1.ResourceCPU: resource.MustParse(sizing.CPU),
+	}
+}
+
+// room says whether a node of the class can take the instance beside all that runs there,
+// and keeps it if asked to. One at a time: two must not be told of the same room.
+func (p *Provider) room(ctx context.Context, self client.ObjectKey, class string, sizing provider.Sizing, keep bool) error {
+	p.admission.Lock()
+	defer p.admission.Unlock()
 	var ns corev1.Namespace
-	if err := p.apiReader.Get(ctx, client.ObjectKey{Name: namespace}, &ns); client.IgnoreNotFound(err) != nil {
-		return fmt.Errorf("reading namespace %s: %w", namespace, err)
+	if err := p.apiReader.Get(ctx, client.ObjectKey{Name: self.Namespace}, &ns); client.IgnoreNotFound(err) != nil {
+		return fmt.Errorf("reading namespace %s: %w", self.Namespace, err)
 	}
 	if ns.Labels[modelsNamespaceLabel] != "true" {
 		return fmt.Errorf("namespace %q is not set aside for new models: an administrator creates it and labels it %s=true",
-			namespace, modelsNamespaceLabel)
+			self.Namespace, modelsNamespaceLabel)
 	}
 	var nodes corev1.NodeList
 	if err := p.client.List(ctx, &nodes, client.MatchingLabels{serviceClassLabel: class}); err != nil {
 		return fmt.Errorf("listing nodes: %w", err)
 	}
-	var pods corev1.PodList
-	if err := p.client.List(ctx, &pods); err != nil {
+	var list corev1.PodList
+	if err := p.client.List(ctx, &list); err != nil {
 		return fmt.Errorf("listing pods: %w", err)
+	}
+	pods := slices.DeleteFunc(list.Items, func(pod corev1.Pod) bool {
+		return pod.Spec.NodeName == "" || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
+	})
+	promised, err := p.promised(ctx, self, class, pods)
+	if err != nil {
+		return err
+	}
+	used, err := p.podUse(ctx)
+	if err != nil {
+		return err
 	}
 	refusal := fmt.Errorf("no node of service class %s can take it", class)
 	for i := range nodes.Items {
@@ -157,55 +202,113 @@ func (p *Provider) room(ctx context.Context, namespace, name, class, placement s
 		if n.Spec.Unschedulable {
 			continue
 		}
-		err := p.nodeRoom(ctx, n, pods.Items, namespace, name, placement, sizing)
-		if err == nil {
-			return nil
+		if refusal = p.nodeRoom(ctx, n, pods, used, promised, self, sizing); refusal == nil {
+			break
 		}
-		refusal = err
+	}
+	if refusal == nil && keep {
+		p.admitted[self] = admitted{class, needsOf(sizing), time.Now().Add(admittedFor)}
 	}
 	return refusal
 }
 
-// nodeRoom counts what the node's pods reserve, and what they really use: a pod may use
-// more than it reserves, and reserve what it does not use yet.
-func (p *Provider) nodeRoom(
-	ctx context.Context, n *corev1.Node, pods []corev1.Pod, namespace, name, placement string, sizing provider.Sizing,
-) error {
-	taken, own := corev1.ResourceList{}, corev1.ResourceList{}
-	var holders []string
-	for i := range pods {
-		pod := &pods[i]
-		if pod.Spec.NodeName != n.Name || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+// promised is what other placed instances of the class were told they may take, and whose
+// pods do not say so yet. It counts on every node: none is chosen before a pod is.
+func (p *Provider) promised(ctx context.Context, self client.ObjectKey, class string, pods []corev1.Pod) (corev1.ResourceList, error) {
+	var list servicesv1beta1.FrameServiceList
+	if err := p.client.List(ctx, &list); err != nil {
+		return nil, fmt.Errorf("listing instances: %w", err)
+	}
+	promises := map[client.ObjectKey]corev1.ResourceList{}
+	for i := range list.Items {
+		svc := &list.Items[i]
+		params := provider.Params(svc.Spec.Parameters)
+		if svc.Spec.Type != p.Type() || params[placementParam] == "" || string(svc.Spec.ServiceClass) != class {
 			continue
 		}
-		into := taken
-		if name != "" && pod.Namespace == namespace && pod.Labels["app"] == name {
-			into = own
+		// One stopped for good asks again before it starts.
+		if ro := svc.Status.Rollout; ro != nil && ro.Failed != nil && ro.LastGood == nil && ro.Trying == nil {
+			continue
 		}
-		needs := podNeeds(pod, namespace)
-		for r, q := range needs {
-			sum := into[r]
-			sum.Add(q)
-			into[r] = sum
-		}
-		if g := needs[gpuResource]; !g.IsZero() {
-			holders = append(holders, pod.Namespace+"/"+pod.Name)
+		if sizing, err := p.Size(params); err == nil {
+			promises[client.ObjectKeyFromObject(svc)] = needsOf(sizing)
 		}
 	}
-	used, err := p.nodeUse(ctx, n.Name)
+	for key, a := range p.admitted {
+		if time.Now().After(a.until) {
+			delete(p.admitted, key)
+		} else if a.class == class {
+			promises[key] = a.needs
+		}
+	}
+	delete(promises, self)
+	for i := range pods {
+		if left, ok := promises[client.ObjectKey{Namespace: pods[i].Namespace, Name: pods[i].Labels["app"]}]; ok {
+			subtract(left, podNeeds(&pods[i], pods[i].Namespace))
+		}
+	}
+	out := corev1.ResourceList{}
+	for _, left := range promises {
+		addPositive(out, left)
+	}
+	return out, nil
+}
+
+func subtract(from, l corev1.ResourceList) {
+	for r, q := range l {
+		have := from[r]
+		have.Sub(q)
+		from[r] = have
+	}
+}
+
+func addPositive(to, l corev1.ResourceList) {
+	for r, q := range l {
+		if q.Sign() > 0 {
+			sum := to[r]
+			sum.Add(q)
+			to[r] = sum
+		}
+	}
+}
+
+// nodeRoom counts what the node really uses, and all that its pods reserve and do not
+// use yet.
+func (p *Provider) nodeRoom(
+	ctx context.Context, n *corev1.Node, pods []corev1.Pod, used map[client.ObjectKey]corev1.ResourceList,
+	promised corev1.ResourceList, self client.ObjectKey, sizing provider.Sizing,
+) error {
+	taken, err := p.nodeUse(ctx, n.Name)
 	if err != nil {
 		return err
 	}
-	if placement == placementGPU {
-		if left := free(n, gpuResource, taken, nil, nil); left.CmpInt64(1) < 0 {
-			return fmt.Errorf("no free GPU on node %s: held by %s", n.Name, cmp.Or(strings.Join(holders, ", "), "nothing, it has none"))
-		}
+	if taken == nil {
+		taken, used = corev1.ResourceList{}, nil // what pods use is not in there
 	}
+	for i := range pods {
+		pod := &pods[i]
+		if pod.Spec.NodeName != n.Name {
+			continue
+		}
+		use := used[client.ObjectKeyFromObject(pod)]
+		if self.Name != "" && pod.Namespace == self.Namespace && pod.Labels["app"] == self.Name {
+			subtract(taken, use)
+			continue
+		}
+		unused := podNeeds(pod, self.Namespace)
+		subtract(unused, use)
+		addPositive(taken, unused)
+	}
+	addPositive(taken, promised)
 	for _, r := range []struct {
 		name   corev1.ResourceName
 		needed string
 	}{{corev1.ResourceMemory, sizing.Memory}, {corev1.ResourceCPU, sizing.CPU}} {
-		left := free(n, r.name, taken, used, own)
+		left := n.Status.Allocatable[r.name].DeepCopy()
+		if r.name == corev1.ResourceMemory {
+			left.Sub(*resource.NewQuantity(left.Value()/memoryMargin, resource.BinarySI))
+		}
+		left.Sub(taken[r.name])
 		if needed := resource.MustParse(r.needed); needed.Cmp(left) > 0 {
 			amount := fmt.Sprintf("%dMi", max(0, left.Value())/bytesPerMiB)
 			if r.name == corev1.ResourceCPU {
@@ -217,26 +320,16 @@ func (p *Provider) nodeRoom(
 	return nil
 }
 
-func free(n *corev1.Node, r corev1.ResourceName, taken, used, own corev1.ResourceList) resource.Quantity {
-	left, gone, real := n.Status.Allocatable[r].DeepCopy(), taken[r], used[r].DeepCopy()
-	real.Sub(own[r])
-	if real.Cmp(gone) > 0 {
-		gone = real
-	}
-	left.Sub(gone)
-	return left
-}
-
-// podNeeds is what a pod reserves. A model server's CPU is its limit: idle, it uses
+// podNeeds is what a pod reserves, and one of the models namespace its limits. A model server's CPU is its limit: idle, it uses
 // none, and it needs all of it at the next request.
 func podNeeds(pod *corev1.Pod, models string) corev1.ResourceList {
 	out := corev1.ResourceList{}
 	for i := range pod.Spec.Containers {
 		res := pod.Spec.Containers[i].Resources
 		_, gpu := res.Limits[gpuResource]
-		for _, r := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory, gpuResource} {
+		for _, r := range []corev1.ResourceName{corev1.ResourceCPU, corev1.ResourceMemory} {
 			q := res.Requests[r]
-			if l, set := res.Limits[r]; set && (gpu || r == gpuResource || pod.Namespace == models) {
+			if l, set := res.Limits[r]; set && (gpu || pod.Namespace == models) {
 				q = l
 			}
 			sum := out[r]
@@ -261,12 +354,42 @@ func (p *Provider) nodeUse(ctx context.Context, node string) (corev1.ResourceLis
 	}
 	usage, _, _ := unstructured.NestedStringMap(m.Object, "usage")
 	out := corev1.ResourceList{}
-	for k, v := range usage {
-		if q, err := resource.ParseQuantity(v); err == nil {
-			out[corev1.ResourceName(k)] = q
+	addUse(out, usage)
+	return out, nil
+}
+
+// podUse is the same for every pod.
+func (p *Provider) podUse(ctx context.Context) (map[client.ObjectKey]corev1.ResourceList, error) {
+	list := &unstructured.UnstructuredList{}
+	list.SetAPIVersion("metrics.k8s.io/v1beta1")
+	list.SetKind("PodMetricsList")
+	err := p.apiReader.List(ctx, list)
+	if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading what pods use: %w", err)
+	}
+	out := map[client.ObjectKey]corev1.ResourceList{}
+	for i := range list.Items {
+		use := corev1.ResourceList{}
+		containers, _, _ := unstructured.NestedSlice(list.Items[i].Object, "containers")
+		for _, c := range containers {
+			c, _ := c.(map[string]any)
+			usage, _, _ := unstructured.NestedStringMap(c, "usage")
+			addUse(use, usage)
 		}
+		out[client.ObjectKeyFromObject(&list.Items[i])] = use
 	}
 	return out, nil
+}
+
+func addUse(to corev1.ResourceList, usage map[string]string) {
+	for k, v := range usage {
+		if q, err := resource.ParseQuantity(v); err == nil {
+			addPositive(to, corev1.ResourceList{corev1.ResourceName(k): q})
+		}
+	}
 }
 
 func placedCacheName(svcName string) string { return svcName + "-models" }
@@ -319,5 +442,6 @@ func setPlaced(c *corev1.Container, cpu bool) {
 		delete(c.Resources.Limits, gpuResource)
 		delete(c.Resources.Requests, gpuResource)
 		c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(cpuRequest)
+		c.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(memoryRequest)
 	}
 }

@@ -8,12 +8,13 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ### Added — a model beside those that serve
 
-- Adding a model on the Inference screen makes an instance of its own, on the processor alone
-  or on a free card. It replaces another only as a choice of its own, which names it.
-- `parameters.placement`, `cpu` or `gpu`: an instance with its own volume and name, no
+- Adding a model on the Inference screen makes an instance of its own, on the processor alone.
+  It replaces another only as a choice of its own, which names it.
+- `parameters.placement: cpu`: an instance with its own volume and name, no
   priority, and held at admission to what the node has left, in a namespace labelled
   `services.plume-labs.io/added-models=true`. See "Adding models" in docs/deployment.md.
-- The manager may now create PersistentVolumeClaims and read node metrics.
+- The manager may now read node and pod metrics, and, where an administrator binds
+  `frame-manager-models`, create PersistentVolumeClaims.
 
 ### Added — a model manager on the Inference screen
 

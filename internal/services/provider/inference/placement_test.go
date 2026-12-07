@@ -8,14 +8,17 @@ import (
 	"testing"
 	"time"
 
+	admissionv1 "k8s.io/api/admission/v1"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
@@ -60,7 +63,7 @@ func newPlacement(t *testing.T, extra ...client.Object) *placement {
 		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "chat"}},
 		&corev1.Node{
 			ObjectMeta: metav1.ObjectMeta{Name: "node", Labels: map[string]string{serviceClassLabel: "LOW"}},
-			Status:     corev1.NodeStatus{Allocatable: resources("36", "64Gi", "1")},
+			Status:     corev1.NodeStatus{Allocatable: resources("36", "80Gi", "1")},
 		},
 		&corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "chat-0", Namespace: "chat", Labels: map[string]string{"app": "helper"}},
@@ -91,12 +94,33 @@ func usage(cpu, memory string) client.Object {
 	}}
 }
 
+func podUsage(namespace, name, cpu, memory string) client.Object {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "metrics.k8s.io/v1beta1", "kind": "PodMetrics", "metadata": map[string]any{"namespace": namespace, "name": name},
+		"containers": []any{map[string]any{"usage": map[string]any{"cpu": cpu, "memory": memory}}},
+	}}
+}
+
 func (a *placement) admit() error {
 	sizing, err := a.p.Size(provider.Params(a.svc.Spec.Parameters))
 	if err != nil {
 		return err
 	}
 	return a.p.Admit(context.Background(), a.svc, sizing)
+}
+
+// store has the API server hold the instance as it is here.
+func (a *placement) store(ro *servicesv1beta1.Rollout) error {
+	var svc servicesv1beta1.FrameService
+	if err := a.c.Get(context.Background(), client.ObjectKeyFromObject(a.svc), &svc); err != nil {
+		return err
+	}
+	svc.Spec = a.svc.Spec
+	if err := a.c.Update(context.Background(), &svc); err != nil {
+		return err
+	}
+	svc.Status.Rollout = ro
+	return a.c.Status().Update(context.Background(), &svc)
 }
 
 func (a *placement) age(d time.Duration) {
@@ -144,11 +168,14 @@ func TestANewModelIsHeldToWhatTheNodeHasLeft(t *testing.T) {
 		"a name no Service takes": {edit: func(a *placement) { a.svc.Name = "3b.model" }, want: "metadata.name"},
 		// The chat's 16 threads are its own even while it is idle: 20 of 36 are left.
 		"the chat's threads": {edit: set(threadsParam, "21"), want: "needs 21 of cpu and node node has 20000m"},
-		"memory reserved":    {edit: set("model", "moe"), extra: []client.Object{&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "y"}, Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Resources: corev1.ResourceRequirements{Requests: resources("", "8Gi", "")}}}}}}, want: "of memory and node node has 24576Mi"},
-		// More than is reserved is really in use.
-		"memory in use":     {extra: []client.Object{usage("1", "62Gi")}, want: "node node has 2048Mi left"},
-		"threads in use":    {extra: []client.Object{usage("35", "1Gi")}, want: "node node has 1000m left"},
-		"the card":          {edit: set(placementParam, placementGPU), want: "no free GPU on node node: held by chat/chat-0"},
+		"memory reserved":    {edit: set("model", "moe"), extra: []client.Object{&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "y"}, Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Resources: corev1.ResourceRequirements{Requests: resources("", "16Gi", "")}}}}}}, want: "of memory and node node has 24576Mi"},
+		// 66Gi in use, 2 more the chat reserves, and 8 of margin.
+		"memory in use": {extra: []client.Object{usage("1", "66Gi"), podUsage("chat", "chat-0", "1", "30Gi")}, want: "node node has 4096Mi left"},
+		// 31 in use, and the 2 the chat is not using.
+		"threads in use": {extra: []client.Object{usage("31", "1Gi"), podUsage("chat", "chat-0", "14", "1Gi")}, want: "node node has 3000m left"},
+		// Pod readings without the node's are no reason to count a pod for less.
+		"half the readings": {edit: set(threadsParam, "21"), extra: []client.Object{podUsage("chat", "chat-0", "14", "1Gi")}, want: "has 20000m"},
+		"the card":          {edit: set(placementParam, "gpu"), want: "cannot be added on the card"},
 		"another's weights": {edit: set("model", "local"), want: "hfRepo"},
 		"another's cache":   {edit: set("modelCache", "theirs"), want: "modelCache"},
 		"an adopted server": {edit: set(adoptParam, "true"), want: "placement"},
@@ -182,7 +209,7 @@ func TestAnInstanceMakesRoomForItself(t *testing.T) {
 			Requests: resources("100m", "20Gi", ""), Limits: resources("18", "20Gi", ""),
 		}}}},
 	}
-	a := newPlacement(t, own, usage("30", "60Gi"))
+	a := newPlacement(t, own, usage("30", "60Gi"), podUsage("added", "helper-0", "12", "19Gi"), podUsage("chat", "chat-0", "16", "32Gi"))
 	a.svc.Spec.Parameters[threadsParam] = "18"
 	if err := a.admit(); err != nil {
 		t.Fatal(err)
@@ -190,6 +217,45 @@ func TestAnInstanceMakesRoomForItself(t *testing.T) {
 	// And only for itself.
 	a.svc.Name = "other"
 	wantRefusal(t, a.admit(), "needs")
+}
+
+func TestTwoModelsAreNotPromisedTheSameRoom(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		first func(*placement) error
+		ok    bool
+	}{
+		"just admitted": {first: (*placement).admit},
+		"only asked": {ok: true, first: func(a *placement) error {
+			sizing, _ := a.p.Size(provider.Params(a.svc.Spec.Parameters))
+			return a.p.Admit(admission.NewContextWithRequest(ctx, admission.Request{
+				AdmissionRequest: admissionv1.AdmissionRequest{DryRun: new(true)},
+			}), a.svc, sizing)
+		}},
+		"admitted long ago, and no pod yet": {first: func(a *placement) error { return a.store(nil) }},
+		"stopped": {ok: true, first: func(a *placement) error {
+			return a.store(&servicesv1beta1.Rollout{Failed: &servicesv1beta1.RolloutAttempt{Settings: "x"}})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newPlacement(t)
+			a.svc.Spec.Parameters[threadsParam] = "18"
+			if err := c.first(a); err != nil {
+				t.Fatal(err)
+			}
+			a.svc = a.svc.DeepCopy()
+			a.svc.Name = "second"
+			a.svc.Spec.Parameters[threadsParam] = "10"
+			err := a.admit()
+			if c.ok {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			wantRefusal(t, err, "node node has 2000m left")
+		})
+	}
 }
 
 func TestUnreadableUseIsARefusal(t *testing.T) {
@@ -252,7 +318,8 @@ func TestANewModelCannotStarveTheOthers(t *testing.T) {
 	if r.Requests.Cpu().String() != cpuRequest || r.Limits.Cpu().String() != "4" {
 		t.Fatalf("its share of the CPU is %s, of %s", r.Requests.Cpu(), r.Limits.Cpu())
 	}
-	if r.Limits.Memory().IsZero() || r.Limits.Memory().Cmp(*r.Requests.Memory()) != 0 {
+	// Out of memory, the node stops the pod furthest over its request first.
+	if r.Requests.Memory().String() != memoryRequest || r.Limits.Memory().Value() < 4000*bytesPerMiB {
 		t.Fatalf("memory %s, of %s", r.Requests.Memory(), r.Limits.Memory())
 	}
 	if p := pod.Containers[0].ReadinessProbe; p == nil || p.HTTPGet == nil || p.HTTPGet.Path != "/health" {
@@ -295,6 +362,21 @@ func TestANewModelDownloadsToItsOwnVolume(t *testing.T) {
 	// A volume that was there is not ours to fill, or to delete.
 	b := newPlacement(t, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}})
 	b.reconcile("ForeignObject")
+}
+
+type noVolumes struct{ client.Client }
+
+func (c noVolumes) Create(ctx context.Context, o client.Object, opts ...client.CreateOption) error {
+	if _, ok := o.(*corev1.PersistentVolumeClaim); ok {
+		return apierrors.NewForbidden(corev1.Resource("persistentvolumeclaims"), o.GetName(), nil)
+	}
+	return c.Client.Create(ctx, o, opts...)
+}
+
+func TestAVolumeTheManagerMayNotMakeIsNamed(t *testing.T) {
+	a := newPlacement(t)
+	a.p.client = noVolumes{a.c}
+	a.reconcile("VolumeForbidden")
 }
 
 func TestClientsKnowANewModelByItsInstancesName(t *testing.T) {
@@ -360,8 +442,6 @@ func TestAModelNotInTheCatalogIsTriedWhereItWouldGo(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantRefusal(t, try("chat/LOW/cpu"), "not set aside")
-	wantRefusal(t, try("added/LOW/gpu"), "weights alone")
 	wantRefusal(t, try("added/LOW"), TryAsAnnotation)
-	m.Spec.WeightsMiB = 4000
-	wantRefusal(t, try("added/LOW/gpu"), "no free GPU")
+	wantRefusal(t, try("added/LOW/gpu"), TryAsAnnotation)
 }

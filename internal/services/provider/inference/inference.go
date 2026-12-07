@@ -209,6 +209,9 @@ type Provider struct {
 	ask func(ctx context.Context, ip, apiKey string) error
 	// watches are the trials this manager follows, by instance: see watchedFrom.
 	watches sync.Map
+	// admitted are the placed instances just let in: see room.
+	admission sync.Mutex
+	admitted  map[client.ObjectKey]admitted
 }
 
 // New builds the provider for a card of the given size, using c to create and
@@ -217,7 +220,8 @@ type Provider struct {
 // cache). Both may be nil for a caller that only ever calls Size and
 // ParameterSchema, in a test.
 func New(gpuMemoryMiB int64, c client.Client, apiReader client.Reader) *Provider {
-	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer}
+	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer,
+		admitted: map[client.ObjectKey]admitted{}}
 }
 
 func (p *Provider) Type() string { return "inference" }
@@ -262,9 +266,9 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			placementParam: {
 				Type: "string",
-				Description: "For a new model beside the others, with its own weights: \"gpu\", or \"cpu\" for one that " +
-					"takes nothing from the card.",
-				Enum: []apiextensionsv1.JSON{{Raw: []byte(`"gpu"`)}, {Raw: []byte(`"cpu"`)}},
+				Description: "\"cpu\", for a new model beside the others, with its own weights, that takes nothing " +
+					"from the card.",
+				Enum: []apiextensionsv1.JSON{{Raw: []byte(`"cpu"`)}},
 			},
 			"modelCache": {
 				Type: "string",
@@ -658,7 +662,12 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		if err := p.ensureOwnAll(ctx, svc); err != nil {
 			return provider.Result{}, err
 		}
-		if err := p.ensureCache(ctx, svc, m); err != nil {
+		err := p.ensureCache(ctx, svc, m)
+		if apierrors.IsForbidden(err) {
+			return provider.Result{Reason: "VolumeForbidden", Message: fmt.Sprintf("the manager may not make the model's "+
+				"volume: bind ClusterRole frame-manager-models in namespace %s: %v", svc.Namespace, err)}, nil
+		}
+		if err != nil {
 			return provider.Result{}, fmt.Errorf("making the model cache: %w", err)
 		}
 	}
