@@ -265,6 +265,10 @@ type RolloutAttempt struct {
 	// Settings is their fingerprint.
 	Settings string      `json:"settings"`
 	Since    metav1.Time `json:"since"`
+	// BlockedSince is when its pod was first seen unable to start, and is unset when
+	// it is seen otherwise.
+	// +optional
+	BlockedSince *metav1.Time `json:"blockedSince,omitempty"`
 	// +optional
 	Message string `json:"message,omitempty"`
 	// Restored says LastGood was put back, which happens once.

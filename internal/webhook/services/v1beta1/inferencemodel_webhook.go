@@ -60,7 +60,8 @@ func (v *InferenceModelCustomValidator) ValidateCreate(
 	}
 	sizing, err := v.Provider.SizeModel(ctx, model)
 	if err != nil {
-		return nil, err
+		// Not a refusal: adding it for good would not be one.
+		return admission.Warnings{inference.DoesNotFit + err.Error()}, nil
 	}
 	return admission.Warnings{v.Provider.Estimate(sizing)}, nil
 }

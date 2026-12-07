@@ -19,6 +19,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -206,6 +207,8 @@ type Provider struct {
 	apiReader client.Reader
 	// ask has the server at a pod's address answer one request: see trial.
 	ask func(ctx context.Context, ip, apiKey string) error
+	// watches are the trials this manager follows, by instance: see watchedFrom.
+	watches sync.Map
 }
 
 // New builds the provider for a card of the given size, using c to create and
@@ -628,6 +631,10 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		}
 	}()
 	if params[adoptParam] == adoptPaused {
+		if ro := svc.Status.Rollout; ro != nil {
+			// The server is someone else's now: nothing of it is ours to undo later.
+			ro.Trying, ro.Failed, ro.Pending = nil, nil, nil
+		}
 		return provider.Result{Reason: "Paused", Message: "Deployment handed back; nothing is managed"}, nil
 	}
 	m, err := p.lookup(params["model"])

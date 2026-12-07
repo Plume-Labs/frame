@@ -44,6 +44,9 @@ const (
 	// be asked about through a FrameService.
 	TryAsAnnotation = "services.plume-labs.io/try-as"
 
+	// DoesNotFit opens the warning of a dry run of a model no instance could serve.
+	DoesNotFit = "inference estimate: does not fit: "
+
 	gpuResource = corev1.ResourceName("nvidia.com/gpu")
 	// cpuRequest is an instance's weight against the rest of the node when the CPU is
 	// short: next to none. Its threads are its limit.

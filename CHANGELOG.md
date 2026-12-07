@@ -20,8 +20,9 @@ release tags follow [Semantic Versioning](https://semver.org/).
 ### Added — an inference FrameService returns to the settings that worked
 
 - New settings that do not start, or do not answer a one-token request, within
-  `parameters.startMinutes` (30) are replaced by the last that did: once, by the
-  controller, from `status.rollout`.
+  `parameters.startMinutes` are replaced by the last that did: once, by the controller,
+  from `status.rollout`. Unset, it is 30 minutes, after a model's download at 2 MiB/s.
+  The clock counts only while a manager watches, and pausing an adoption ends the trial.
 
 ### Added — an inference instance's own settings, and its estimate
 
@@ -34,6 +35,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
   spec of a FrameService of type `inference`, now takes the right to update
   `inferencemodels`, which only `frame-admin` aggregates. Both choose an image, arguments
   and a file that the manager runs. Operators still restart, stop and start servers.
+  The console's operators lose that right in `deploy/kubernetes/base/rbac.yaml`, which the
+  chart does not hold: apply it along with the chart.
 
 ### Added — a FrameService can adopt a llama.cpp server that already runs
 

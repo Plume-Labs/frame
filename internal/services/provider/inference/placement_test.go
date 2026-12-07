@@ -99,6 +99,10 @@ func (a *placement) admit() error {
 	return a.p.Admit(context.Background(), a.svc, sizing)
 }
 
+func (a *placement) age(d time.Duration) {
+	(&rollout{adoption: &adoption{p: a.p, svc: a.svc}}).age(d)
+}
+
 func (a *placement) reconcile(reason string) {
 	a.t.Helper()
 	got, err := a.p.Reconcile(context.Background(), a.svc)
@@ -312,7 +316,7 @@ func TestClientsKnowANewModelByItsInstancesName(t *testing.T) {
 func TestANewModelThatDoesNotStartIsStopped(t *testing.T) {
 	a := newPlacement(t)
 	a.reconcile("RolloutInProgress")
-	a.svc.Status.Rollout.Trying.Since = metav1.NewTime(time.Now().Add(-31 * time.Minute))
+	a.age(2 * time.Hour)
 	a.reconcile("RollingBack")
 	a.reconcile("Stopped")
 	if n := *a.deployment().Spec.Replicas; n != 0 {
@@ -338,7 +342,7 @@ func TestANewModelThatServesIsNotStoppedForTheManagersSake(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	a.svc.Status.Rollout.Trying.Since = metav1.NewTime(time.Now().Add(-31 * time.Minute))
+	a.age(2 * time.Hour)
 	a.reconcile("Provisioned")
 }
 

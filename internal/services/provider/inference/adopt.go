@@ -125,10 +125,12 @@ func (p *Provider) adopt(
 	if len(changes) > 0 {
 		approval := approvalOf(&d, c)
 		if string(svc.Spec.Parameters[acceptChangesParam]) == approval {
-			// What to return to is what runs now, if it answers.
-			if !liveIsGood && d.Status.ReadyReplicas > 0 && p.trial(ctx, svc, podLabels, "") == nil {
-				live.Parameters = nil // those are already the new ones
-				p.succeed(svc, live)
+			// What to return to is what runs now, if it answers, or is too busy to.
+			if !liveIsGood && d.Status.ReadyReplicas > 0 {
+				if err := p.trial(ctx, svc, podLabels, ""); err == nil || busy(err) {
+					live.Parameters = nil // those are already the new ones
+					p.succeed(svc, live)
+				}
 			}
 			if err := p.begin(ctx, svc, askedFP); err != nil {
 				return provider.Result{}, err
@@ -160,7 +162,7 @@ func (p *Provider) adopt(
 		if result.Ready && differs == "" && ro.Trying == nil {
 			if liveIsGood {
 				ro.LastGood.Parameters, ro.Failed = live.Parameters, nil
-			} else if p.trial(ctx, svc, podLabels, "") == nil {
+			} else if err := p.trial(ctx, svc, podLabels, ""); err == nil || busy(err) {
 				p.succeed(svc, live)
 			}
 		}

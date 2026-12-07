@@ -262,6 +262,12 @@ spec:
                       Failed is the attempt LastGood replaced. The same settings are not tried again
                       without spec.parameters.acceptChanges.
                     properties:
+                      blockedSince:
+                        description: |-
+                          BlockedSince is when its pod was first seen unable to start, and is unset when
+                          it is seen otherwise.
+                        format: date-time
+                        type: string
                       message:
                         type: string
                       restored:
@@ -323,6 +329,12 @@ spec:
                   trying:
                     description: Trying is an attempt that has not answered yet.
                     properties:
+                      blockedSince:
+                        description: |-
+                          BlockedSince is when its pod was first seen unable to start, and is unset when
+                          it is seen otherwise.
+                        format: date-time
+                        type: string
                       message:
                         type: string
                       restored:
@@ -679,6 +691,12 @@ spec:
                       Failed is the attempt LastGood replaced. The same settings are not tried again
                       without spec.parameters.acceptChanges.
                     properties:
+                      blockedSince:
+                        description: |-
+                          BlockedSince is when its pod was first seen unable to start, and is unset when
+                          it is seen otherwise.
+                        format: date-time
+                        type: string
                       message:
                         type: string
                       restored:
@@ -740,6 +758,12 @@ spec:
                   trying:
                     description: Trying is an attempt that has not answered yet.
                     properties:
+                      blockedSince:
+                        description: |-
+                          BlockedSince is when its pod was first seen unable to start, and is unset when
+                          it is seen otherwise.
+                        format: date-time
+                        type: string
                       message:
                         type: string
                       restored:

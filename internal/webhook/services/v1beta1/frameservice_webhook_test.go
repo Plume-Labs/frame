@@ -142,6 +142,17 @@ var _ = Describe("FrameService Webhook", func() {
 		_, err = validator.ValidateUpdate(ctx, oldObj, obj)
 		Expect(err).To(MatchError(denied))
 
+		By("the machine it runs on included, and what deleting it deletes")
+		for _, edit := range []func(*servicesv1beta1.FrameServiceSpec){
+			func(s *servicesv1beta1.FrameServiceSpec) { s.ServiceClass = "LOW" },
+			func(s *servicesv1beta1.FrameServiceSpec) { s.DeletionPolicy = "Delete" },
+		} {
+			obj.Spec = valid()
+			edit(&obj.Spec)
+			_, err = validator.ValidateUpdate(ctx, oldObj, obj)
+			Expect(err).To(MatchError(denied))
+		}
+
 		By("but not the controller's own writes, nor another type's")
 		obj.Spec = valid()
 		obj.Labels = map[string]string{"a": "b"}
@@ -214,7 +225,13 @@ var _ = Describe("FrameService Webhook", func() {
 		}, client.DryRunAll)).To(MatchError(ContainSubstring("not set aside for new models")))
 		tried := m.DeepCopy()
 		tried.ObjectMeta = metav1.ObjectMeta{Name: "tried", Annotations: map[string]string{inference.TryAsAnnotation: "default/LOW/cpu"}}
-		Expect(k8sClient.Create(ctx, tried, client.DryRunAll)).To(MatchError(ContainSubstring("not set aside for new models")))
+		w := &recordWarnings{}
+		c := *cfg
+		c.WarningHandler = w
+		k, err := client.New(&c, client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k.Create(ctx, tried, client.DryRunAll)).To(Succeed())
+		Expect(w.got).To(ContainElement(ContainSubstring("not set aside for new models")))
 	})
 
 	It("lets the finalizer go whatever the catalog says", func() {

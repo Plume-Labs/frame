@@ -99,11 +99,21 @@ func (r *rollout) bumpGeneration() {
 }
 
 func (r *rollout) age(d time.Duration) {
-	r.svc.Status.Rollout.Trying.Since = metav1.NewTime(time.Now().Add(-d))
+	past := time.Now().Add(-d)
+	r.svc.Status.Rollout.Trying.Since = metav1.NewTime(past)
+	r.p.watches.Store(r.svc.UID, watch{r.svc.Status.Rollout.Trying.Settings, past})
+}
+
+// blockedFor says how long the pod has been seen stuck.
+func (r *rollout) blockedFor(d time.Duration) {
+	r.svc.Status.Rollout.Trying.BlockedSince = new(metav1.NewTime(time.Now().Add(-d)))
 }
 
 // restart forgets all but what is stored.
-func (r *rollout) restart() { r.p = &Provider{7680, r.c, r.c, r.p.ask} }
+func (r *rollout) restart() {
+	p := New(7680, r.c, r.c)
+	p.ask, r.p = r.p.ask, p
+}
 
 func TestAnApprovedChangeThatDoesNotStartIsUndoneOnce(t *testing.T) {
 	r := newRollout(t, false)
@@ -253,12 +263,16 @@ func TestNothingIsUndoneWithoutSettingsThatWorked(t *testing.T) {
 }
 
 func TestAStuckPodIsUndoneSooner(t *testing.T) {
-	for age, want := range map[time.Duration]string{time.Minute: "CrashLoopBackOff", 3 * time.Minute: "RollingBack"} {
+	for blocked, want := range map[time.Duration]string{time.Minute: "CrashLoopBackOff", 3 * time.Minute: "RollingBack"} {
 		r := newRollout(t, false)
 		r.reconcile("Adopted")
 		r.svc.Spec.Parameters["contextLength"] = "65536"
 		r.approve()
 		r.ready(0)
+		r.reconcile("RolloutInProgress")
+		r.bumpGeneration()
+		// It took its time before that, and that does not count.
+		r.age(20 * time.Minute)
 		var pod corev1.Pod
 		if err := r.c.Get(context.Background(), client.ObjectKey{Namespace: r.svc.Namespace, Name: "pod"}, &pod); err != nil {
 			t.Fatal(err)
@@ -270,9 +284,19 @@ func TestAStuckPodIsUndoneSooner(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.reconcile("CrashLoopBackOff")
-		r.bumpGeneration()
-		r.age(age)
+		r.blockedFor(blocked)
 		r.reconcile(want)
+		if want == "RollingBack" {
+			continue
+		}
+		pod.Status.ContainerStatuses = nil
+		if err := r.update(&pod); err != nil {
+			t.Fatal(err)
+		}
+		r.reconcile("RolloutInProgress")
+		if r.svc.Status.Rollout.Trying.BlockedSince != nil {
+			t.Fatal("still counted as stuck")
+		}
 	}
 }
 
@@ -312,7 +336,6 @@ func TestAnInstanceOfOurOwnIsUndoneAndRetriedOnlyOnRequest(t *testing.T) {
 	}
 	// That code was good once.
 	r.age(31 * time.Minute)
-	r.svc.Status.Rollout.Trying.Since = metav1.NewTime(time.Now().Add(-31 * time.Minute))
 	r.reconcile("RollingBack")
 	r.svc.Status.Rollout.Failed.Since = metav1.NewTime(time.Now().Add(5 * time.Second))
 	r.reconcile("RolloutInProgress")
@@ -387,5 +410,109 @@ func TestAnInstancesOwnSettingsWinOverItsModels(t *testing.T) {
 		if !describable(flag) {
 			t.Errorf("%s would refuse its own server", flag)
 		}
+	}
+}
+
+// The manager was away: it has not seen the server fail to start.
+func TestTheClockOfATrialStartsWithWhoWatchesIt(t *testing.T) {
+	r := newRollout(t, false)
+	r.reconcile("Adopted")
+	r.svc.Spec.Parameters["contextLength"] = "65536"
+	r.approve()
+	r.ready(0)
+	r.reconcile("RolloutInProgress")
+	r.bumpGeneration()
+	r.age(40 * time.Minute)
+	r.restart()
+	r.reconcile("RolloutInProgress")
+	r.wantWrites()
+}
+
+// Handed back by hand, then taken again: what is there is what someone wants.
+func TestNothingIsUndoneAfterAPause(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		r := newRollout(t, false)
+		r.reconcile("Adopted")
+		r.svc.Spec.Parameters["contextLength"] = "65536"
+		r.approve()
+		r.ready(0)
+		r.reconcile("RolloutInProgress")
+		r.bumpGeneration()
+		r.age(40 * time.Minute)
+		if failed {
+			r.reconcile("RollingBack")
+		}
+		r.svc.Spec.Parameters[adoptParam] = adoptPaused
+		r.reconcile("Paused")
+		r.svc.Spec.Parameters[adoptParam] = "true"
+		for range 3 {
+			r.reconcile("RolloutInProgress")
+			r.wantWrites()
+		}
+	}
+}
+
+// A hand edit during a trial ends it, whatever the age of what was tried.
+func TestAHandEditEndsATrial(t *testing.T) {
+	r := newRollout(t, false)
+	r.reconcile("Adopted")
+	r.svc.Spec.Parameters["contextLength"] = "65536"
+	r.approve()
+	r.ready(0)
+	r.reconcile("RolloutInProgress")
+	r.age(time.Hour)
+	d := r.deployment()
+	d.Spec.Template.Spec.Containers[0].Args = append(slices.Clone(d.Spec.Template.Spec.Containers[0].Args), "--top-k", "7")
+	if err := r.update(d); err != nil {
+		t.Fatal(err)
+	}
+	r.bumpGeneration()
+	for range 2 {
+		r.reconcile("TemplateDiffers")
+		r.wantWrites()
+	}
+	if r.svc.Status.Rollout.Trying != nil || r.svc.Status.Rollout.Failed != nil {
+		t.Fatalf("%+v", r.svc.Status.Rollout)
+	}
+}
+
+func TestADownloadIsGivenTheTimeItsSizeTakes(t *testing.T) {
+	r := newRollout(t, false)
+	r.setModel(func(m *servicesv1beta1.InferenceModelSpec) {
+		m.HFRepo, m.WeightsMiB, m.CPUMoELayers = "example/moe-GGUF:Q4_K_M", 12000, 0
+	})
+	if got := r.p.startLimit(r.svc); got != 130*time.Minute {
+		t.Fatalf("12000 MiB to download and %s", got)
+	}
+	r.svc.Status.Rollout.Served = []string{"example-moe"}
+	if got := r.p.startLimit(r.svc); got != 30*time.Minute {
+		t.Fatalf("nothing to download and %s", got)
+	}
+	r.svc.Status.Rollout.Served = nil
+	r.svc.Spec.Parameters[startMinutesParam] = "5"
+	if got := r.p.startLimit(r.svc); got != 5*time.Minute {
+		t.Fatalf("asked for 5 minutes, %s", got)
+	}
+}
+
+func TestABusyServerIsOneToReturnTo(t *testing.T) {
+	r := newRollout(t, false)
+	r.answer = &net.DNSError{IsTimeout: true}
+	r.reconcile("Adopted")
+	if good := r.svc.Status.Rollout.LastGood; good == nil || good.Parameters["model"] == "" {
+		t.Fatalf("%+v", good)
+	}
+}
+
+func TestABusyServerIsOneToReturnToFromItsFirstChange(t *testing.T) {
+	r := newRollout(t, false)
+	r.answer = &net.DNSError{IsTimeout: true}
+	r.svc.Spec.Parameters["contextLength"] = "65536"
+	good := r.args()
+	r.approve()
+	r.ready(1)
+	r.reconcile(reasonTrying)
+	if ro := r.svc.Status.Rollout; ro.LastGood == nil || !slices.Equal(ro.LastGood.Args, good) {
+		t.Fatalf("%+v", ro)
 	}
 }

@@ -33,8 +33,10 @@ import (
 const (
 	startMinutesParam   = "startMinutes"
 	defaultStartMinutes = 30
-	// blockedGrace is how long a pod may look stuck: a crash may be a download
-	// that will go through next time.
+	// slowestDownload is the MiB per second a download is given time for.
+	slowestDownload = 2
+	// blockedGrace is how long a pod may look stuck, from when it does: a crash may
+	// be a download that will go through next time.
 	blockedGrace = 2 * time.Minute
 	trialRequeue = 15 * time.Second
 	trialTimeout = 30 * time.Second
@@ -175,8 +177,14 @@ func (p *Provider) judge(
 			result.Message = "started, and has not answered yet: " + failure
 		}
 	}
-	age, limit := time.Since(ro.Trying.Since.Time), startLimit(svc)
-	if age < limit && (!blocked || age < blockedGrace) {
+	switch {
+	case !blocked:
+		ro.Trying.BlockedSince = nil
+	case ro.Trying.BlockedSince == nil:
+		ro.Trying.BlockedSince = new(metav1.Now())
+	}
+	age := time.Since(p.watchedFrom(svc, ro.Trying))
+	if age < p.startLimit(svc) && (!blocked || time.Since(ro.Trying.BlockedSince.Time) < blockedGrace) {
 		result.RequeueAfter = trialRequeue
 		return result, nil
 	}
@@ -216,12 +224,40 @@ func (p *Provider) succeed(svc *servicesv1beta1.FrameService, good settings) {
 	}
 }
 
-func startLimit(svc *servicesv1beta1.FrameService) time.Duration {
-	minutes, err := strconv.Atoi(string(svc.Spec.Parameters[startMinutesParam]))
-	if err != nil || minutes <= 0 {
-		minutes = defaultStartMinutes
+// startLimit is how long new settings may take: parameters.startMinutes, or what loading
+// takes, after the download of a model that has not served here yet.
+func (p *Provider) startLimit(svc *servicesv1beta1.FrameService) time.Duration {
+	params := provider.Params(svc.Spec.Parameters)
+	if minutes, err := strconv.Atoi(params[startMinutesParam]); err == nil && minutes > 0 {
+		return time.Duration(minutes) * time.Minute
 	}
-	return time.Duration(minutes) * time.Minute
+	limit := defaultStartMinutes * time.Minute
+	m, err := p.lookup(params["model"])
+	if err == nil && m.HFRepo != "" && !slices.Contains(rolloutOf(svc).Served, params["model"]) {
+		limit += time.Duration(diskMiB(m)/slowestDownload) * time.Second
+	}
+	return limit
+}
+
+// watch is the trial this manager follows for an instance, and since when.
+type watch struct {
+	settings string
+	since    time.Time
+}
+
+// watchedFrom is when the trial's clock starts: not while no manager was there to see
+// the server start.
+func (p *Provider) watchedFrom(svc *servicesv1beta1.FrameService, a *servicesv1beta1.RolloutAttempt) time.Time {
+	seen, ok := p.watches.Load(svc.UID)
+	w, _ := seen.(watch)
+	if !ok || w.settings != a.Settings {
+		w = watch{a.Settings, time.Now()}
+		p.watches.Store(svc.UID, w)
+	}
+	if w.since.After(a.Since.Time) {
+		return w.since
+	}
+	return a.Since.Time
 }
 
 // trial asks a ready pod for one token. A pod's own address, not the Service's: that
@@ -241,6 +277,12 @@ func (p *Provider) trial(
 		}
 	}
 	return errors.New("no ready pod to ask")
+}
+
+// busy says the server took the question and has not got to it: it serves others.
+func busy(err error) bool {
+	var timeout net.Error
+	return errors.As(err, &timeout) && timeout.Timeout()
 }
 
 var trialClient = &http.Client{
