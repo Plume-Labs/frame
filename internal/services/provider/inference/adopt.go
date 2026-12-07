@@ -24,6 +24,7 @@ import (
 
 const (
 	yes                = "true"
+	no                 = "false"
 	adoptParam         = provider.AdoptParameter
 	adoptPaused        = "paused"
 	acceptChangesParam = "acceptChanges"
@@ -130,7 +131,7 @@ func (p *Provider) adopt(
 		if string(svc.Spec.Parameters[acceptChangesParam]) == approval {
 			// What to return to is what runs now, if it serves.
 			if !liveIsGood && d.Status.ReadyReplicas > 0 {
-				if err := p.trial(ctx, svc, podLabels, ""); err == nil {
+				if err := p.trial(ctx, svc, podLabels, "", p.ask); err == nil {
 					live.Parameters = nil // those are already the new ones
 					p.succeed(svc, live)
 				}
@@ -165,7 +166,7 @@ func (p *Provider) adopt(
 		if result.Ready && differs == "" && ro.Trying == nil {
 			if liveIsGood {
 				ro.LastGood.Parameters, ro.Failed = live.Parameters, nil
-			} else if err := p.trial(ctx, svc, podLabels, ""); err == nil {
+			} else if err := p.trial(ctx, svc, podLabels, "", p.ask); err == nil {
 				p.succeed(svc, live)
 			}
 		}

@@ -164,7 +164,7 @@ Out of scope, because they are not Hearthrack's to fix — report these upstream
 
 - Vulnerabilities in Kubernetes itself, in k3s, or in Argo Workflows
 - Vulnerabilities in base images (`nginx`, `golang`, `distroless`,
-  `ghcr.io/ggml-org/llama.cpp`) that Hearthrack merely consumes, unless Hearthrack's use
+  `ghcr.io/ggml-org/llama.cpp`, `ghcr.io/niko1221/strata`) that Hearthrack merely consumes, unless Hearthrack's use
   of them is what makes the issue exploitable
 - Findings that require cluster-admin to begin with, since cluster-admin can
   already do anything Hearthrack can

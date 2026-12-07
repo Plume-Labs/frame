@@ -8,6 +8,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -133,5 +135,58 @@ var _ = Describe("InferenceModel extraArgs", func() {
 		Expect(yaml.UnmarshalStrict([]byte(docs[0]), &svc)).To(Succeed())
 		svc.Namespace = "default"
 		Expect(k8sClient.Create(ctx, &svc)).To(Succeed())
+	})
+})
+
+var _ = Describe("InferenceModel strata", func() {
+	model := func() (servicesv1beta1.FrameService, servicesv1beta1.InferenceModel) {
+		raw, err := os.ReadFile("../../../../config/samples/services_v1beta1_frameservice_strata.yaml")
+		Expect(err).NotTo(HaveOccurred())
+		docs := strings.Split(string(raw), "\n---\n")
+		var svc servicesv1beta1.FrameService
+		Expect(yaml.UnmarshalStrict([]byte(docs[1]), &svc)).To(Succeed())
+		var m servicesv1beta1.InferenceModel
+		Expect(yaml.UnmarshalStrict([]byte(docs[0]), &m)).To(Succeed())
+		svc.Namespace = "default"
+		return svc, m
+	}
+
+	DescribeTable("refuses what is not its engine's", func(edit func(*servicesv1beta1.InferenceModelSpec), want string) {
+		_, m := model()
+		edit(&m.Spec)
+		Expect(k8sClient.Create(ctx, &m)).To(MatchError(ContainSubstring(want)))
+	},
+		Entry("no image", func(s *servicesv1beta1.InferenceModelSpec) { s.Image = "" }, "strata needs image and hostMemoryMiB"),
+		Entry("no memory limit", func(s *servicesv1beta1.InferenceModelSpec) { s.HostMemoryMiB = 0 }, "strata needs image and hostMemoryMiB"),
+		Entry("an image by tag", func(s *servicesv1beta1.InferenceModelSpec) { s.Image = "ghcr.io/niko1221/strata:cuda12" }, "spec.image"),
+		Entry("llama.cpp's image", func(s *servicesv1beta1.InferenceModelSpec) {
+			s.Image = "ghcr.io/ggml-org/llama.cpp@sha256:" + strings.Repeat("a", 64)
+		}, "image is not of the model's engine"),
+		Entry("Strata's image on llama.cpp", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata = nil }, "image is not of the model's engine"),
+		Entry("a family that is no name", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.Family = "--x" }, "spec.strata.family"),
+		Entry("parallel", func(s *servicesv1beta1.InferenceModelSpec) { s.Parallel = 1 }, "they are llama.cpp's"),
+		Entry("kvCacheType", func(s *servicesv1beta1.InferenceModelSpec) { s.KVCacheType = "f16" }, "they are llama.cpp's"),
+		Entry("cpuMoELayers", func(s *servicesv1beta1.InferenceModelSpec) { s.CPUMoELayers = 1 }, "they are llama.cpp's"),
+		Entry("reasoningBudget", func(s *servicesv1beta1.InferenceModelSpec) { s.ReasoningBudget = new(int32) }, "they are llama.cpp's"),
+		Entry("hfRepo", func(s *servicesv1beta1.InferenceModelSpec) { s.HFRepo = "a/b" }, "they are llama.cpp's"),
+		Entry("mmproj", func(s *servicesv1beta1.InferenceModelSpec) { s.MMProj = "a.gguf" }, "they are llama.cpp's"),
+		Entry("imageMinTokens", func(s *servicesv1beta1.InferenceModelSpec) { s.ImageMinTokens = 1 }, "they are llama.cpp's"),
+		Entry("specType", func(s *servicesv1beta1.InferenceModelSpec) { s.SpecType = "draft-mtp" }, "they are llama.cpp's"),
+		Entry("batchSize", func(s *servicesv1beta1.InferenceModelSpec) { s.BatchSize = 1 }, "they are llama.cpp's"),
+		Entry("ubatchSize", func(s *servicesv1beta1.InferenceModelSpec) { s.UBatchSize = 1 }, "they are llama.cpp's"),
+		Entry("threadsBatch", func(s *servicesv1beta1.InferenceModelSpec) { s.ThreadsBatch = 1 }, "they are llama.cpp's"),
+		Entry("extraArgs", func(s *servicesv1beta1.InferenceModelSpec) { s.ExtraArgs = []string{"--jinja"} }, "they are llama.cpp's"),
+	)
+
+	It("admits the sample, once a card is free", func() {
+		svc, m := model()
+		Expect(k8sClient.Create(ctx, &m)).To(Succeed())
+		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "strata-card", Labels: map[string]string{"frame.plume-labs.io/service-class": "LOW"}}}
+		Expect(k8sClient.Create(ctx, node)).To(Succeed())
+		defer func() { Expect(k8sClient.Delete(ctx, node)).To(Succeed()) }()
+		Expect(k8sClient.Create(ctx, &svc)).To(MatchError(ContainSubstring("no node of service class LOW has a card")))
+		node.Status.Allocatable = corev1.ResourceList{"nvidia.com/gpu": resource.MustParse("1")}
+		Expect(k8sClient.Status().Update(ctx, node)).To(Succeed())
+		Eventually(func() error { return k8sClient.Create(ctx, &svc) }).Should(Succeed())
 	})
 })

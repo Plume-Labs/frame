@@ -104,10 +104,10 @@ type InferenceModelSpec struct {
 	ReasoningBudgetMessage string `json:"reasoningBudgetMessage,omitempty"`
 
 	// Image is the llama.cpp build to run, by digest. Absent is the one this
-	// release ships.
+	// release ships. With Strata, its own, which has no default.
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
-	// +kubebuilder:validation:Pattern=`^ghcr\.io/ggml-org/llama\.cpp(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$`
+	// +kubebuilder:validation:Pattern=`^ghcr\.io/(ggml-org/llama\.cpp|niko1221/strata)(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$`
 	Image string `json:"image,omitempty"`
 
 	// HFRepo is llama.cpp's -hf, <org>/<repo>:<quant>: weights, and their vision
@@ -165,6 +165,30 @@ type InferenceModelSpec struct {
 	// +kubebuilder:validation:MaxItems=64
 	// +kubebuilder:validation:items:MaxLength=256
 	ExtraArgs []string `json:"extraArgs,omitempty"`
+
+	// Strata runs the model on Strata instead of llama.cpp. WeightsMiB is then all
+	// it takes of the GPU, cache included, HostMemoryMiB the pod's memory limit,
+	// and Threads the pod's CPU. Layers, KVHeads and HeadDim are not read, and the
+	// options only llama.cpp has are refused.
+	// +optional
+	Strata *StrataModel `json:"strata,omitempty"`
+}
+
+// StrataModel names weights Strata downloads and converts by itself.
+type StrataModel struct {
+	// Family is Strata's FAMILY, such as qwen4-35b-a3b.
+	// +required
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*$`
+	Family string `json:"family"`
+	// Model is Strata's MODEL: the size in that family, such as UD-Q4_K_XL.
+	// +required
+	// +kubebuilder:validation:MaxLength=128
+	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*$`
+	Model string `json:"model"`
+	// Vision has it read images.
+	// +optional
+	Vision bool `json:"vision,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -172,6 +196,9 @@ type InferenceModelSpec struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.reasoningBudgetMessage) || has(self.spec.reasoningBudget)",message="reasoningBudgetMessage needs reasoningBudget"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.cpuMoELayers) || has(self.spec.hostMemoryMiB)",message="cpuMoELayers needs hostMemoryMiB: the experts live there"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.specDraftMax) || has(self.spec.specType)",message="specDraftMax needs specType"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.image) || self.spec.image.startsWith('ghcr.io/niko1221/strata') == has(self.spec.strata)",message="image is not of the model's engine"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || (has(self.spec.image) && has(self.spec.hostMemoryMiB))",message="strata needs image and hostMemoryMiB"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !(has(self.spec.parallel) || has(self.spec.kvCacheType) || has(self.spec.cpuMoELayers) || has(self.spec.reasoningBudget) || has(self.spec.hfRepo) || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType) || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch) || has(self.spec.extraArgs))",message="strata takes none of parallel, kvCacheType, cpuMoELayers, reasoningBudget, hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch, extraArgs: they are llama.cpp's"
 // +kubebuilder:printcolumn:name="Weights MiB",type=integer,JSONPath=`.spec.weightsMiB`
 // +kubebuilder:printcolumn:name="Context",type=integer,JSONPath=`.spec.contextLength`
 // +kubebuilder:printcolumn:name="KV cache",type=string,JSONPath=`.spec.kvCacheType`

@@ -62,6 +62,9 @@ func newSettings(svc *servicesv1beta1.FrameService, image string, args []string,
 // fingerprint names settings on one object. Another object of the same name is not
 // the one they were tried on.
 func fingerprint(uid types.UID, s *settings) string {
+	if len(s.Env) > 0 {
+		return shortHash("%q %q %q %q %q", uid, s.Image, s.CPU, s.Memory, s.Env)
+	}
 	return shortHash("%q %q %q %q %q", uid, s.Image, s.Args, s.CPU, s.Memory)
 }
 
@@ -129,12 +132,16 @@ func (p *Provider) choose(ctx context.Context, svc *servicesv1beta1.FrameService
 
 func changesBetween(from, to *settings) []string {
 	out := slices.Sorted(maps.Values(diffArgs(from.Args, to.Args)))
-	for _, f := range [][3]string{
-		{"image", from.Image, to.Image}, {"cpu", from.CPU, to.CPU}, {"memory", from.Memory, to.Memory},
-	} {
-		if f[1] != f[2] {
-			out = append(out, fmt.Sprintf("%s: %s, the model says %s", f[0], f[1], f[2]))
+	differ := func(name, from, to string) {
+		if from != to {
+			out = append(out, fmt.Sprintf("%s: %s, the model says %s", name, from, to))
 		}
+	}
+	differ("image", from.Image, to.Image)
+	differ("cpu", from.CPU, to.CPU)
+	differ("memory", from.Memory, to.Memory)
+	for _, name := range slices.Sorted(maps.Keys(to.Env)) {
+		differ(name, from.Env[name], to.Env[name])
 	}
 	return out
 }
@@ -166,7 +173,11 @@ func (p *Provider) judge(
 	blocked := result.Reason == corev1.PodReasonUnschedulable || blockedWaitingReasons[result.Reason]
 	var unreachable *provider.Result
 	if result.Ready {
-		err := p.trial(ctx, svc, labels, apiKey)
+		ask := p.ask
+		if len(want.Env) > 0 {
+			ask = p.askStrata
+		}
+		err := p.trial(ctx, svc, labels, apiKey, ask)
 		if err == nil {
 			p.succeed(svc, want)
 			return result, nil
@@ -242,6 +253,9 @@ func (p *Provider) startLimit(svc *servicesv1beta1.FrameService) time.Duration {
 	}
 	limit := defaultStartMinutes * time.Minute
 	m, err := p.lookup(params["model"])
+	if err == nil && m.Strata != nil {
+		return strataStartMinutes * time.Minute
+	}
 	if err == nil && m.HFRepo != "" && !slices.Contains(rolloutOf(svc).Served, params["model"]) {
 		limit += time.Duration(diskMiB(m)/slowestDownload) * time.Second
 	}
@@ -273,6 +287,7 @@ func (p *Provider) watchedFrom(svc *servicesv1beta1.FrameService, a *servicesv1b
 // one could lead out of the cluster, and to a pod of the old settings.
 func (p *Provider) trial(
 	ctx context.Context, svc *servicesv1beta1.FrameService, labels map[string]string, apiKey string,
+	ask func(ctx context.Context, ip, apiKey string) error,
 ) error {
 	var pods corev1.PodList
 	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace), client.MatchingLabels(labels)); err != nil {
@@ -282,7 +297,7 @@ func (p *Provider) trial(
 		pod := &pods.Items[i]
 		if pod.DeletionTimestamp == nil && pod.Status.PodIP != "" && slices.ContainsFunc(pod.Status.Conditions,
 			func(c corev1.PodCondition) bool { return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue }) {
-			err := p.ask(ctx, pod.Status.PodIP, apiKey)
+			err := ask(ctx, pod.Status.PodIP, apiKey)
 			if errors.Is(err, errBusy) {
 				return nil
 			}
@@ -307,8 +322,12 @@ var trialClient = &http.Client{
 
 // askServer has llama.cpp complete one token.
 func askServer(ctx context.Context, ip, apiKey string) error {
-	url := "http://" + net.JoinHostPort(ip, strconv.Itoa(containerPort)) + "/completion"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"prompt":"Hello","n_predict":1}`))
+	return ask(ctx, ip, apiKey, "/completion", `{"prompt":"Hello","n_predict":1}`)
+}
+
+func ask(ctx context.Context, ip, apiKey, path, body string) error {
+	url := "http://" + net.JoinHostPort(ip, strconv.Itoa(containerPort)) + path
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(body))
 	if err != nil {
 		return err
 	}

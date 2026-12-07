@@ -1,0 +1,270 @@
+package inference
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	"github.com/Plume-Labs/frame/internal/services/provider"
+)
+
+// Strata is the second engine: a model with a strata block runs on it, every other one
+// on llama.cpp. It takes its settings from the environment, downloads and converts its
+// own weights, and fits itself to the card.
+
+const (
+	strataContainerName = "strata"
+	// strataDataPath holds the weights, their converted form and the settings it saves.
+	strataDataPath   = "/data"
+	strataShmVolume  = "shm"
+	strataShmPath    = "/dev/shm"
+	strataAPIKeyVar  = "API_KEY"
+	strataStopSecond = int64(120)
+	// strataStartMinutes covers a first start, which downloads and converts: half an
+	// hour was measured.
+	strataStartMinutes = 60
+	// nvidiaRuntimeClass is what makes the card usable in the pod.
+	nvidiaRuntimeClass = "nvidia"
+
+	// strataVolumeAnnotation, on a claim, names the one FrameService that may have it.
+	// Strata writes there as root: without its owner's consent, the right to create a
+	// FrameService would be the right to overwrite any volume beside it.
+	strataVolumeAnnotation = "services.plume-labs.io/strata-volume-of"
+
+	reasonEngineChange       = "EngineChange"
+	reasonVolumeNotDedicated = "VolumeNotDedicated"
+)
+
+// strataShmSize is what its processes exchange through: the runtime's 64Mi is too small.
+var strataShmSize = resource.MustParse("2Gi")
+
+// sizeStrata is sizeOf for Strata. It places its layers and cache by itself within what
+// the model says it takes, so there is no KV arithmetic to do here.
+func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizing, error) {
+	name := params["model"]
+	for _, unused := range []string{adoptParam, placementParam, parallelParam, reasoningBudgetParam} {
+		if params[unused] != "" {
+			return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which has no parameters.%s", name, unused)
+		}
+	}
+	if c := params["modelCache"]; c == "" || c == defaultModelCache {
+		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which writes to its volume: "+
+			"parameters.modelCache must name one of its own, and not %s", name, defaultModelCache)
+	}
+	if m.Image == "" || m.HostMemoryMiB == 0 {
+		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata and needs image and hostMemoryMiB", name)
+	}
+	if _, err := resolveContextLength(params, m); err != nil {
+		return provider.Sizing{}, err
+	}
+	if m.WeightsMiB > p.gpuMemoryMiB {
+		return provider.Sizing{}, fmt.Errorf("model %q needs %dMi, and the GPU has %dMi", name, m.WeightsMiB, p.gpuMemoryMiB)
+	}
+	return provider.Sizing{
+		GPU: "1", GPUMemory: fmt.Sprintf("%dMi", m.WeightsMiB),
+		CPU: strconv.Itoa(int(threads(m))), Memory: fmt.Sprintf("%dMi", m.HostMemoryMiB),
+	}, nil
+}
+
+// strataEnv is the whole of Strata's settings, nil for a llama.cpp model. Strata saves
+// them on its volume, where one left out would keep its last value: each is always given.
+func strataEnv(params map[string]string, m model, contextLength int64) map[string]string {
+	if m.Strata == nil {
+		return nil
+	}
+	vision := "off"
+	if m.Strata.Vision && params[imagesParam] != no {
+		vision = "on"
+	}
+	return map[string]string{
+		"FAMILY":  m.Strata.Family,
+		"MODEL":   m.Strata.Model,
+		"CONTEXT": strconv.FormatInt(contextLength, 10),
+		"VISION":  vision,
+		"TUNE":    "skip",
+		"PORT":    strconv.Itoa(containerPort),
+	}
+}
+
+// setStrata makes spec Strata's pod. The fields it leaves alone are the API server's.
+func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, sizing provider.Sizing) {
+	spec.AutomountServiceAccountToken = new(false)
+	// Without it, a Service named strata puts STRATA_* variables in the pod.
+	spec.EnableServiceLinks = new(false)
+	spec.RuntimeClassName = new(nvidiaRuntimeClass)
+	spec.TerminationGracePeriodSeconds = new(strataStopSecond)
+	if spec.SecurityContext == nil {
+		spec.SecurityContext = &corev1.PodSecurityContext{}
+	}
+	spec.SecurityContext.SeccompProfile = &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}
+	spec.Volumes = []corev1.Volume{
+		{Name: modelCacheVolumeName, VolumeSource: corev1.VolumeSource{
+			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: claim},
+		}},
+		{Name: strataShmVolume, VolumeSource: corev1.VolumeSource{
+			EmptyDir: &corev1.EmptyDirVolumeSource{Medium: corev1.StorageMediumMemory, SizeLimit: new(strataShmSize.DeepCopy())},
+		}},
+	}
+	if len(spec.Containers) == 0 {
+		spec.Containers = []corev1.Container{{Name: strataContainerName}}
+	}
+	c := &spec.Containers[0]
+	c.Image = run.Image
+	c.VolumeMounts = []corev1.VolumeMount{
+		{Name: modelCacheVolumeName, MountPath: strataDataPath},
+		{Name: strataShmVolume, MountPath: strataShmPath},
+	}
+	c.Env = []corev1.EnvVar{{Name: strataAPIKeyVar, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+		LocalObjectReference: corev1.LocalObjectReference{Name: apiKeySecret}, Key: apiKeyDataKey,
+	}}}}
+	for _, name := range slices.Sorted(maps.Keys(run.Env)) {
+		c.Env = append(c.Env, corev1.EnvVar{Name: name, Value: run.Env[name]})
+	}
+	setContainerPort(c, containerPort)
+	setContainerResources(c, sizing)
+	if c.SecurityContext == nil {
+		c.SecurityContext = &corev1.SecurityContext{}
+	}
+	// The image runs as root and writes to its own root filesystem.
+	c.SecurityContext.AllowPrivilegeEscalation = new(false)
+	c.SecurityContext.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
+	// It listens once the model is loaded, so /health is refused until then. No liveness
+	// probe: the image exits by itself when its server is gone.
+	setHealthProbe(c)
+}
+
+// checkStrataVolume refuses a claim that is not this instance's alone, before anything is
+// written.
+func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.FrameService, claim string) (*provider.Result, error) {
+	refuse := func(format string, a ...any) (*provider.Result, error) {
+		return &provider.Result{
+			Reason:  reasonVolumeNotDedicated,
+			Message: fmt.Sprintf("PersistentVolumeClaim %q ", claim) + fmt.Sprintf(format, a...),
+		}, nil
+	}
+	var pvc corev1.PersistentVolumeClaim
+	if err := p.apiReader.Get(ctx, client.ObjectKey{Namespace: svc.Namespace, Name: claim}, &pvc); err != nil {
+		return nil, fmt.Errorf("reading PersistentVolumeClaim %s/%s: %w", svc.Namespace, claim, err)
+	}
+	if pvc.Annotations[strataVolumeAnnotation] != svc.Name {
+		return refuse("does not carry the annotation %s=%s, by which its owner gives it to this instance to overwrite",
+			strataVolumeAnnotation, svc.Name)
+	}
+	var services servicesv1beta1.FrameServiceList
+	if err := p.client.List(ctx, &services, client.InNamespace(svc.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing instances: %w", err)
+	}
+	for i := range services.Items {
+		o := &services.Items[i]
+		params := provider.Params(o.Spec.Parameters)
+		if o.Name == svc.Name || o.Spec.Type != p.Type() {
+			continue
+		}
+		used := resolveModelCache(params)
+		if params[placementParam] != "" {
+			used = placedCacheName(o.Name)
+		}
+		if used == claim {
+			return refuse("is FrameService %s's too", o.Name)
+		}
+	}
+	var pods corev1.PodList
+	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing pods: %w", err)
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if pod.Labels["app"] == svc.Name || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		for _, v := range pod.Spec.Volumes {
+			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim {
+				return refuse("is used by pod %s", pod.Name)
+			}
+		}
+	}
+	return nil, nil
+}
+
+// engineChanged refuses to turn an instance of one engine into the other's: the pod, the
+// volume and the settings to return to are all the first one's.
+func (p *Provider) engineChanged(ctx context.Context, svc *servicesv1beta1.FrameService, m model) (*provider.Result, error) {
+	strata, other := m.Strata != nil, strataContainerName
+	if strata {
+		other = containerName
+	}
+	changed := false
+	if ro := svc.Status.Rollout; ro != nil && ro.LastGood != nil {
+		changed = (len(ro.LastGood.Env) > 0) != strata
+	}
+	var d appsv1.Deployment
+	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d); client.IgnoreNotFound(err) != nil {
+		return nil, fmt.Errorf("reading Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
+	}
+	for i := range d.Spec.Template.Spec.Containers {
+		changed = changed || d.Spec.Template.Spec.Containers[i].Name == other
+	}
+	if !changed {
+		return nil, nil
+	}
+	return &provider.Result{
+		Reason: reasonEngineChange,
+		Message: "the model runs on another engine than this instance, which is left as it is: " +
+			"choose a model of its engine, or delete it and create another",
+	}, nil
+}
+
+// cardFree refuses an instance whose card another pod holds. Its pod would wait, and take
+// the card from the other the day that one restarts.
+func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+	var nodes corev1.NodeList
+	if err := p.client.List(ctx, &nodes, client.MatchingLabels{serviceClassLabel: string(svc.Spec.ServiceClass)}); err != nil {
+		return fmt.Errorf("listing nodes: %w", err)
+	}
+	var pods corev1.PodList
+	if err := p.client.List(ctx, &pods); err != nil {
+		return fmt.Errorf("listing pods: %w", err)
+	}
+	var holders []string
+	for i := range nodes.Items {
+		n := &nodes.Items[i]
+		if n.Spec.Unschedulable {
+			continue
+		}
+		free := n.Status.Allocatable[gpuResource].DeepCopy()
+		for j := range pods.Items {
+			pod := &pods.Items[j]
+			if pod.Spec.NodeName != n.Name || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed ||
+				(pod.Namespace == svc.Namespace && pod.Labels["app"] == svc.Name) {
+				continue
+			}
+			for k := range pod.Spec.Containers {
+				if q, ok := pod.Spec.Containers[k].Resources.Limits[gpuResource]; ok {
+					free.Sub(q)
+					holders = append(holders, pod.Namespace+"/"+pod.Name)
+				}
+			}
+		}
+		if free.Sign() > 0 {
+			return nil
+		}
+	}
+	if len(holders) == 0 {
+		return fmt.Errorf("no node of service class %s has a card", svc.Spec.ServiceClass)
+	}
+	return fmt.Errorf("no card is free on a node of service class %s: stop %s first", svc.Spec.ServiceClass, strings.Join(holders, ", "))
+}
+
+// askStrata has Strata complete one token: it has no /completion.
+func askStrata(ctx context.Context, ip, apiKey string) error {
+	return ask(ctx, ip, apiKey, "/v1/chat/completions", `{"messages":[{"role":"user","content":"Hello"}],"max_tokens":1}`)
+}

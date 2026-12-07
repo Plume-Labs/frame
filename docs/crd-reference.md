@@ -915,10 +915,9 @@ longer consulted and the new one does not recognise what was provisioned.
 
 ### The `inference` provider (`internal/services/provider/inference/`)
 
-The only backend is llama.cpp, so that Pascal cards (compute capability 6.1,
-e.g. the Tesla P4) are served too — vLLM and KubeAI need `sm_7.0`+.
-The backend is a provider-internal choice: a future card just means a new
-provider behind the same `type`, not an API change.
+llama.cpp, unless the model has a `strata` block: see [Strata](#strata). Both serve
+Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI need
+`sm_7.0`+.
 
 **Parameter schema** (enforced at admission):
 
@@ -928,10 +927,10 @@ provider behind the same `type`, not an API change.
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
 | `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
 | `images` | string | no | `false` leaves the vision projector out |
-| `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
+| `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc`. Required on Strata |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
-| `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30 |
+| `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30, or 60 on Strata |
 | `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
 Creating an inference FrameService, or changing its spec, takes the right to `update
@@ -1023,6 +1022,51 @@ leaves the server running.
 **An adopted server keeps the authentication it had, usually none**: Hearthrack
 generates no API key for it and writes no binding Secret.
 
+#### Strata
+
+A model with a `strata` block runs on Strata (`config/samples/services_v1beta1_frameservice_strata.yaml`).
+The image is third-party, has no release default, and runs as root, without capabilities.
+
+- **The model** states `image` by digest, `hostMemoryMiB` (the pod's memory, request and
+  limit), `threads` (its CPU) and `weightsMiB` (all it takes of the card). `layers`, `kvHeads`
+  and `headDim` are still required, and not read. llama.cpp's own options are refused, `parallel`
+  and `reasoningBudget` included: it answers one request at a time.
+- **The instance** names a writable claim of its own in `modelCache`, mounted at `/data`: weights, their converted
+  form and the API key, about 60 GiB for a 35B model. Strata overwrites it as root, so the claim must
+  carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
+  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt`, `placement`, `parallel` and
+  `reasoningBudget` are refused. It has no PriorityClass, so it evicts nothing.
+- **It is refused while another pod holds the card**, naming that pod.
+- **It is ready** once the model is loaded, half an hour or more the first time. Its trial
+  request is `/v1/chat/completions`. It has two minutes to stop.
+- **An instance keeps its engine.** A model of the other one is refused with `EngineChange`,
+  and what runs is left as it is.
+- **Every request needs the binding Secret's key**, `/metrics` too, whose names are not
+  `llamacpp:*`: the console's figures and the sample monitors stay empty for it.
+
+To switch from an adopted llama.cpp server, whose `replicas` are yours, once the claim exists
+(100 GiB, on a StorageClass that retains):
+
+```bash
+kubectl -n models annotate pvc chat-strata-data services.plume-labs.io/strata-volume-of=chat-strata
+kubectl -n models scale deployment chat --replicas=0
+kubectl -n models wait --for=delete pod -l app=chat --timeout=180s
+kubectl apply -f config/samples/services_v1beta1_frameservice_strata.yaml
+kubectl -n models wait --for=condition=Ready frameservice/chat-strata --timeout=90m
+```
+
+then send clients to its Service, with its key. A gateway can add the key; an InferencePool
+made for llama.cpp neither selects it nor reads its metrics. To return, send clients back, and:
+
+```bash
+kubectl -n models delete frameservice chat-strata
+kubectl -n models wait --for=delete pod -l app=chat-strata --timeout=180s
+kubectl -n models scale deployment chat --replicas=1
+```
+
+The claim stays, so the next switch downloads nothing. A llama.cpp instance Hearthrack created
+keeps one replica: delete it and create it again instead of scaling it.
+
 ---
 
 ### InferenceModel
@@ -1044,13 +1088,14 @@ instance's model cache, unless `hfRepo` is set.
 | `threads` | no | `--threads`, and the pod's CPU. Absent keeps 4 CPUs. |
 | `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. |
 | `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. |
-| `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. |
+| `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. With `strata`, `ghcr.io/niko1221/strata@sha256:…`, required. |
 | `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances only. |
 | `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache. |
 | `imageMinTokens` | no | `--image-min-tokens`. |
 | `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
 | `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |
 | `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`. |
+| `strata` | no | `family`, `model` and `vision`: runs the model on [Strata](#strata). |
 
 An option left out adds no flag. The default image is fixed per Hearthrack release, by digest
 (`server-cuda-b11277`, the build served on a Tesla P4): moving it means checking the

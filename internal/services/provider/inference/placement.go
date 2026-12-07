@@ -116,12 +116,18 @@ func validatePlacement(params map[string]string, m model) error {
 	return nil
 }
 
-// Admit refuses a placed instance the machine has no room for. It is asked at admission:
+// Admit refuses a placed instance the machine has no room for, and a Strata one whose
+// card is taken. It is asked at admission:
 // later, its pod would wait, or take what another needs.
 func (p *Provider) Admit(ctx context.Context, svc *servicesv1beta1.FrameService, sizing provider.Sizing) error {
 	placement := string(svc.Spec.Parameters[placementParam])
 	if placement == "" {
-		return nil
+		// Size has reported a model that cannot be read.
+		m, err := p.lookup(string(svc.Spec.Parameters["model"]))
+		if err != nil || m.Strata == nil || svc.Spec.Parameters[adoptParam] != "" {
+			return nil
+		}
+		return p.cardFree(ctx, svc)
 	}
 	if errs := validation.IsDNS1035Label(svc.Name); len(errs) > 0 || len(svc.Name) > maxPlacedName {
 		return fmt.Errorf("metadata.name %q: at most %d lower-case letters, digits and dashes, starting with a letter",
@@ -141,6 +147,8 @@ func (p *Provider) SizeModel(ctx context.Context, m *servicesv1beta1.InferenceMo
 		params[placementParam] = at[2]
 	case m.Annotations[TryAsAnnotation] != "":
 		return provider.Sizing{}, fmt.Errorf("%s is <namespace>/<serviceClass>/cpu", TryAsAnnotation)
+	case m.Spec.Strata != nil:
+		params["modelCache"] = "its own" // an instance's to name
 	case m.Spec.HFRepo != "":
 		params[adoptParam] = yes
 	}
@@ -432,16 +440,20 @@ func (p *Provider) ensureCache(ctx context.Context, svc *servicesv1beta1.FrameSe
 // setPlaced gives a placed instance's container what the others do without. The probe
 // tells a server that answers from one that is still downloading.
 func setPlaced(c *corev1.Container, cpu bool) {
-	if c.ReadinessProbe == nil {
-		c.ReadinessProbe = &corev1.Probe{}
-	}
-	c.ReadinessProbe.HTTPGet = &corev1.HTTPGetAction{
-		Path: "/health", Port: intstr.FromInt32(containerPort), Scheme: corev1.URISchemeHTTP,
-	}
+	setHealthProbe(c)
 	if cpu {
 		delete(c.Resources.Limits, gpuResource)
 		delete(c.Resources.Requests, gpuResource)
 		c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(cpuRequest)
 		c.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(memoryRequest)
+	}
+}
+
+func setHealthProbe(c *corev1.Container) {
+	if c.ReadinessProbe == nil {
+		c.ReadinessProbe = &corev1.Probe{}
+	}
+	c.ReadinessProbe.HTTPGet = &corev1.HTTPGetAction{
+		Path: "/health", Port: intstr.FromInt32(containerPort), Scheme: corev1.URISchemeHTTP,
 	}
 }
