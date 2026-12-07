@@ -25,9 +25,12 @@ import (
 	"strconv"
 	"strings"
 
+	authorizationv1 "k8s.io/api/authorization/v1"
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/util/validation"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -48,6 +51,9 @@ import (
 // being refused here.
 const inferenceAPIKeySecretSuffix = "-inference-key"
 
+// inferenceType is the type of the inference provider.
+const inferenceType = "inference"
+
 // cacheAuthSecretSuffix mirrors authSecretSuffix in
 // internal/services/provider/cache/cache.go, for the same reason.
 const cacheAuthSecretSuffix = "-valkey-auth"
@@ -59,12 +65,13 @@ var frameservicelog = logf.Log.WithName("frameservice-resource")
 // SetupFrameServiceWebhookWithManager registers the webhook for FrameService in the manager.
 func SetupFrameServiceWebhookWithManager(mgr ctrl.Manager, registry *provider.Registry) error {
 	return ctrl.NewWebhookManagedBy(mgr, &servicesv1beta1.FrameService{}).
-		WithValidator(&FrameServiceCustomValidator{Registry: registry}).
+		WithValidator(&FrameServiceCustomValidator{Registry: registry, Authorize: mayServeModels(mgr.GetClient())}).
 		Complete()
 }
 
 // TODO(user): change verbs to "verbs=create;update;delete" if you want to enable deletion validation.
 // NOTE: If you want to customise the 'path', use the flags '--defaulting-path' or '--validation-path'.
+// +kubebuilder:rbac:groups=authorization.k8s.io,resources=subjectaccessreviews,verbs=create
 // +kubebuilder:webhook:path=/validate-services-plume-labs-io-v1beta1-frameservice,mutating=false,failurePolicy=fail,sideEffects=None,groups=services.plume-labs.io,resources=frameservices,verbs=create;update,versions=v1beta1,name=vframeservice-v1beta1.kb.io,admissionReviewVersions=v1
 
 // FrameServiceCustomValidator enforces what the CRD cannot.
@@ -76,16 +83,55 @@ func SetupFrameServiceWebhookWithManager(mgr ctrl.Manager, registry *provider.Re
 // never fit is refused by kubectl rather than admitted and left Pending.
 type FrameServiceCustomValidator struct {
 	Registry *provider.Registry
+	// Authorize says whether the requester may change what an inference instance
+	// runs.
+	Authorize func(ctx context.Context) error
+}
+
+// mayServeModels asks for the right to write the catalog. Operators write FrameServices
+// for databases and caches, but an inference instance picks the weights, and the
+// arguments beside them, that the manager runs on the GPU: the same power as the
+// catalog's, which is the administrators'. RBAC decides rather than a group, so a
+// GitOps controller passes too.
+func mayServeModels(c client.Client) func(context.Context) error {
+	return func(ctx context.Context) error {
+		req, err := admission.RequestFromContext(ctx)
+		if err != nil {
+			return err
+		}
+		extra := make(map[string]authorizationv1.ExtraValue, len(req.UserInfo.Extra))
+		for k, v := range req.UserInfo.Extra {
+			extra[k] = authorizationv1.ExtraValue(v)
+		}
+		review := &authorizationv1.SubjectAccessReview{Spec: authorizationv1.SubjectAccessReviewSpec{
+			User: req.UserInfo.Username, UID: req.UserInfo.UID, Groups: req.UserInfo.Groups, Extra: extra,
+			ResourceAttributes: &authorizationv1.ResourceAttributes{
+				Group: servicesv1beta1.GroupVersion.Group, Resource: "inferencemodels", Verb: "update",
+			},
+		}}
+		if err := c.Create(ctx, review); err != nil {
+			return fmt.Errorf("checking who may change an inference service: %w", err)
+		}
+		if !review.Status.Allowed {
+			return fmt.Errorf("only whoever may update inferencemodels, the administrators, may change an inference service")
+		}
+		return nil
+	}
 }
 
 func (v *FrameServiceCustomValidator) ValidateCreate(
-	_ context.Context, svc *servicesv1beta1.FrameService,
+	ctx context.Context, svc *servicesv1beta1.FrameService,
 ) (admission.Warnings, error) {
+	if svc.Spec.Type == inferenceType {
+		if err := v.Authorize(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return nil, v.validate(svc, true)
 }
 
 func (v *FrameServiceCustomValidator) ValidateUpdate(
-	_ context.Context, oldObj, newObj *servicesv1beta1.FrameService,
+	ctx context.Context, oldObj, newObj *servicesv1beta1.FrameService,
 ) (admission.Warnings, error) {
 	// The provisioned workload belongs to the provider that made it. Switching
 	// type would orphan it: the new provider does not recognise it, and the old
@@ -100,6 +146,11 @@ func (v *FrameServiceCustomValidator) ValidateUpdate(
 	// object nobody is resizing.
 	if newObj.DeletionTimestamp != nil {
 		return nil, nil
+	}
+	if newObj.Spec.Type == inferenceType && !equality.Semantic.DeepEqual(oldObj.Spec, newObj.Spec) {
+		if err := v.Authorize(ctx); err != nil {
+			return nil, err
+		}
 	}
 	return nil, v.validate(newObj, !maps.Equal(oldObj.Spec.Parameters, newObj.Spec.Parameters))
 }

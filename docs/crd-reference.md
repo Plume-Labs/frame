@@ -932,6 +932,10 @@ provider behind the same `type`, not an API change.
 | `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30 |
 | `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
+Creating an inference FrameService, or changing its spec, takes the right to `update
+inferencemodels`, which the webhook asks the API server about: administrators hold it,
+operators do not.
+
 Only a deliberately narrow slice of JSON Schema is enforced, on purpose: on
 the root schema, `Type` and `Required`; on each property, `Type`,
 `Description`, `Enum` and `Pattern`. A provider that sets anything else

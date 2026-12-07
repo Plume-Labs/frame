@@ -353,7 +353,7 @@ rules:
     verbs: [get, list, watch, patch]
   - apiGroups: ["services.plume-labs.io"]
     resources: ["inferencemodels"]
-    verbs: [get, list, watch, create, patch, delete]
+    verbs: [get, list, watch]
   #
   # REMOVED 2026-08-10 — same audit as the viewer role above:
   #   core `services`, `namespaces`, `resourcequotas`   — no call site

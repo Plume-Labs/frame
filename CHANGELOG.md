@@ -12,6 +12,13 @@ release tags follow [Semantic Versioning](https://semver.org/).
   `parameters.startMinutes` (30) are replaced by the last that did: once, by the
   controller, from `status.rollout`.
 
+### Changed — only administrators choose what an inference instance runs
+
+- **Breaking for operators:** writing an `InferenceModel`, and creating or changing the
+  spec of a FrameService of type `inference`, now takes the right to update
+  `inferencemodels`, which only `frame-admin` aggregates. Both choose an image, arguments
+  and a file that the manager runs. Operators still restart, stop and start servers.
+
 ### Added — a FrameService can adopt a llama.cpp server that already runs
 
 - `parameters.adopt` manages an existing Deployment by name without recreating it, and
