@@ -10,6 +10,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"slices"
 	"strconv"
 	"strings"
@@ -163,6 +164,7 @@ func (p *Provider) judge(
 
 	failure := fmt.Sprintf("%s: %s", result.Reason, result.Message)
 	blocked := result.Reason == corev1.PodReasonUnschedulable || blockedWaitingReasons[result.Reason]
+	var unreachable *provider.Result
 	if result.Ready {
 		err := p.trial(ctx, svc, labels, apiKey)
 		if err == nil {
@@ -170,6 +172,10 @@ func (p *Provider) judge(
 			return result, nil
 		}
 		failure = err.Error()
+		if errors.Is(err, errUnreachable) {
+			unreachable = new(result)
+			unreachable.Message += "; " + failure
+		}
 		if ro.LastGood != nil {
 			// Not for an instance that never answered a trial: the manager may
 			// have no way to its pods, and it was Ready without one before.
@@ -187,6 +193,9 @@ func (p *Provider) judge(
 	if age < p.startLimit(svc) && (!blocked || time.Since(ro.Trying.BlockedSince.Time) < blockedGrace) {
 		result.RequeueAfter = trialRequeue
 		return result, nil
+	}
+	if unreachable != nil {
+		return *unreachable, nil
 	}
 	// Ready, and not answering the manager, is not proof enough to stop it.
 	if ro.LastGood == nil && (result.Ready || svc.Spec.Parameters[placementParam] == "") {
@@ -267,23 +276,28 @@ func (p *Provider) trial(
 ) error {
 	var pods corev1.PodList
 	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace), client.MatchingLabels(labels)); err != nil {
-		return fmt.Errorf("listing pods: %w", err)
+		return fmt.Errorf("%w: listing pods: %w", errUnreachable, err)
 	}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
 		if pod.DeletionTimestamp == nil && pod.Status.PodIP != "" && slices.ContainsFunc(pod.Status.Conditions,
 			func(c corev1.PodCondition) bool { return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue }) {
-			return p.ask(ctx, pod.Status.PodIP, apiKey)
+			err := p.ask(ctx, pod.Status.PodIP, apiKey)
+			if errors.Is(err, errBusy) {
+				return nil
+			}
+			return err
 		}
 	}
-	return errors.New("no ready pod to ask")
+	return fmt.Errorf("%w: no ready pod", errUnreachable)
 }
 
-// busy says the server took the question and has not got to it: it serves others.
-func busy(err error) bool {
-	var timeout net.Error
-	return errors.As(err, &timeout) && timeout.Timeout()
-}
+var (
+	// errUnreachable says nothing of the server: the manager has no way to it.
+	errUnreachable = errors.New("the manager cannot reach the server to check it")
+	// errBusy is a server that took the question and has not got to it: it serves others.
+	errBusy = errors.New("the server is busy")
+)
 
 var trialClient = &http.Client{
 	Timeout:       trialTimeout,
@@ -302,12 +316,23 @@ func askServer(ctx context.Context, ip, apiKey string) error {
 	if apiKey != "" {
 		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
+	connected := false
+	req = req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		GotConn: func(httptrace.GotConnInfo) { connected = true },
+	}))
 	resp, err := trialClient.Do(req)
-	if err != nil {
-		return err
+	if err == nil {
+		defer func() { _ = resp.Body.Close() }()
+		_, err = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+	var timeout net.Error
+	switch {
+	case err == nil:
+	case !connected:
+		return fmt.Errorf("%w: %w", errUnreachable, err)
+	case errors.As(err, &timeout) && timeout.Timeout():
+		return errBusy
+	default:
 		return err
 	}
 	if resp.StatusCode != http.StatusOK {

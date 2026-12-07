@@ -3,10 +3,12 @@ package inference
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -497,7 +499,7 @@ func TestADownloadIsGivenTheTimeItsSizeTakes(t *testing.T) {
 
 func TestABusyServerIsOneToReturnTo(t *testing.T) {
 	r := newRollout(t, false)
-	r.answer = &net.DNSError{IsTimeout: true}
+	r.answer = errBusy
 	r.reconcile("Adopted")
 	if good := r.svc.Status.Rollout.LastGood; good == nil || good.Parameters["model"] == "" {
 		t.Fatalf("%+v", good)
@@ -506,13 +508,67 @@ func TestABusyServerIsOneToReturnTo(t *testing.T) {
 
 func TestABusyServerIsOneToReturnToFromItsFirstChange(t *testing.T) {
 	r := newRollout(t, false)
-	r.answer = &net.DNSError{IsTimeout: true}
+	r.answer = errBusy
 	r.svc.Spec.Parameters["contextLength"] = "65536"
 	good := r.args()
 	r.approve()
 	r.ready(1)
+	answers := []error{errBusy, errors.New("answered 500"), errBusy}
+	r.p.ask = func(context.Context, string, string) error {
+		defer func() { answers = answers[1:] }()
+		return answers[0]
+	}
 	r.reconcile(reasonTrying)
 	if ro := r.svc.Status.Rollout; ro.LastGood == nil || !slices.Equal(ro.LastGood.Args, good) {
 		t.Fatalf("%+v", ro)
+	}
+	// And as good a proof of the change itself.
+	r.reconcile("Adopted")
+	if ro := r.svc.Status.Rollout; ro.Trying != nil || !slices.Equal(ro.LastGood.Args, r.args()) {
+		t.Fatalf("%+v", ro)
+	}
+}
+
+// A manager with no way to the pods learns nothing: neither that a server works, nor
+// that it does not.
+func TestAServerTheManagerCannotReachIsLeftAlone(t *testing.T) {
+	r := newRollout(t, false)
+	r.answer = fmt.Errorf("%w: i/o timeout", errUnreachable)
+	r.reconcile("Adopted")
+	if good := r.svc.Status.Rollout.LastGood; good != nil {
+		t.Fatalf("%+v", good)
+	}
+	r.answer = nil
+	r.reconcile("Adopted")
+	r.answer = fmt.Errorf("%w: i/o timeout", errUnreachable)
+	r.svc.Spec.Parameters["contextLength"] = "65536"
+	r.approve()
+	r.reconcile(reasonTrying)
+	changed := r.args()
+	r.age(31 * time.Minute)
+	r.bumpGeneration()
+	r.reconcile("Adopted")
+	if !slices.Equal(r.args(), changed) {
+		t.Fatal("a server that runs was undone")
+	}
+}
+
+func TestABusyServerIsToldFromOneOutOfReach(t *testing.T) {
+	was := trialClient.Timeout
+	trialClient.Timeout = 200 * time.Millisecond
+	defer func() { trialClient.Timeout = was }()
+	l, err := net.Listen("tcp", "127.0.0.2:"+strconv.Itoa(containerPort))
+	if err != nil {
+		t.Skip(err)
+	}
+	defer func() { _ = l.Close() }()
+	// Nobody reads: the connection is made, and no answer comes.
+	if err := askServer(context.Background(), "127.0.0.2", ""); !errors.Is(err, errBusy) {
+		t.Fatal(err)
+	}
+	for _, ip := range []string{"127.0.0.3", "192.0.2.1"} { // refused, and lost
+		if err := askServer(context.Background(), ip, ""); !errors.Is(err, errUnreachable) {
+			t.Fatal(ip, err)
+		}
 	}
 }

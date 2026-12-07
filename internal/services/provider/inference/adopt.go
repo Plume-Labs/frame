@@ -125,9 +125,9 @@ func (p *Provider) adopt(
 	if len(changes) > 0 {
 		approval := approvalOf(&d, c)
 		if string(svc.Spec.Parameters[acceptChangesParam]) == approval {
-			// What to return to is what runs now, if it answers, or is too busy to.
+			// What to return to is what runs now, if it serves.
 			if !liveIsGood && d.Status.ReadyReplicas > 0 {
-				if err := p.trial(ctx, svc, podLabels, ""); err == nil || busy(err) {
+				if err := p.trial(ctx, svc, podLabels, ""); err == nil {
 					live.Parameters = nil // those are already the new ones
 					p.succeed(svc, live)
 				}
@@ -162,7 +162,7 @@ func (p *Provider) adopt(
 		if result.Ready && differs == "" && ro.Trying == nil {
 			if liveIsGood {
 				ro.LastGood.Parameters, ro.Failed = live.Parameters, nil
-			} else if err := p.trial(ctx, svc, podLabels, ""); err == nil || busy(err) {
+			} else if err := p.trial(ctx, svc, podLabels, ""); err == nil {
 				p.succeed(svc, live)
 			}
 		}
