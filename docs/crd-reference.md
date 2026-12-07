@@ -1032,7 +1032,9 @@ The image is third-party, has no release default, and runs as root, without capa
   and `headDim` are still required, and not read. llama.cpp's own options are refused, `parallel`
   and `reasoningBudget` included: it answers one request at a time.
 - **The instance** names a writable claim of its own in `modelCache`, mounted at `/data`: weights, their converted
-  form and the API key, about 60 GiB for a 35B model. `adopt`, `placement`, `parallel` and
+  form and the API key, about 60 GiB for a 35B model. Strata overwrites it as root, so the claim must
+  carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
+  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt`, `placement`, `parallel` and
   `reasoningBudget` are refused. It has no PriorityClass, so it evicts nothing.
 - **It is refused while another pod holds the card**, naming that pod.
 - **It is ready** once the model is loaded, half an hour or more the first time. Its trial
@@ -1046,6 +1048,7 @@ To switch from an adopted llama.cpp server, whose `replicas` are yours, once the
 (100 GiB, on a StorageClass that retains):
 
 ```bash
+kubectl -n models annotate pvc chat-strata-data services.plume-labs.io/strata-volume-of=chat-strata
 kubectl -n models scale deployment chat --replicas=0
 kubectl -n models wait --for=delete pod -l app=chat --timeout=180s
 kubectl apply -f config/samples/services_v1beta1_frameservice_strata.yaml

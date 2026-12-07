@@ -1,6 +1,8 @@
 # A model served by Strata instead of llama.cpp, on a volume of its own. See "Strata" in
 # docs/crd-reference.md, for switching to it and back.
-# The claim, writable and kept for it, is yours to create first. Not in kustomization.yaml.
+# The claim, writable and kept for it, is yours to create first, and to give it:
+#   kubectl -n models annotate pvc chat-strata-data services.plume-labs.io/strata-volume-of=chat-strata
+# Not in kustomization.yaml.
 apiVersion: services.plume-labs.io/v1beta1
 kind: InferenceModel
 metadata:

@@ -682,6 +682,13 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	if missing := p.checkModelCache(ctx, svc, cacheName); missing != nil {
 		return *missing, nil
 	}
+	if m.Strata != nil {
+		if refusal, err := p.checkStrataVolume(ctx, svc, cacheName); err != nil {
+			return provider.Result{}, err
+		} else if refusal != nil {
+			return *refusal, nil
+		}
+	}
 	if params[placementParam] == placementCPU {
 		m = onCPU(m)
 	}

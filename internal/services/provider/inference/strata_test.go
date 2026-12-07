@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
@@ -34,7 +36,9 @@ func strataModel() *servicesv1beta1.InferenceModel {
 func newStrata(t *testing.T) *placement {
 	t.Helper()
 	a := newPlacement(t, strataModel(),
-		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "big-data", Namespace: "added"}})
+		&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+			Name: "big-data", Namespace: "added", Annotations: map[string]string{strataVolumeAnnotation: "helper"},
+		}})
 	delete(a.svc.Spec.Parameters, placementParam)
 	a.svc.Spec.Parameters["model"], a.svc.Spec.Parameters["modelCache"] = "big", "big-data"
 	a.p.ask = func(context.Context, string, string) error { return errors.New("asked as llama.cpp") }
@@ -192,6 +196,71 @@ func TestStrataRefusesWhatItDoesNotHave(t *testing.T) {
 
 	if _, err := a.p.SizeModel(context.Background(), strataModel()); err != nil {
 		t.Fatalf("the estimate of a model: %v", err)
+	}
+}
+
+func TestStrataOverwritesNoVolumeButItsOwn(t *testing.T) {
+	ctx := context.Background()
+	a := newStrata(t)
+	a.svc.Spec.Parameters["modelCache"] = defaultModelCache
+	wantRefusal(t, a.admit(), "and not "+defaultModelCache)
+
+	annotate := func(value string) func(*placement) error {
+		return func(a *placement) error {
+			var pvc corev1.PersistentVolumeClaim
+			if err := a.c.Get(ctx, client.ObjectKey{Namespace: "added", Name: "big-data"}, &pvc); err != nil {
+				return err
+			}
+			pvc.Annotations = map[string]string{strataVolumeAnnotation: value}
+			return a.c.Update(ctx, &pvc)
+		}
+	}
+	other := func(params map[string]framev1beta1.ParameterValue) func(*placement) error {
+		return func(a *placement) error {
+			return a.c.Create(ctx, &servicesv1beta1.FrameService{
+				ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "added"},
+				Spec:       servicesv1beta1.FrameServiceSpec{Type: "inference", Parameters: params},
+			})
+		}
+	}
+	pod := func(app string, phase corev1.PodPhase) func(*placement) error {
+		return func(a *placement) error {
+			return a.c.Create(ctx, &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "added", Labels: map[string]string{"app": app}},
+				Spec: corev1.PodSpec{Volumes: []corev1.Volume{{Name: "v", VolumeSource: corev1.VolumeSource{
+					PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{ClaimName: "big-data", ReadOnly: true},
+				}}}},
+				Status: corev1.PodStatus{Phase: phase},
+			})
+		}
+	}
+	for name, c := range map[string]struct {
+		edit func(*placement) error
+		want string
+	}{
+		"no consent":              {annotate(""), reasonVolumeNotDedicated},
+		"given to another":        {annotate("other"), reasonVolumeNotDedicated},
+		"another FrameService's":  {other(map[string]framev1beta1.ParameterValue{"model": "local", "modelCache": "big-data"}), reasonVolumeNotDedicated},
+		"an adopted one's":        {other(map[string]framev1beta1.ParameterValue{"modelCache": "big-data", adoptParam: yes}), reasonVolumeNotDedicated},
+		"another pod's":           {pod("x", corev1.PodRunning), reasonVolumeNotDedicated},
+		"another, on another one": {other(map[string]framev1beta1.ParameterValue{"model": "local"}), rolloutInProgressReason},
+		"a finished pod's":        {pod("x", corev1.PodSucceeded), rolloutInProgressReason},
+		"its own pod's":           {pod("helper", corev1.PodRunning), rolloutInProgressReason},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newStrata(t)
+			if err := c.edit(a); err != nil {
+				t.Fatal(err)
+			}
+			a.reconcile(c.want)
+			if c.want != reasonVolumeNotDedicated {
+				return
+			}
+			key := client.ObjectKeyFromObject(a.svc)
+			if err := a.c.Get(ctx, key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+				t.Fatalf("a Deployment was written: %v", err)
+			}
+		})
 	}
 }
 

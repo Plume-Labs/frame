@@ -35,7 +35,13 @@ const (
 	// nvidiaRuntimeClass is what makes the card usable in the pod.
 	nvidiaRuntimeClass = "nvidia"
 
-	reasonEngineChange = "EngineChange"
+	// strataVolumeAnnotation, on a claim, names the one FrameService that may have it.
+	// Strata writes there as root: without its owner's consent, the right to create a
+	// FrameService would be the right to overwrite any volume beside it.
+	strataVolumeAnnotation = "services.plume-labs.io/strata-volume-of"
+
+	reasonEngineChange       = "EngineChange"
+	reasonVolumeNotDedicated = "VolumeNotDedicated"
 )
 
 // strataShmSize is what its processes exchange through: the runtime's 64Mi is too small.
@@ -50,9 +56,9 @@ func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizin
 			return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which has no parameters.%s", name, unused)
 		}
 	}
-	if params["modelCache"] == "" {
+	if c := params["modelCache"]; c == "" || c == defaultModelCache {
 		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which writes to its volume: "+
-			"parameters.modelCache must name one of its own", name)
+			"parameters.modelCache must name one of its own, and not %s", name, defaultModelCache)
 	}
 	if m.Image == "" || m.HostMemoryMiB == 0 {
 		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata and needs image and hostMemoryMiB", name)
@@ -134,6 +140,59 @@ func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, s
 	// It listens once the model is loaded, so /health is refused until then. No liveness
 	// probe: the image exits by itself when its server is gone.
 	setHealthProbe(c)
+}
+
+// checkStrataVolume refuses a claim that is not this instance's alone, before anything is
+// written.
+func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.FrameService, claim string) (*provider.Result, error) {
+	refuse := func(format string, a ...any) (*provider.Result, error) {
+		return &provider.Result{
+			Reason:  reasonVolumeNotDedicated,
+			Message: fmt.Sprintf("PersistentVolumeClaim %q ", claim) + fmt.Sprintf(format, a...),
+		}, nil
+	}
+	var pvc corev1.PersistentVolumeClaim
+	if err := p.apiReader.Get(ctx, client.ObjectKey{Namespace: svc.Namespace, Name: claim}, &pvc); err != nil {
+		return nil, fmt.Errorf("reading PersistentVolumeClaim %s/%s: %w", svc.Namespace, claim, err)
+	}
+	if pvc.Annotations[strataVolumeAnnotation] != svc.Name {
+		return refuse("does not carry the annotation %s=%s, by which its owner gives it to this instance to overwrite",
+			strataVolumeAnnotation, svc.Name)
+	}
+	var services servicesv1beta1.FrameServiceList
+	if err := p.client.List(ctx, &services, client.InNamespace(svc.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing instances: %w", err)
+	}
+	for i := range services.Items {
+		o := &services.Items[i]
+		params := provider.Params(o.Spec.Parameters)
+		if o.Name == svc.Name || o.Spec.Type != p.Type() {
+			continue
+		}
+		used := resolveModelCache(params)
+		if params[placementParam] != "" {
+			used = placedCacheName(o.Name)
+		}
+		if used == claim {
+			return refuse("is FrameService %s's too", o.Name)
+		}
+	}
+	var pods corev1.PodList
+	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace)); err != nil {
+		return nil, fmt.Errorf("listing pods: %w", err)
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if pod.Labels["app"] == svc.Name || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		for _, v := range pod.Spec.Volumes {
+			if v.PersistentVolumeClaim != nil && v.PersistentVolumeClaim.ClaimName == claim {
+				return refuse("is used by pod %s", pod.Name)
+			}
+		}
+	}
+	return nil, nil
 }
 
 // engineChanged refuses to turn an instance of one engine into the other's: the pod, the
