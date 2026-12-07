@@ -24,7 +24,7 @@ export type InferenceServiceKey = 'llamacpp' | 'llamacppVision' | 'tei' | 'whisp
 export interface InferenceServiceDef {
   key: InferenceServiceKey & keyof FrameConfig['integrations']
   label: MessageKey
-  role: 'chat' | 'vision' | 'embeddings' | 'hearing' | 'speech'
+  role: 'chat' | 'vision' | 'embeddings' | 'hearing' | 'speech' | 'added'
   /** Holds a GPU: may run 0 or 1 replica, never more (one card). */
   gpu: boolean
   engine: 'llamacpp' | 'tei' | 'whisper' | 'piper'
@@ -54,6 +54,11 @@ export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
   { key: 'whisper', label: 'inf.svc.hearing', role: 'hearing', gpu: false, engine: 'whisper', typicalLoadSeconds: 60 },
   { key: 'piper', label: 'inf.svc.speech', role: 'speech', gpu: false, engine: 'piper', typicalLoadSeconds: 30 },
 ]
+
+/** A model added beside those: an inference FrameService that made its own server. */
+export function addedDef(gpu: boolean): InferenceServiceDef {
+  return { key: 'llamacpp', label: gpu ? 'mgr.added.gpu' : 'mgr.added.cpu', role: 'added', gpu, engine: 'llamacpp', typicalLoadSeconds: 360 }
+}
 
 // ── Kubernetes shapes (only the fields read here) ────────────────────────────
 

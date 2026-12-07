@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince,
+  addedBody, bySpace, catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, instanceName, isAdded, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince,
   verdictOf, type InferenceInstanceCR,
 } from './inference-manager'
 
@@ -78,7 +78,7 @@ describe('verdictOf', () => {
   // The operator's own texts: internal/webhook/services/v1beta1/inferencemodel_webhook_test.go.
   const warning = '299 - "inference estimate: gpu 5720Mi of 7680Mi, memory 9392Mi, cpu 4"'
   it('reads the estimate admission gives', () => {
-    expect(verdictOf({ warning })).toEqual({ fits: true, over: undefined, gpuMiB: 5720, gpuLimitMiB: 7680 })
+    expect(verdictOf({ warning })).toEqual({ fits: true, over: undefined, gpuMiB: 5720, gpuLimitMiB: 7680, memMiB: 9392, cpu: 4 })
   })
   it('reads what does not fit the card', () => {
     const over = { fits: false, over: 'gpu', gpuLimitMiB: 7680 }
@@ -197,6 +197,39 @@ describe('progressOf', () => {
   it('says a change was never applied', () => {
     expect(ready('False', 'TemplateDiffers').message).toBeUndefined()
     expect(ready('False', 'NotAdoptable')).toMatchObject({ phase: 'refused', message: 'm' })
+  })
+})
+
+describe('a model beside the others', () => {
+  it('is named as a Service can be, and as nothing else is', () => {
+    expect(instanceName('org-3b.model_x', [])).toBe('org-3b-model-x')
+    expect(instanceName('3b', [])).toBe('m-3b')
+    expect(instanceName('a', ['a', 'a-2'])).toBe('a-3')
+    expect(instanceName('x'.repeat(39) + '-yyy', [])).toMatch(/^[a-z][-a-z0-9]{0,38}[a-z0-9]$/)
+  })
+  it('is an instance of its own, and adopts nothing', () => {
+    const body = addedBody({ namespace: 'models', name: 'a', serviceClass: 'LOW', parameters: { model: 'm', placement: 'cpu' } })
+    expect(body.metadata).toEqual({ name: 'a', namespace: 'models' })
+    expect(isAdded(body as never)).toBe(true)
+    expect(isAdded(instance({}, { adopt: 'true' }))).toBe(false)
+    expect(isAdded(instance({}, { adopt: 'true', placement: 'cpu' }))).toBe(false)
+  })
+  it('goes first where no other is', () => {
+    const at = (name: string, freeGiB: number, models: string[] = []) => ({ name, freeGiB, models, serviceClass: 'LOW', card: false })
+    expect(bySpace([at('chat', 60, ['chat']), at('small', 2), at('large', 30)]).map((s) => s.name)).toEqual(['large', 'small', 'chat'])
+  })
+  // The operator's own texts: internal/services/provider/inference/placement_test.go.
+  it('is told why it cannot go there', () => {
+    expect(verdictOf({ error: 'no free GPU on node n: held by chat/chat-0' })).toEqual({ fits: false, over: 'card', holders: ['chat/chat-0'] })
+    expect(verdictOf({ error: 'x: needs 21 of cpu and node n has 20000m left' })).toMatchObject({ fits: false, over: 'cpu' })
+    expect(verdictOf({ error: 'needs 27936Mi of memory and node n has 24576Mi left' })).toMatchObject({ fits: false, over: 'memory' })
+    expect(verdictOf({ error: 'namespace "models" is not set aside for new models: an' })).toEqual({ fits: false, over: 'place' })
+    expect(verdictOf({ error: 'namespaces "models" not found' })).toEqual({ fits: false, over: 'place' })
+  })
+  it('is stopped, and not said to be restored, when it does not start', () => {
+    const conditions = [{ type: 'Ready', status: 'False', reason: 'Stopped' }]
+    expect(progressOf(instance({ conditions, rollout: { failed: { settings: 'x', since: '', message: 'boom' } } }), 3))
+      .toEqual({ phase: 'stopped', step: 2, message: 'boom' })
   })
 })
 

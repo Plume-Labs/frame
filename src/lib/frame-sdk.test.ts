@@ -1749,6 +1749,43 @@ describe('DatabaseClient', () => {
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ metadata: { resourceVersion: '9' }, spec: { parameters: { threads: '8' } } })
   })
 
+  it('removes a model that was added, and no other', async () => {
+    stubBrowser()
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const { inference } = createFrameClient()
+    const metadata = { name: 'a', namespace: 'x', uid: 'u' }
+    await expect(inference.remove({ metadata, spec: { parameters: { adopt: 'true' } } })).rejects.toThrow()
+    await expect(inference.remove({ metadata, spec: { parameters: { model: 'm' } } })).rejects.toThrow()
+    expect(calls).toHaveLength(0)
+    await inference.remove({ metadata, spec: { parameters: { model: 'm', placement: 'cpu' } } })
+    expect(calls[0].url).toBe('/apis/services.plume-labs.io/v1beta1/namespaces/x/frameservices/a')
+    expect(calls[0].init?.method).toBe('DELETE')
+    expect(JSON.parse(String(calls[0].init?.body)).preconditions).toEqual({ uid: 'u' })
+  })
+
+  it('adds a model with a POST of its own: it patches nothing that serves', async () => {
+    stubBrowser()
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const a = { namespace: 'models', name: 'a', serviceClass: 'LOW', parameters: { model: 'm', placement: 'cpu' } }
+    const { inference, inferenceModels } = createFrameClient()
+    await inference.tryAdd(a)
+    await inference.add(a)
+    await inferenceModels.tryModel('m', {}, a)
+    const list = '/apis/services.plume-labs.io/v1beta1/namespaces/models/frameservices'
+    expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
+      ['POST', `${list}?dryRun=All`], ['POST', list], ['POST', '/apis/services.plume-labs.io/v1beta1/inferencemodels?dryRun=All'],
+    ])
+    expect(JSON.parse(String(calls[2].init?.body)).metadata.annotations).toEqual({ 'services.plume-labs.io/try-as': 'models/LOW/cpu' })
+  })
+
   it('writes the inference catalog at cluster scope, with the action the proxy traces', async () => {
     stubBrowser()
     const calls: Array<{ url: string; init?: RequestInit }> = []

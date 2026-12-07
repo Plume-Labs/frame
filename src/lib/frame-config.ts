@@ -122,6 +122,8 @@ export interface FrameConfig {
     argo: string
     /** Where Volcano queue open/close Commands are created. */
     volcanoCommands: string
+    /** Where models are added: set aside for them, and nobody else's. */
+    models: string
   }
   network: {
     /** Interfaces charted on the Network screen; anything else is ignored. */
@@ -217,6 +219,7 @@ export const DEFAULT_CONFIG: FrameConfig = {
     velero: 'velero',
     argo: 'argo',
     volcanoCommands: 'default',
+    models: 'models',
   },
   network: { devices: ['eth0', 'flannel.1', 'cni0'] },
   burstBuffer: { mount: '/burst-buffer' },

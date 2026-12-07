@@ -40,7 +40,7 @@ export function formatAmount(n: number, locale: string): string {
 
 /** A FrameService of type inference, as the manager reads it. */
 export interface InferenceInstanceCR {
-  metadata: { name: string; namespace: string; generation?: number; resourceVersion?: string }
+  metadata: { name: string; namespace: string; generation?: number; resourceVersion?: string; uid?: string }
   spec: { type?: string; parameters?: Record<string, string> }
   status?: {
     observedGeneration?: number
@@ -53,6 +53,54 @@ export interface InferenceInstanceCR {
       served?: string[]
     }
   }
+}
+
+/** Whether an instance was added beside the others, and so may be removed. */
+export function isAdded(i: InferenceInstanceCR): boolean {
+  return !!i.spec.parameters?.placement && !i.spec.parameters.adopt
+}
+
+/** An instance to add. */
+export interface AddedModel {
+  namespace: string
+  name: string
+  serviceClass: string
+  parameters: Record<string, string>
+}
+
+export function addedBody(a: AddedModel) {
+  return {
+    apiVersion: 'services.plume-labs.io/v1beta1',
+    kind: 'FrameService',
+    metadata: { name: a.name, namespace: a.namespace },
+    spec: { type: 'inference', serviceClass: a.serviceClass, parameters: a.parameters },
+  }
+}
+
+/** A name nobody has, that a Service takes: it is the model's address, and its alias. */
+export function instanceName(model: string, taken: string[]): string {
+  const slug = model.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+/, '')
+  const base = (/^[a-z]/.test(slug) ? slug : `m-${slug}`).slice(0, 40).replace(/-+$/, '')
+  for (let n = 1; ; n++) {
+    const name = n === 1 ? base : `${base}-${n}`
+    if (!taken.includes(name)) return name
+  }
+}
+
+/** A machine a model may be added to. */
+export interface Server {
+  name: string
+  serviceClass: string
+  freeGiB?: number
+  /** It holds a card. */
+  card: boolean
+  /** The models that run there. */
+  models: string[]
+}
+
+/** Where to offer a model first: not beside another, then where memory is free. */
+export function bySpace(servers: Server[]): Server[] {
+  return [...servers].sort((a, b) => Math.sign(a.models.length) - Math.sign(b.models.length) || (b.freeGiB ?? 0) - (a.freeGiB ?? 0))
 }
 
 /** Models that answered here, so are in the cache, and that are not running. */
@@ -137,8 +185,12 @@ export function unchangedSince(opened: Record<string, string>, now: Record<strin
 export interface Verdict {
   fits: boolean
   /** What does not, or why nobody can say. */
-  over?: 'gpu' | 'memory' | 'cpu'
+  over?: 'gpu' | 'memory' | 'cpu' | 'card' | 'place'
   refusal?: string
+  /** The pods that hold the card, as namespace/name. */
+  holders?: string[]
+  memMiB?: number
+  cpu?: number
   gpuMiB?: number
   gpuLimitMiB?: number
 }
@@ -151,6 +203,10 @@ export interface Room {
 
 const ESTIMATE = /inference estimate: gpu (\d+)Mi of (\d+)Mi, memory (\d+)Mi, cpu (\d+)/
 const NO_FIT = /inference estimate: does not fit: (.*)"/s
+// What a placed instance is refused for: internal/services/provider/inference/placement_test.go.
+const CARD = /no free GPU on node \S+: held by (.*)/
+const NO_PLACE = /not set aside for new models|namespaces "[^"]*" not found/
+const SHORT = /needs \S+ of (memory|cpu) and node \S+ has \S+ left/
 const TOO_BIG = /needs (\d+)Mi\b.*\bGPU has (\d+)Mi/s
 
 /**
@@ -160,6 +216,11 @@ const TOO_BIG = /needs (\d+)Mi\b.*\bGPU has (\d+)Mi/s
  */
 export function verdictOf(answer: { warning?: string | null; error?: string }, room: Room = {}): Verdict {
   if (answer.error !== undefined) {
+    const card = CARD.exec(answer.error)
+    if (card) return { fits: false, over: 'card', holders: card[1].split(', ') }
+    if (NO_PLACE.test(answer.error)) return { fits: false, over: 'place' }
+    const short = SHORT.exec(answer.error)
+    if (short) return { fits: false, over: short[1] as 'memory' | 'cpu', refusal: short[0] }
     const m = TOO_BIG.exec(answer.error)
     return m
       ? { fits: false, over: 'gpu', gpuMiB: Number(m[1]), gpuLimitMiB: Number(m[2]) }
@@ -173,7 +234,7 @@ export function verdictOf(answer: { warning?: string | null; error?: string }, r
   let over: Verdict['over']
   if (room.memGiB !== undefined && memMiB / 1024 > room.memGiB) over = 'memory'
   else if (room.cpu !== undefined && cpu > room.cpu) over = 'cpu'
-  return { fits: !over, over, gpuMiB, gpuLimitMiB }
+  return { fits: !over, over, gpuMiB, gpuLimitMiB, memMiB, cpu }
 }
 
 // ── Applying it ──────────────────────────────────────────────────────────────
@@ -263,7 +324,7 @@ export function readyOf(i: InferenceInstanceCR) {
 }
 
 export interface Progress {
-  phase: 'running' | 'done' | 'rollingBack' | 'rolledBack' | 'refused'
+  phase: 'running' | 'done' | 'rollingBack' | 'rolledBack' | 'stopped' | 'refused'
   /** Stopping, loading, trying, serving. */
   step: 0 | 1 | 2 | 3
   /** The operator's own words, for the details. */
@@ -276,6 +337,7 @@ export function progressOf(i: InferenceInstanceCR, generation: number): Progress
   if ((i.status?.observedGeneration ?? 0) < generation || !ready) return { phase: 'running', step: 0 }
   const ro = i.status?.rollout
   if (ready.reason === 'RollingBack') return { phase: 'rollingBack', step: 2, message: ro?.failed?.message }
+  if (ready.reason === 'Stopped' && ro?.failed) return { phase: 'stopped', step: 2, message: ro.failed.message }
   if (ro?.failed) {
     return { phase: ready.status === 'True' ? 'rolledBack' : 'rollingBack', step: 2, message: ro.failed.message }
   }

@@ -19,6 +19,7 @@
 
 import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
+  addedDef,
   INFERENCE_SERVICES,
   resolveDeployment,
   sanitizeReason,
@@ -28,7 +29,7 @@ import {
   type PodLike,
   type ServiceState,
 } from './inference-services'
-import type { InferenceInstanceCR } from './inference-manager'
+import { addedBody, isAdded, type AddedModel, type InferenceInstanceCR } from './inference-manager'
 import { currentSession } from './auth'
 import type { Message } from '@/i18n'
 import {
@@ -272,6 +273,8 @@ export interface ClusterNodeInfo {
   memUsedGiB?: number
   createdAt?: string
   unschedulable: boolean
+  /** The scheduling class that leads pods to it. */
+  serviceClass?: string
 }
 
 /** One Alluxio tiered-storage layer (MEM/SSD/HDD). Bytes. */
@@ -1661,6 +1664,7 @@ class ClusterClient {
           memUsedGiB: usage ? memToGiB(usage.memory) : undefined,
           createdAt: n.metadata.creationTimestamp,
           unschedulable: n.spec?.unschedulable ?? false,
+          serviceClass: n.metadata.labels?.['frame.plume-labs.io/service-class'],
         }
       })
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -3234,6 +3238,8 @@ export interface InferenceServiceView {
   use?: { cpu: number; memGiB: number }
   /** A read that failed for this one service; the others still render. */
   error?: string
+  /** A model added beside the others. */
+  added?: InferenceInstanceCR
 }
 
 /**
@@ -3243,11 +3249,22 @@ export interface InferenceServiceView {
  */
 class InferenceServiceClient {
   async list(): Promise<InferenceServiceView[]> {
-    return Promise.all(INFERENCE_SERVICES.map((def) => this.one(def)))
+    const instances = await this.instances().catch(() => [])
+    return Promise.all([
+      ...INFERENCE_SERVICES.map((def) => this.one(def)),
+      ...instances.filter(isAdded).map((i) => this.added(i)),
+    ])
   }
 
-  private async one(def: InferenceServiceDef): Promise<InferenceServiceView> {
-    const i = config().integrations[def.key]
+  private async added(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+    const { name, namespace } = i.metadata
+    const p = i.spec.parameters ?? {}
+    const view = await this.one(addedDef(p.placement === 'gpu'), { namespace, selector: `app=${name}`, deployment: name })
+    // Its server goes by the instance's name, and answers only with its key.
+    return { ...view, deployment: name, unresolved: undefined, model: p.model, added: i }
+  }
+
+  private async one(def: InferenceServiceDef, i: Integration = config().integrations[def.key]): Promise<InferenceServiceView> {
     const view: InferenceServiceView = { def, namespace: i.namespace }
     try {
       const deployments = await k8sFetch<ListResponse<DeploymentLike>>(workloadPath('Deployment', i.namespace))
@@ -3326,6 +3343,31 @@ class InferenceServiceClient {
       method: 'PATCH',
       contentType: 'application/merge-patch+json',
       body: { spec: { parameters: params } },
+    })
+  }
+
+  /** What admission says of adding a model, without doing it. */
+  async tryAdd(a: AddedModel): Promise<DryRunAnswer> {
+    return dryRun(this.instancesPath(a.namespace), { method: 'POST', body: addedBody(a) })
+  }
+
+  /** Adds a model beside the others: an instance of its own. */
+  async add(a: AddedModel): Promise<InferenceInstanceCR> {
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(a.namespace), {
+      action: boundedActionLabel(`add model ${a.namespace}/${a.name}`),
+      method: 'POST',
+      body: addedBody(a),
+    })
+  }
+
+  /** Removes a model that was added, its weights included. Never one that was there. */
+  async remove(i: InferenceInstanceCR): Promise<void> {
+    if (!isAdded(i)) throw new Error(`${i.metadata.name} was not added here`)
+    const { namespace, name, uid } = i.metadata
+    await k8sFetch<unknown>(this.instancesPath(namespace, name), {
+      action: boundedActionLabel(`delete model ${namespace}/${name}`),
+      method: 'DELETE',
+      body: { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid } },
     })
   }
 
@@ -4274,8 +4316,11 @@ class InferenceModelClient {
   }
 
   /** What admission says of a model, without adding it. */
-  async tryModel(name: string, spec: Record<string, unknown>): Promise<DryRunAnswer> {
-    return dryRun(this.path, { method: 'POST', body: this.body(name, spec) })
+  async tryModel(name: string, spec: Record<string, unknown>, as?: AddedModel): Promise<DryRunAnswer> {
+    const body = this.body(name, spec)
+    if (!as) return dryRun(this.path, { method: 'POST', body })
+    const annotations = { 'services.plume-labs.io/try-as': `${as.namespace}/${as.serviceClass}/${as.parameters.placement}` }
+    return dryRun(this.path, { method: 'POST', body: { ...body, metadata: { name, annotations } } })
   }
 
   /** Adds a model, unless it is there: the same file has the same name. */

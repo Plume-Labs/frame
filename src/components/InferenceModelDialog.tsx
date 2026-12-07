@@ -6,13 +6,14 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
-import { createFrameClient, type InferenceServiceView } from '@/lib/frame-sdk'
+import { createFrameClient, type DryRunAnswer, type InferenceServiceView } from '@/lib/frame-sdk'
 import { ModelFileError, readModel, searchModels, type FoundModel, type ModelKind } from '@/lib/huggingface'
 import {
   ChangeError,
   contextsToTry,
   enginesFor,
   formatAmount,
+  instanceName,
   LIMITS,
   newModel,
   parameterPatch,
@@ -25,10 +26,12 @@ import {
   unchangedSince,
   UnexpectedError,
   verdictOf,
+  type AddedModel,
   type CatalogModel,
   type InferenceInstanceCR,
   type NewModel,
   type Room,
+  type Server,
   type Tuning,
   type Verdict,
 } from '@/lib/inference-manager'
@@ -37,44 +40,73 @@ import { formatDuration } from '@/lib/inference-services'
 const frame = createFrameClient()
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** What the dialog opens on: the model that runs, the search, or one of the catalog. */
-export type DialogStart = { kind: 'tune' } | { kind: 'search' } | { kind: 'model'; name: string }
+/** What the dialog opens on: the model that runs, one to add, or one to put in its place. */
+export type DialogStart = { kind: 'tune' } | { kind: 'add' } | { kind: 'search' } | { kind: 'model'; name: string }
 
 /** A model on its way: one of the catalog, or one found. */
 type Pick = { name: string; kind: ModelKind; hf?: string }
 
-/** Tunes the model an instance runs, or changes it: the whole screen on a phone. */
+/** Where a model may be added, and what it must not be named. */
+export interface Adding {
+  namespace: string
+  servers: Server[]
+  taken: string[]
+}
+
+/**
+ * Tunes the model an instance runs, changes it, or adds one beside it: the whole screen on a
+ * phone. While adding, the instance is the one whose card may be wanted, and nothing is
+ * written to it until the user says to replace its model.
+ */
 export function InferenceModelDialog({
   start,
   instance,
   view,
+  adding,
   catalog,
   have,
   room,
   onClose,
 }: {
   start: DialogStart
-  instance: InferenceInstanceCR
-  view: InferenceServiceView
+  instance?: InferenceInstanceCR
+  view?: InferenceServiceView
+  adding?: Adding
   catalog: CatalogModel[]
   /** Models already downloaded. */
   have: string[]
   room: Room
   onClose: () => void
 }) {
-  const [running] = useState(() => runningParameters(instance))
+  const [running] = useState(() => (instance ? runningParameters(instance) : {}))
   const [pick, setPick] = useState<Pick | undefined>(start.kind === 'model' ? { name: start.name, kind: 'chat' } : undefined)
   const [search, setSearch] = useState<SearchState>({ query: '', kind: '' })
   const [step, setStep] = useState(start.kind === 'tune' ? 3 : pick ? 2 : 1)
   const [found, setFound] = useState<NewModel>()
-  const [applying, setApplying] = useState<{ params: Record<string, string>; shown: string[] }>()
+  const [applying, setApplying] = useState<Change>()
+  const [replacing, setReplacing] = useState(false)
   // What the user set out from: the instance itself follows the server.
-  const [opened] = useState(() => instance.spec.parameters ?? {})
+  const [opened] = useState(() => instance?.spec.parameters ?? {})
 
+  const add = start.kind === 'add' && !replacing ? adding : undefined
   const runningModel = catalog.find((m) => m.name === running.model)
-  const runningName = view.model ?? running.model ?? ''
+  const runningName = view?.model ?? running.model ?? ''
   const name = pick ? pick.name : runningName
   const base = !pick ? running : parametersFor(running, found?.name ?? pick.name)
+  const model = pick ? (found ? { name: found.name, ...asStrings(found.spec) } : catalog.find((m) => m.name === pick.name)) : runningModel
+
+  // The operator's own verdict on a model of the catalog, at the shortest conversation offered.
+  const tryCatalog = (modelName: string): Promise<DryRunAnswer> => {
+    const contextLength = String(LIMITS.contextK[0] * 1024)
+    if (add) {
+      const parameters = { model: modelName, placement: 'cpu', threads: '1', contextLength }
+      return frame.inference.tryAdd({
+        namespace: add.namespace, name: instanceName(modelName, add.taken), serviceClass: add.servers[0]?.serviceClass ?? '', parameters,
+      })
+    }
+    if (!instance) return Promise.resolve({})
+    return frame.inference.tryParameters(instance, parameterPatch(opened, { ...parametersFor(running, modelName), contextLength }))
+  }
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -83,14 +115,15 @@ export function InferenceModelDialog({
         className="flex h-dvh max-h-dvh max-w-none flex-col gap-0 rounded-none border-0 p-0 sm:h-auto sm:max-h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border"
       >
         {applying ? (
-          <ApplyStep instance={instance} opened={opened} {...applying} newModel={pick && found} name={name} onClose={onClose} />
+          <ApplyStep change={applying} newModel={pick && found} name={name} onClose={onClose} />
         ) : step === 1 ? (
           <SearchStep
-            instance={instance}
-            running={running}
-            catalog={catalog}
-            have={have}
-            room={room}
+            models={add ? catalog.filter((m) => m.hfRepo) : catalog.filter((m) => m.name !== running.model)}
+            // Only an adopted server downloads by itself, and one that is added.
+            online={!!add || running.adopt === 'true'}
+            tryModel={tryCatalog}
+            have={add ? [] : have}
+            room={add ? {} : room}
             state={search}
             onState={setSearch}
             onPick={(p) => {
@@ -104,6 +137,7 @@ export function InferenceModelDialog({
             pick={pick}
             running={runningModel}
             catalog={catalog}
+            adding={!!add}
             onBack={() => setStep(1)}
             onNext={(m, known) => {
               if (known) setPick({ name: known, kind: 'chat' })
@@ -111,21 +145,34 @@ export function InferenceModelDialog({
               setStep(3)
             }}
           />
-        ) : (
+        ) : add && pick ? (
+          <AddStep
+            title={name}
+            add={add}
+            model={found?.name ?? pick.name}
+            most={found?.maxContextK ?? LIMITS.contextK[1]}
+            found={found}
+            card={instance && view?.state?.podName ? { pod: `${view.namespace}/${view.state.podName}`, model: runningName } : undefined}
+            onBack={() => setStep(2)}
+            onReplace={() => setReplacing(true)}
+            onApply={(added) => setApplying({ added })}
+          />
+        ) : instance && view ? (
           <SettingsStep
             title={name}
             instance={instance}
             view={view}
             opened={opened}
             base={base}
-            model={pick ? (found ? { name: found.name, ...asStrings(found.spec) } : catalog.find((m) => m.name === pick.name)) : runningModel}
+            model={model}
             found={pick && found}
+            running={runningName}
             replaces={pick && runningName}
             room={room}
-            onBack={pick && (() => setStep(2))}
-            onApply={(params, shown) => setApplying({ params, shown })}
+            onBack={pick && (() => (replacing ? setReplacing(false) : setStep(2)))}
+            onApply={(params, shown) => setApplying({ instance, opened, params, shown })}
           />
-        )}
+        ) : null}
       </DialogContent>
     </Dialog>
   )
@@ -159,18 +206,18 @@ const KINDS: [ModelKind | '', MessageKey][] = [
 ]
 
 function SearchStep({
-  instance,
-  running,
-  catalog,
+  models,
+  online,
+  tryModel,
   have,
   room,
   state: { query, kind },
   onState,
   onPick,
 }: {
-  instance: InferenceInstanceCR
-  running: Record<string, string>
-  catalog: CatalogModel[]
+  models: CatalogModel[]
+  online: boolean
+  tryModel: (name: string) => Promise<DryRunAnswer>
   have: string[]
   room: Room
   state: SearchState
@@ -179,16 +226,14 @@ function SearchStep({
 }) {
   const { t } = useI18n()
   const words = query.trim().toLowerCase()
-  const local = kind === '' || kind === 'chat' ? catalog.filter((m) => m.name !== running.model && m.name.includes(words)) : []
+  const local = kind === '' || kind === 'chat' ? models.filter((m) => m.name.includes(words)) : []
 
-  // The operator's own verdict on each, at the shortest conversation offered.
   const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
-  const names = catalog.map((m) => m.name).join(' ')
+  const names = models.map((m) => m.name).join(' ')
   useEffect(() => {
     let live = true
-    for (const name of names.split(' ').filter((n) => n && n !== running.model).slice(0, 20)) {
-      const params = { ...parametersFor(running, name), contextLength: String(LIMITS.contextK[0] * 1024) }
-      void frame.inference.tryParameters(instance, parameterPatch(instance.spec.parameters ?? {}, params)).then((a) => {
+    for (const name of names.split(' ').filter(Boolean).slice(0, 20)) {
+      void tryModel(name).then((a) => {
         if (live) setVerdicts((cur) => ({ ...cur, [name]: verdictOf(a, room) }))
       })
     }
@@ -199,8 +244,6 @@ function SearchStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [names])
 
-  // Only an adopted server downloads by itself.
-  const online = running.adopt === 'true'
   const asked = `${kind} ${words}`
   const [found, setFound] = useState<{ asked: string; models: FoundModel[] | null }>()
   useEffect(() => {
@@ -289,10 +332,12 @@ function PickButton({ title, children, pressed, disabled, onClick }: {
   )
 }
 
-function EngineStep({ pick, running, catalog, onBack, onNext }: {
+function EngineStep({ pick, running, catalog, adding, onBack, onNext }: {
   pick: Pick
   running: CatalogModel | undefined
   catalog: CatalogModel[]
+  /** Where it goes is chosen next, and whether it fits with it. */
+  adding: boolean
   onBack: () => void
   /** The model found, or the catalog's name for it when it is there already. */
   onNext: (m: NewModel | undefined, known?: string) => void
@@ -311,9 +356,9 @@ function EngineStep({ pick, running, catalog, onBack, onNext }: {
       const m = newModel(await readModel(pick.hf), running)
       if (catalog.some((c) => c.name === m.name)) return onNext(undefined, m.name)
       // Start where it fits, as the operator sees it; at the shortest, its own verdict says why not.
-      for (const k of contextsToTry(m.maxContextK)) {
+      for (const k of adding ? [Math.min(16, m.maxContextK)] : contextsToTry(m.maxContextK)) {
         m.spec.contextLength = k * 1024
-        if (verdictOf(await frame.inferenceModels.tryModel(m.name, m.spec)).fits) break
+        if (adding || verdictOf(await frame.inferenceModels.tryModel(m.name, m.spec)).fits) break
       }
       onNext(m)
     } catch (e) {
@@ -412,6 +457,185 @@ const OVER: Record<NonNullable<Verdict['over']>, MessageKey> = {
   gpu: 'mgr.fitsNot.gpu',
   memory: 'mgr.fitsNot.memory',
   cpu: 'mgr.fitsNot.cpu',
+  card: 'mgr.fitsNot.card',
+  place: 'mgr.fitsNot.place',
+}
+
+function VerdictLine({ verdict, same }: { verdict: Verdict | undefined; same?: boolean }) {
+  const { t } = useI18n()
+  return (
+    <>
+      <p role="status" className={`mb-2 font-bold ${!verdict ? 'text-muted-foreground' : verdict.fits ? 'text-accent' : 'text-destructive'}`}>
+        {!verdict ? t('mgr.checking') : same ? '' : verdict.fits ? `✓ ${t('mgr.fits')}` : `✕ ${t(verdict.over ? OVER[verdict.over] : 'mgr.refused')}`}
+      </p>
+      {verdict?.refusal && (
+        <p className="mb-2 max-h-24 overflow-y-auto text-sm text-muted-foreground [overflow-wrap:anywhere]">{verdict.refusal}</p>
+      )}
+    </>
+  )
+}
+
+/**
+ * Where a new model goes. It takes nothing from the others: in their place is a choice of its
+ * own, that names the one it stops.
+ */
+function AddStep({
+  title,
+  add,
+  model,
+  most,
+  found,
+  card,
+  onBack,
+  onReplace,
+  onApply,
+}: {
+  title: string
+  add: Adding
+  model: string
+  most: number
+  found?: NewModel
+  /** The pod whose model could give its card up. */
+  card?: { pod: string; model: string }
+  onBack: () => void
+  onReplace: () => void
+  onApply: (a: AddedModel) => void
+}) {
+  const { t, locale } = useI18n()
+  const cardServer = add.servers.find((s) => s.card)
+  const [name] = useState(() => instanceName(found ? title.replace(/-gguf$/i, '') : model, add.taken))
+  const [placement, setPlacement] = useState<'gpu' | 'cpu' | undefined>(cardServer ? undefined : 'cpu')
+  const [where, setWhere] = useState(add.servers[0]?.name)
+  const [contextK, setContextK] = useState(Math.min(16, most))
+  const [threads, setThreads] = useState(4)
+  const server = placement === 'gpu' ? cardServer : add.servers.find((s) => s.name === where)
+
+  const ask = (at: 'gpu' | 'cpu', on: Server | undefined): [AddedModel, () => Promise<DryRunAnswer>] => {
+    const contextLength = Math.round(contextK * 1024)
+    const added = {
+      namespace: add.namespace, name, serviceClass: on?.serviceClass ?? '',
+      parameters: { model, placement: at, contextLength: String(contextLength), threads: String(threads) },
+    }
+    return [added, () =>
+      found ? frame.inferenceModels.tryModel(found.name, { ...found.spec, contextLength, threads }, added) : frame.inference.tryAdd(added)]
+  }
+
+  // The card first, and the processor when it is taken.
+  const [onCard, setOnCard] = useState<Verdict>()
+  useEffect(() => {
+    if (!cardServer) return
+    let live = true
+    void ask('gpu', cardServer)[1]().then((a) => {
+      if (!live) return
+      const v = verdictOf(a)
+      setOnCard(v)
+      setPlacement((cur) => cur ?? (v.fits ? 'gpu' : 'cpu'))
+    })
+    return () => {
+      live = false
+    }
+    // Once: whether the card is free does not depend on the sliders.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const [added, tryIt] = ask(placement ?? 'cpu', server)
+  const asked = placement && JSON.stringify(added)
+  const [answer, setAnswer] = useState<{ asked: string; verdict: Verdict }>()
+  useEffect(() => {
+    if (!asked) return
+    let live = true
+    const timer = setTimeout(() => {
+      void tryIt().then((a) => live && setAnswer({ asked, verdict: verdictOf(a) }))
+    }, 300)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked])
+  const verdict = asked && answer?.asked === asked ? answer.verdict : undefined
+  const taken = onCard?.over === 'card'
+  const replaceable = taken && card && onCard?.holders?.length === 1 && onCard.holders[0] === card.pod
+
+  return (
+    <>
+      <Top title={t('mgr.settings')} onBack={onBack} />
+      <Steps n={3} />
+      <Middle>
+        <p className="mb-3.5 font-semibold [overflow-wrap:anywhere]">{title}</p>
+        <div role="group" aria-label={t('mgr.where')}>
+          <PickButton title={t('mgr.where.cpu')} pressed={placement === 'cpu'} onClick={() => setPlacement('cpu')}>
+            <span className="text-muted-foreground">{t('mgr.where.cpu.help')}</span>
+          </PickButton>
+          <PickButton title={t('mgr.where.gpu')} pressed={placement === 'gpu'} disabled={!onCard?.fits} onClick={() => setPlacement('gpu')}>
+            <span className="text-muted-foreground">
+              {!cardServer ? t('mgr.where.noCard')
+                : !onCard ? t('mgr.checking')
+                : replaceable ? t('mgr.where.takenBy', { name: card.model })
+                : onCard.fits ? t('mgr.where.gpu.help')
+                : t(onCard.over ? OVER[onCard.over] : 'mgr.refused')}
+            </span>
+          </PickButton>
+        </div>
+        {replaceable && (
+          <Button variant="link" className="mb-2 h-auto min-h-11 whitespace-normal px-0 text-left text-destructive [overflow-wrap:anywhere]" onClick={onReplace}>
+            {t('mgr.where.replace', { name: card.model })}
+          </Button>
+        )}
+        {placement === 'cpu' && add.servers.length > 1 && (
+          <label className="mb-5 mt-2 block font-semibold">
+            {t('mgr.where.server')}
+            <select
+              className="mt-1 block h-11 w-full rounded-md border bg-card px-3 text-base"
+              value={where}
+              onChange={(e) => setWhere(e.target.value)}
+            >
+              {add.servers.map((s) => (
+                <option key={s.name} value={s.name}>
+                  {s.freeGiB === undefined ? s.name : t('mgr.where.free', { name: s.name, n: formatAmount(s.freeGiB, locale) })}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <Slider
+          id="mgr-context"
+          label={t('mgr.context')}
+          help={t('mgr.context.help')}
+          value={contextK}
+          shown={t('mgr.unit.k', { n: formatAmount(contextK, locale) })}
+          limits={[LIMITS.contextK[0], most, LIMITS.contextK[2]]}
+          onChange={setContextK}
+        />
+        <Slider
+          id="mgr-cpu"
+          label={t('mgr.cpu')}
+          help={t('mgr.cpu.help')}
+          value={threads}
+          shown={t('mgr.threads', { n: threads })}
+          limits={LIMITS.threads}
+          onChange={setThreads}
+        />
+      </Middle>
+      <Foot>
+        <VerdictLine verdict={verdict} />
+        {verdict?.fits && (
+          <div className="mb-3 space-y-1 text-sm text-muted-foreground">
+            <p>
+              {t('mgr.takes', { mem: formatAmount((verdict.memMiB ?? 0) / 1024, locale), cpu: verdict.cpu ?? 0 })} {t('mgr.add.others')}
+            </p>
+            {server && server.models.length > 0 && (
+              <p className="text-warning [overflow-wrap:anywhere]">{t('mgr.add.slows', { names: server.models.join(', ') })}</p>
+            )}
+            <p>{t('mgr.add.unused')}</p>
+          </div>
+        )}
+        <Button className="min-h-11 w-full" disabled={!verdict?.fits} onClick={() => onApply(added)}>
+          {t('mgr.add.launch')}
+        </Button>
+      </Foot>
+    </>
+  )
 }
 
 function SettingsStep({
@@ -422,6 +646,7 @@ function SettingsStep({
   base,
   model,
   found,
+  running,
   replaces,
   room,
   onBack,
@@ -435,6 +660,8 @@ function SettingsStep({
   model: CatalogModel | undefined
   /** Not in the catalog yet. */
   found?: NewModel
+  /** The model that runs, which a change interrupts. */
+  running: string
   /** The model this one takes the place of. */
   replaces?: string
   room: Room
@@ -550,22 +777,8 @@ function SettingsStep({
         </details>
       </Middle>
       <Foot>
-        <p
-          role="status"
-          className={`mb-2 font-bold ${!verdict ? 'text-muted-foreground' : verdict.fits ? 'text-accent' : 'text-destructive'}`}
-        >
-          {!verdict
-            ? t('mgr.checking')
-            : same
-              ? ''
-              : verdict.fits
-              ? `✓ ${t('mgr.fits')}`
-              : `✕ ${t(verdict.over ? OVER[verdict.over] : 'mgr.refused')}`}
-        </p>
-        {verdict?.refusal && (
-          <p className="mb-2 max-h-24 overflow-y-auto text-sm text-muted-foreground [overflow-wrap:anywhere]">{verdict.refusal}</p>
-        )}
-        {verdict?.gpuMiB !== undefined && verdict.gpuLimitMiB !== undefined && (
+        <VerdictLine verdict={verdict} same={same} />
+        {!!verdict?.gpuMiB && verdict.gpuLimitMiB !== undefined && (
           <div className="mb-3">
             <div className="flex justify-between text-sm">
               <span>{t('mgr.gpu')}</span>
@@ -587,11 +800,11 @@ function SettingsStep({
             <>
               <p>
                 {replaces && `${t('mgr.replaces', { name: replaces })} `}
-                {nothing ? t('mgr.unchanged') : t(`mgr.outage.${view.def.role}` as MessageKey, { dur: tm(outage) })}
+                {nothing ? t('mgr.unchanged') : t('mgr.outage', { name: running, dur: tm(outage) })}
                 {found && ` ${t('mgr.download')}`}
               </p>
               {!nothing && <p>{t('mgr.margin')}</p>}
-              {!nothing && !ro?.lastGood && <p className="text-warning">{t('mgr.noBack')}</p>}
+              {!nothing && !ro?.lastGood && !view.added && <p className="text-warning">{t('mgr.noBack')}</p>}
               {others.length > 0 && (
                 <div className="max-h-28 overflow-y-auto text-warning [overflow-wrap:anywhere]">
                   {t('mgr.also')}
@@ -606,43 +819,55 @@ function SettingsStep({
           )}
         </div>
         <Button className="min-h-11 w-full" disabled={!verdict?.fits || nothing} onClick={() => onApply(params, others)}>
-          {t(replaces ? 'mgr.launch' : 'mgr.apply')}
+          {replaces ? t('mgr.replace', { name: replaces }) : t('mgr.apply')}
         </Button>
       </Foot>
     </>
   )
 }
 
-/** Writes the settings, then follows the operator: it finishes, or undoes it, on its own. */
+/** A model to add, or new settings for an instance. */
+type Change =
+  | { added: AddedModel }
+  | {
+      instance: InferenceInstanceCR
+      opened: Record<string, string>
+      params: Record<string, string>
+      /** The changes the user was told of, beside their own. */
+      shown: string[]
+    }
+
+/** Writes the change, then follows the operator: it finishes, or undoes it, on its own. */
 function ApplyStep({
-  instance: i,
-  opened,
-  params,
-  shown,
+  change,
   newModel: found,
   name,
   onClose,
 }: {
-  instance: InferenceInstanceCR
-  opened: Record<string, string>
-  params: Record<string, string>
-  /** The changes the user was told of, beside their own. */
-  shown: string[]
+  change: Change
   newModel?: NewModel
   name: string
   onClose: () => void
 }) {
   const { t } = useI18n()
+  const adding = 'added' in change
+  const at = adding ? change.added : change.instance.metadata
   const started = useRef(false)
   const [generation, setGeneration] = useState<number>()
-  const [now, setNow] = useState(i)
+  const [now, setNow] = useState<InferenceInstanceCR | undefined>(adding ? undefined : change.instance)
   const [error, setError] = useState<{ key?: ChangeError['key']; text?: string }>()
 
   const [more, setMore] = useState<string[]>()
   const go = async (from: Record<string, string>, told: string[]) => {
     try {
       if (found) await frame.inferenceModels.add(found.name, found.spec)
-      const fresh = await frame.inference.get(i.metadata.namespace, i.metadata.name)
+      if ('added' in change) {
+        const made = await frame.inference.add(change.added)
+        setNow(made)
+        return setGeneration(made.metadata.generation ?? 1)
+      }
+      const { opened, params } = change
+      const fresh = await frame.inference.get(at.namespace, at.name)
       if (!unchangedSince(from, fresh.spec.parameters ?? {})) throw new ChangeError('mgr.err.moved')
       setGeneration(await submitChange(frame.inference, fresh, parameterPatch(opened, params), told, sleep))
     } catch (e) {
@@ -654,11 +879,11 @@ function ApplyStep({
     // Once, whatever React mounts twice: it is a write.
     if (started.current) return
     started.current = true
-    void go(opened, shown)
+    void Promise.resolve().then(() => (adding ? go({}, []) : go(change.opened, change.shown)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const progress = generation === undefined ? undefined : progressOf(now, generation)
+  const progress = generation === undefined || !now ? undefined : progressOf(now, generation)
   const phase = error ? 'refused' : (progress?.phase ?? 'running')
   const step = progress?.step ?? 0
   const over = phase !== 'running' && phase !== 'rollingBack'
@@ -666,10 +891,10 @@ function ApplyStep({
     if (generation === undefined || over) return
     const timer = setInterval(() => {
       // A read that fails is tried again: the operator does not wait for this window.
-      frame.inference.get(i.metadata.namespace, i.metadata.name).then(setNow, () => {})
+      frame.inference.get(at.namespace, at.name).then(setNow, () => {})
     }, 3000)
     return () => clearInterval(timer)
-  }, [generation, over, i.metadata.namespace, i.metadata.name])
+  }, [generation, over, at.namespace, at.name])
 
   if (more) {
     return (
@@ -689,7 +914,7 @@ function ApplyStep({
             onClick={() => {
               setMore(undefined)
               // The settings are stored by now: those are what must not have moved.
-              void go(params, [...shown, ...more])
+              if (!adding) void go(change.params, [...change.shown, ...more])
             }}
           >
             {t('mgr.apply')}
@@ -705,8 +930,8 @@ function ApplyStep({
   const undone = phase === 'rollingBack' || phase === 'rolledBack'
   const details = error?.text ?? progress?.message
   const mark = (n: number): [string, string] => {
-    if (undone && n === 2) return ['✕', 'text-destructive']
-    if (undone && n === 3) return ['○', 'text-muted-foreground']
+    if ((undone || phase === 'stopped') && n === 2) return ['✕', 'text-destructive']
+    if ((undone || phase === 'stopped') && n === 3) return ['○', 'text-muted-foreground']
     if (phase === 'done' || n < step) return ['✓', '']
     if (n === step && phase === 'running') return ['●', 'font-semibold']
     return ['○', 'text-muted-foreground']
@@ -716,11 +941,11 @@ function ApplyStep({
     <>
       <Top title={name} />
       <Middle>
-        <DialogDescription className="sr-only">{t('mgr.prog.wait')}</DialogDescription>
+        <DialogDescription className="sr-only">{t(adding ? 'mgr.add.wait' : 'mgr.prog.wait')}</DialogDescription>
         <div aria-live="polite">
           {phase !== 'refused' && (
             <ol className="mb-5">
-              {([0, 1, 2, 3] as const).map((n) => {
+              {([0, 1, 2, 3] as const).filter((n) => n > 0 || !adding).map((n) => {
                 const [icon, tone] = mark(n)
                 return (
                   <li key={n} className={`flex gap-3 py-2 ${tone}`}>
@@ -745,7 +970,7 @@ function ApplyStep({
             </ol>
           )}
           {phase === 'running' && (
-            <p className="text-sm text-muted-foreground">{t(now.status?.rollout?.lastGood ? 'mgr.prog.wait' : 'mgr.noBack')}</p>
+            <p className="text-sm text-muted-foreground">{t(adding ? 'mgr.add.wait' : now?.status?.rollout?.lastGood ? 'mgr.prog.wait' : 'mgr.noBack')}</p>
           )}
           {phase === 'done' && <p className="font-bold text-accent">{t('mgr.prog.done', { name })}</p>}
           {undone && (
@@ -754,7 +979,9 @@ function ApplyStep({
               <p>{t(phase === 'rolledBack' ? 'mgr.prog.restored' : 'mgr.prog.restoring')}</p>
             </>
           )}
-          {phase === 'refused' && <p className="font-bold text-warning">{t(error?.key ?? 'mgr.prog.refused')}</p>}
+          {phase === 'done' && adding && <p className="mt-2 text-sm text-muted-foreground">{t('mgr.add.unused')}</p>}
+          {phase === 'stopped' && <p className="font-bold text-warning">{t('mgr.added.stopped')}</p>}
+          {phase === 'refused' && <p className="font-bold text-warning">{t(error?.key ?? (adding ? 'mgr.add.refused' : 'mgr.prog.refused'))}</p>}
         </div>
         {details && (
           <details className="mt-4 border-t pt-2">

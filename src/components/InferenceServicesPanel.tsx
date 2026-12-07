@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { Fragment, useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import { ArrowClockwise, Play, Stop, Warning } from '@phosphor-icons/react'
 
@@ -21,7 +21,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { isAdminToken } from '@/lib/auth'
 import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
-import { downloaded, formatAmount, gauge, gpuOf, type Gauge, type InferenceInstanceCR, type Room } from '@/lib/inference-manager'
+import { bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
 import {
   actionsFor,
@@ -42,6 +42,7 @@ import {
   type PodState,
 } from '@/lib/inference-services'
 import { MAX_ACTION_LENGTH } from '@/lib/manifest-diff'
+import { config } from '@/lib/frame-config'
 import { canOperateWorkloads } from '@/lib/workloads'
 
 const frame = createFrameClient()
@@ -86,10 +87,10 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const instances = instanceState.phase === 'ready' ? instanceState.data : []
   const catalog = catalogState.phase === 'ready' ? catalogState.data : []
 
-  const [dialog, setDialog] = useState<{ view: InferenceServiceView; start: DialogStart }>()
+  const [dialog, setDialog] = useState<{ view?: InferenceServiceView; start: DialogStart }>()
   const instanceOf = (v: InferenceServiceView) =>
     instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
-  const target = dialog && instanceOf(dialog.view)
+  const target = dialog?.view && instanceOf(dialog.view)
 
   // Hides the controls only: the apiserver is what refuses a non-admin write.
   const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
@@ -98,8 +99,8 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
 
-  const shown = state.data.filter((v) => v.state)
-  const hidden = state.data.filter((v) => !v.state)
+  const shown = state.data.filter((v) => v.state || v.added)
+  const hidden = state.data.filter((v) => !v.state && !v.added)
   // The machine of the card, or of the chat model when it has none.
   const nodeName = (shown.find((v) => v.def.gpu) ?? shown[0])?.state?.node
   const node = nodeState.phase === 'ready' ? nodeState.data.find((n) => n.name === nodeName) : undefined
@@ -117,11 +118,24 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
     memGiB: node?.memUsedGiB === undefined || !v.use ? undefined : node.memGiB - node.memUsedGiB + v.use.memGiB,
     cpu: node?.cpuCores,
   })
-  // One model to chat with at a time: adding one changes it.
   const chatView = shown.find((v) => v.def.role === 'chat')
   const chat = admin && chatView && instanceOf(chatView) && chatView.state?.desired !== 0 ? chatView : undefined
-  const noAdd: MessageKey = !admin ? 'mgr.adminOnly' : chatView && instanceOf(chatView) ? 'mgr.startFirst' : 'mgr.noInstance'
-  const stock = [...new Set(instances.flatMap((i) => downloaded(i, catalog.map((m) => m.name))))]
+  const stock = [...new Set(instances.filter((i) => !isAdded(i)).flatMap((i) => downloaded(i, catalog.map((m) => m.name))))]
+  const nameOf = (v: InferenceServiceView) => v.model ?? t(v.def.label)
+  const namespace = config().namespaces.models
+  const servers: Server[] = bySpace(
+    (nodeState.phase === 'ready' ? nodeState.data : []).flatMap((n) =>
+      n.serviceClass && n.ready && !n.unschedulable
+        ? [{
+            name: n.name,
+            serviceClass: n.serviceClass,
+            freeGiB: n.memUsedGiB === undefined ? undefined : n.memGiB - n.memUsedGiB,
+            card: gpus.some((g) => g.node === n.name) || shown.some((v) => v.def.gpu && v.state?.node === n.name),
+            models: shown.filter((v) => v.state?.node === n.name && v.state.pod !== 'stopped').map(nameOf),
+          }]
+        : [],
+    ),
+  )
 
   return (
     <div className="space-y-5">
@@ -136,7 +150,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
           ))}
         </div>
         <p className="mt-2.5 flex flex-wrap gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
-          {[...here.map((v) => [v.model ?? t(v.def.label), color(v)]), [t('mgr.rest'), REST_COLOR]].map(([name, c]) => (
+          {[...here.map((v) => [nameOf(v), color(v)]), [t('mgr.rest'), REST_COLOR]].map(([name, c]) => (
             <span key={name} className="flex items-center gap-1.5 [overflow-wrap:anywhere]">
               <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: c }} />
               {name}
@@ -151,7 +165,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
         <div className="grid gap-3 md:grid-cols-2">
           {shown.map((v) => (
             <ServiceCard
-              key={v.def.key}
+              key={v.added ? `${v.namespace}/${v.deployment}` : v.def.key}
               view={v}
               gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
               tasks={tasks}
@@ -182,15 +196,15 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
           <h2 className="mb-2.5 font-bold">{t('mgr.downloaded')}</h2>
           <div className="grid gap-3 md:grid-cols-2">
             {stock.map((name) => (
-              <div key={name} className="flex items-center justify-between gap-2.5 rounded-lg border bg-card p-4">
+              <div key={name} className="flex flex-wrap items-center justify-between gap-2.5 rounded-lg border bg-card p-4">
                 <h3 className="min-w-0 text-[1.06rem] font-bold [overflow-wrap:anywhere]">{name}</h3>
                 <Button
                   variant="secondary"
-                  className="min-h-11"
+                  className="h-auto min-h-11 whitespace-normal [overflow-wrap:anywhere]"
                   disabled={!chat}
                   onClick={() => chat && setDialog({ view: chat, start: { kind: 'model', name } })}
                 >
-                  {t('mgr.launch')}
+                  {chat ? t('mgr.putInPlace', { name: nameOf(chat) }) : t('mgr.launch')}
                 </Button>
               </div>
             ))}
@@ -201,24 +215,32 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
       <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3">
         <Button
           className="min-h-11 w-full"
-          disabled={!chat}
-          onClick={() => chat && setDialog({ view: chat, start: { kind: 'search' } })}
+          disabled={!admin}
+          onClick={() => setDialog({ view: chat, start: { kind: 'add' } })}
         >
           {t('mgr.add')}
         </Button>
-        {!chat && <p className="mt-1.5 text-center text-sm text-muted-foreground">{t(noAdd)}</p>}
+        {!admin && <p className="mt-1.5 text-center text-sm text-muted-foreground">{t('mgr.adminOnly')}</p>}
       </div>
 
-      {dialog && target && (
+      {dialog && (target || dialog.start.kind === 'add') && (
         <InferenceModelDialog
-          key={`${target.metadata.namespace}/${target.metadata.name}`}
+          key={target ? `${target.metadata.namespace}/${target.metadata.name}` : 'add'}
           start={dialog.start}
           instance={target}
           view={dialog.view}
+          adding={{
+            namespace,
+            servers,
+            taken: instances.filter((i) => i.metadata.namespace === namespace).map((i) => i.metadata.name),
+          }}
           catalog={catalog}
           have={stock}
-          room={roomFor(dialog.view)}
-          onClose={() => setDialog(undefined)}
+          room={dialog.view && !dialog.view.added ? roomFor(dialog.view) : {}}
+          onClose={() => {
+            setDialog(undefined)
+            reload()
+          }}
         />
       )}
     </div>
@@ -299,7 +321,7 @@ function ServiceCard({
 }) {
   const { t, tm, locale } = useI18n()
   const { def, namespace, deployment, state: s } = view
-  const [perms, updatePerms] = usePermissions(namespace, deployment)
+  const [perms, updatePerms] = usePermissions(namespace, view.added ? undefined : deployment)
   const [pending, setPending] = useState<ActionKind>()
   const [typed, setTyped] = useState('')
   const [reason, setReason] = useState('')
@@ -341,7 +363,7 @@ function ServiceCard({
 
   const amount = (n: number | undefined, unit: MessageKey) =>
     n === undefined ? t('mgr.unmeasured') : `${formatAmount(n, locale)} ${t(unit)}`
-  const offers = s && deployment ? actionsFor(s, perms) : []
+  const offers = s && deployment && !view.added ? actionsFor(s, perms) : []
   const button = (o: ActionOffer) => {
     const Icon = ICON[o.kind]
     return (
@@ -362,13 +384,27 @@ function ServiceCard({
     !deployment || def.engine !== 'llamacpp' ? undefined
     : !instance ? t('mgr.noInstance')
     : !admin ? t('mgr.adminOnly')
-    : s?.desired === 0 ? t('mgr.startFirst')
+    : s?.desired === 0 && !view.added ? t('mgr.startFirst')
     : undefined
-  const canTune = !!instance && admin && s?.desired !== 0
+  const canTune = !!instance && admin && (s?.desired !== 0 || !!view.added)
   const refusals = [...new Set([...(noTune ? [noTune] : []), ...offers.flatMap((o) => (o.why ? [tm(o.why)] : []))])]
-  const ro = instance?.status?.rollout
+  const added = view.added
+  const ro = (added ?? instance)?.status?.rollout
+  const stopped = !!added && s?.desired === 0
+  const [deleting, setDeleting] = useState(false)
+  const act = async (what: Promise<unknown>) => {
+    setBusy(true)
+    try {
+      await what
+      onChanged()
+    } catch (e) {
+      toast.error(t('mgr.prog.refused'), { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
   const notice: MessageKey | undefined =
-    ro?.trying ? 'mgr.notice.trying' : ro?.failed ? 'mgr.notice.failed' : ro?.pending ? 'mgr.notice.pending' : undefined
+    stopped ? 'mgr.added.stopped' : added ? undefined : ro?.trying ? 'mgr.notice.trying' : ro?.failed ? 'mgr.notice.failed' : ro?.pending ? 'mgr.notice.pending' : undefined
 
   return (
     <article className="rounded-lg border bg-card p-4">
@@ -400,6 +436,7 @@ function ServiceCard({
 
       {view.unresolved && <p className="text-sm text-muted-foreground">{tm(view.unresolved)}</p>}
       {view.error && <p className="text-sm text-destructive">{view.error}</p>}
+      {added && <AddedAddress instance={added} />}
       {notice && <p className="mb-2.5 text-sm text-warning" role="status">{t(notice)}</p>}
       <div className="flex flex-wrap gap-2.5">
         {deployment && def.engine === 'llamacpp' && (
@@ -412,6 +449,18 @@ function ServiceCard({
                 {t('mgr.change')}
               </Button>
             )}
+          </>
+        )}
+        {added && admin && (
+          <>
+            {stopped && ro?.pending && (
+              <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void act(frame.inference.patch(added, { acceptChanges: ro.pending!.code }))}>
+                {t('mgr.added.retry')}
+              </Button>
+            )}
+            <Button variant="outline" className="min-h-11 text-destructive" disabled={busy} onClick={() => setDeleting(true)}>
+              {t('mgr.added.delete')}
+            </Button>
           </>
         )}
         {offers.filter((o) => o.kind !== 'restart').map(button)}
@@ -441,6 +490,21 @@ function ServiceCard({
             </p>
           </div>
         </details>
+      )}
+
+      {added && (
+        <AlertDialog open={deleting} onOpenChange={setDeleting}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle className="[overflow-wrap:anywhere]">{t('mgr.added.deleteTitle', { name: view.model ?? added.metadata.name })}</AlertDialogTitle>
+              <AlertDialogDescription>{t('mgr.added.deleteText')}</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+              <AlertDialogAction onClick={() => void act(frame.inference.remove(added))}>{t('mgr.added.delete')}</AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       )}
 
       <AlertDialog open={!!confirmation} onOpenChange={(o) => !o && setPending(undefined)}>
@@ -495,5 +559,37 @@ function ServiceCard({
         )}
       </AlertDialog>
     </article>
+  )
+}
+
+/** How to use a model nobody uses yet. */
+function AddedAddress({ instance: i }: { instance: InferenceInstanceCR }) {
+  const { t } = useI18n()
+  const { name, namespace } = i.metadata
+  const ready = i.status?.conditions?.find((c) => c.type === 'Ready')
+  return (
+    <div className="mb-2.5 space-y-1 text-sm text-muted-foreground">
+      <p>{t('mgr.add.unused')}</p>
+      <dl className="grid grid-cols-[auto_1fr] gap-x-2.5 [overflow-wrap:anywhere]">
+        {(
+          [
+            ['mgr.added.address', `http://${name}.${namespace}.svc.cluster.local:8080/v1`],
+            ['mgr.added.alias', name],
+            ['mgr.added.key', `${namespace}/${name}-inference-key`],
+          ] as [MessageKey, string][]
+        ).map(([label, value]) => (
+          <Fragment key={label}>
+            <dt>{t(label)}</dt>
+            <dd className="font-mono text-xs leading-5 text-foreground">{value}</dd>
+          </Fragment>
+        ))}
+      </dl>
+      {ready?.status === 'False' && ready.message && (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold">{t('mgr.details')}</summary>
+          <p className="font-mono text-xs [overflow-wrap:anywhere]">{ready.message}</p>
+        </details>
+      )}
+    </div>
   )
 }

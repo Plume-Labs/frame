@@ -66,6 +66,7 @@ const NAMESPACE_HELP: Record<keyof FrameConfig['namespaces'], MessageKey> = {
   velero: 'settings.ns.velero',
   argo: 'settings.ns.argo',
   volcanoCommands: 'settings.ns.volcanoCommands',
+  models: 'settings.ns.models',
 }
 
 /**
