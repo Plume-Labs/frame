@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  addedBody, bySpace, catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, instanceName, isAdded, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince,
+  addedBody, addedTitle, bySpace, catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, instanceName, isAdded, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince, undoChange,
   verdictOf, type InferenceInstanceCR,
 } from './inference-manager'
 
@@ -162,6 +162,16 @@ describe('submitChange', () => {
     const denied = Object.assign(new Error('denied'), { statusCode: 403 })
     await expect(submitChange(client([seen, denied], [seen]), instance(), {}, [], noSleep)).rejects.toThrow('denied')
   })
+  it('is undone when the user says no to what comes with it, and nothing else is', async () => {
+    const stored = { model: 'b', threads: '8' }
+    const now = { ...at(4, {}), spec: { ...instance().spec, parameters: { ...stored, acceptChanges: 'x' } } }
+    const c = client([now], [now])
+    await undoChange(c, instance(), stored, { model: 'a', parallel: '2' })
+    expect(c.sent).toEqual([{ model: 'a', threads: null, parallel: '2' }])
+    const moved = client([], [{ ...now, spec: { ...now.spec, parameters: { ...stored, threads: '9' } } }])
+    await expect(undoChange(moved, instance(), stored, { model: 'a' })).rejects.toThrow('mgr.err.moved')
+    expect(moved.sent).toEqual([])
+  })
   it('gives up on an operator that does not answer', async () => {
     const silent = at(4, { observedGeneration: 3 })
     await expect(submitChange(client([silent], [silent, silent]), instance(), {}, [], noSleep, 2)).rejects.toThrow('mgr.err.slow')
@@ -204,6 +214,9 @@ describe('a model beside the others', () => {
   it('is named as a Service can be, and as nothing else is', () => {
     expect(instanceName('org-3b.model_x', [])).toBe('org-3b-model-x')
     expect(instanceName('3b', [])).toBe('m-3b')
+    expect(addedTitle('org-3b.model_x', 'org-3b-model-x')).toBe('org-3b.model_x')
+    expect(addedTitle('org-3b.model_x', 'org-3b-model-x-2')).toBe('org-3b.model_x (org-3b-model-x-2)')
+    expect(addedTitle(undefined, 'a')).toBe('a')
     expect(instanceName('a', ['a', 'a-2'])).toBe('a-3')
     expect(instanceName('x'.repeat(39) + '-yyy', [])).toMatch(/^[a-z][-a-z0-9]{0,38}[a-z0-9]$/)
   })
@@ -220,7 +233,6 @@ describe('a model beside the others', () => {
   })
   // The operator's own texts: internal/services/provider/inference/placement_test.go.
   it('is told why it cannot go there', () => {
-    expect(verdictOf({ error: 'no free GPU on node n: held by chat/chat-0' })).toEqual({ fits: false, over: 'card', holders: ['chat/chat-0'] })
     expect(verdictOf({ error: 'x: needs 21 of cpu and node n has 20000m left' })).toMatchObject({ fits: false, over: 'cpu' })
     expect(verdictOf({ error: 'needs 27936Mi of memory and node n has 24576Mi left' })).toMatchObject({ fits: false, over: 'memory' })
     expect(verdictOf({ error: 'namespace "models" is not set aside for new models: an' })).toEqual({ fits: false, over: 'place' })

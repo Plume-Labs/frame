@@ -21,7 +21,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { isAdminToken } from '@/lib/auth'
 import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
-import { bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
+import { addedTitle, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
 import {
   actionsFor,
@@ -409,7 +409,7 @@ function ServiceCard({
   return (
     <article className="rounded-lg border bg-card p-4">
       <div className="flex items-center justify-between gap-2.5">
-        <h3 className="min-w-0 text-[1.06rem] font-bold leading-snug [overflow-wrap:anywhere]">{view.model ?? t(def.label)}</h3>
+        <h3 className="min-w-0 text-[1.06rem] font-bold leading-snug [overflow-wrap:anywhere]">{added ? addedTitle(view.model, added.metadata.name) : (view.model ?? t(def.label))}</h3>
         {s && (
           <span className={`flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold ${POD_LABEL[s.pod].tone}`}>
             <span className="size-2 rounded-full bg-current" />
@@ -496,7 +496,7 @@ function ServiceCard({
         <AlertDialog open={deleting} onOpenChange={setDeleting}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle className="[overflow-wrap:anywhere]">{t('mgr.added.deleteTitle', { name: view.model ?? added.metadata.name })}</AlertDialogTitle>
+              <AlertDialogTitle className="[overflow-wrap:anywhere]">{t('mgr.added.deleteTitle', { name: addedTitle(view.model, added.metadata.name) })}</AlertDialogTitle>
               <AlertDialogDescription>{t('mgr.added.deleteText')}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

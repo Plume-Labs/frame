@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { toast } from 'sonner'
 import { ArrowLeft } from '@phosphor-icons/react'
 
 import { Button } from '@/components/ui/button'
@@ -24,6 +25,7 @@ import {
   tunedParameters,
   tuningOf,
   unchangedSince,
+  undoChange,
   UnexpectedError,
   verdictOf,
   type AddedModel,
@@ -91,7 +93,7 @@ export function InferenceModelDialog({
   const add = start.kind === 'add' && !replacing ? adding : undefined
   const runningModel = catalog.find((m) => m.name === running.model)
   const runningName = view?.model ?? running.model ?? ''
-  const name = pick ? pick.name : runningName
+  const name = pick ? (found?.name ?? pick.name) : runningName
   const base = !pick ? running : parametersFor(running, found?.name ?? pick.name)
   const model = pick ? (found ? { name: found.name, ...asStrings(found.spec) } : catalog.find((m) => m.name === pick.name)) : runningModel
 
@@ -147,12 +149,11 @@ export function InferenceModelDialog({
           />
         ) : add && pick ? (
           <AddStep
-            title={name}
             add={add}
-            model={found?.name ?? pick.name}
+            model={name}
             most={found?.maxContextK ?? LIMITS.contextK[1]}
             found={found}
-            card={instance && view?.state?.podName ? { pod: `${view.namespace}/${view.state.podName}`, model: runningName } : undefined}
+            replaceable={instance && view?.state?.podName ? runningName : undefined}
             onBack={() => setStep(2)}
             onReplace={() => setReplacing(true)}
             onApply={(added) => setApplying({ added })}
@@ -457,7 +458,6 @@ const OVER: Record<NonNullable<Verdict['over']>, MessageKey> = {
   gpu: 'mgr.fitsNot.gpu',
   memory: 'mgr.fitsNot.memory',
   cpu: 'mgr.fitsNot.cpu',
-  card: 'mgr.fitsNot.card',
   place: 'mgr.fitsNot.place',
 }
 
@@ -480,69 +480,42 @@ function VerdictLine({ verdict, same }: { verdict: Verdict | undefined; same?: b
  * own, that names the one it stops.
  */
 function AddStep({
-  title,
   add,
   model,
   most,
   found,
-  card,
+  replaceable,
   onBack,
   onReplace,
   onApply,
 }: {
-  title: string
   add: Adding
   model: string
   most: number
   found?: NewModel
-  /** The pod whose model could give its card up. */
-  card?: { pod: string; model: string }
+  /** The model that could give its card up. */
+  replaceable?: string
   onBack: () => void
   onReplace: () => void
   onApply: (a: AddedModel) => void
 }) {
   const { t, locale } = useI18n()
-  const cardServer = add.servers.find((s) => s.card)
-  const [name] = useState(() => instanceName(found ? title.replace(/-gguf$/i, '') : model, add.taken))
-  const [placement, setPlacement] = useState<'gpu' | 'cpu' | undefined>(cardServer ? undefined : 'cpu')
+  const [name] = useState(() => instanceName(model, add.taken))
   const [where, setWhere] = useState(add.servers[0]?.name)
   const [contextK, setContextK] = useState(Math.min(16, most))
   const [threads, setThreads] = useState(4)
-  const server = placement === 'gpu' ? cardServer : add.servers.find((s) => s.name === where)
+  const server = add.servers.find((s) => s.name === where)
 
-  const ask = (at: 'gpu' | 'cpu', on: Server | undefined): [AddedModel, () => Promise<DryRunAnswer>] => {
-    const contextLength = Math.round(contextK * 1024)
-    const added = {
-      namespace: add.namespace, name, serviceClass: on?.serviceClass ?? '',
-      parameters: { model, placement: at, contextLength: String(contextLength), threads: String(threads) },
-    }
-    return [added, () =>
-      found ? frame.inferenceModels.tryModel(found.name, { ...found.spec, contextLength, threads }, added) : frame.inference.tryAdd(added)]
+  const contextLength = Math.round(contextK * 1024)
+  const added: AddedModel = {
+    namespace: add.namespace, name, serviceClass: server?.serviceClass ?? '',
+    parameters: { model, placement: 'cpu', contextLength: String(contextLength), threads: String(threads) },
   }
-
-  // The card first, and the processor when it is taken.
-  const [onCard, setOnCard] = useState<Verdict>()
-  useEffect(() => {
-    if (!cardServer) return
-    let live = true
-    void ask('gpu', cardServer)[1]().then((a) => {
-      if (!live) return
-      const v = verdictOf(a)
-      setOnCard(v)
-      setPlacement((cur) => cur ?? (v.fits ? 'gpu' : 'cpu'))
-    })
-    return () => {
-      live = false
-    }
-    // Once: whether the card is free does not depend on the sliders.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  const [added, tryIt] = ask(placement ?? 'cpu', server)
-  const asked = placement && JSON.stringify(added)
+  const tryIt = () =>
+    found ? frame.inferenceModels.tryModel(found.name, { ...found.spec, contextLength, threads }, added) : frame.inference.tryAdd(added)
+  const asked = JSON.stringify(added)
   const [answer, setAnswer] = useState<{ asked: string; verdict: Verdict }>()
   useEffect(() => {
-    if (!asked) return
     let live = true
     const timer = setTimeout(() => {
       void tryIt().then((a) => live && setAnswer({ asked, verdict: verdictOf(a) }))
@@ -553,36 +526,28 @@ function AddStep({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked])
-  const verdict = asked && answer?.asked === asked ? answer.verdict : undefined
-  const taken = onCard?.over === 'card'
-  const replaceable = taken && card && onCard?.holders?.length === 1 && onCard.holders[0] === card.pod
+  const verdict = answer?.asked === asked ? answer.verdict : undefined
 
   return (
     <>
-      <Top title={t('mgr.settings')} onBack={onBack} />
+      <Top title={t('mgr.add')} onBack={onBack} />
       <Steps n={3} />
       <Middle>
-        <p className="mb-3.5 font-semibold [overflow-wrap:anywhere]">{title}</p>
+        <p className="mb-3.5 font-semibold [overflow-wrap:anywhere]">{model}</p>
         <div role="group" aria-label={t('mgr.where')}>
-          <PickButton title={t('mgr.where.cpu')} pressed={placement === 'cpu'} onClick={() => setPlacement('cpu')}>
+          <PickButton title={t('mgr.where.cpu')} pressed>
             <span className="text-muted-foreground">{t('mgr.where.cpu.help')}</span>
           </PickButton>
-          <PickButton title={t('mgr.where.gpu')} pressed={placement === 'gpu'} disabled={!onCard?.fits} onClick={() => setPlacement('gpu')}>
-            <span className="text-muted-foreground">
-              {!cardServer ? t('mgr.where.noCard')
-                : !onCard ? t('mgr.checking')
-                : replaceable ? t('mgr.where.takenBy', { name: card.model })
-                : onCard.fits ? t('mgr.where.gpu.help')
-                : t(onCard.over ? OVER[onCard.over] : 'mgr.refused')}
-            </span>
+          <PickButton title={t('mgr.where.gpu')} disabled>
+            <span className="text-muted-foreground">{t(add.servers.some((s) => s.card) ? 'mgr.where.notYet' : 'mgr.where.noCard')}</span>
           </PickButton>
         </div>
         {replaceable && (
           <Button variant="link" className="mb-2 h-auto min-h-11 whitespace-normal px-0 text-left text-destructive [overflow-wrap:anywhere]" onClick={onReplace}>
-            {t('mgr.where.replace', { name: card.model })}
+            {t('mgr.where.replace', { name: replaceable })}
           </Button>
         )}
-        {placement === 'cpu' && add.servers.length > 1 && (
+        {add.servers.length > 1 && (
           <label className="mb-5 mt-2 block font-semibold">
             {t('mgr.where.server')}
             <select
@@ -858,6 +823,18 @@ function ApplyStep({
   const [error, setError] = useState<{ key?: ChangeError['key']; text?: string }>()
 
   const [more, setMore] = useState<string[]>()
+  // Closing the window on that question, however it is closed, is a no.
+  const unanswered = useRef(false)
+  useEffect(
+    () => () => {
+      if (!unanswered.current || 'added' in change) return
+      undoChange(frame.inference, change.instance, change.params, change.opened).catch((e: unknown) =>
+        toast.error(e instanceof ChangeError ? t(e.key) : e instanceof Error ? e.message : String(e)),
+      )
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  )
   const go = async (from: Record<string, string>, told: string[]) => {
     try {
       if (found) await frame.inferenceModels.add(found.name, found.spec)
@@ -871,7 +848,10 @@ function ApplyStep({
       if (!unchangedSince(from, fresh.spec.parameters ?? {})) throw new ChangeError('mgr.err.moved')
       setGeneration(await submitChange(frame.inference, fresh, parameterPatch(opened, params), told, sleep))
     } catch (e) {
-      if (e instanceof UnexpectedError) return setMore(e.changes)
+      if (e instanceof UnexpectedError) {
+        unanswered.current = true
+        return setMore(e.changes)
+      }
       setError(e instanceof ChangeError ? { key: e.key } : { text: e instanceof Error ? e.message : String(e) })
     }
   }
@@ -913,6 +893,7 @@ function ApplyStep({
             className="mb-2 min-h-11 w-full"
             onClick={() => {
               setMore(undefined)
+              unanswered.current = false
               // The settings are stored by now: those are what must not have moved.
               if (!adding) void go(change.params, [...change.shown, ...more])
             }}

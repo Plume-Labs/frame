@@ -60,6 +60,12 @@ export function isAdded(i: InferenceInstanceCR): boolean {
   return !!i.spec.parameters?.placement && !i.spec.parameters.adopt
 }
 
+/** An added model's name on screen: its model's, and its own once the two differ. */
+export function addedTitle(model: string | undefined, name: string): string {
+  if (!model) return name
+  return instanceName(model, []) === name ? model : `${model} (${name})`
+}
+
 /** An instance to add. */
 export interface AddedModel {
   namespace: string
@@ -185,10 +191,8 @@ export function unchangedSince(opened: Record<string, string>, now: Record<strin
 export interface Verdict {
   fits: boolean
   /** What does not, or why nobody can say. */
-  over?: 'gpu' | 'memory' | 'cpu' | 'card' | 'place'
+  over?: 'gpu' | 'memory' | 'cpu' | 'place'
   refusal?: string
-  /** The pods that hold the card, as namespace/name. */
-  holders?: string[]
   memMiB?: number
   cpu?: number
   gpuMiB?: number
@@ -204,7 +208,6 @@ export interface Room {
 const ESTIMATE = /inference estimate: gpu (\d+)Mi of (\d+)Mi, memory (\d+)Mi, cpu (\d+)/
 const NO_FIT = /inference estimate: does not fit: (.*)"/s
 // What a placed instance is refused for: internal/services/provider/inference/placement_test.go.
-const CARD = /no free GPU on node \S+: held by (.*)/
 const NO_PLACE = /not set aside for new models|namespaces "[^"]*" not found/
 const SHORT = /needs \S+ of (memory|cpu) and node \S+ has \S+ left/
 const TOO_BIG = /needs (\d+)Mi\b.*\bGPU has (\d+)Mi/s
@@ -216,8 +219,6 @@ const TOO_BIG = /needs (\d+)Mi\b.*\bGPU has (\d+)Mi/s
  */
 export function verdictOf(answer: { warning?: string | null; error?: string }, room: Room = {}): Verdict {
   if (answer.error !== undefined) {
-    const card = CARD.exec(answer.error)
-    if (card) return { fits: false, over: 'card', holders: card[1].split(', ') }
     if (NO_PLACE.test(answer.error)) return { fits: false, over: 'place' }
     const short = SHORT.exec(answer.error)
     if (short) return { fits: false, over: short[1] as 'memory' | 'cpu', refusal: short[0] }
@@ -317,6 +318,18 @@ export async function submitChange(
     now = await c.get(i.metadata.namespace, i.metadata.name)
   }
   throw new ChangeError('mgr.err.slow')
+}
+
+/** Puts back the settings a change stored, unless someone changed them since. */
+export async function undoChange(
+  c: ChangeClient,
+  i: InferenceInstanceCR,
+  stored: Record<string, string>,
+  opened: Record<string, string>,
+): Promise<void> {
+  const now = await c.get(i.metadata.namespace, i.metadata.name)
+  if (!unchangedSince(stored, now.spec.parameters ?? {})) throw new ChangeError('mgr.err.moved')
+  await c.patch(now, parameterPatch(stored, opened))
 }
 
 export function readyOf(i: InferenceInstanceCR) {
