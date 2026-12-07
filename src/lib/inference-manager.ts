@@ -1,6 +1,9 @@
 // The Inference screen's model manager: what each model takes, what an instance runs,
 // and how a change goes. Pure, so that it can be tested: vitest runs no `.tsx` here.
 
+import type { MessageKey } from '@/i18n'
+
+import type { ModelFile, ModelKind } from './huggingface'
 import type { ModelSettings } from './inference-models'
 
 /** One bar: what each model takes, then everything else on the machine. */
@@ -239,4 +242,84 @@ export function progressOf(i: InferenceInstanceCR, generation: number): Progress
   if (ro?.trying) return { phase: 'running', step: ready.reason === 'Trying' ? 2 : 1 }
   // That one gives the approval code, which is the console's to handle.
   return { phase: 'refused', step: 0, message: ready.reason === 'TemplateDiffers' ? undefined : ready.message }
+}
+
+// ── Another model ────────────────────────────────────────────────────────────
+
+export type EngineName = 'llama.cpp' | 'vLLM' | 'TEI' | 'Whisper' | 'Piper'
+
+export interface EngineOffer {
+  name: EngineName
+  /** Why it is the one, or why it cannot be. */
+  why: MessageKey
+  available: boolean
+}
+
+/**
+ * The engines for a kind of model. Hearthrack changes the model of llama.cpp only: the
+ * others' servers are watched, restarted and stopped, and no more.
+ */
+export function enginesFor(kind: ModelKind): EngineOffer[] {
+  const only = (name: EngineName): EngineOffer => ({ name, why: 'mgr.engine.pilotOnly', available: false })
+  switch (kind) {
+    case 'chat':
+      return [
+        { name: 'llama.cpp', why: 'mgr.engine.llamacpp', available: true },
+        { name: 'vLLM', why: 'mgr.engine.vllm', available: false },
+      ]
+    case 'search':
+      return [only('TEI')]
+    case 'voice':
+      return [only('Whisper'), only('Piper')]
+  }
+}
+
+export interface NewModel {
+  name: string
+  spec: Record<string, unknown>
+  maxContextK: number
+  vision: boolean
+}
+
+/** A name for the catalog, from the repository and the quantisation. */
+export function catalogName(hfRepo: string): string {
+  return hfRepo
+    .toLowerCase()
+    .replace(/-gguf(?=:|$)/, '')
+    .replace(/[^a-z0-9.]+/g, '-')
+    .slice(0, 63)
+    .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '')
+}
+
+/**
+ * The catalog entry for a model found on Hugging Face, beside the one that runs: the same
+ * server image, and the cache and threads that suit this card. The flags are these two and
+ * no other: none comes from what was found.
+ */
+export function newModel(file: ModelFile, running: CatalogModel | undefined): NewModel {
+  const maxContextK = Math.max(LIMITS.contextK[0], Math.min(LIMITS.contextK[1], Math.floor(file.maxContext / 1024)))
+  const spec: Record<string, unknown> = {
+    weightsMiB: file.weightsMiB,
+    layers: file.layers,
+    kvHeads: file.kvHeads,
+    headDim: file.headDim,
+    hfRepo: file.hfRepo,
+    contextLength: maxContextK * 1024,
+    extraArgs: ['--jinja', '--metrics'],
+  }
+  if (running?.image) spec.image = running.image
+  if (running?.kvCacheType) spec.kvCacheType = running.kvCacheType
+  for (const k of ['threads', 'parallel'] as const) if (running?.[k]) spec[k] = Number(running[k])
+  if (file.experts) {
+    spec.cpuMoELayers = file.experts.layers
+    spec.hostMemoryMiB = file.experts.hostMemoryMiB
+  }
+  return { name: catalogName(file.hfRepo), spec, maxContextK, vision: file.vision }
+}
+
+/** Contexts to try, longest first: the first that fits is where the slider starts. */
+export function contextsToTry(maxK: number): number[] {
+  const out: number[] = []
+  for (let k = maxK; k > LIMITS.contextK[0]; k = Math.max(LIMITS.contextK[0], Math.floor(k / 16) * 8)) out.push(k)
+  return [...out, LIMITS.contextK[0]]
 }

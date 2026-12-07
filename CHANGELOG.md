@@ -12,6 +12,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
   own readings, and the model servers as cards.
 - Tuning of a model an inference FrameService runs, adopted ones included: the sliders'
   verdict is admission's own, and confirming approves that one change.
+- Changing that model in three steps: from the catalog, or from a search of Hugging Face
+  that the browser makes itself. An adopted llama.cpp instance only.
 
 ### Added — an inference FrameService returns to the settings that worked
 

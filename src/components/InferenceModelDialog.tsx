@@ -3,14 +3,20 @@ import { ArrowLeft } from '@phosphor-icons/react'
 
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { createFrameClient, type InferenceServiceView } from '@/lib/frame-sdk'
+import { ModelFileError, readModel, searchModels, type FoundModel, type ModelKind } from '@/lib/huggingface'
 import {
   ChangeError,
+  contextsToTry,
+  enginesFor,
   formatAmount,
   LIMITS,
+  newModel,
   parameterPatch,
+  parametersFor,
   progressOf,
   runningParameters,
   submitChange,
@@ -19,6 +25,7 @@ import {
   verdictOf,
   type CatalogModel,
   type InferenceInstanceCR,
+  type NewModel,
   type Room,
   type Tuning,
   type Verdict,
@@ -28,24 +35,42 @@ import { formatDuration } from '@/lib/inference-services'
 const frame = createFrameClient()
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
-/** Tunes the model an instance runs: the whole screen on a phone. */
+/** What the dialog opens on: the model that runs, the search, or one of the catalog. */
+export type DialogStart = { kind: 'tune' } | { kind: 'search' } | { kind: 'model'; name: string }
+
+/** A model on its way: one of the catalog, or one found. */
+type Pick = { name: string; kind: ModelKind; hf?: string }
+
+/** Tunes the model an instance runs, or changes it: the whole screen on a phone. */
 export function InferenceModelDialog({
+  start,
   instance,
   view,
   catalog,
+  have,
   room,
   onClose,
 }: {
+  start: DialogStart
   instance: InferenceInstanceCR
   view: InferenceServiceView
   catalog: CatalogModel[]
+  /** Models already downloaded. */
+  have: string[]
   room: Room
   onClose: () => void
 }) {
-  const [base] = useState(() => runningParameters(instance))
-  const model = catalog.find((m) => m.name === base.model)
+  const [running] = useState(() => runningParameters(instance))
+  const [pick, setPick] = useState<Pick | undefined>(start.kind === 'model' ? { name: start.name, kind: 'chat' } : undefined)
+  const [search, setSearch] = useState<SearchState>({ query: '', kind: '' })
+  const [step, setStep] = useState(start.kind === 'tune' ? 3 : pick ? 2 : 1)
+  const [found, setFound] = useState<NewModel>()
   const [applying, setApplying] = useState<Record<string, string>>()
-  const name = base.model === runningParameters(instance).model ? (view.model ?? base.model) : base.model
+
+  const runningModel = catalog.find((m) => m.name === running.model)
+  const runningName = view.model ?? running.model ?? ''
+  const name = pick ? pick.name : runningName
+  const base = !pick ? running : parametersFor(running, found?.name ?? pick.name)
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -54,20 +79,264 @@ export function InferenceModelDialog({
         className="flex h-dvh max-h-dvh max-w-none flex-col gap-0 rounded-none border-0 p-0 sm:h-auto sm:max-h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border"
       >
         {applying ? (
-          <ApplyStep instance={instance} params={applying} name={name} onClose={onClose} />
+          <ApplyStep instance={instance} params={applying} newModel={pick && found} name={name} onClose={onClose} />
+        ) : step === 1 ? (
+          <SearchStep
+            instance={instance}
+            running={running}
+            catalog={catalog}
+            have={have}
+            room={room}
+            state={search}
+            onState={setSearch}
+            onPick={(p) => {
+              setPick(p)
+              setFound(undefined)
+              setStep(2)
+            }}
+          />
+        ) : step === 2 && pick ? (
+          <EngineStep
+            pick={pick}
+            running={runningModel}
+            catalog={catalog}
+            onBack={() => setStep(1)}
+            onNext={(m, known) => {
+              if (known) setPick({ name: known, kind: 'chat' })
+              setFound(m)
+              setStep(3)
+            }}
+          />
         ) : (
           <SettingsStep
             title={name}
             instance={instance}
             view={view}
             base={base}
-            model={model}
+            model={pick ? (found ? { name: found.name, ...asStrings(found.spec) } : catalog.find((m) => m.name === pick.name)) : runningModel}
+            found={pick && found}
+            replaces={pick && runningName}
             room={room}
+            onBack={pick && (() => setStep(2))}
             onApply={setApplying}
           />
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function asStrings(spec: Record<string, unknown>): Record<string, string> {
+  return Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, String(v)]))
+}
+
+function Steps({ n }: { n: number }) {
+  const { t } = useI18n()
+  return (
+    <div className="flex gap-1.5 px-4 pt-3" role="img" aria-label={t('mgr.step', { n })}>
+      {[1, 2, 3].map((i) => (
+        <i key={i} className={`h-1 flex-1 rounded-sm ${i <= n ? 'bg-primary' : 'bg-secondary'}`} />
+      ))}
+    </div>
+  )
+}
+
+interface SearchState {
+  query: string
+  kind: ModelKind | ''
+}
+
+const KINDS: [ModelKind | '', MessageKey][] = [
+  ['', 'mgr.kind.all'],
+  ['chat', 'mgr.kind.chat'],
+  ['search', 'mgr.kind.search'],
+  ['voice', 'mgr.kind.voice'],
+]
+
+function SearchStep({
+  instance,
+  running,
+  catalog,
+  have,
+  room,
+  state: { query, kind },
+  onState,
+  onPick,
+}: {
+  instance: InferenceInstanceCR
+  running: Record<string, string>
+  catalog: CatalogModel[]
+  have: string[]
+  room: Room
+  state: SearchState
+  onState: (s: SearchState) => void
+  onPick: (p: Pick) => void
+}) {
+  const { t } = useI18n()
+  const words = query.trim().toLowerCase()
+  const local = kind === '' || kind === 'chat' ? catalog.filter((m) => m.name !== running.model && m.name.includes(words)) : []
+
+  // The operator's own verdict on each, at the shortest conversation offered.
+  const [verdicts, setVerdicts] = useState<Record<string, Verdict>>({})
+  const names = catalog.map((m) => m.name).join(' ')
+  useEffect(() => {
+    let live = true
+    for (const name of names.split(' ').filter((n) => n && n !== running.model).slice(0, 20)) {
+      const params = { ...parametersFor(running, name), contextLength: String(LIMITS.contextK[0] * 1024) }
+      void frame.inference.tryParameters(instance, parameterPatch(instance.spec.parameters ?? {}, params)).then((a) => {
+        if (live) setVerdicts((cur) => ({ ...cur, [name]: verdictOf(a, room) }))
+      })
+    }
+    return () => {
+      live = false
+    }
+    // Once per catalog: the readings that move under it do not change the answer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [names])
+
+  // Only an adopted server downloads by itself.
+  const online = running.adopt === 'true'
+  const asked = `${kind} ${words}`
+  const [found, setFound] = useState<{ asked: string; models: FoundModel[] | null }>()
+  useEffect(() => {
+    if (!online || words.length < 2) return
+    let live = true
+    const timer = setTimeout(() => {
+      searchModels(words, kind).then(
+        (models) => live && setFound({ asked, models }),
+        () => live && setFound({ asked, models: null }),
+      )
+    }, 400)
+    return () => {
+      live = false
+      clearTimeout(timer)
+    }
+  }, [online, asked, words, kind])
+  const searching = online && words.length >= 2
+  const answer = searching && found?.asked === asked ? found.models : undefined
+
+  return (
+    <>
+      <Top title={t('mgr.pick')} />
+      <Steps n={1} />
+      <Middle>
+        <label htmlFor="mgr-q" className="text-sm">{t(online ? 'mgr.hf.search' : 'mgr.hf.catalogOnly')}</label>
+        <Input
+          id="mgr-q"
+          type="search"
+          className="mt-1 h-[46px] text-base"
+          placeholder={t('mgr.hf.placeholder')}
+          maxLength={100}
+          value={query}
+          onChange={(e) => onState({ query: e.target.value, kind })}
+        />
+        <div className="my-3 flex gap-1.5 overflow-x-auto p-1">
+          {KINDS.map(([k, label]) => (
+            <Button key={k} variant={kind === k ? 'default' : 'outline'} className="min-h-11" aria-pressed={kind === k} onClick={() => onState({ query, kind: k })}>
+              {t(label)}
+            </Button>
+          ))}
+        </div>
+        {local.map((m) => {
+          const v = verdicts[m.name]
+          return (
+            <PickButton key={m.name} title={m.name} onClick={() => onPick({ name: m.name, kind: 'chat' })}>
+              <span className={!v ? 'text-muted-foreground' : v.fits ? 'text-accent' : 'text-destructive'}>
+                {!v ? t('mgr.checking') : v.fits ? `✓ ${t('mgr.fitsHere')}` : v.over ? `✕ ${t('mgr.fitsNot')}` : `✕ ${v.refusal || t('mgr.refused')}`}
+                {have.includes(m.name) && t('mgr.have')}
+              </span>
+            </PickButton>
+          )
+        })}
+        {answer?.map((m) => (
+          <PickButton key={m.id} title={m.id} onClick={() => onPick({ name: m.id.split('/')[1], kind: m.kind, hf: m.id })}>
+            <span className="text-muted-foreground">{t('mgr.hf.later')}</span>
+          </PickButton>
+        ))}
+        <div role="status" className="text-sm text-muted-foreground">
+          {searching && answer === undefined && t('mgr.hf.searching')}
+          {answer === null && t('mgr.hf.offline')}
+          {local.length === 0 && (!searching || answer?.length === 0) && t('mgr.hf.none')}
+        </div>
+      </Middle>
+    </>
+  )
+}
+
+function PickButton({ title, children, pressed, disabled, onClick }: {
+  title: string
+  children: ReactNode
+  pressed?: boolean
+  disabled?: boolean
+  onClick?: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className={`mb-2 block min-h-11 w-full rounded-[7px] border bg-card px-[15px] py-[13px] text-left outline-none hover:border-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${pressed ? 'border-primary ring-1 ring-primary' : ''}`}
+    >
+      <b className="block [overflow-wrap:anywhere]">{title}</b>
+      <span className="text-sm [overflow-wrap:anywhere]">{children}</span>
+    </button>
+  )
+}
+
+function EngineStep({ pick, running, catalog, onBack, onNext }: {
+  pick: Pick
+  running: CatalogModel | undefined
+  catalog: CatalogModel[]
+  onBack: () => void
+  /** The model found, or the catalog's name for it when it is there already. */
+  onNext: (m: NewModel | undefined, known?: string) => void
+}) {
+  const { t } = useI18n()
+  const engines = enginesFor(pick.kind)
+  const engine = engines.find((e) => e.available)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+
+  const next = async () => {
+    if (!pick.hf) return onNext(undefined)
+    setBusy(true)
+    setError(undefined)
+    try {
+      const m = newModel(await readModel(pick.hf), running)
+      if (catalog.some((c) => c.name === m.name)) return onNext(undefined, m.name)
+      // Start where it fits, as the operator sees it; at the shortest, its own verdict says why not.
+      for (const k of contextsToTry(m.maxContextK)) {
+        m.spec.contextLength = k * 1024
+        if (verdictOf(await frame.inferenceModels.tryModel(m.name, m.spec)).fits) break
+      }
+      onNext(m)
+    } catch (e) {
+      setError(e instanceof ModelFileError ? t(e.key) : t('mgr.hf.offline'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <Top title={t('mgr.engine')} onBack={onBack} />
+      <Steps n={2} />
+      <Middle>
+        <p className="mb-3.5 text-muted-foreground [overflow-wrap:anywhere]">{t('mgr.engine.help', { name: pick.name })}</p>
+        {engines.map((e) => (
+          <PickButton key={e.name} title={e.name} pressed={e === engine} disabled={!e.available}>
+            <span className="text-muted-foreground">{t(e.why)}</span>
+          </PickButton>
+        ))}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      </Middle>
+      <Foot>
+        <Button className="min-h-11 w-full" disabled={!engine || busy} onClick={() => void next()}>
+          {t(busy ? 'mgr.hf.reading' : 'mgr.next')}
+        </Button>
+      </Foot>
+    </>
   )
 }
 
@@ -146,7 +415,10 @@ function SettingsStep({
   view,
   base,
   model,
+  found,
+  replaces,
   room,
+  onBack,
   onApply,
 }: {
   title: string
@@ -154,7 +426,12 @@ function SettingsStep({
   view: InferenceServiceView
   base: Record<string, string>
   model: CatalogModel | undefined
+  /** Not in the catalog yet. */
+  found?: NewModel
+  /** The model this one takes the place of. */
+  replaces?: string
   room: Room
+  onBack?: () => void
   onApply: (params: Record<string, string>) => void
 }) {
   const { t, tm, locale } = useI18n()
@@ -169,7 +446,10 @@ function SettingsStep({
   useEffect(() => {
     let live = true
     const timer = setTimeout(() => {
-      void frame.inference.tryParameters(instance, JSON.parse(asked)).then((a) => {
+      const ask = found
+        ? frame.inferenceModels.tryModel(found.name, { ...found.spec, contextLength: Math.round(tuning.contextK * 1024), threads: tuning.threads })
+        : frame.inference.tryParameters(instance, JSON.parse(asked))
+      void ask.then((a) => {
         if (live) setAnswer({ asked, verdict: verdictOf(a, room) })
       })
     }, 300)
@@ -191,15 +471,17 @@ function SettingsStep({
 
   return (
     <>
-      <Top title={title} />
+      <Top title={replaces ? t('mgr.settings') : title} onBack={onBack} />
+      {replaces && <Steps n={3} />}
       <Middle>
+        {replaces && <p className="mb-3.5 font-semibold [overflow-wrap:anywhere]">{title}</p>}
         <Slider
           id="mgr-context"
           label={t('mgr.context')}
           help={t('mgr.context.help')}
           value={tuning.contextK}
           shown={t('mgr.unit.k', { n: formatAmount(tuning.contextK, locale) })}
-          limits={LIMITS.contextK}
+          limits={found ? [LIMITS.contextK[0], found.maxContextK, LIMITS.contextK[2]] : LIMITS.contextK}
           onChange={(contextK) => set({ contextK })}
         />
         <Slider
@@ -237,7 +519,7 @@ function SettingsStep({
           limits={LIMITS.reasoning}
           onChange={(reasoning) => set({ reasoning })}
         />
-        {(model?.mmproj || model?.hfRepo) && (
+        {(found ? found.vision : model?.mmproj || model?.hfRepo) && (
           <label className="mb-5 flex min-h-11 items-center justify-between gap-3 font-semibold">
             {t('mgr.images')}
             <input
@@ -291,7 +573,11 @@ function SettingsStep({
           {verdict && !verdict.fits && verdict.over && <p>{t(verdict.over === 'cpu' ? 'mgr.reduceCpu' : 'mgr.reduce')}</p>}
           {verdict?.fits && (
             <>
-              <p>{nothing ? t('mgr.unchanged') : t(`mgr.outage.${view.def.role}` as MessageKey, { dur: tm(outage) })}</p>
+              <p>
+                {replaces && `${t('mgr.replaces', { name: replaces })} `}
+                {nothing ? t('mgr.unchanged') : t(`mgr.outage.${view.def.role}` as MessageKey, { dur: tm(outage) })}
+                {found && ` ${t('mgr.download')}`}
+              </p>
               {!nothing && <p>{t('mgr.margin')}</p>}
               {!nothing && !ro?.lastGood && <p className="text-warning">{t('mgr.noBack')}</p>}
               {others.length > 0 && (
@@ -308,7 +594,7 @@ function SettingsStep({
           )}
         </div>
         <Button className="min-h-11 w-full" disabled={!verdict?.fits || nothing} onClick={() => onApply(params)}>
-          {t('mgr.apply')}
+          {t(replaces ? 'mgr.launch' : 'mgr.apply')}
         </Button>
       </Foot>
     </>
@@ -319,11 +605,13 @@ function SettingsStep({
 function ApplyStep({
   instance: i,
   params,
+  newModel: found,
   name,
   onClose,
 }: {
   instance: InferenceInstanceCR
   params: Record<string, string>
+  newModel?: NewModel
   name: string
   onClose: () => void
 }) {
@@ -339,6 +627,7 @@ function ApplyStep({
     started.current = true
     void (async () => {
       try {
+        if (found) await frame.inferenceModels.add(found.name, found.spec)
         // The latest, so that the write is refused only if someone is faster than this.
         const fresh = await frame.inference.get(i.metadata.namespace, i.metadata.name)
         const patch = parameterPatch(fresh.spec.parameters ?? {}, params)
@@ -347,7 +636,7 @@ function ApplyStep({
         setError(e instanceof ChangeError ? { key: e.key } : { text: e instanceof Error ? e.message : String(e) })
       }
     })()
-  }, [i, params])
+  }, [i, params, found])
 
   const progress = generation === undefined ? undefined : progressOf(now, generation)
   const phase = error ? 'refused' : (progress?.phase ?? 'running')

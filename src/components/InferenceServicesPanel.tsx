@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { InferenceModelDialog } from '@/components/InferenceModelDialog'
+import { InferenceModelDialog, type DialogStart } from '@/components/InferenceModelDialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -86,10 +86,14 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const instances = instanceState.phase === 'ready' ? instanceState.data : []
   const catalog = catalogState.phase === 'ready' ? catalogState.data : []
 
-  const [dialog, setDialog] = useState<InferenceServiceView>()
+  const [dialog, setDialog] = useState<{ view: InferenceServiceView; start: DialogStart }>()
   const instanceOf = (v: InferenceServiceView) =>
     instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
-  const target = dialog && instanceOf(dialog)
+  const target = dialog && instanceOf(dialog.view)
+
+  // Hides the controls only: the apiserver is what refuses a non-admin write.
+  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
+  const admin = typeof token === 'string' && isAdminToken(token)
 
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
@@ -113,6 +117,10 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
     memGiB: node?.memUsedGiB === undefined || !v.use ? undefined : node.memGiB - node.memUsedGiB + v.use.memGiB,
     cpu: node?.cpuCores,
   })
+  // One model to chat with at a time: adding one changes it.
+  const chatView = shown.find((v) => v.def.role === 'chat')
+  const chat = admin && chatView && instanceOf(chatView) && chatView.state?.desired !== 0 ? chatView : undefined
+  const noAdd: MessageKey = !admin ? 'mgr.adminOnly' : chatView && instanceOf(chatView) ? 'mgr.startFirst' : 'mgr.noInstance'
   const stock = [...new Set(instances.flatMap((i) => downloaded(i, catalog.map((m) => m.name))))]
 
   return (
@@ -149,7 +157,8 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
               tasks={tasks}
               inFlight={v.def.role === 'chat' ? inFlight : undefined}
               instance={instanceOf(v)}
-              onTune={() => setDialog(v)}
+              admin={admin}
+              onOpen={(kind) => setDialog({ view: v, start: { kind } })}
               onChanged={reload}
             />
           ))}
@@ -175,19 +184,40 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
             {stock.map((name) => (
               <div key={name} className="flex items-center justify-between gap-2.5 rounded-lg border bg-card p-4">
                 <h3 className="min-w-0 text-[1.06rem] font-bold [overflow-wrap:anywhere]">{name}</h3>
+                <Button
+                  variant="secondary"
+                  className="min-h-11"
+                  disabled={!chat}
+                  onClick={() => chat && setDialog({ view: chat, start: { kind: 'model', name } })}
+                >
+                  {t('mgr.launch')}
+                </Button>
               </div>
             ))}
           </div>
         </section>
       )}
 
+      <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3">
+        <Button
+          className="min-h-11 w-full"
+          disabled={!chat}
+          onClick={() => chat && setDialog({ view: chat, start: { kind: 'search' } })}
+        >
+          {t('mgr.add')}
+        </Button>
+        {!chat && <p className="mt-1.5 text-center text-sm text-muted-foreground">{t(noAdd)}</p>}
+      </div>
+
       {dialog && target && (
         <InferenceModelDialog
           key={`${target.metadata.namespace}/${target.metadata.name}`}
+          start={dialog.start}
           instance={target}
-          view={dialog}
+          view={dialog.view}
           catalog={catalog}
-          room={roomFor(dialog)}
+          have={stock}
+          room={roomFor(dialog.view)}
           onClose={() => setDialog(undefined)}
         />
       )}
@@ -254,12 +284,14 @@ function ServiceCard({
   tasks,
   inFlight,
   instance,
-  onTune,
+  admin,
+  onOpen,
   onChanged,
 }: {
   view: InferenceServiceView
   instance?: InferenceInstanceCR
-  onTune: () => void
+  admin: boolean
+  onOpen: (kind: 'tune' | 'search') => void
   gpuGiB?: number
   tasks: TaskRecord[]
   inFlight?: number
@@ -326,10 +358,12 @@ function ServiceCard({
       </Button>
     )
   }
-  // Hides the controls only: the apiserver is what refuses a non-admin write.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' && isAdminToken(token)
-  const noTune = !deployment || def.engine !== 'llamacpp' ? undefined : !instance ? t('mgr.noInstance') : !admin ? t('mgr.adminOnly') : undefined
+  const noTune =
+    !deployment || def.engine !== 'llamacpp' ? undefined
+    : !instance ? t('mgr.noInstance')
+    : !admin ? t('mgr.adminOnly')
+    : s?.desired === 0 ? t('mgr.startFirst')
+    : undefined
   const canTune = !!instance && admin && s?.desired !== 0
   const refusals = [...new Set([...(noTune ? [noTune] : []), ...offers.flatMap((o) => (o.why ? [tm(o.why)] : []))])]
   const ro = instance?.status?.rollout
@@ -369,9 +403,16 @@ function ServiceCard({
       {notice && <p className="mb-2.5 text-sm text-warning" role="status">{t(notice)}</p>}
       <div className="flex flex-wrap gap-2.5">
         {deployment && def.engine === 'llamacpp' && (
-          <Button variant="secondary" className="min-h-11" disabled={!canTune} onClick={onTune}>
-            {t('mgr.tune')}
-          </Button>
+          <>
+            <Button variant="secondary" className="min-h-11" disabled={!canTune} onClick={() => onOpen('tune')}>
+              {t('mgr.tune')}
+            </Button>
+            {def.role === 'chat' && (
+              <Button variant="outline" className="min-h-11" disabled={!canTune} onClick={() => onOpen('search')}>
+                {t('mgr.change')}
+              </Button>
+            )}
+          </>
         )}
         {offers.filter((o) => o.kind !== 'restart').map(button)}
       </div>

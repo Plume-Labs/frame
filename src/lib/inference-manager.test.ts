@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  downloaded, gauge, gpuOf, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, tuningOf,
+  catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, tuningOf,
   verdictOf, type InferenceInstanceCR,
 } from './inference-manager'
 
@@ -167,5 +167,33 @@ describe('progressOf', () => {
   it('says a change was never applied', () => {
     expect(ready('False', 'TemplateDiffers').message).toBeUndefined()
     expect(ready('False', 'NotAdoptable')).toMatchObject({ phase: 'refused', message: 'm' })
+  })
+})
+
+describe('another model', () => {
+  const file = { hfRepo: 'Org/Some_Model-GGUF:UD-Q4_K_XL', weightsMiB: 4000, layers: 40, kvHeads: 2, headDim: 256, maxContext: 262144, vision: true }
+  it('gets a name the catalog takes', () => {
+    expect(catalogName(file.hfRepo)).toBe('org-some-model-ud-q4-k-xl')
+    expect(catalogName('A/' + 'x'.repeat(62) + '-y:Q4')).toMatch(/^[a-z0-9]([-a-z0-9.]{0,61}[a-z0-9])?$/)
+  })
+  it('runs on the same server, with the flags Hearthrack knows and no other', () => {
+    const running = { name: 'b', image: 'img', kvCacheType: 'q8_0', threads: '16', parallel: '4', extraArgs: '--anything' }
+    expect(newModel({ ...file, experts: { layers: 40, hostMemoryMiB: 9000 } }, running as never).spec).toEqual({
+      weightsMiB: 4000, layers: 40, kvHeads: 2, headDim: 256, hfRepo: file.hfRepo, contextLength: 131072,
+      extraArgs: ['--jinja', '--metrics'], image: 'img', kvCacheType: 'q8_0', threads: 16, parallel: 4,
+      cpuMoELayers: 40, hostMemoryMiB: 9000,
+    })
+  })
+  it('never offers more context than the model has', () => {
+    expect(newModel({ ...file, maxContext: 40960 }, undefined).spec.contextLength).toBe(40960)
+  })
+  it('tries shorter conversations until one fits', () => {
+    expect(contextsToTry(128)).toEqual([128, 64, 32, 16, 8])
+    expect(contextsToTry(40)).toEqual([40, 16, 8])
+    expect(contextsToTry(8)).toEqual([8])
+  })
+  it('offers only the engine it can run', () => {
+    const on = (['chat', 'search', 'voice'] as const).flatMap(enginesFor).filter((e) => e.available)
+    expect(on.map((e) => e.name)).toEqual(['llama.cpp'])
   })
 })

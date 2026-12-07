@@ -4272,6 +4272,24 @@ class InferenceModelClient {
     })
   }
 
+  /** What admission says of a model, without adding it. */
+  async tryModel(name: string, spec: Record<string, unknown>): Promise<DryRunAnswer> {
+    return dryRun(this.path, { method: 'POST', body: this.body(name, spec) })
+  }
+
+  /** Adds a model, unless it is there: the same file has the same name. */
+  async add(name: string, spec: Record<string, unknown>): Promise<void> {
+    try {
+      await k8sFetch<undefined>(this.path, { action: boundedActionLabel(`add inference model ${name}`), method: 'POST', body: this.body(name, spec) })
+    } catch (e) {
+      if (!(e instanceof FrameAPIError && e.statusCode === 409)) throw e
+    }
+  }
+
+  private body(name: string, spec: Record<string, unknown>) {
+    return { apiVersion: 'services.plume-labs.io/v1beta1', kind: 'InferenceModel', metadata: { name }, spec }
+  }
+
   async save(name: string, settings: ModelSettings): Promise<void> {
     await k8sFetch<undefined>(`${this.path}/${name}`, {
       action: `set inference model ${name}`,
