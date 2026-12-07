@@ -135,3 +135,23 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		}
 	}
 }
+
+func TestAnEditMadeDuringAPassIsNotReportedAsSeen(t *testing.T) {
+	ctx, sch := context.Background(), runtime.NewScheme()
+	_ = servicesv1beta1.AddToScheme(sch)
+	stored := &servicesv1beta1.FrameService{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models", Generation: 2}}
+	c := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(stored).WithObjects(stored).Build()
+	read := stored.DeepCopy()
+	read.Generation = 1
+	r := &FrameServiceReconciler{Client: c, Scheme: sch}
+	if err := r.setStatus(ctx, read, metav1.ConditionTrue, "Adopted", "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var got servicesv1beta1.FrameService
+	if err := c.Get(ctx, client.ObjectKeyFromObject(stored), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Status.ObservedGeneration != 1 || got.Status.Conditions[0].ObservedGeneration != 1 {
+		t.Fatalf("observed %d", got.Status.ObservedGeneration)
+	}
+}

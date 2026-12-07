@@ -289,7 +289,10 @@ func (r *FrameServiceReconciler) setStatus(
 	if provisioned != nil {
 		fresh.Status.Provisioned = provisioned
 	}
-	fresh.Status.ObservedGeneration = fresh.Generation
+	// The generation this pass read, not the one stored by now: an edit made
+	// meanwhile would read as seen, and whoever waits for that edit's verdict
+	// would take the previous one's for it.
+	fresh.Status.ObservedGeneration = svc.Generation
 	if sizing != nil {
 		fresh.Status.Sizing = servicesv1beta1.Sizing{
 			GPU:       sizing.GPU,
@@ -303,7 +306,7 @@ func (r *FrameServiceReconciler) setStatus(
 		Status:             status,
 		Reason:             reason,
 		Message:            message,
-		ObservedGeneration: fresh.Generation,
+		ObservedGeneration: svc.Generation,
 	})
 
 	return r.Status().Update(ctx, &fresh)
