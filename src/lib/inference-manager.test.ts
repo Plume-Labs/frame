@@ -139,11 +139,11 @@ describe('submitChange', () => {
     expect(c.sent).toHaveLength(1)
     // Shown, it is the user's to confirm; another one since is not.
     expect(await submitChange(client([change([image, threads]), at(5, {})], []), instance(), { threads: '8' }, [image], noSleep)).toBe(5)
-    await expect(submitChange(client([change(['image: a, the model says c'])], []), instance(), { threads: '8' }, [image], noSleep)).rejects.toThrow()
+    await expect(submitChange(client([change(['image: a, the model says c'])], []), instance(), { threads: '8' }, [image], noSleep)).rejects.toThrow('unexpected changes')
     // Another model brings its own flags, and no other image.
     const model = ['--hf-repo: ["x/y"], the model says ["z/y"]', '--ctx-size: ["1"], the model says ["2"]']
     expect(await submitChange(client([change(model), at(5, {})], []), instance(), { model: 'c' }, [], noSleep)).toBe(5)
-    await expect(submitChange(client([change([...model, image])], []), instance(), { model: 'c' }, [], noSleep)).rejects.toThrow()
+    await expect(submitChange(client([change([...model, image])], []), instance(), { model: 'c' }, [], noSleep)).rejects.toThrow('unexpected changes')
   })
   it('approves nothing once someone else changed the instance', async () => {
     const c = client([at(4, { observedGeneration: 3 })], [at(5, { observedGeneration: 5, ...pending })])

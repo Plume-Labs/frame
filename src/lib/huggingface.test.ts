@@ -72,7 +72,7 @@ describe('pickFile', () => {
     expect(pickFile({ siblings: [f('m-q2_k.gguf', 4), f('m-q4_k_m.gguf', 9)] })).toMatchObject({ quant: 'q4_k_m', bytes: 9 })
   })
   it('counts once what is there twice, whole and in parts', () => {
-    const parts = [f('Q4/m-Q4_K_M-00001-of-00002.gguf', 5), f('Q4/m-Q4_K_M-00002-of-00002.gguf', 6)]
+    const parts = [f('m-Q4_K_M-00001-of-00002.gguf', 5), f('m-Q4_K_M-00002-of-00002.gguf', 6)]
     for (const siblings of [[f('m-Q4_K_M.gguf', 11), ...parts], [...parts, f('m-Q4_K_M.gguf', 11)]]) {
       expect(pickFile({ siblings })).toMatchObject({ path: 'm-Q4_K_M.gguf', bytes: 11, parts: 1 })
     }
