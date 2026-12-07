@@ -13,13 +13,15 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { InferenceModelDialog } from '@/components/InferenceModelDialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { isAdminToken } from '@/lib/auth'
 import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
-import { downloaded, formatAmount, gauge, gpuOf, type Gauge, type InferenceInstanceCR } from '@/lib/inference-manager'
+import { downloaded, formatAmount, gauge, gpuOf, type Gauge, type InferenceInstanceCR, type Room } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
 import {
   actionsFor,
@@ -84,6 +86,11 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const instances = instanceState.phase === 'ready' ? instanceState.data : []
   const catalog = catalogState.phase === 'ready' ? catalogState.data : []
 
+  const [dialog, setDialog] = useState<InferenceServiceView>()
+  const instanceOf = (v: InferenceServiceView) =>
+    instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
+  const target = dialog && instanceOf(dialog)
+
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
 
@@ -101,6 +108,11 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
     ['mgr.memory', 'mgr.unit.gib', gauge(node?.memGiB, node?.memUsedGiB, here.map((v) => v.use?.memGiB))],
     ['mgr.cpu', 'mgr.unit.threads', gauge(node?.cpuCores, node?.cpuUsedCores, here.map((v) => v.use?.cpu))],
   ]
+  // What the rest of the machine leaves a model, which gives back what it takes now.
+  const roomFor = (v: InferenceServiceView): Room => ({
+    memGiB: node?.memUsedGiB === undefined || !v.use ? undefined : node.memGiB - node.memUsedGiB + v.use.memGiB,
+    cpu: node?.cpuCores,
+  })
   const stock = [...new Set(instances.flatMap((i) => downloaded(i, catalog.map((m) => m.name))))]
 
   return (
@@ -136,6 +148,8 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
               gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
               tasks={tasks}
               inFlight={v.def.role === 'chat' ? inFlight : undefined}
+              instance={instanceOf(v)}
+              onTune={() => setDialog(v)}
               onChanged={reload}
             />
           ))}
@@ -165,6 +179,17 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
             ))}
           </div>
         </section>
+      )}
+
+      {dialog && target && (
+        <InferenceModelDialog
+          key={`${target.metadata.namespace}/${target.metadata.name}`}
+          instance={target}
+          view={dialog}
+          catalog={catalog}
+          room={roomFor(dialog)}
+          onClose={() => setDialog(undefined)}
+        />
       )}
     </div>
   )
@@ -228,9 +253,13 @@ function ServiceCard({
   gpuGiB,
   tasks,
   inFlight,
+  instance,
+  onTune,
   onChanged,
 }: {
   view: InferenceServiceView
+  instance?: InferenceInstanceCR
+  onTune: () => void
   gpuGiB?: number
   tasks: TaskRecord[]
   inFlight?: number
@@ -297,7 +326,15 @@ function ServiceCard({
       </Button>
     )
   }
-  const refusals = [...new Set(offers.flatMap((o) => (o.why ? [tm(o.why)] : [])))]
+  // Hides the controls only: the apiserver is what refuses a non-admin write.
+  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
+  const admin = typeof token === 'string' && isAdminToken(token)
+  const noTune = !deployment || def.engine !== 'llamacpp' ? undefined : !instance ? t('mgr.noInstance') : !admin ? t('mgr.adminOnly') : undefined
+  const canTune = !!instance && admin && s?.desired !== 0
+  const refusals = [...new Set([...(noTune ? [noTune] : []), ...offers.flatMap((o) => (o.why ? [tm(o.why)] : []))])]
+  const ro = instance?.status?.rollout
+  const notice: MessageKey | undefined =
+    ro?.trying ? 'mgr.notice.trying' : ro?.failed ? 'mgr.notice.failed' : ro?.pending ? 'mgr.notice.pending' : undefined
 
   return (
     <article className="rounded-lg border bg-card p-4">
@@ -329,7 +366,15 @@ function ServiceCard({
 
       {view.unresolved && <p className="text-sm text-muted-foreground">{tm(view.unresolved)}</p>}
       {view.error && <p className="text-sm text-destructive">{view.error}</p>}
-      <div className="flex flex-wrap gap-2.5">{offers.filter((o) => o.kind !== 'restart').map(button)}</div>
+      {notice && <p className="mb-2.5 text-sm text-warning" role="status">{t(notice)}</p>}
+      <div className="flex flex-wrap gap-2.5">
+        {deployment && def.engine === 'llamacpp' && (
+          <Button variant="secondary" className="min-h-11" disabled={!canTune} onClick={onTune}>
+            {t('mgr.tune')}
+          </Button>
+        )}
+        {offers.filter((o) => o.kind !== 'restart').map(button)}
+      </div>
       {refusals.map((r) => (
         <p key={r} className="mt-2 text-sm text-muted-foreground">{r}</p>
       ))}

@@ -1022,6 +1022,24 @@ async function k8sFetchUncached<T>(
   return parseApiserverResponse<T>(await sendToApiserver(path, opts))
 }
 
+/** A dry run's answer: the apiserver's warnings, or why it refused. */
+export interface DryRunAnswer {
+  warning?: string | null
+  error?: string
+}
+
+async function dryRun(path: string, opts: K8sFetchOptions): Promise<DryRunAnswer> {
+  try {
+    const send = () => sendToApiserver(`${path}?dryRun=All`, opts)
+    let res = await send()
+    if (res.status === 401 && (await refreshTokenForRetry())) res = await send()
+    await parseApiserverResponse(res)
+    return { warning: res.headers.get('Warning') }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
+}
+
 /** Force a fresh token before retrying a 401 — see the comment above. */
 async function refreshTokenForRetry(): Promise<string | undefined> {
   try {
@@ -3284,8 +3302,32 @@ class InferenceServiceClient {
     return (res.items ?? []).filter((cr) => cr.spec?.type === 'inference')
   }
 
-  instancesPath(): string {
-    return crdListPath('services.plume-labs.io', 'v1beta1', 'frameservices')
+  instancesPath(namespace?: string, name?: string): string {
+    const list = crdListPath('services.plume-labs.io', 'v1beta1', 'frameservices', namespace)
+    return name ? `${list}/${name}` : list
+  }
+
+  async get(namespace: string, name: string): Promise<InferenceInstanceCR> {
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(namespace, name))
+  }
+
+  async patch(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<InferenceInstanceCR> {
+    const { namespace, name, resourceVersion } = i.metadata
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(namespace, name), {
+      action: boundedActionLabel(`set inference ${namespace}/${name}`),
+      method: 'PATCH',
+      contentType: 'application/merge-patch+json',
+      body: { metadata: { resourceVersion }, spec: { parameters: params } },
+    })
+  }
+
+  /** What admission says of these parameters, without storing them. */
+  async tryParameters(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<DryRunAnswer> {
+    return dryRun(this.instancesPath(i.metadata.namespace, i.metadata.name), {
+      method: 'PATCH',
+      contentType: 'application/merge-patch+json',
+      body: { spec: { parameters: params } },
+    })
   }
 
   /** Best effort: a server that answers nothing here still gets its buttons. */

@@ -10,6 +10,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 - What each model takes of the card, the memory and the processor, against the machine's
   own readings, and the model servers as cards.
+- Tuning of a model an inference FrameService runs, adopted ones included: the sliders'
+  verdict is admission's own, and confirming approves that one change.
 
 ### Added — an inference FrameService returns to the settings that worked
 
