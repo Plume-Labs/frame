@@ -3,7 +3,6 @@ import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard } from '@/components/TuningDashboard'
-import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone } from '@/lib/thresholds'
 import { Lightning, Database } from '@phosphor-icons/react'
@@ -49,9 +48,6 @@ export function InferenceView() {
 
   return (
     <div className="space-y-6">
-    {/* Outside the dashboard, which renders only an empty state when the chat
-        server is down — exactly when its Start button is needed. */}
-    <InferenceServicesPanel inFlight={inf?.requestsProcessing} />
     <TuningDashboard
       title={t('inf.title')}
       icon={<Lightning className="text-primary" />}

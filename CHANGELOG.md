@@ -6,6 +6,63 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — a model beside those that serve
+
+- Adding a model on the Inference screen makes an instance of its own, on the processor alone.
+  It replaces another only as a choice of its own, which names it.
+- `parameters.placement: cpu`: an instance with its own volume and name, no
+  priority, and held at admission to what the node has left, in a namespace labelled
+  `services.plume-labs.io/added-models=true`. See "Adding models" in docs/deployment.md.
+- The manager may now read node and pod metrics, and, where an administrator binds
+  `frame-manager-models`, create PersistentVolumeClaims.
+
+### Added — a model manager on the Inference screen
+
+- What each model takes of the card, the memory and the processor, against the machine's
+  own readings, and the model servers as cards.
+- Tuning of a model an inference FrameService runs, adopted ones included: the sliders'
+  verdict is admission's own, and confirming approves that one change.
+- Changing that model in three steps: from the catalog, or from a search of Hugging Face
+  that the browser makes itself. An adopted llama.cpp instance only.
+- Whisper and Piper servers on the Inference screen, with their state, restart and stop.
+  A server that Helm or a controller manages shows its state, and why it has no button.
+
+### Added — an inference FrameService returns to the settings that worked
+
+- New settings that do not start, or do not answer a one-token request, within
+  `parameters.startMinutes` are replaced by the last that did: once, by the controller,
+  from `status.rollout`. Unset, it is 30 minutes, after a model's download at 2 MiB/s.
+  The clock counts only while a manager watches, and pausing an adoption ends the trial.
+
+### Added — an inference instance's own settings, and its estimate
+
+- `parameters.parallel`, `threads`, `reasoningBudget` and `images` override the model's.
+- A dry run of a FrameService or an InferenceModel answers with the sizing admission uses.
+
+### Changed — only administrators choose what an inference instance runs
+
+- **Breaking for operators:** writing an `InferenceModel`, and creating or changing the
+  spec of a FrameService of type `inference`, now takes the right to update
+  `inferencemodels`, which only `frame-admin` aggregates. Both choose an image, arguments
+  and a file that the manager runs. Operators still restart, stop and start servers.
+  The console's operators lose that right in `deploy/kubernetes/base/rbac.yaml`, which the
+  chart does not hold: apply it along with the chart.
+
+### Added — a FrameService can adopt a llama.cpp server that already runs
+
+- `parameters.adopt` manages an existing Deployment by name without recreating it, and
+  `paused`, or deleting the FrameService, hands it back running. Nothing changes the
+  server until `parameters.acceptChanges` approves that change.
+- `InferenceModel` gains `image`, `hfRepo`, `mmproj`, `imageMinTokens`, `specType`,
+  `specDraftMax`, `batchSize`, `ubatchSize`, `threadsBatch` and `extraArgs`, whose flags
+  the webhook holds to a list.
+- An inference FrameService that does not adopt no longer writes a Deployment, Service or
+  API-key Secret it did not make: `ForeignObject`. One pre-created, or orphaned by an
+  earlier FrameService, must be deleted first.
+- Adoption takes the Deployment's consent, the annotation
+  `services.plume-labs.io/allow-adoption: "true"`, and never strips an API key, TLS or
+  a narrower `--host` off a server.
+
 ### Added — text assistant covers the whole configuration
 
 - installer: the text assistant now asks the keyboard layout first (switches the live

@@ -520,8 +520,9 @@ func main() {
 	// every reconcile, and the webhook (when enabled) validates admission
 	// against the same set, so the two can never disagree on what a valid
 	// type is.
+	inferenceProvider := inference.New(inferenceGPUMemoryMiB, mgr.GetClient(), mgr.GetAPIReader())
 	serviceRegistry := provider.NewRegistry(
-		inference.New(inferenceGPUMemoryMiB, mgr.GetClient(), mgr.GetAPIReader()),
+		inferenceProvider,
 		postgres.New(mgr.GetClient()),
 		cache.New(mgr.GetClient(), mgr.GetAPIReader()),
 	)
@@ -803,7 +804,7 @@ func main() {
 		os.Exit(1)
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookservicesv1beta1.SetupInferenceModelWebhookWithManager(mgr); err != nil {
+		if err := webhookservicesv1beta1.SetupInferenceModelWebhookWithManager(mgr, inferenceProvider); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "InferenceModel")
 			os.Exit(1)
 		}

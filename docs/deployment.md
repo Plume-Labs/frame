@@ -105,6 +105,31 @@ would not are admitted and left Pending). Kustomize: change the argument in
 `config/manager/manager.yaml`, or patch it in your copy of the overlay;
 Helm: `inference.gpuMemoryMiB`.
 
+**Adding models.** The Inference screen adds a model beside those that serve, in a namespace
+set aside for that (`models`, or the one named in Settings): one that holds nothing else, and
+that nothing discovers instances in, so that no Service, pool or application picks a new model
+up by itself. Create it once, and let the manager write its Secrets and volumes there:
+
+```bash
+kubectl create namespace models
+kubectl label namespace models services.plume-labs.io/added-models=true
+kubectl -n models create rolebinding frame-manager-secret-writer \
+  --clusterrole=frame-manager-secret-writer \
+  --serviceaccount=frame-system:frame-controller-manager
+kubectl -n models create rolebinding frame-manager-models \
+  --clusterrole=frame-manager-models \
+  --serviceaccount=frame-system:frame-controller-manager
+```
+
+A model is added on the processor alone, if the node has room for it: what the node uses,
+what its pods reserve and do not use yet, and a tenth of its memory are left to the others.
+If memory runs out all the same, the added model is the first one stopped.
+
+An added model is reached at `http://<name>.models.svc.cluster.local:8080/v1`, OpenAI
+compatible, with the key of the Secret `<name>-inference-key`. `<name>` is also the model's
+name there, and neither changes with the model behind them. Deleting it deletes its volume:
+on a StorageClass that retains, the PersistentVolume stays to be removed by hand.
+
 Not `config/default` either: it grants the manager nothing on Secrets
 outside `frame-system`, so every FrameMachine, FrameInstall or FrameService
 elsewhere would fail with Forbidden. `make deploy` (config/default) now

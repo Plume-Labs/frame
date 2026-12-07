@@ -129,6 +129,12 @@ rules:
   - update
   - watch
 - apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+- apiGroups:
   - batch
   - batch.volcano.sh
   resources:
@@ -278,6 +284,18 @@ rules:
   - frametasks
   verbs:
   - create
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - nodes
+  verbs:
+  - get
+- apiGroups:
+  - metrics.k8s.io
+  resources:
+  - pods
+  verbs:
+  - list
 - apiGroups:
   - objectbucket.io
   resources:
@@ -455,6 +473,22 @@ rules:
   - delete
   - get
   - update
+---
+# Added models' volumes (config/rbac/models_role.yaml): bound by an
+# administrator, in the namespace set aside for them.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ include "frame.name" . }}-manager-models
+  labels:
+    {{- include "frame.chartLabels" . | nindent 4 }}
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - persistentvolumeclaims
+  verbs:
+  - create
 {{- range $access := list "reader" "writer" }}
 {{- range (index $.Values.rbac.managerSecretAccess (ternary "read" "write" (eq $access "reader"))) }}
 ---

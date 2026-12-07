@@ -54,8 +54,16 @@ spec:
             description: |-
               InferenceModelSpec is what the inference provider needs to size a set of
               weights and start llama.cpp on them. The weights themselves are
-              <name>.gguf on the instance's model cache.
+              <name>.gguf on the instance's model cache, unless HFRepo names them.
             properties:
+              batchSize:
+                description: |-
+                  BatchSize, UBatchSize and ThreadsBatch are llama.cpp's -b, -ub and
+                  --threads-batch.
+                format: int32
+                maximum: 65536
+                minimum: 1
+                type: integer
               contextLength:
                 description: |-
                   ContextLength is the context window of an instance that names none.
@@ -72,11 +80,30 @@ spec:
                 maximum: 1024
                 minimum: 1
                 type: integer
+              extraArgs:
+                description: |-
+                  ExtraArgs are further llama.cpp arguments, one token each. Only flags that
+                  tune the model are admitted: nothing that moves the listener, reads a file
+                  or touches authentication.
+                items:
+                  maxLength: 256
+                  type: string
+                maxItems: 64
+                type: array
+                x-kubernetes-list-type: atomic
               headDim:
                 format: int64
                 maximum: 4096
                 minimum: 1
                 type: integer
+              hfRepo:
+                description: |-
+                  HFRepo is llama.cpp's -hf, <org>/<repo>:<quant>: weights, and their vision
+                  projector, in a cache llama.cpp filled itself. It writes there, so only an
+                  adopted instance serves it: the others mount their cache read-only.
+                maxLength: 256
+                pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$
+                type: string
               hostMemoryMiB:
                 description: |-
                   HostMemoryMiB is the pod's memory. Absent means twice WeightsMiB, enough
@@ -84,6 +111,19 @@ spec:
                   the CPU needs it set: the experts live here.
                 format: int64
                 maximum: 16777216
+                minimum: 1
+                type: integer
+              image:
+                description: |-
+                  Image is the llama.cpp build to run, by digest. Absent is the one this
+                  release ships.
+                maxLength: 256
+                pattern: ^ghcr\.io/ggml-org/llama\.cpp(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$
+                type: string
+              imageMinTokens:
+                description: ImageMinTokens is llama.cpp's --image-min-tokens.
+                format: int32
+                maximum: 65536
                 minimum: 1
                 type: integer
               kvCacheType:
@@ -110,6 +150,12 @@ spec:
                 maximum: 1024
                 minimum: 1
                 type: integer
+              mmproj:
+                description: MMProj is the vision projector, a file at the root of
+                  the model cache.
+                maxLength: 253
+                pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$
+                type: string
               parallel:
                 description: |-
                   Parallel is llama.cpp's --parallel: server slots, which divide the
@@ -131,6 +177,20 @@ spec:
                 maxLength: 1024
                 minLength: 1
                 type: string
+              specDraftMax:
+                description: 'SpecDraftMax is llama.cpp''s --spec-draft-n-max: tokens
+                  drafted ahead.'
+                format: int32
+                maximum: 64
+                minimum: 1
+                type: integer
+              specType:
+                description: |-
+                  SpecType is llama.cpp's --spec-type: draft-mtp drafts with the heads the
+                  model carries. Absent drafts nothing.
+                enum:
+                - draft-mtp
+                type: string
               threads:
                 description: |-
                   Threads is llama.cpp's --threads, and the pod's CPU. Absent keeps four
@@ -138,6 +198,16 @@ spec:
                   node's cores thrashes against the pod's quota, which is what offload pays.
                 format: int32
                 maximum: 256
+                minimum: 1
+                type: integer
+              threadsBatch:
+                format: int32
+                maximum: 256
+                minimum: 1
+                type: integer
+              ubatchSize:
+                format: int32
+                maximum: 65536
                 minimum: 1
                 type: integer
               weightsMiB:
@@ -162,6 +232,8 @@ spec:
           rule: '!has(self.spec.reasoningBudgetMessage) || has(self.spec.reasoningBudget)'
         - message: 'cpuMoELayers needs hostMemoryMiB: the experts live there'
           rule: '!has(self.spec.cpuMoELayers) || has(self.spec.hostMemoryMiB)'
+        - message: specDraftMax needs specType
+          rule: '!has(self.spec.specDraftMax) || has(self.spec.specType)'
     served: true
     storage: true
     subresources: {}

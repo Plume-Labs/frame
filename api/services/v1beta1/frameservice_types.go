@@ -216,6 +216,72 @@ type FrameServiceStatus struct {
 	Sizing Sizing `json:"sizing,omitempty"`
 	// +optional
 	Provisioned []ProvisionedRef `json:"provisioned,omitempty"`
+
+	// Rollout is how changes to the instance's settings go, for a provider that
+	// puts back the last ones that worked. Only the controller may write status,
+	// which is what makes these safe to put back.
+	// +optional
+	Rollout *Rollout `json:"rollout,omitempty"`
+}
+
+// Rollout records one change of settings: what to return to, what is being tried,
+// what failed, and what waits for approval.
+type Rollout struct {
+	// LastGood are the last settings that served an answer.
+	// +optional
+	LastGood *RolloutSettings `json:"lastGood,omitempty"`
+	// Trying is an attempt that has not answered yet.
+	// +optional
+	Trying *RolloutAttempt `json:"trying,omitempty"`
+	// Failed is the attempt LastGood replaced. The same settings are not tried again
+	// without spec.parameters.acceptChanges.
+	// +optional
+	Failed *RolloutAttempt `json:"failed,omitempty"`
+	// Pending is a change that waits for approval.
+	// +optional
+	Pending *RolloutPending `json:"pending,omitempty"`
+	// Served names the models that answered here, so are in the cache.
+	// +optional
+	Served []string `json:"served,omitempty"`
+}
+
+// RolloutSettings are settings as the provider rendered them.
+type RolloutSettings struct {
+	Image string `json:"image"`
+	// +optional
+	// +listType=atomic
+	Args []string `json:"args,omitempty"`
+	// +optional
+	CPU string `json:"cpu,omitempty"`
+	// +optional
+	Memory string `json:"memory,omitempty"`
+	// Parameters are the spec.parameters they came from, when known.
+	// +optional
+	Parameters map[string]string `json:"parameters,omitempty"`
+}
+
+// RolloutAttempt is one try at some settings.
+type RolloutAttempt struct {
+	// Settings is their fingerprint.
+	Settings string      `json:"settings"`
+	Since    metav1.Time `json:"since"`
+	// BlockedSince is when its pod was first seen unable to start, and is unset when
+	// it is seen otherwise.
+	// +optional
+	BlockedSince *metav1.Time `json:"blockedSince,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+	// Restored says LastGood was put back, which happens once.
+	// +optional
+	Restored bool `json:"restored,omitempty"`
+}
+
+// RolloutPending is a change and the code that approves it.
+type RolloutPending struct {
+	Code string `json:"code"`
+	// +optional
+	// +listType=atomic
+	Changes []string `json:"changes,omitempty"`
 }
 
 // This is the conversion hub and the storage version. The marker arrived here

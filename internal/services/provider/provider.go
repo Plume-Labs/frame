@@ -7,6 +7,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"time"
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
@@ -42,6 +43,14 @@ func Params(in map[string]framev1beta1.ParameterValue) map[string]string {
 // refusal: the instance is as it was, and the controller retries.
 var ErrSizeUnread = errors.New("sizing input unread")
 
+// ReasonRollingBack is reported once, on the pass that gives up on new settings and
+// puts the last ones that worked back.
+const ReasonRollingBack = "RollingBack"
+
+// AdoptParameter, set, says an instance manages objects it did not create: deleting
+// the FrameService leaves them, whatever its deletionPolicy and status say.
+const AdoptParameter = "adopt"
+
 // Sizing is the resource footprint a provider derived from an instance's
 // parameters. Quantities are strings so they can be surfaced in status without
 // the caller reparsing them.
@@ -72,6 +81,8 @@ type Result struct {
 	Message string
 	// Provisioned lists the objects that now exist, for status.
 	Provisioned []servicesv1beta1.ProvisionedRef
+	// RequeueAfter, set, replaces the controller's own pace.
+	RequeueAfter time.Duration
 }
 
 // Provider provisions one service type.

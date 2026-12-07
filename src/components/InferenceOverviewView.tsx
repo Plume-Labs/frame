@@ -7,6 +7,7 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Stat, Meter } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
+import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { Lightning, ArrowClockwise, Database, Gauge, Speedometer, Thermometer, TrendUp } from '@phosphor-icons/react'
@@ -63,24 +64,16 @@ export function InferenceOverviewView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Lightning className="text-primary" />
-            {t('ovi.title')}
-            <Button variant="outline" size="sm" className="ml-auto font-mono gap-1.5" onClick={reloadAll} disabled={loading}>
-              <ArrowClockwise className={loading ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xs text-muted-foreground font-mono">
-            {t('ovi.desc')}
-          </p>
-        </CardContent>
-      </Card>
+      <InferenceServicesPanel
+        inFlight={llamaState.state.phase === 'ready' ? llamaState.state.data?.requestsProcessing : undefined}
+      />
 
+      <details className="space-y-4 border-t pt-2">
+      <summary className="flex min-h-11 cursor-pointer items-center font-bold">{t('mgr.measures')}</summary>
+      <Button variant="outline" size="sm" className="gap-1.5" onClick={reloadAll} disabled={loading}>
+        <ArrowClockwise className={loading ? 'animate-spin' : ''} />
+        {t('common.refresh')}
+      </Button>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <GpuCard state={gpuState.state} />
         <LlamaCppCard state={llamaState.state} />
@@ -101,6 +94,7 @@ export function InferenceOverviewView() {
           </CardContent>
         </Card>
       )}
+      </details>
     </div>
   )
 }

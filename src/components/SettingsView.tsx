@@ -49,6 +49,8 @@ const FEEDS: Record<IntegrationKey, MessageKey> = {
   llamacpp: 'settings.feeds.llamacpp',
   llamacppVision: 'settings.feeds.llamacppVision',
   tei: 'settings.feeds.tei',
+  whisper: 'settings.feeds.llamacppVision',
+  piper: 'settings.feeds.llamacppVision',
   falcosidekick: 'settings.feeds.falcosidekick',
   tetragon: 'settings.feeds.tetragon',
   prometheus: 'settings.feeds.prometheus',
@@ -64,6 +66,7 @@ const NAMESPACE_HELP: Record<keyof FrameConfig['namespaces'], MessageKey> = {
   velero: 'settings.ns.velero',
   argo: 'settings.ns.argo',
   volcanoCommands: 'settings.ns.volcanoCommands',
+  models: 'settings.ns.models',
 }
 
 /**

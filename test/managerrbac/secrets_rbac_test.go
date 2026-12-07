@@ -26,6 +26,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
@@ -394,6 +395,30 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 	if err := mgr.Delete(ctx, svcSecret); err != nil {
 		t.Errorf("FrameService delete: %v", err)
 	}
+
+	// An added model's volume: only where its role is bound.
+	volume := func(ns string) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: "models", Namespace: ns},
+			Spec: corev1.PersistentVolumeClaimSpec{
+				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+				Resources: corev1.VolumeResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")},
+				},
+			},
+		}
+	}
+	if err := admin.Create(ctx, &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "frame-manager-models", Namespace: writeNS},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "frame-manager-models"},
+		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: mgrSA, Namespace: mgrNS}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Create(ctx, volume(writeNS)); err != nil {
+		t.Errorf("an added model's volume: %v", err)
+	}
+	forbidden(t, "volume in an unbound namespace", mgr.Create(ctx, volume(otherNS)))
 
 	// ── What it can no longer do ──
 

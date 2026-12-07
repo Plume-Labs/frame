@@ -19,6 +19,7 @@
 
 import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
+  addedDef,
   INFERENCE_SERVICES,
   resolveDeployment,
   sanitizeReason,
@@ -28,6 +29,7 @@ import {
   type PodLike,
   type ServiceState,
 } from './inference-services'
+import { addedBody, isAdded, type AddedModel, type InferenceInstanceCR } from './inference-manager'
 import { currentSession } from './auth'
 import type { Message } from '@/i18n'
 import {
@@ -271,6 +273,8 @@ export interface ClusterNodeInfo {
   memUsedGiB?: number
   createdAt?: string
   unschedulable: boolean
+  /** The scheduling class that leads pods to it. */
+  serviceClass?: string
 }
 
 /** One Alluxio tiered-storage layer (MEM/SSD/HDD). Bytes. */
@@ -448,6 +452,9 @@ export interface GpuInfo {
   powerW: number
   encUtil: number
   decUtil: number
+  /** The pod holding the card, when the exporter maps it. */
+  namespace?: string
+  pod?: string
 }
 
 /** A Falco runtime-security detection, aggregated by rule + workload. */
@@ -1016,6 +1023,24 @@ async function k8sFetchUncached<T>(
   const token = await refreshTokenForRetry()
   if (!token) return parseApiserverResponse<T>(res)
   return parseApiserverResponse<T>(await sendToApiserver(path, opts))
+}
+
+/** A dry run's answer: the apiserver's warnings, or why it refused. */
+export interface DryRunAnswer {
+  warning?: string | null
+  error?: string
+}
+
+async function dryRun(path: string, opts: K8sFetchOptions): Promise<DryRunAnswer> {
+  try {
+    const send = () => sendToApiserver(`${path}?dryRun=All`, opts)
+    let res = await send()
+    if (res.status === 401 && (await refreshTokenForRetry())) res = await send()
+    await parseApiserverResponse(res)
+    return { warning: res.headers.get('Warning') }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
 }
 
 /** Force a fresh token before retrying a 401 — see the comment above. */
@@ -1639,6 +1664,7 @@ class ClusterClient {
           memUsedGiB: usage ? memToGiB(usage.memory) : undefined,
           createdAt: n.metadata.creationTimestamp,
           unschedulable: n.spec?.unschedulable ?? false,
+          serviceClass: n.metadata.labels?.['frame.plume-labs.io/service-class'],
         }
       })
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -2454,6 +2480,8 @@ class ClusterClient {
       const g = gpus.get(idx) ?? { index: idx }
       g.model = lbl(labels, 'modelName')
       g.node = lbl(labels, 'Hostname')
+      g.namespace = lbl(labels, 'namespace') || undefined
+      g.pod = lbl(labels, 'pod') || undefined
       if (metric === 'DCGM_FI_DEV_GPU_UTIL') g.utilPct = v
       else if (metric === 'DCGM_FI_DEV_FB_USED') g.memUsedMB = v
       else if (metric === 'DCGM_FI_DEV_FB_FREE') g.fbFree = v
@@ -2475,6 +2503,8 @@ class ClusterClient {
         powerW: g.powerW ?? 0,
         encUtil: g.encUtil ?? 0,
         decUtil: g.decUtil ?? 0,
+        namespace: g.namespace,
+        pod: g.pod,
       }))
       .sort((a, b) => a.index.localeCompare(b.index))
   }
@@ -3204,8 +3234,12 @@ export interface InferenceServiceView {
   model?: string
   contextSize?: number
   slots?: number
+  /** What its pod uses now, from metrics-server; absent when that does not answer. */
+  use?: { cpu: number; memGiB: number }
   /** A read that failed for this one service; the others still render. */
   error?: string
+  /** A model added beside the others. */
+  added?: InferenceInstanceCR
 }
 
 /**
@@ -3215,24 +3249,34 @@ export interface InferenceServiceView {
  */
 class InferenceServiceClient {
   async list(): Promise<InferenceServiceView[]> {
-    return Promise.all(INFERENCE_SERVICES.map((def) => this.one(def)))
+    const instances = await this.instances().catch(() => [])
+    return Promise.all([
+      ...INFERENCE_SERVICES.map((def) => this.one(def)),
+      ...instances.filter(isAdded).map((i) => this.added(i)),
+    ])
   }
 
-  private async one(def: InferenceServiceDef): Promise<InferenceServiceView> {
-    const i = config().integrations[def.key]
+  private async added(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+    const { name, namespace } = i.metadata
+    const p = i.spec.parameters ?? {}
+    const view = await this.one(addedDef(p.placement === 'gpu'), { namespace, selector: `app=${name}`, deployment: name })
+    // Its server goes by the instance's name, and answers only with its key.
+    return { ...view, deployment: name, unresolved: undefined, model: p.model, added: i }
+  }
+
+  private async one(def: InferenceServiceDef, i: Integration = config().integrations[def.key]): Promise<InferenceServiceView> {
     const view: InferenceServiceView = { def, namespace: i.namespace }
     try {
       const deployments = await k8sFetch<ListResponse<DeploymentLike>>(workloadPath('Deployment', i.namespace))
       const r = resolveDeployment(i, deployments.items ?? [])
-      if (!r.ok) {
-        view.unresolved = r.reason
-        return view
-      }
-      view.deployment = r.deployment.metadata.name
+      if (r.ok) view.deployment = r.deployment.metadata.name
+      else view.unresolved = r.reason
+      const deployment = r.ok ? r.deployment : r.seen
+      if (!deployment) return view
       // The Deployment's own selector, not the configured one: when
       // `deployment` is set explicitly the two may differ, and the pods that
       // matter are the ones this Deployment actually owns.
-      const sel = Object.entries(r.deployment.spec?.selector?.matchLabels ?? {})
+      const sel = Object.entries(deployment.spec?.selector?.matchLabels ?? {})
         .map(([k, v]) => `${k}=${v}`)
         .join(',')
       const pods = sel
@@ -3242,7 +3286,8 @@ class InferenceServiceClient {
             )
           ).items ?? []
         : []
-      view.state = serviceState(r.deployment, pods)
+      view.state = serviceState(deployment, pods)
+      if (view.state.podName) view.use = await this.podUse(i.namespace, view.state.podName)
       if (view.state.pod === 'ready' && view.state.podName && i.port) {
         await this.readModel(def, i, view.state.podName, view)
       }
@@ -3252,8 +3297,84 @@ class InferenceServiceClient {
     return view
   }
 
+  private async podUse(namespace: string, pod: string): Promise<InferenceServiceView['use']> {
+    try {
+      const m = await k8sFetch<ListResponse<{ metadata: { name: string }; containers?: { usage?: { cpu?: string; memory?: string } }[] }>>(
+        `/apis/metrics.k8s.io/v1beta1/namespaces/${namespace}/pods`,
+      )
+      const c = m.items?.find((p) => p.metadata.name === pod)?.containers
+      return c && {
+        cpu: c.reduce((n, x) => n + cpuToCores(x.usage?.cpu), 0),
+        memGiB: c.reduce((n, x) => n + memToGiB(x.usage?.memory), 0),
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  /** The instances the operator manages, in every namespace. */
+  async instances(): Promise<InferenceInstanceCR[]> {
+    const res = await k8sFetch<ListResponse<InferenceInstanceCR>>(this.instancesPath())
+    return (res.items ?? []).filter((cr) => cr.spec?.type === 'inference')
+  }
+
+  instancesPath(namespace?: string, name?: string): string {
+    const list = crdListPath('services.plume-labs.io', 'v1beta1', 'frameservices', namespace)
+    return name ? `${list}/${name}` : list
+  }
+
+  async get(namespace: string, name: string): Promise<InferenceInstanceCR> {
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(namespace, name))
+  }
+
+  async patch(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<InferenceInstanceCR> {
+    const { namespace, name, resourceVersion } = i.metadata
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(namespace, name), {
+      action: boundedActionLabel(`set inference ${namespace}/${name}`),
+      method: 'PATCH',
+      contentType: 'application/merge-patch+json',
+      body: { metadata: { resourceVersion }, spec: { parameters: params } },
+    })
+  }
+
+  /** What admission says of these parameters, without storing them. */
+  async tryParameters(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<DryRunAnswer> {
+    return dryRun(this.instancesPath(i.metadata.namespace, i.metadata.name), {
+      method: 'PATCH',
+      contentType: 'application/merge-patch+json',
+      body: { spec: { parameters: params } },
+    })
+  }
+
+  /** What admission says of adding a model, without doing it. */
+  async tryAdd(a: AddedModel): Promise<DryRunAnswer> {
+    return dryRun(this.instancesPath(a.namespace), { method: 'POST', body: addedBody(a) })
+  }
+
+  /** Adds a model beside the others: an instance of its own. */
+  async add(a: AddedModel): Promise<InferenceInstanceCR> {
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(a.namespace), {
+      action: boundedActionLabel(`add model ${a.namespace}/${a.name}`),
+      method: 'POST',
+      body: addedBody(a),
+    })
+  }
+
+  /** Removes a model that was added, its weights included. Never one that was there. */
+  async remove(i: InferenceInstanceCR): Promise<void> {
+    if (!isAdded(i)) throw new Error(`${i.metadata.name} was not added here`)
+    const { namespace, name, uid } = i.metadata
+    await k8sFetch<unknown>(this.instancesPath(namespace, name), {
+      action: boundedActionLabel(`delete model ${namespace}/${name}`),
+      method: 'DELETE',
+      body: { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid } },
+    })
+  }
+
   /** Best effort: a server that answers nothing here still gets its buttons. */
   private async readModel(def: InferenceServiceDef, i: Integration, pod: string, view: InferenceServiceView) {
+    // The voice servers speak a protocol of their own, which says no model over HTTP.
+    if (def.engine === 'whisper' || def.engine === 'piper') return
     try {
       if (def.engine === 'tei') {
         const info = await (await proxyFetch(integrationProxy(i, pod, '/info'))).json()
@@ -4192,6 +4313,27 @@ class InferenceModelClient {
         spec: toCreateSpec(settings),
       },
     })
+  }
+
+  /** What admission says of a model, without adding it. */
+  async tryModel(name: string, spec: Record<string, unknown>, as?: AddedModel): Promise<DryRunAnswer> {
+    const body = this.body(name, spec)
+    if (!as) return dryRun(this.path, { method: 'POST', body })
+    const annotations = { 'services.plume-labs.io/try-as': `${as.namespace}/${as.serviceClass}/${as.parameters.placement}` }
+    return dryRun(this.path, { method: 'POST', body: { ...body, metadata: { name, annotations } } })
+  }
+
+  /** Adds a model, unless it is there: the same file has the same name. */
+  async add(name: string, spec: Record<string, unknown>): Promise<void> {
+    try {
+      await k8sFetch<undefined>(this.path, { action: boundedActionLabel(`add inference model ${name}`), method: 'POST', body: this.body(name, spec) })
+    } catch (e) {
+      if (!(e instanceof FrameAPIError && e.statusCode === 409)) throw e
+    }
+  }
+
+  private body(name: string, spec: Record<string, unknown>) {
+    return { apiVersion: 'services.plume-labs.io/v1beta1', kind: 'InferenceModel', metadata: { name }, spec }
   }
 
   async save(name: string, settings: ModelSettings): Promise<void> {

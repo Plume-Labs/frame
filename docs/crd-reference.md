@@ -926,7 +926,17 @@ provider behind the same `type`, not an API change.
 |---|---|---|---|
 | `model` | string | yes | Name of an [InferenceModel](#inferencemodel). One that does not exist is refused, naming those that do |
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
+| `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
+| `images` | string | no | `false` leaves the vision projector out |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
+| `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
+| `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
+| `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30 |
+| `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
+
+Creating an inference FrameService, or changing its spec, takes the right to `update
+inferencemodels`, which the webhook asks the API server about: administrators hold it,
+operators do not.
 
 Only a deliberately narrow slice of JSON Schema is enforced, on purpose: on
 the root schema, `Type` and `Required`; on each property, `Type`,
@@ -941,6 +951,12 @@ Llama 3.1 8B Instruct at Q4_K_M is 4696Mi of weights; at `contextLength:
 manager's default GPU budget of 7680Mi (an 8 GB-class card; the
 `--inference-gpu-memory-mib` flag sets it to your GPUs' usable memory). The same model at `contextLength: "32768"` would need 8792Mi and is
 refused at admission.
+
+The same arithmetic answers a dry run, of a FrameService or of an InferenceModel, with a
+warning (`inference estimate: gpu 5720Mi of 7680Mi, memory 9392Mi, cpu 4`), which is where
+the console's verdict comes from. It counts neither llama.cpp's compute buffers, nor the
+CUDA context, nor a vision projector `weightsMiB` leaves out: the gap between the card and
+`--inference-gpu-memory-mib` is what absorbs them.
 
 **A PersistentVolumeClaim for model weights is required.** The provider
 mounts the PVC named by `parameters.modelCache` (or `model-cache-pvc` by
@@ -963,7 +979,49 @@ the instance is recreated.
 
 **What it creates:** a Deployment running llama.cpp with the sized resource
 requests (including `nvidia.com/gpu`) and a node selector derived from
-`serviceClass`, a Service in front of it, and the two Secrets above.
+`serviceClass`, a Service in front of it, and the two Secrets above. One that already
+exists and is not this FrameService's is refused, before any is written: `ForeignObject`.
+
+**Adopting a server that already runs.** With `adopt: "true"`, the Deployment and the
+Service of the FrameService's own name, and the claim `modelCache` names, are taken
+as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). The
+Deployment must consent, with the annotation `services.plume-labs.io/allow-adoption:
+"true"`, so that creating a FrameService is no way to edit a Deployment; removing it
+hands the server back. All Hearthrack ever writes is the image and arguments of its
+one container; resources, labels, probes, placement and replicas stay yours, the Service
+and the claim are only read, and no object gets an owner reference.
+
+If the model describes what runs, adopting writes nothing and restarts nothing. Whenever
+it does not, at first or after an edit to the model, to the FrameService or by hand to the
+Deployment, the instance reports `TemplateDiffers` and the server is left as it is. To
+apply a change, copy the code the status gives into `acceptChanges`:
+
+```bash
+kubectl -n models get frameservice chat -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+kubectl -n models patch frameservice chat --type merge -p '{"spec":{"parameters":{"acceptChanges":"<code>"}}}'
+```
+
+A code approves those changes to the Deployment as it stands; after any edit to either,
+the status gives another. The model must state its `image`. Other refusals, none of which
+writes anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux),
+`NotAdoptable`, `NothingToAdopt`. A server with a setting an InferenceModel cannot say (an
+API key, TLS, another `--host`, any unlisted flag, `envFrom` or `LLAMA_*` variable) is
+`NotAdoptable` on every pass, and `acceptChanges` does not lift it.
+
+**Settings that do not work are undone.** A change is on trial until a pod is ready and
+answers a one-token request the manager sends it. After `startMinutes`, or two minutes of a
+pod that cannot start, the image and arguments that last answered are put back, once, with
+a `RollingBack` event; the instance then reports `RolledBack`, and why. The spec is left as
+asked, and is not tried again by itself: change it, or set `acceptChanges` to
+`status.rollout.pending.code`. All of it is in `status.rollout`, so a restart of the manager
+loses nothing. On an adopted server only a change Hearthrack applied is undone, never one
+made by hand. A first launch, or an instance whose pods the manager cannot reach on port
+8080, has nothing to return to.
+
+Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`
+leaves the server running.
+**An adopted server keeps the authentication it had, usually none**: Hearthrack
+generates no API key for it and writes no binding Secret.
 
 ---
 
@@ -972,7 +1030,7 @@ requests (including `nvidia.com/gpu`) and a node selector derived from
 Cluster-scoped: `services.plume-labs.io/v1beta1`, plural `inferencemodels`. One
 entry of the catalog, with no status: nothing reconciles it, the `inference`
 provider reads it on each pass. The name is the file: `/models/<name>.gguf` on the
-instance's model cache.
+instance's model cache, unless `hfRepo` is set.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -986,8 +1044,15 @@ instance's model cache.
 | `threads` | no | `--threads`, and the pod's CPU. Absent keeps 4 CPUs. |
 | `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. |
 | `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. |
+| `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. |
+| `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances only. |
+| `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache. |
+| `imageMinTokens` | no | `--image-min-tokens`. |
+| `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
+| `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |
+| `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`. |
 
-An option left out adds no flag. The image is fixed per Hearthrack release, by digest
+An option left out adds no flag. The default image is fixed per Hearthrack release, by digest
 (`server-cuda-b11277`, the build served on a Tesla P4): moving it means checking the
 flags above on the new build, and restarts every instance. The manager creates the three defaults
 (`llama-3.1-8b-instruct`, `llama-3.1-70b-instruct`, `qwen2.5-7b-instruct`) when it

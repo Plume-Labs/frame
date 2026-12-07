@@ -19,6 +19,8 @@ package v1alpha1
 import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
 )
 
 // FrameServiceSpec is the envelope. Everything type-specific lives in
@@ -142,6 +144,8 @@ type FrameServiceStatus struct {
 	Provisioned []ProvisionedRef `json:"provisioned,omitempty"`
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
+	// +optional
+	Rollout *servicesv1beta1.Rollout `json:"rollout,omitempty"`
 }
 
 // This version is served and deprecated; v1beta1 is the storage version. The
