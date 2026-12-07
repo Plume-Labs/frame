@@ -183,7 +183,7 @@ const (
 	imagesParam          = "images"
 )
 
-// Provider serves models with llama.cpp.
+// Provider serves models with llama.cpp, or Strata for those that say so (strata.go).
 type Provider struct {
 	// gpuMemoryMiB is the memory of the card an instance will land on. Injected
 	// rather than probed so the arithmetic is testable and so a heterogeneous
@@ -207,6 +207,8 @@ type Provider struct {
 	apiReader client.Reader
 	// ask has the server at a pod's address answer one request: see trial.
 	ask func(ctx context.Context, ip, apiKey string) error
+	// askStrata is ask for a Strata server.
+	askStrata func(ctx context.Context, ip, apiKey string) error
 	// watches are the trials this manager follows, by instance: see watchedFrom.
 	watches sync.Map
 	// admitted are the placed instances just let in: see room.
@@ -220,7 +222,7 @@ type Provider struct {
 // cache). Both may be nil for a caller that only ever calls Size and
 // ParameterSchema, in a test.
 func New(gpuMemoryMiB int64, c client.Client, apiReader client.Reader) *Provider {
-	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer,
+	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer, askStrata: askStrata,
 		admitted: map[client.ObjectKey]admitted{}}
 }
 
@@ -275,7 +277,8 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 				Description: fmt.Sprintf(
 					"Name of the PersistentVolumeClaim, already present in this namespace, that "+
 						"holds cached GGUF weights. Defaults to %q. This provider mounts it "+
-						"read-only rather than creating or populating it.", defaultModelCache),
+						"read-only rather than creating or populating it. Strata writes to its own, "+
+						"which has no default.", defaultModelCache),
 			},
 			adoptParam: {
 				Type: "string",
@@ -292,7 +295,7 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			startMinutesParam: {
 				Type: "string",
 				Description: fmt.Sprintf("Minutes new settings have to start and answer before the last ones that did "+
-					"are put back. Defaults to %d.", defaultStartMinutes),
+					"are put back. Defaults to %d, or %d on Strata.", defaultStartMinutes, strataStartMinutes),
 				Pattern: `^[1-9][0-9]{0,2}$`,
 			},
 			endpointParam: {
@@ -351,6 +354,9 @@ func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, e
 	name := params["model"]
 	if err := ValidateModel(servicesv1beta1.InferenceModelSpec(m)); err != nil {
 		return provider.Sizing{}, fmt.Errorf("model %q: %w", name, err)
+	}
+	if m.Strata != nil {
+		return p.sizeStrata(params, m)
 	}
 	if m.Image == "" && params[adoptParam] != "" {
 		return provider.Sizing{}, fmt.Errorf("model %q has no image, which an adopted instance needs: "+
@@ -697,6 +703,12 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return provider.Result{}, err
 	}
 
+	if refusal, err := p.engineChanged(ctx, svc, m); err != nil {
+		return provider.Result{}, err
+	} else if refusal != nil {
+		return *refusal, nil
+	}
+
 	// The API key Secret must exist before the Deployment that reads it: see
 	// ensureAPIKey for why creating it after, the way the controller's own
 	// credentials Secret is written, would deadlock the instance forever.
@@ -716,6 +728,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 
 	labels := map[string]string{"app": svc.Name}
 	want := newSettings(svc, cmp.Or(m.Image, image), args, sizing)
+	if want.Env = strataEnv(params, m, contextLength); want.Env != nil {
+		want.Args = nil // those are llama.cpp's
+	}
 	run, err := p.choose(ctx, svc, want)
 	if err != nil {
 		return provider.Result{}, err
@@ -761,7 +776,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		// the pod at the cluster's implicit default rather than failing.
 		deployment.Spec.Template.Spec.PriorityClassName =
 			scheduling.PriorityClassForServiceClass(string(svc.Spec.ServiceClass))
-		if placed {
+		if placed || m.Strata != nil {
 			// It must never evict what already serves, whose class may be lower or none.
 			deployment.Spec.Template.Spec.PriorityClassName = ""
 		}
@@ -781,6 +796,10 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 			deployment.Spec.Template.Annotations = map[string]string{}
 		}
 		deployment.Spec.Template.Annotations[apiKeyDigestAnnotation] = apiKeyDigest(apiKey)
+		if m.Strata != nil {
+			setStrata(&deployment.Spec.Template.Spec, cacheName, apiKeySecret, run, sizing)
+			return controllerutil.SetControllerReference(svc, deployment, p.client.Scheme())
+		}
 		setPodSecurityContext(&deployment.Spec.Template.Spec)
 		setModelCacheVolume(&deployment.Spec.Template.Spec, cacheName, !placed)
 		if placed {

@@ -6,6 +6,11 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Strata, a second inference engine
+
+- An InferenceModel with a `strata` block runs on Strata; every other one stays on llama.cpp,
+  with the pods it had. See "Strata" in docs/crd-reference.md for switching, and back.
+
 ### Added — a model beside those that serve
 
 - Adding a model on the Inference screen makes an instance of its own, on the processor alone.

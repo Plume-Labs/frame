@@ -294,6 +294,12 @@ spec:
                         x-kubernetes-list-type: atomic
                       cpu:
                         type: string
+                      env:
+                        additionalProperties:
+                          type: string
+                        description: Env are the settings of an engine that takes
+                          them from its environment.
+                        type: object
                       image:
                         type: string
                       memory:
@@ -723,6 +729,12 @@ spec:
                         x-kubernetes-list-type: atomic
                       cpu:
                         type: string
+                      env:
+                        additionalProperties:
+                          type: string
+                        description: Env are the settings of an engine that takes
+                          them from its environment.
+                        type: object
                       image:
                         type: string
                       memory:

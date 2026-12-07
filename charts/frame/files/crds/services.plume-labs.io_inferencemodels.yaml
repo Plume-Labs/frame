@@ -116,9 +116,9 @@ spec:
               image:
                 description: |-
                   Image is the llama.cpp build to run, by digest. Absent is the one this
-                  release ships.
+                  release ships. With Strata, its own, which has no default.
                 maxLength: 256
-                pattern: ^ghcr\.io/ggml-org/llama\.cpp(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$
+                pattern: ^ghcr\.io/(ggml-org/llama\.cpp|niko1221/strata)(:[A-Za-z0-9_][A-Za-z0-9_.-]*)?@sha256:[0-9a-f]{64}$
                 type: string
               imageMinTokens:
                 description: ImageMinTokens is llama.cpp's --image-min-tokens.
@@ -191,6 +191,31 @@ spec:
                 enum:
                 - draft-mtp
                 type: string
+              strata:
+                description: |-
+                  Strata runs the model on Strata instead of llama.cpp. WeightsMiB is then all
+                  it takes of the GPU, cache included, HostMemoryMiB the pod's memory limit,
+                  and Threads the pod's CPU. Layers, KVHeads and HeadDim are not read, and the
+                  options only llama.cpp has are refused.
+                properties:
+                  family:
+                    description: Family is Strata's FAMILY, such as qwen4-35b-a3b.
+                    maxLength: 128
+                    pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+                    type: string
+                  model:
+                    description: 'Model is Strata''s MODEL: the size in that family,
+                      such as UD-Q4_K_XL.'
+                    maxLength: 128
+                    pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+                    type: string
+                  vision:
+                    description: Vision has it read images.
+                    type: boolean
+                required:
+                - family
+                - model
+                type: object
               threads:
                 description: |-
                   Threads is llama.cpp's --threads, and the pod's CPU. Absent keeps four
@@ -234,6 +259,19 @@ spec:
           rule: '!has(self.spec.cpuMoELayers) || has(self.spec.hostMemoryMiB)'
         - message: specDraftMax needs specType
           rule: '!has(self.spec.specDraftMax) || has(self.spec.specType)'
+        - message: image is not of the model's engine
+          rule: '!has(self.spec.image) || self.spec.image.startsWith(''ghcr.io/niko1221/strata'')
+            == has(self.spec.strata)'
+        - message: strata needs image and hostMemoryMiB
+          rule: '!has(self.spec.strata) || (has(self.spec.image) && has(self.spec.hostMemoryMiB))'
+        - message: 'strata takes none of parallel, kvCacheType, cpuMoELayers, reasoningBudget,
+            hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch,
+            extraArgs: they are llama.cpp''s'
+          rule: '!has(self.spec.strata) || !(has(self.spec.parallel) || has(self.spec.kvCacheType)
+            || has(self.spec.cpuMoELayers) || has(self.spec.reasoningBudget) || has(self.spec.hfRepo)
+            || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType)
+            || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch)
+            || has(self.spec.extraArgs))'
     served: true
     storage: true
     subresources: {}

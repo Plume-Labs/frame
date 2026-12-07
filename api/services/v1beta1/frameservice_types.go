@@ -255,6 +255,9 @@ type RolloutSettings struct {
 	CPU string `json:"cpu,omitempty"`
 	// +optional
 	Memory string `json:"memory,omitempty"`
+	// Env are the settings of an engine that takes them from its environment.
+	// +optional
+	Env map[string]string `json:"env,omitempty"`
 	// Parameters are the spec.parameters they came from, when known.
 	// +optional
 	Parameters map[string]string `json:"parameters,omitempty"`

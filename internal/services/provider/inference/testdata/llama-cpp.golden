@@ -1,0 +1,383 @@
+# own Deployment
+metadata:
+  name: own
+  namespace: models
+  ownerReferences:
+  - apiVersion: services.plume-labs.io/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: FrameService
+    name: own
+    uid: uid-1
+  resourceVersion: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: own
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: own
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - --host
+        - 0.0.0.0
+        - --port
+        - "8080"
+        - -m
+        - /models/example-moe.gguf
+        - -c
+        - "131072"
+        - --parallel
+        - "4"
+        - --cache-type-k
+        - q8_0
+        - --cache-type-v
+        - q8_0
+        - --threads
+        - "16"
+        - --reasoning-budget
+        - "2000"
+        - --reasoning-budget-message
+        - I must stop thinking now and write the answer.
+        - --spec-type
+        - draft-mtp
+        - --image-min-tokens
+        - "1024"
+        - --spec-draft-n-max
+        - "1"
+        - -b
+        - "2048"
+        - -ub
+        - "512"
+        - --threads-batch
+        - "18"
+        - --jinja
+        - --metrics
+        - --kv-unified
+        - -ngl
+        - "99"
+        - -cmoe
+        - -lm
+        - mmap
+        - -lzm
+        - "on"
+        - -ot
+        - per_layer_token_embd=CPU
+        - --temp
+        - "1.0"
+        - --top-p
+        - "0.95"
+        - --top-k
+        - "20"
+        - --min-p
+        - "0"
+        env:
+        - name: LLAMA_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: apiKey
+              name: own-inference-key
+        image: ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        name: llama-cpp
+        ports:
+        - containerPort: 8080
+        resources:
+          limits:
+            cpu: "16"
+            memory: 32Gi
+            nvidia.com/gpu: "1"
+          requests:
+            cpu: "16"
+            memory: 32Gi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65532
+        volumeMounts:
+        - mountPath: /models
+          name: model-cache
+          readOnly: true
+        - mountPath: /tmp
+          name: tmp
+      nodeSelector:
+        frame.plume-labs.io/service-class: HIGH
+      priorityClassName: frame-high
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: model-cache
+        persistentVolumeClaim:
+          claimName: chat-models
+          readOnly: true
+      - emptyDir: {}
+        name: tmp
+status: {}
+# own Service
+metadata:
+  name: own
+  namespace: models
+  ownerReferences:
+  - apiVersion: services.plume-labs.io/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: FrameService
+    name: own
+    uid: uid-1
+  resourceVersion: "1"
+spec:
+  ports:
+  - port: 8080
+    targetPort: 8080
+  selector:
+    app: own
+status:
+  loadBalancer: {}
+# own rollout, trying
+trying:
+  settings: 66025e52e93eae04
+  since: null
+# own rollout, served
+lastGood:
+  args:
+  - --host
+  - 0.0.0.0
+  - --port
+  - "8080"
+  - -m
+  - /models/example-moe.gguf
+  - -c
+  - "131072"
+  - --parallel
+  - "4"
+  - --cache-type-k
+  - q8_0
+  - --cache-type-v
+  - q8_0
+  - --threads
+  - "16"
+  - --reasoning-budget
+  - "2000"
+  - --reasoning-budget-message
+  - I must stop thinking now and write the answer.
+  - --spec-type
+  - draft-mtp
+  - --image-min-tokens
+  - "1024"
+  - --spec-draft-n-max
+  - "1"
+  - -b
+  - "2048"
+  - -ub
+  - "512"
+  - --threads-batch
+  - "18"
+  - --jinja
+  - --metrics
+  - --kv-unified
+  - -ngl
+  - "99"
+  - -cmoe
+  - -lm
+  - mmap
+  - -lzm
+  - "on"
+  - -ot
+  - per_layer_token_embd=CPU
+  - --temp
+  - "1.0"
+  - --top-p
+  - "0.95"
+  - --top-k
+  - "20"
+  - --min-p
+  - "0"
+  cpu: "16"
+  image: ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  memory: 32768Mi
+  parameters:
+    model: example-moe
+    modelCache: chat-models
+served:
+- example-moe
+# placed Deployment
+metadata:
+  name: helper
+  namespace: added
+  ownerReferences:
+  - apiVersion: services.plume-labs.io/v1beta1
+    blockOwnerDeletion: true
+    controller: true
+    kind: FrameService
+    name: helper
+    uid: uid-2
+  resourceVersion: "1"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: helper
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app: helper
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - args:
+        - --host
+        - 0.0.0.0
+        - --port
+        - "8080"
+        - -hf
+        - example/small-GGUF:Q4_K_M
+        - -c
+        - "4096"
+        - --threads
+        - "4"
+        - --alias
+        - helper
+        - --device
+        - none
+        - -ngl
+        - "0"
+        - --no-kv-offload
+        - --no-op-offload
+        - --no-mmproj-offload
+        env:
+        - name: LLAMA_API_KEY
+          valueFrom:
+            secretKeyRef:
+              key: apiKey
+              name: helper-inference-key
+        - name: LLAMA_CACHE
+          value: /models
+        - name: NVIDIA_VISIBLE_DEVICES
+          value: void
+        - name: CUDA_VISIBLE_DEVICES
+          value: "-1"
+        image: ghcr.io/ggml-org/llama.cpp:server-cuda-b11277@sha256:7149a45c80596644320de1d565db1b3b8e70b22c66fed612e69b73f6b1e0d746
+        name: llama-cpp
+        ports:
+        - containerPort: 8080
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+            scheme: HTTP
+        resources:
+          limits:
+            cpu: "4"
+            memory: 5936Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+          runAsNonRoot: true
+          runAsUser: 65532
+        volumeMounts:
+        - mountPath: /models
+          name: model-cache
+        - mountPath: /tmp
+          name: tmp
+      nodeSelector:
+        frame.plume-labs.io/service-class: LOW
+      securityContext:
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - name: model-cache
+        persistentVolumeClaim:
+          claimName: helper-models
+      - emptyDir: {}
+        name: tmp
+status: {}
+# adopted rollout
+lastGood:
+  args:
+  - -hf
+  - example-org/example-moe-GGUF:Q4_K_M
+  - --host
+  - 0.0.0.0
+  - --port
+  - "8080"
+  - -ngl
+  - "99"
+  - -cmoe
+  - --jinja
+  - --metrics
+  - -c
+  - "131072"
+  - --threads
+  - "16"
+  - --threads-batch
+  - "18"
+  - -b
+  - "2048"
+  - -ctk
+  - q8_0
+  - -ctv
+  - q8_0
+  - --parallel
+  - "4"
+  - --kv-unified
+  - --reasoning-budget
+  - "2000"
+  - --reasoning-budget-message
+  - I must stop thinking now and write the answer.
+  - --image-min-tokens
+  - "1024"
+  - -lm
+  - mmap
+  - -lzm
+  - "on"
+  - -ot
+  - per_layer_token_embd=CPU
+  - -ub
+  - "512"
+  - --spec-type
+  - draft-mtp
+  - --spec-draft-n-max
+  - "1"
+  - --temp
+  - "1.0"
+  - --top-p
+  - "0.95"
+  - --top-k
+  - "20"
+  - --min-p
+  - "0"
+  image: ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  parameters:
+    adopt: "true"
+    model: example-moe
+    modelCache: chat-models
+served:
+- example-moe
+# adopted change to approve
+changes:
+- '--threads: ["16"], the model says ["7"]'
+code: a64ab082b146d8f7
