@@ -28,6 +28,7 @@ import {
   type PodLike,
   type ServiceState,
 } from './inference-services'
+import type { InferenceInstanceCR } from './inference-manager'
 import { currentSession } from './auth'
 import type { Message } from '@/i18n'
 import {
@@ -448,6 +449,9 @@ export interface GpuInfo {
   powerW: number
   encUtil: number
   decUtil: number
+  /** The pod holding the card, when the exporter maps it. */
+  namespace?: string
+  pod?: string
 }
 
 /** A Falco runtime-security detection, aggregated by rule + workload. */
@@ -2454,6 +2458,8 @@ class ClusterClient {
       const g = gpus.get(idx) ?? { index: idx }
       g.model = lbl(labels, 'modelName')
       g.node = lbl(labels, 'Hostname')
+      g.namespace = lbl(labels, 'namespace') || undefined
+      g.pod = lbl(labels, 'pod') || undefined
       if (metric === 'DCGM_FI_DEV_GPU_UTIL') g.utilPct = v
       else if (metric === 'DCGM_FI_DEV_FB_USED') g.memUsedMB = v
       else if (metric === 'DCGM_FI_DEV_FB_FREE') g.fbFree = v
@@ -2475,6 +2481,8 @@ class ClusterClient {
         powerW: g.powerW ?? 0,
         encUtil: g.encUtil ?? 0,
         decUtil: g.decUtil ?? 0,
+        namespace: g.namespace,
+        pod: g.pod,
       }))
       .sort((a, b) => a.index.localeCompare(b.index))
   }
@@ -3204,6 +3212,8 @@ export interface InferenceServiceView {
   model?: string
   contextSize?: number
   slots?: number
+  /** What its pod uses now, from metrics-server; absent when that does not answer. */
+  use?: { cpu: number; memGiB: number }
   /** A read that failed for this one service; the others still render. */
   error?: string
 }
@@ -3243,6 +3253,7 @@ class InferenceServiceClient {
           ).items ?? []
         : []
       view.state = serviceState(r.deployment, pods)
+      if (view.state.podName) view.use = await this.podUse(i.namespace, view.state.podName)
       if (view.state.pod === 'ready' && view.state.podName && i.port) {
         await this.readModel(def, i, view.state.podName, view)
       }
@@ -3250,6 +3261,31 @@ class InferenceServiceClient {
       view.error = e instanceof Error ? e.message : String(e)
     }
     return view
+  }
+
+  private async podUse(namespace: string, pod: string): Promise<InferenceServiceView['use']> {
+    try {
+      const m = await k8sFetch<ListResponse<{ metadata: { name: string }; containers?: { usage?: { cpu?: string; memory?: string } }[] }>>(
+        `/apis/metrics.k8s.io/v1beta1/namespaces/${namespace}/pods`,
+      )
+      const c = m.items?.find((p) => p.metadata.name === pod)?.containers
+      return c && {
+        cpu: c.reduce((n, x) => n + cpuToCores(x.usage?.cpu), 0),
+        memGiB: c.reduce((n, x) => n + memToGiB(x.usage?.memory), 0),
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  /** The instances the operator manages, in every namespace. */
+  async instances(): Promise<InferenceInstanceCR[]> {
+    const res = await k8sFetch<ListResponse<InferenceInstanceCR>>(this.instancesPath())
+    return (res.items ?? []).filter((cr) => cr.spec?.type === 'inference')
+  }
+
+  instancesPath(): string {
+    return crdListPath('services.plume-labs.io', 'v1beta1', 'frameservices')
   }
 
   /** Best effort: a server that answers nothing here still gets its buttons. */

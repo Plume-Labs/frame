@@ -6,6 +6,11 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — a model manager on the Inference screen
+
+- What each model takes of the card, the memory and the processor, against the machine's
+  own readings, and the model servers as cards.
+
 ### Added — an inference FrameService returns to the settings that worked
 
 - New settings that do not start, or do not answer a one-token request, within
