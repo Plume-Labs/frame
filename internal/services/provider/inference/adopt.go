@@ -126,7 +126,20 @@ func (p *Provider) adopt(
 	}
 
 	differs := ""
-	if len(changes) > 0 {
+	var missing *unfetched
+	if len(changes) > 0 && loadsOtherFiles(m, live.Args, args) {
+		if losesImages(live.Args, args) {
+			changes = append(changes, "images: the model names no mmproj, so the server will not read any")
+		}
+		var err error
+		if missing, err = p.fetch(ctx, svc, &d, cacheName, m); err != nil {
+			return provider.Result{}, err
+		}
+	}
+	if missing != nil {
+		// One restart, once they are there: whatever else changes waits with them.
+		want, ro.Pending, differs = &d, missing.pending, missing.message
+	} else if len(changes) > 0 {
 		approval := approvalOf(&d, c)
 		if string(svc.Spec.Parameters[acceptChangesParam]) == approval {
 			// What to return to is what runs now, if it serves.
@@ -327,7 +340,7 @@ func undescribable(c *corev1.Container) string {
 
 // renderedFlags are the flags serverArgs writes by itself.
 var renderedFlags = []string{
-	"--batch-size", "--cache-type-k", "--cache-type-v", "--ctx-size", "--gpu-layers", "--hf-repo", "--host",
+	"--alias", "--batch-size", "--cache-type-k", "--cache-type-v", "--ctx-size", "--gpu-layers", "--hf-repo", "--host",
 	"--image-min-tokens", "--mmproj", "--model", "--n-cpu-moe", "--no-mmproj", "--parallel", "--port", "--reasoning-budget",
 	"--reasoning-budget-message", "--spec-draft-n-max", "--spec-type", "--threads", "--threads-batch", "--ubatch-size",
 }
@@ -339,6 +352,7 @@ func describable(flag string) bool {
 
 // longFlags spells out the short flags a command line may use for the same thing.
 var longFlags = map[string]string{
+	"-a":             "--alias",
 	"-b":             "--batch-size",
 	"-c":             "--ctx-size",
 	"-cmoe":          "--cpu-moe",
@@ -425,8 +439,11 @@ var extraFlags = map[string]*regexp.Regexp{
 }
 
 // ValidateModel checks what the CRD's schema cannot: that extraArgs only holds
-// flags Hearthrack admits.
+// flags Hearthrack admits, and that hfFile is where a model starts.
 func ValidateModel(spec servicesv1beta1.InferenceModelSpec) error {
+	if part := splitPart.FindStringSubmatch(spec.HFFile); part != nil && (part[2] != "00001" || part[3] > maxParts) {
+		return fmt.Errorf("spec.hfFile: %q is not the first of at most %s parts", spec.HFFile, maxParts)
+	}
 	for flag, values := range parseArgs(spec.ExtraArgs) {
 		pattern, known := extraFlags[flag]
 		switch {

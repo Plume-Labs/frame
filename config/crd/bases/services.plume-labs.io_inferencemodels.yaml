@@ -96,6 +96,12 @@ spec:
                 maximum: 4096
                 minimum: 1
                 type: integer
+              hfFile:
+                description: HFFile is the file of HFRevision to load, the first of
+                  them if it is split.
+                maxLength: 512
+                pattern: ^([A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$
+                type: string
               hfRepo:
                 description: |-
                   HFRepo is llama.cpp's -hf, <org>/<repo>:<quant>: weights, and their vision
@@ -103,6 +109,13 @@ spec:
                   adopted instance serves it: the others mount their cache read-only.
                 maxLength: 256
                 pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$
+                type: string
+              hfRevision:
+                description: |-
+                  HFRevision pins HFRepo to one commit: the server loads that commit's files from
+                  the cache, and nothing else, network or not. Absent, llama.cpp follows the
+                  repository's main branch whenever it starts. Adopted instances only.
+                pattern: ^[0-9a-f]{40}$
                 type: string
               hostMemoryMiB:
                 description: |-
@@ -151,8 +164,9 @@ spec:
                 minimum: 1
                 type: integer
               mmproj:
-                description: MMProj is the vision projector, a file at the root of
-                  the model cache.
+                description: |-
+                  MMProj is the vision projector, a file at the root of the model cache, or of
+                  HFRevision when there is one: pinned, llama.cpp no longer finds it by itself.
                 maxLength: 253
                 pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$
                 type: string
@@ -272,6 +286,9 @@ spec:
             || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType)
             || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch)
             || has(self.spec.extraArgs))'
+        - message: hfRevision and hfFile go together, with hfRepo
+          rule: has(self.spec.hfRevision) == has(self.spec.hfFile) && (!has(self.spec.hfRevision)
+            || has(self.spec.hfRepo))
     served: true
     storage: true
     subresources: {}

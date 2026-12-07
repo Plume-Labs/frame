@@ -118,7 +118,21 @@ type InferenceModelSpec struct {
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$`
 	HFRepo string `json:"hfRepo,omitempty"`
 
-	// MMProj is the vision projector, a file at the root of the model cache.
+	// HFRevision pins HFRepo to one commit: the server loads that commit's files from
+	// the cache, and nothing else, network or not. Absent, llama.cpp follows the
+	// repository's main branch whenever it starts. Adopted instances only.
+	// +optional
+	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
+	HFRevision string `json:"hfRevision,omitempty"`
+
+	// HFFile is the file of HFRevision to load, the first of them if it is split.
+	// +optional
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern=`^([A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$`
+	HFFile string `json:"hfFile,omitempty"`
+
+	// MMProj is the vision projector, a file at the root of the model cache, or of
+	// HFRevision when there is one: pinned, llama.cpp no longer finds it by itself.
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$`
@@ -199,6 +213,7 @@ type StrataModel struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.image) || self.spec.image.startsWith('ghcr.io/niko1221/strata') == has(self.spec.strata)",message="image is not of the model's engine"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || (has(self.spec.image) && has(self.spec.hostMemoryMiB))",message="strata needs image and hostMemoryMiB"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !(has(self.spec.parallel) || has(self.spec.kvCacheType) || has(self.spec.cpuMoELayers) || has(self.spec.reasoningBudget) || has(self.spec.hfRepo) || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType) || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch) || has(self.spec.extraArgs))",message="strata takes none of parallel, kvCacheType, cpuMoELayers, reasoningBudget, hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch, extraArgs: they are llama.cpp's"
+// +kubebuilder:validation:XValidation:rule="has(self.spec.hfRevision) == has(self.spec.hfFile) && (!has(self.spec.hfRevision) || has(self.spec.hfRepo))",message="hfRevision and hfFile go together, with hfRepo"
 // +kubebuilder:printcolumn:name="Weights MiB",type=integer,JSONPath=`.spec.weightsMiB`
 // +kubebuilder:printcolumn:name="Context",type=integer,JSONPath=`.spec.contextLength`
 // +kubebuilder:printcolumn:name="KV cache",type=string,JSONPath=`.spec.kvCacheType`
