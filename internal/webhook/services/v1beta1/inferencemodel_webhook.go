@@ -58,7 +58,7 @@ func (v *InferenceModelCustomValidator) ValidateCreate(
 	if err := inference.ValidateModel(model.Spec); err != nil || !isDryRun(ctx) {
 		return nil, err
 	}
-	sizing, err := v.Provider.SizeModel(model.Name, model.Spec)
+	sizing, err := v.Provider.SizeModel(ctx, model)
 	if err != nil {
 		return nil, err
 	}

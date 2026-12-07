@@ -201,6 +201,22 @@ var _ = Describe("FrameService Webhook", func() {
 		Expect(err).To(MatchError(ContainSubstring("weights alone")))
 	})
 
+	It("asks the provider where a new model may go", func() {
+		m := &servicesv1beta1.InferenceModel{ObjectMeta: metav1.ObjectMeta{Name: "placed"}, Spec: servicesv1beta1.InferenceModelSpec{
+			WeightsMiB: 100, Layers: 1, KVHeads: 1, HeadDim: 1, HFRepo: "example/placed-GGUF:Q4_K_M",
+		}}
+		Expect(k8sClient.Create(ctx, m)).To(Succeed())
+		DeferCleanup(func() { Expect(k8sClient.Delete(ctx, m)).To(Succeed()) })
+		spec := valid()
+		spec.Parameters = map[string]framev1beta1.ParameterValue{"model": "placed", "placement": "cpu"}
+		Expect(k8sClient.Create(ctx, &servicesv1beta1.FrameService{
+			ObjectMeta: metav1.ObjectMeta{Name: "placed", Namespace: "default"}, Spec: spec,
+		}, client.DryRunAll)).To(MatchError(ContainSubstring("not set aside for new models")))
+		tried := m.DeepCopy()
+		tried.ObjectMeta = metav1.ObjectMeta{Name: "tried", Annotations: map[string]string{inference.TryAsAnnotation: "default/LOW/cpu"}}
+		Expect(k8sClient.Create(ctx, tried, client.DryRunAll)).To(MatchError(ContainSubstring("not set aside for new models")))
+	})
+
 	It("lets the finalizer go whatever the catalog says", func() {
 		oldObj.Spec = valid()
 		obj.Spec = valid()

@@ -257,6 +257,12 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 				Description: "Set to \"false\" to leave the vision projector out.",
 				Enum:        []apiextensionsv1.JSON{{Raw: []byte(`"true"`)}, {Raw: []byte(`"false"`)}},
 			},
+			placementParam: {
+				Type: "string",
+				Description: "For a new model beside the others, with its own weights: \"gpu\", or \"cpu\" for one that " +
+					"takes nothing from the card.",
+				Enum: []apiextensionsv1.JSON{{Raw: []byte(`"gpu"`)}, {Raw: []byte(`"cpu"`)}},
+			},
 			"modelCache": {
 				Type: "string",
 				Description: fmt.Sprintf(
@@ -312,15 +318,6 @@ func (p *Provider) Estimate(s provider.Sizing) string {
 	return fmt.Sprintf("inference estimate: gpu %s of %dMi, memory %s, cpu %s", s.GPUMemory, p.gpuMemoryMiB, s.Memory, s.CPU)
 }
 
-// SizeModel sizes a model that is not in the catalog yet.
-func (p *Provider) SizeModel(name string, spec servicesv1beta1.InferenceModelSpec) (provider.Sizing, error) {
-	params := map[string]string{"model": name}
-	if spec.HFRepo != "" {
-		params[adoptParam] = "true"
-	}
-	return p.sizeOf(params, model(spec))
-}
-
 // tuned is a model with an instance's own settings, which its schema has checked.
 func tuned(m model, params map[string]string) model {
 	number := func(name string, into *int32) {
@@ -352,12 +349,26 @@ func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, e
 		return provider.Sizing{}, fmt.Errorf("model %q has no image, which an adopted instance needs: "+
 			"the release's would change under it", name)
 	}
-	if m.HFRepo != "" && params[adoptParam] == "" {
+	if err := validatePlacement(params, m); err != nil {
+		return provider.Sizing{}, err
+	}
+	if m.HFRepo != "" && params[adoptParam] == "" && params[placementParam] == "" {
 		return provider.Sizing{}, fmt.Errorf("model %q has hfRepo, which only an adopted instance serves", name)
 	}
 	ctx, err := resolveContextLength(params, m)
 	if err != nil {
 		return provider.Sizing{}, err
+	}
+	if params[placementParam] == placementCPU {
+		m = onCPU(m)
+		if ctx > maxCPUContext {
+			return provider.Sizing{}, fmt.Errorf("parameters.contextLength %d is over %d", ctx, maxCPUContext)
+		}
+		kvMiB := (m.kvBytesPerToken()*ctx + bytesPerMiB - 1) / bytesPerMiB
+		return provider.Sizing{
+			GPU: "0", GPUMemory: "0Mi", CPU: strconv.Itoa(int(m.Threads)),
+			Memory: fmt.Sprintf("%dMi", m.WeightsMiB+m.WeightsMiB/10+kvMiB+cpuOverheadMiB),
+		}, nil
 	}
 
 	// The weights are the floor: no context window makes an oversized model fit,
@@ -633,13 +644,33 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return provider.Result{}, err
 	}
 
+	placed := params[placementParam] != ""
 	cacheName := resolveModelCache(params)
+	if placed {
+		cacheName = placedCacheName(svc.Name)
+		if err := p.ensureOwnAll(ctx, svc); err != nil {
+			return provider.Result{}, err
+		}
+		if err := p.ensureCache(ctx, svc, m); err != nil {
+			return provider.Result{}, fmt.Errorf("making the model cache: %w", err)
+		}
+	}
 	if missing := p.checkModelCache(ctx, svc, cacheName); missing != nil {
 		return *missing, nil
+	}
+	if params[placementParam] == placementCPU {
+		m = onCPU(m)
 	}
 	args := serverArgs(params["model"], m, contextLength)
 	if params[imagesParam] == "false" {
 		args = append(args, "--no-mmproj") // -hf fetches one by itself
+	}
+	if placed {
+		// The name clients know it by, whatever the model behind it.
+		args = append(args, "--alias", svc.Name)
+	}
+	if params[placementParam] == placementCPU {
+		args = append(args, cpuOnlyArgs...)
 	}
 	if params[adoptParam] != "" {
 		return p.adopt(ctx, svc, cacheName, m, args)
@@ -672,6 +703,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return provider.Result{}, err
 	}
 	sizing.CPU, sizing.Memory = run.CPU, run.Memory
+	fp := fingerprint(svc.UID, &want)
+	// A new model that did not start: nothing to go back to, so it is stopped.
+	stopped := placed && rolloutOf(svc).LastGood == nil && tried(rolloutOf(svc).Failed, fp)
 
 	deployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: svc.Name, Namespace: svc.Namespace},
@@ -681,6 +715,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 			return err
 		}
 		replicas := int32(desiredReplicas)
+		if stopped {
+			replicas = 0
+		}
 		deployment.Spec.Replicas = &replicas
 		// One card: a surge pod waits for the GPU the old pod holds, and the old
 		// pod stays ready, so an edit would never land and nothing would say so.
@@ -706,6 +743,10 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		// the pod at the cluster's implicit default rather than failing.
 		deployment.Spec.Template.Spec.PriorityClassName =
 			scheduling.PriorityClassForServiceClass(string(svc.Spec.ServiceClass))
+		if placed {
+			// It must never evict what already serves, whose class may be lower or none.
+			deployment.Spec.Template.Spec.PriorityClassName = ""
+		}
 		// A digest of the token, never the token itself, rides on the pod
 		// template so a changed token is a changed template: if the API key
 		// Secret is ever deleted and ensureAPIKey mints a new value, the
@@ -723,13 +764,18 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		}
 		deployment.Spec.Template.Annotations[apiKeyDigestAnnotation] = apiKeyDigest(apiKey)
 		setPodSecurityContext(&deployment.Spec.Template.Spec)
-		setModelCacheVolume(&deployment.Spec.Template.Spec, cacheName)
+		setModelCacheVolume(&deployment.Spec.Template.Spec, cacheName, !placed)
+		if placed {
+			// A new volume is root's. Its own, so there is nothing of others to chown.
+			deployment.Spec.Template.Spec.SecurityContext.FSGroup = new(runAsUser)
+			deployment.Spec.Template.Spec.SecurityContext.FSGroupChangePolicy = new(corev1.FSGroupChangeOnRootMismatch)
+		}
 		setTmpVolume(&deployment.Spec.Template.Spec)
 		// Read-only: several instances can share one cache, and none of them
 		// should be able to corrupt it. /tmp is the one writable path, and it
 		// is an emptyDir, not the container's own root filesystem.
 		mounts := []corev1.VolumeMount{
-			{Name: modelCacheVolumeName, MountPath: modelMountPath, ReadOnly: true},
+			{Name: modelCacheVolumeName, MountPath: modelMountPath, ReadOnly: !placed},
 			{Name: tmpVolumeName, MountPath: tmpMountPath},
 		}
 		// The API key reaches llama.cpp through the environment, sourced
@@ -748,6 +794,12 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 				},
 			},
 		}
+		if placed {
+			env = append(env, corev1.EnvVar{Name: "LLAMA_CACHE", Value: modelMountPath})
+		}
+		if cpuOnly(run.Args) {
+			env = append(env, cpuOnlyEnv...)
+		}
 		// The GPU is requested as a resource, never as a nodeName, so the
 		// scheduler finds the card on its own and the same spec keeps working
 		// the day a second one arrives. CPU and memory come from Size rather
@@ -755,6 +807,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		// are the ones the operator's request was costed against.
 		setContainer(&deployment.Spec.Template.Spec, containerName,
 			run.Image, run.Args, containerPort, mounts, env, sizing)
+		if placed {
+			setPlaced(&deployment.Spec.Template.Spec.Containers[0], cpuOnly(run.Args))
+		}
 		return controllerutil.SetControllerReference(svc, deployment, p.client.Scheme())
 	}); err != nil {
 		return provider.Result{}, fmt.Errorf("reconciling Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
@@ -779,11 +834,17 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		{APIVersion: "v1", Kind: "Service", Name: service.Name, Namespace: service.Namespace},
 	}
 
+	if stopped {
+		return provider.Result{
+			Reason:      reasonStopped,
+			Message:     "the model did not start, and was stopped: " + svc.Status.Rollout.Failed.Message,
+			Provisioned: provisioned,
+		}, nil
+	}
 	result, err = p.readiness(ctx, svc, deployment, labels, provisioned)
 	if err != nil {
 		return result, err
 	}
-	fp := fingerprint(svc.UID, &want)
 	return p.judge(ctx, svc, fp, want, tried(svc.Status.Rollout.Failed, fp), labels, apiKey, result)
 }
 
@@ -925,6 +986,13 @@ func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.Fra
 			Message: fmt.Sprintf(
 				"checking for PersistentVolumeClaim %q in namespace %q: %v",
 				cacheName, svc.Namespace, err),
+		}
+	}
+	if owner := metav1.GetControllerOf(&pvc); owner != nil && owner.UID != svc.UID {
+		// Deleted with its owner, under whoever else serves from it.
+		return &provider.Result{
+			Reason:  "ModelCacheTaken",
+			Message: fmt.Sprintf("PersistentVolumeClaim %q is %s %s's own", cacheName, owner.Kind, owner.Name),
 		}
 	}
 	return nil
@@ -1244,13 +1312,13 @@ func setContainerResources(c *corev1.Container, sizing provider.Sizing) {
 // question to answer here, unlike the Deployment and Service below: nothing
 // in this package ever creates or deletes the PVC, so nothing in this
 // package can leak or prematurely collect it.
-func setModelCacheVolume(spec *corev1.PodSpec, pvcName string) {
+func setModelCacheVolume(spec *corev1.PodSpec, pvcName string, readOnly bool) {
 	vol := corev1.Volume{
 		Name: modelCacheVolumeName,
 		VolumeSource: corev1.VolumeSource{
 			PersistentVolumeClaim: &corev1.PersistentVolumeClaimVolumeSource{
 				ClaimName: pvcName,
-				ReadOnly:  true,
+				ReadOnly:  readOnly,
 			},
 		},
 	}

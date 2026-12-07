@@ -1,0 +1,363 @@
+package inference
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	"github.com/Plume-Labs/frame/internal/services/provider"
+)
+
+func resources(cpu, memory, gpu string) corev1.ResourceList {
+	out := corev1.ResourceList{}
+	for k, v := range map[corev1.ResourceName]string{corev1.ResourceCPU: cpu, corev1.ResourceMemory: memory, gpuResource: gpu} {
+		if v != "" {
+			out[k] = resource.MustParse(v)
+		}
+	}
+	return out
+}
+
+// placement is a node with a chat model on its card, and a new model beside it.
+type placement struct {
+	t   *testing.T
+	p   *Provider
+	c   client.Client
+	svc *servicesv1beta1.FrameService
+}
+
+func newPlacement(t *testing.T, extra ...client.Object) *placement {
+	t.Helper()
+	s := runtime.NewScheme()
+	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, servicesv1beta1.AddToScheme} {
+		if err := add(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := &servicesv1beta1.FrameService{
+		ObjectMeta: metav1.ObjectMeta{Name: "helper", Namespace: "added", UID: "uid-2"},
+		Spec: servicesv1beta1.FrameServiceSpec{Type: "inference", ServiceClass: "LOW", Parameters: map[string]framev1beta1.ParameterValue{
+			"model": "small", placementParam: placementCPU,
+		}},
+	}
+	objects := append([]client.Object{
+		svc.DeepCopy(),
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "added", Labels: map[string]string{modelsNamespaceLabel: "true"}}},
+		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "chat"}},
+		&corev1.Node{
+			ObjectMeta: metav1.ObjectMeta{Name: "node", Labels: map[string]string{serviceClassLabel: "LOW"}},
+			Status:     corev1.NodeStatus{Allocatable: resources("36", "64Gi", "1")},
+		},
+		&corev1.Pod{
+			ObjectMeta: metav1.ObjectMeta{Name: "chat-0", Namespace: "chat", Labels: map[string]string{"app": "helper"}},
+			Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Resources: corev1.ResourceRequirements{
+				Requests: resources("8", "32Gi", ""), Limits: resources("16", "", "1"),
+			}}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning},
+		},
+		entry("small", servicesv1beta1.InferenceModelSpec{
+			WeightsMiB: 4000, Layers: 32, KVHeads: 8, HeadDim: 128, HFRepo: "example/small-GGUF:Q4_K_M",
+		}),
+		entry("moe", servicesv1beta1.InferenceModelSpec{
+			WeightsMiB: 4000, Layers: 32, KVHeads: 8, HeadDim: 128, HFRepo: "example/moe-GGUF:Q4_K_M",
+			CPUMoELayers: 32, HostMemoryMiB: 20000,
+		}),
+		entry("local", servicesv1beta1.InferenceModelSpec{WeightsMiB: 4000, Layers: 32, KVHeads: 8, HeadDim: 128}),
+	}, extra...)
+	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(svc).WithObjects(objects...).Build()
+	p := New(7680, c, c)
+	p.ask = func(context.Context, string, string) error { return nil }
+	return &placement{t, p, c, svc}
+}
+
+func usage(cpu, memory string) client.Object {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "metrics.k8s.io/v1beta1", "kind": "NodeMetrics", "metadata": map[string]any{"name": "node"},
+		"usage": map[string]any{"cpu": cpu, "memory": memory},
+	}}
+}
+
+func (a *placement) admit() error {
+	sizing, err := a.p.Size(provider.Params(a.svc.Spec.Parameters))
+	if err != nil {
+		return err
+	}
+	return a.p.Admit(context.Background(), a.svc, sizing)
+}
+
+func (a *placement) reconcile(reason string) {
+	a.t.Helper()
+	got, err := a.p.Reconcile(context.Background(), a.svc)
+	if err != nil || got.Reason != reason {
+		a.t.Fatalf("got %+v, %v, want %s", got, err, reason)
+	}
+}
+
+func (a *placement) deployment() *appsv1.Deployment {
+	a.t.Helper()
+	var d appsv1.Deployment
+	if err := a.c.Get(context.Background(), client.ObjectKey{Namespace: "added", Name: "helper"}, &d); err != nil {
+		a.t.Fatal(err)
+	}
+	return &d
+}
+
+func wantRefusal(t *testing.T, err error, text string) {
+	t.Helper()
+	if err == nil || !strings.Contains(err.Error(), text) {
+		t.Fatalf("got %v, want %q", err, text)
+	}
+}
+
+func TestANewModelIsHeldToWhatTheNodeHasLeft(t *testing.T) {
+	if err := newPlacement(t).admit(); err != nil {
+		t.Fatal(err)
+	}
+	set := func(k, v string) func(*placement) {
+		return func(a *placement) { a.svc.Spec.Parameters[k] = framev1beta1.ParameterValue(v) }
+	}
+	for name, c := range map[string]struct {
+		edit  func(*placement)
+		extra []client.Object
+		want  string
+	}{
+		"another namespace":       {edit: func(a *placement) { a.svc.Namespace = "chat" }, want: "not set aside"},
+		"no such class":           {edit: func(a *placement) { a.svc.Spec.ServiceClass = "HIGH" }, want: "no node of service class HIGH"},
+		"a name no Service takes": {edit: func(a *placement) { a.svc.Name = "3b.model" }, want: "metadata.name"},
+		// The chat's 16 threads are its own even while it is idle: 20 of 36 are left.
+		"the chat's threads": {edit: set(threadsParam, "21"), want: "needs 21 of cpu and node node has 20000m"},
+		"memory reserved":    {edit: set("model", "moe"), extra: []client.Object{&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "x", Namespace: "y"}, Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Resources: corev1.ResourceRequirements{Requests: resources("", "8Gi", "")}}}}}}, want: "of memory and node node has 24576Mi"},
+		// More than is reserved is really in use.
+		"memory in use":     {extra: []client.Object{usage("1", "62Gi")}, want: "node node has 2048Mi left"},
+		"threads in use":    {extra: []client.Object{usage("35", "1Gi")}, want: "node node has 1000m left"},
+		"the card":          {edit: set(placementParam, placementGPU), want: "no free GPU on node node: held by chat/chat-0"},
+		"another's weights": {edit: set("model", "local"), want: "hfRepo"},
+		"another's cache":   {edit: set("modelCache", "theirs"), want: "modelCache"},
+		"an adopted server": {edit: set(adoptParam, "true"), want: "placement"},
+		"an absurd context": {edit: set("contextLength", "99999999999"), want: "contextLength"},
+		"a cordoned machine": {extra: nil, edit: func(a *placement) {
+			var n corev1.Node
+			_ = a.c.Get(context.Background(), client.ObjectKey{Name: "node"}, &n)
+			n.Spec.Unschedulable = true
+			_ = a.c.Update(context.Background(), &n)
+		}, want: "no node of service class"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newPlacement(t, c.extra...)
+			if c.edit != nil {
+				c.edit(a)
+			}
+			if name == "an adopted server" {
+				// Its model needs an image first.
+				wantRefusal(t, validatePlacement(provider.Params(a.svc.Spec.Parameters), model{HFRepo: "a/b"}), c.want)
+				return
+			}
+			wantRefusal(t, a.admit(), c.want)
+		})
+	}
+}
+
+func TestAnInstanceMakesRoomForItself(t *testing.T) {
+	own := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "helper-0", Namespace: "added", Labels: map[string]string{"app": "helper"}},
+		Spec: corev1.PodSpec{NodeName: "node", Containers: []corev1.Container{{Resources: corev1.ResourceRequirements{
+			Requests: resources("100m", "20Gi", ""), Limits: resources("18", "20Gi", ""),
+		}}}},
+	}
+	a := newPlacement(t, own, usage("30", "60Gi"))
+	a.svc.Spec.Parameters[threadsParam] = "18"
+	if err := a.admit(); err != nil {
+		t.Fatal(err)
+	}
+	// And only for itself.
+	a.svc.Name = "other"
+	wantRefusal(t, a.admit(), "needs")
+}
+
+func TestUnreadableUseIsARefusal(t *testing.T) {
+	a := newPlacement(t)
+	a.p.apiReader = failingMetrics{a.c}
+	wantRefusal(t, a.admit(), "reading what node node uses")
+}
+
+type failingMetrics struct{ client.Reader }
+
+func (f failingMetrics) Get(ctx context.Context, k client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+	if _, ok := o.(*unstructured.Unstructured); ok {
+		return errors.New("timed out")
+	}
+	return f.Reader.Get(ctx, k, o, opts...)
+}
+
+func TestOnTheCPUAModelTakesNothingOfTheCard(t *testing.T) {
+	a := newPlacement(t)
+	a.svc.Spec.Parameters["model"] = "moe"
+	sizing, err := a.p.Size(provider.Params(a.svc.Spec.Parameters))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 24000 of weights, experts included, a tenth, 512 of cache, 1024 of buffers.
+	if sizing != (provider.Sizing{GPU: "0", GPUMemory: "0Mi", CPU: "4", Memory: "27936Mi"}) {
+		t.Fatalf("got %+v", sizing)
+	}
+	if err := a.admit(); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("RolloutInProgress")
+	pod := a.deployment().Spec.Template.Spec
+	c := pod.Containers[0]
+	for _, list := range []corev1.ResourceList{c.Resources.Limits, c.Resources.Requests} {
+		if _, set := list[gpuResource]; set {
+			t.Fatalf("asks for a card: %+v", c.Resources)
+		}
+	}
+	if !slices.Equal(c.Args[len(c.Args)-len(cpuOnlyArgs):], cpuOnlyArgs) || slices.Contains(c.Args, "--n-cpu-moe") ||
+		!slices.Contains(c.Args, "--threads") {
+		t.Fatalf("args %q", c.Args)
+	}
+	for _, e := range cpuOnlyEnv {
+		if !slices.Contains(c.Env, e) {
+			t.Fatalf("the card shows: %v", c.Env)
+		}
+	}
+}
+
+func TestANewModelCannotStarveTheOthers(t *testing.T) {
+	a := newPlacement(t)
+	a.svc.Spec.ServiceClass = "LOW"
+	a.reconcile("RolloutInProgress")
+	pod := a.deployment().Spec.Template.Spec
+	if pod.PriorityClassName != "" {
+		t.Fatalf("may evict what serves: %s", pod.PriorityClassName)
+	}
+	r := pod.Containers[0].Resources
+	if r.Requests.Cpu().String() != cpuRequest || r.Limits.Cpu().String() != "4" {
+		t.Fatalf("its share of the CPU is %s, of %s", r.Requests.Cpu(), r.Limits.Cpu())
+	}
+	if r.Limits.Memory().IsZero() || r.Limits.Memory().Cmp(*r.Requests.Memory()) != 0 {
+		t.Fatalf("memory %s, of %s", r.Requests.Memory(), r.Limits.Memory())
+	}
+	if p := pod.Containers[0].ReadinessProbe; p == nil || p.HTTPGet == nil || p.HTTPGet.Path != "/health" {
+		t.Fatal("ready before it has downloaded anything")
+	}
+}
+
+func TestANewModelDownloadsToItsOwnVolume(t *testing.T) {
+	a := newPlacement(t)
+	a.reconcile("RolloutInProgress")
+	ctx, key := context.Background(), client.ObjectKey{Namespace: "added", Name: "helper-models"}
+	var pvc corev1.PersistentVolumeClaim
+	if err := a.c.Get(ctx, key, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	if !metav1.IsControlledBy(&pvc, a.svc) {
+		t.Fatal("would outlive the instance")
+	}
+	pod := a.deployment().Spec.Template.Spec
+	if v := pod.Volumes[0].PersistentVolumeClaim; v.ClaimName != key.Name || v.ReadOnly || pod.Containers[0].VolumeMounts[0].ReadOnly {
+		t.Fatalf("volume %+v", v)
+	}
+	if g := pod.SecurityContext.FSGroup; g == nil || *g != runAsUser {
+		t.Fatal("cannot write to a new volume, which is root's")
+	}
+	// A larger model asks for a larger volume.
+	a.svc.Spec.Parameters["model"] = "moe"
+	a.reconcile("RolloutInProgress")
+	if err := a.c.Get(ctx, key, &pvc); err != nil || pvc.Spec.Resources.Requests.Storage().String() != "49024Mi" {
+		t.Fatalf("%s, %v", pvc.Spec.Resources.Requests.Storage(), err)
+	}
+
+	// Deleting this one deletes the volume: nobody else may serve from it.
+	other := a.svc.DeepCopy()
+	other.Name, other.UID = "legacy", "uid-3"
+	other.Spec.Parameters = map[string]framev1beta1.ParameterValue{"model": "local", "modelCache": framev1beta1.ParameterValue(key.Name)}
+	if got, err := a.p.Reconcile(ctx, other); err != nil || got.Reason != "ModelCacheTaken" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	// A volume that was there is not ours to fill, or to delete.
+	b := newPlacement(t, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}})
+	b.reconcile("ForeignObject")
+}
+
+func TestClientsKnowANewModelByItsInstancesName(t *testing.T) {
+	a := newPlacement(t)
+	alias := func() string {
+		args := a.deployment().Spec.Template.Spec.Containers[0].Args
+		return args[slices.Index(args, "--alias")+1]
+	}
+	a.reconcile("RolloutInProgress")
+	before := alias()
+	a.svc.Spec.Parameters["model"] = "moe"
+	a.reconcile("RolloutInProgress")
+	if b, err := a.p.Bind(context.Background(), a.svc); err != nil || before != "helper" || alias() != before ||
+		b.Endpoint != "http://helper.added.svc.cluster.local:8080" {
+		t.Fatalf("%s then %s at %s, %v", before, alias(), b.Endpoint, err)
+	}
+}
+
+func TestANewModelThatDoesNotStartIsStopped(t *testing.T) {
+	a := newPlacement(t)
+	a.reconcile("RolloutInProgress")
+	a.svc.Status.Rollout.Trying.Since = metav1.NewTime(time.Now().Add(-31 * time.Minute))
+	a.reconcile("RollingBack")
+	a.reconcile("Stopped")
+	if n := *a.deployment().Spec.Replicas; n != 0 {
+		t.Fatalf("%d replicas", n)
+	}
+	a.reconcile("Stopped") // and stays so
+	// Until someone asks again.
+	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.reconcile("RolloutInProgress")
+	if n := *a.deployment().Spec.Replicas; n != 1 {
+		t.Fatalf("%d replicas", n)
+	}
+}
+
+func TestANewModelThatServesIsNotStoppedForTheManagersSake(t *testing.T) {
+	a := newPlacement(t)
+	a.p.ask = func(context.Context, string, string) error { return errors.New("no route") }
+	a.reconcile("RolloutInProgress")
+	d := a.deployment()
+	d.Status.ReadyReplicas, d.Status.UpdatedReplicas = 1, 1
+	if err := a.c.Status().Update(context.Background(), d); err != nil {
+		if err := a.c.Update(context.Background(), d); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.svc.Status.Rollout.Trying.Since = metav1.NewTime(time.Now().Add(-31 * time.Minute))
+	a.reconcile("Provisioned")
+}
+
+func TestAModelNotInTheCatalogIsTriedWhereItWouldGo(t *testing.T) {
+	a := newPlacement(t)
+	m := entry("new", servicesv1beta1.InferenceModelSpec{
+		WeightsMiB: 9000, Layers: 32, KVHeads: 8, HeadDim: 128, HFRepo: "example/new-GGUF:Q4_K_M",
+	})
+	try := func(at string) error {
+		m.Annotations = map[string]string{TryAsAnnotation: at}
+		_, err := a.p.SizeModel(context.Background(), m)
+		return err
+	}
+	if err := try("added/LOW/cpu"); err != nil {
+		t.Fatal(err)
+	}
+	wantRefusal(t, try("chat/LOW/cpu"), "not set aside")
+	wantRefusal(t, try("added/LOW/gpu"), "weights alone")
+	wantRefusal(t, try("added/LOW"), TryAsAnnotation)
+	m.Spec.WeightsMiB = 4000
+	wantRefusal(t, try("added/LOW/gpu"), "no free GPU")
+}

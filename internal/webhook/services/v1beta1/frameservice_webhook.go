@@ -152,7 +152,8 @@ func (v *FrameServiceCustomValidator) ValidateUpdate(
 			return nil, err
 		}
 	}
-	return v.validate(ctx, newObj, !maps.Equal(oldObj.Spec.Parameters, newObj.Spec.Parameters))
+	return v.validate(ctx, newObj, !maps.Equal(oldObj.Spec.Parameters, newObj.Spec.Parameters) ||
+		oldObj.Spec.ServiceClass != newObj.Spec.ServiceClass)
 }
 
 func (v *FrameServiceCustomValidator) ValidateDelete(
@@ -164,6 +165,11 @@ func (v *FrameServiceCustomValidator) ValidateDelete(
 // estimator is a provider that words a sizing for whoever asks before applying.
 type estimator interface {
 	Estimate(provider.Sizing) string
+}
+
+// admitter is a provider that has more to check than an instance's size.
+type admitter interface {
+	Admit(context.Context, *servicesv1beta1.FrameService, provider.Sizing) error
 }
 
 func isDryRun(ctx context.Context) bool {
@@ -189,6 +195,11 @@ func (v *FrameServiceCustomValidator) validate(
 		sizing, err := p.Size(params)
 		if err != nil {
 			return nil, fmt.Errorf("spec.parameters: %w", err)
+		}
+		if a, ok := p.(admitter); ok {
+			if err := a.Admit(ctx, svc, sizing); err != nil {
+				return nil, err
+			}
 		}
 		if e, ok := p.(estimator); ok && isDryRun(ctx) {
 			warnings = append(warnings, e.Estimate(sizing))

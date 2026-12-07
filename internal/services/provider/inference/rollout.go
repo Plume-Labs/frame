@@ -44,6 +44,7 @@ const (
 
 	reasonTrying     = "Trying"
 	reasonRolledBack = "RolledBack"
+	reasonStopped    = "Stopped"
 )
 
 type settings = servicesv1beta1.RolloutSettings
@@ -103,9 +104,14 @@ func (p *Provider) choose(ctx context.Context, svc *servicesv1beta1.FrameService
 		ro.LastGood, ro.Trying, ro.Failed, ro.Pending = &want, nil, nil, nil
 		return want, nil
 	}
-	if tried(ro.Failed, fp) && ro.LastGood != nil {
+	placed := string(svc.Spec.Parameters[placementParam]) != ""
+	if tried(ro.Failed, fp) && (ro.LastGood != nil || placed) {
 		code := shortHash("%q %d", fp, ro.Failed.Since.Unix())
 		if string(svc.Spec.Parameters[acceptChangesParam]) != code {
+			if ro.LastGood == nil {
+				ro.Pending = &servicesv1beta1.RolloutPending{Code: code}
+				return want, nil
+			}
 			ro.Failed.Restored = true
 			ro.Pending = &servicesv1beta1.RolloutPending{Code: code, Changes: changesBetween(ro.LastGood, &want)}
 			return *ro.LastGood, nil
@@ -174,7 +180,8 @@ func (p *Provider) judge(
 		result.RequeueAfter = trialRequeue
 		return result, nil
 	}
-	if ro.LastGood == nil {
+	// Ready, and not answering the manager, is not proof enough to stop it.
+	if ro.LastGood == nil && (result.Ready || svc.Spec.Parameters[placementParam] == "") {
 		return result, nil
 	}
 	if len(failure) > maxFailure {
@@ -184,6 +191,12 @@ func (p *Provider) judge(
 	ro.Trying = nil
 	if err := p.store(ctx, svc); err != nil {
 		return provider.Result{}, err
+	}
+	if ro.LastGood == nil {
+		return provider.Result{
+			Reason: provider.ReasonRollingBack, Message: "the model did not start, stopping it: " + failure,
+			Provisioned: result.Provisioned, RequeueAfter: time.Second,
+		}, nil
 	}
 	return provider.Result{
 		Reason:       provider.ReasonRollingBack,
