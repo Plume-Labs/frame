@@ -127,7 +127,7 @@ func (v *FrameServiceCustomValidator) ValidateCreate(
 			return nil, err
 		}
 	}
-	return nil, v.validate(svc, true)
+	return v.validate(ctx, svc, true)
 }
 
 func (v *FrameServiceCustomValidator) ValidateUpdate(
@@ -152,7 +152,7 @@ func (v *FrameServiceCustomValidator) ValidateUpdate(
 			return nil, err
 		}
 	}
-	return nil, v.validate(newObj, !maps.Equal(oldObj.Spec.Parameters, newObj.Spec.Parameters))
+	return v.validate(ctx, newObj, !maps.Equal(oldObj.Spec.Parameters, newObj.Spec.Parameters))
 }
 
 func (v *FrameServiceCustomValidator) ValidateDelete(
@@ -161,25 +161,42 @@ func (v *FrameServiceCustomValidator) ValidateDelete(
 	return nil, nil
 }
 
-func (v *FrameServiceCustomValidator) validate(svc *servicesv1beta1.FrameService, size bool) error {
+// estimator is a provider that words a sizing for whoever asks before applying.
+type estimator interface {
+	Estimate(provider.Sizing) string
+}
+
+func isDryRun(ctx context.Context) bool {
+	req, err := admission.RequestFromContext(ctx)
+	return err == nil && req.DryRun != nil && *req.DryRun
+}
+
+func (v *FrameServiceCustomValidator) validate(
+	ctx context.Context, svc *servicesv1beta1.FrameService, size bool,
+) (admission.Warnings, error) {
+	var warnings admission.Warnings
 	p, err := v.Registry.Get(svc.Spec.Type)
 	if err != nil {
-		return fmt.Errorf("spec.type: %w", err)
+		return nil, fmt.Errorf("spec.type: %w", err)
 	}
 
 	params := provider.Params(svc.Spec.Parameters)
 	if err := validateAgainstSchema(p.ParameterSchema(), params); err != nil {
-		return fmt.Errorf("spec.parameters: %w", err)
+		return nil, fmt.Errorf("spec.parameters: %w", err)
 	}
 
 	if size {
-		if _, err := p.Size(params); err != nil {
-			return fmt.Errorf("spec.parameters: %w", err)
+		sizing, err := p.Size(params)
+		if err != nil {
+			return nil, fmt.Errorf("spec.parameters: %w", err)
+		}
+		if e, ok := p.(estimator); ok && isDryRun(ctx) {
+			warnings = append(warnings, e.Estimate(sizing))
 		}
 	}
 
 	if slices.Contains(svc.Spec.Binding.ProjectTo, "") {
-		return fmt.Errorf("spec.binding.projectTo contains an empty namespace")
+		return nil, fmt.Errorf("spec.binding.projectTo contains an empty namespace")
 	}
 
 	if name := svc.Spec.Binding.SecretName; name != "" {
@@ -193,7 +210,7 @@ func (v *FrameServiceCustomValidator) validate(svc *servicesv1beta1.FrameService
 		// spec.binding.projectTo entries the analogous way, with
 		// IsDNS1123Label; this is the same idea one level up, at admission.
 		if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
-			return fmt.Errorf("spec.binding.secretName %q is not a valid Secret name: %s",
+			return nil, fmt.Errorf("spec.binding.secretName %q is not a valid Secret name: %s",
 				name, strings.Join(errs, "; "))
 		}
 
@@ -207,20 +224,20 @@ func (v *FrameServiceCustomValidator) validate(svc *servicesv1beta1.FrameService
 		// it here, with its own reason, replaces that confusing message with
 		// one that names the actual cause.
 		if svc.Spec.Type == "inference" && name == svc.Name+inferenceAPIKeySecretSuffix {
-			return fmt.Errorf(
+			return nil, fmt.Errorf(
 				"spec.binding.secretName %q collides with the inference provider's own API-key Secret "+
 					"for this FrameService; choose a different name",
 				name)
 		}
 		if svc.Spec.Type == "cache" && name == svc.Name+cacheAuthSecretSuffix {
-			return fmt.Errorf(
+			return nil, fmt.Errorf(
 				"spec.binding.secretName %q collides with the cache provider's own auth Secret "+
 					"for this FrameService; choose a different name",
 				name)
 		}
 	}
 
-	return nil
+	return warnings, nil
 }
 
 // validateAgainstSchema checks a parameter map against a provider's schema.

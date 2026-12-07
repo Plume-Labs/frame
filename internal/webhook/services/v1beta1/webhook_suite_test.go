@@ -152,7 +152,7 @@ var _ = BeforeSuite(func() {
 	err = SetupFrameServiceWebhookWithManager(mgr, provider.NewRegistry(inference.New(7680, nil, mgr.GetAPIReader())))
 	Expect(err).NotTo(HaveOccurred())
 
-	err = SetupInferenceModelWebhookWithManager(mgr)
+	err = SetupInferenceModelWebhookWithManager(mgr, inference.New(7680, nil, mgr.GetAPIReader()))
 	Expect(err).NotTo(HaveOccurred())
 
 	// +kubebuilder:scaffold:webhook

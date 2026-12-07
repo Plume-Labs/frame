@@ -361,3 +361,31 @@ func TestTheTrialFollowsNoRedirectAndBelievesNoError(t *testing.T) {
 		})
 	}
 }
+
+func TestAnInstancesOwnSettingsWinOverItsModels(t *testing.T) {
+	r := newRollout(t, true)
+	r.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.MMProj = "eyes.gguf" })
+	for k, v := range map[string]framev1beta1.ParameterValue{
+		"parallel": "2", "threads": "6", "reasoningBudget": "0", "images": "false",
+	} {
+		r.svc.Spec.Parameters[k] = v
+	}
+	r.reconcile("RolloutInProgress")
+	got := parseArgs(r.args())
+	for flag, want := range map[string]string{"--parallel": "2", "--threads": "6", "--reasoning-budget": "0"} {
+		if !slices.Equal(got[flag], []string{want}) {
+			t.Errorf("%s is %q", flag, got[flag])
+		}
+	}
+	if _, off := got["--no-mmproj"]; !off || got["--mmproj"] != nil {
+		t.Errorf("images are still read: %v", r.args())
+	}
+	if cpu := r.deployment().Spec.Template.Spec.Containers[0].Resources.Limits.Cpu().String(); cpu != "6" {
+		t.Errorf("the pod has %s CPUs", cpu)
+	}
+	for flag := range got {
+		if !describable(flag) {
+			t.Errorf("%s would refuse its own server", flag)
+		}
+	}
+}

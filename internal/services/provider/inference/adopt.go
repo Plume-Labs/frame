@@ -322,7 +322,7 @@ func undescribable(c *corev1.Container) string {
 // renderedFlags are the flags serverArgs writes by itself.
 var renderedFlags = []string{
 	"--batch-size", "--cache-type-k", "--cache-type-v", "--ctx-size", "--gpu-layers", "--hf-repo", "--host",
-	"--image-min-tokens", "--mmproj", "--model", "--n-cpu-moe", "--parallel", "--port", "--reasoning-budget",
+	"--image-min-tokens", "--mmproj", "--model", "--n-cpu-moe", "--no-mmproj", "--parallel", "--port", "--reasoning-budget",
 	"--reasoning-budget-message", "--spec-draft-n-max", "--spec-type", "--threads", "--threads-batch", "--ubatch-size",
 }
 

@@ -31,9 +31,9 @@ import (
 )
 
 // SetupInferenceModelWebhookWithManager registers the webhook for InferenceModel.
-func SetupInferenceModelWebhookWithManager(mgr ctrl.Manager) error {
+func SetupInferenceModelWebhookWithManager(mgr ctrl.Manager, p *inference.Provider) error {
 	return ctrl.NewWebhookManagedBy(mgr, &servicesv1beta1.InferenceModel{}).
-		WithValidator(&InferenceModelCustomValidator{Reader: mgr.GetClient()}).
+		WithValidator(&InferenceModelCustomValidator{Reader: mgr.GetClient(), Provider: p}).
 		Complete()
 }
 
@@ -44,16 +44,25 @@ func SetupInferenceModelWebhookWithManager(mgr ctrl.Manager) error {
 // model back. It also holds extraArgs to the flags the provider admits. Everything
 // else is the CRD's schema, and the configuration's matchConditions skip a model
 // without extraArgs, which is what lets the manager seed the catalog before it
-// serves this webhook.
+// serves this webhook. A dry run is sized too, so that the console can say whether a
+// model fits before anyone adds it: the catalog itself may hold one that does not.
 type InferenceModelCustomValidator struct {
-	Reader client.Reader
+	Reader   client.Reader
+	Provider *inference.Provider
 }
 
 // ValidateCreate checks extraArgs.
 func (v *InferenceModelCustomValidator) ValidateCreate(
-	_ context.Context, model *servicesv1beta1.InferenceModel,
+	ctx context.Context, model *servicesv1beta1.InferenceModel,
 ) (admission.Warnings, error) {
-	return nil, inference.ValidateModel(model.Spec)
+	if err := inference.ValidateModel(model.Spec); err != nil || !isDryRun(ctx) {
+		return nil, err
+	}
+	sizing, err := v.Provider.SizeModel(model.Name, model.Spec)
+	if err != nil {
+		return nil, err
+	}
+	return admission.Warnings{v.Provider.Estimate(sizing)}, nil
 }
 
 // ValidateUpdate checks extraArgs.

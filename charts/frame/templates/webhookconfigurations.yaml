@@ -236,8 +236,8 @@ webhooks:
   failurePolicy: Fail
   # The manager seeds the catalog before it serves this webhook.
   matchConditions:
-  - name: extra-args-or-delete
-    expression: request.operation == 'DELETE' || has(object.spec.extraArgs)
+  - name: extra-args-delete-or-dry-run
+    expression: request.operation == 'DELETE' || has(object.spec.extraArgs) || (has(request.dryRun) && request.dryRun)
   name: vinferencemodel-v1beta1.kb.io
   rules:
   - apiGroups:

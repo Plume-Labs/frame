@@ -7,5 +7,5 @@
 - op: add
   path: /webhooks/6/matchConditions
   value:
-  - name: extra-args-or-delete
-    expression: request.operation == 'DELETE' || has(object.spec.extraArgs)
+  - name: extra-args-delete-or-dry-run
+    expression: request.operation == 'DELETE' || has(object.spec.extraArgs) || (has(request.dryRun) && request.dryRun)

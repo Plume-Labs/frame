@@ -926,6 +926,8 @@ provider behind the same `type`, not an API change.
 |---|---|---|---|
 | `model` | string | yes | Name of an [InferenceModel](#inferencemodel). One that does not exist is refused, naming those that do |
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
+| `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
+| `images` | string | no | `false` leaves the vision projector out |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
@@ -949,6 +951,12 @@ Llama 3.1 8B Instruct at Q4_K_M is 4696Mi of weights; at `contextLength:
 manager's default GPU budget of 7680Mi (an 8 GB-class card; the
 `--inference-gpu-memory-mib` flag sets it to your GPUs' usable memory). The same model at `contextLength: "32768"` would need 8792Mi and is
 refused at admission.
+
+The same arithmetic answers a dry run, of a FrameService or of an InferenceModel, with a
+warning (`inference estimate: gpu 5720Mi of 7680Mi, memory 9392Mi, cpu 4`), which is where
+the console's verdict comes from. It counts neither llama.cpp's compute buffers, nor the
+CUDA context, nor a vision projector `weightsMiB` leaves out: the gap between the card and
+`--inference-gpu-memory-mib` is what absorbs them.
 
 **A PersistentVolumeClaim for model weights is required.** The provider
 mounts the PVC named by `parameters.modelCache` (or `model-cache-pvc` by

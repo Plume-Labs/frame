@@ -174,6 +174,14 @@ const (
 	apiKeyBytes = 32
 )
 
+// What an instance may say differently from its model.
+const (
+	parallelParam        = "parallel"
+	threadsParam         = "threads"
+	reasoningBudgetParam = "reasoningBudget"
+	imagesParam          = "images"
+)
+
 // Provider serves models with llama.cpp.
 type Provider struct {
 	// gpuMemoryMiB is the memory of the card an instance will land on. Injected
@@ -229,6 +237,26 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 						"the KV cache at runtime.", defaultContextLength),
 				Pattern: `^[0-9]+$`,
 			},
+			parallelParam: {
+				Type:        "string",
+				Description: "Conversations at once, which share contextLength. Defaults to the model's.",
+				Pattern:     `^([1-9]|[1-5][0-9]|6[0-4])$`,
+			},
+			threadsParam: {
+				Type:        "string",
+				Description: "CPU threads. Defaults to the model's.",
+				Pattern:     `^([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-6])$`,
+			},
+			reasoningBudgetParam: {
+				Type:        "string",
+				Description: "Tokens of thinking before an answer, 0 for none and -1 for no limit. Defaults to the model's.",
+				Pattern:     `^(-1|[0-9]{1,6})$`,
+			},
+			imagesParam: {
+				Type:        "string",
+				Description: "Set to \"false\" to leave the vision projector out.",
+				Enum:        []apiextensionsv1.JSON{{Raw: []byte(`"true"`)}, {Raw: []byte(`"false"`)}},
+			},
 			"modelCache": {
 				Type: "string",
 				Description: fmt.Sprintf(
@@ -274,7 +302,42 @@ func (p *Provider) Size(params map[string]string) (provider.Sizing, error) {
 	if err != nil {
 		return provider.Sizing{}, err
 	}
-	return p.sizeOf(params, m)
+	return p.sizeOf(params, tuned(m, params))
+}
+
+// Estimate words a sizing for whoever asks before applying, on a dry run. It is Size's
+// own arithmetic, so a form that shows it cannot disagree with admission. The console
+// reads this text (src/lib/inference-manager.ts).
+func (p *Provider) Estimate(s provider.Sizing) string {
+	return fmt.Sprintf("inference estimate: gpu %s of %dMi, memory %s, cpu %s", s.GPUMemory, p.gpuMemoryMiB, s.Memory, s.CPU)
+}
+
+// SizeModel sizes a model that is not in the catalog yet.
+func (p *Provider) SizeModel(name string, spec servicesv1beta1.InferenceModelSpec) (provider.Sizing, error) {
+	params := map[string]string{"model": name}
+	if spec.HFRepo != "" {
+		params[adoptParam] = "true"
+	}
+	return p.sizeOf(params, model(spec))
+}
+
+// tuned is a model with an instance's own settings, which its schema has checked.
+func tuned(m model, params map[string]string) model {
+	number := func(name string, into *int32) {
+		if n, err := strconv.ParseInt(params[name], 10, 32); err == nil {
+			*into = int32(n)
+		}
+	}
+	number(parallelParam, &m.Parallel)
+	number(threadsParam, &m.Threads)
+	if params[reasoningBudgetParam] != "" {
+		m.ReasoningBudget = new(int32)
+		number(reasoningBudgetParam, m.ReasoningBudget)
+	}
+	if params[imagesParam] == "false" {
+		m.MMProj = ""
+	}
+	return m
 }
 
 // sizeOf is Size once the model is read. Reconcile reads it once for both this
@@ -560,6 +623,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	if err != nil {
 		return provider.Result{}, err
 	}
+	m = tuned(m, params)
 	sizing, err := p.sizeOf(params, m)
 	if err != nil {
 		return provider.Result{}, err
@@ -574,6 +638,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return *missing, nil
 	}
 	args := serverArgs(params["model"], m, contextLength)
+	if params[imagesParam] == "false" {
+		args = append(args, "--no-mmproj") // -hf fetches one by itself
+	}
 	if params[adoptParam] != "" {
 		return p.adopt(ctx, svc, cacheName, m, args)
 	}

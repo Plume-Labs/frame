@@ -12,6 +12,11 @@ release tags follow [Semantic Versioning](https://semver.org/).
   `parameters.startMinutes` (30) are replaced by the last that did: once, by the
   controller, from `status.rollout`.
 
+### Added — an inference instance's own settings, and its estimate
+
+- `parameters.parallel`, `threads`, `reasoningBudget` and `images` override the model's.
+- A dry run of a FrameService or an InferenceModel answers with the sizing admission uses.
+
 ### Changed — only administrators choose what an inference instance runs
 
 - **Breaking for operators:** writing an `InferenceModel`, and creating or changing the
