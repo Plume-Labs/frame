@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, tuningOf,
+  catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince,
   verdictOf, type InferenceInstanceCR,
 } from './inference-manager'
 
@@ -86,6 +86,11 @@ describe('verdictOf', () => {
       .toEqual({ ...over, gpuMiB: 8024 })
     expect(verdictOf({ error: 'model "x" needs 40000Mi for weights alone, and the GPU has 7680Mi' })).toEqual({ ...over, gpuMiB: 40000 })
   })
+  it('reads it from a warning too: a model may be added that fits nowhere', () => {
+    expect(verdictOf({ warning: '299 - "inference estimate: does not fit: model \\"x\\" needs 40000Mi for weights alone, and the GPU has 7680Mi"' }))
+      .toEqual({ fits: false, over: 'gpu', gpuMiB: 40000, gpuLimitMiB: 7680 })
+    expect(verdictOf({ warning: '299 - "inference estimate: does not fit: model \\"x\\" is odd"' })).toEqual({ fits: false, refusal: 'model "x" is odd' })
+  })
   it('holds what the rest of the machine leaves too', () => {
     expect(verdictOf({ warning }, { memGiB: 9 })).toMatchObject({ fits: false, over: 'memory' })
     expect(verdictOf({ warning }, { memGiB: 10, cpu: 3 })).toMatchObject({ fits: false, over: 'cpu' })
@@ -120,29 +125,54 @@ describe('submitChange', () => {
   it('approves the change the operator names, once it has seen these settings', async () => {
     const stale = at(4, { observedGeneration: 3, rollout: { pending: { code: 'ffffffffffffffff' } } })
     const c = client([stale, at(5, {})], [stale, at(4, { observedGeneration: 4, ...pending })])
-    expect(await submitChange(c, instance(), { threads: '8' }, noSleep)).toBe(5)
+    expect(await submitChange(c, instance(), { threads: '8' }, [], noSleep)).toBe(5)
     expect(c.sent).toEqual([{ threads: '8', acceptChanges: null }, { acceptChanges: '0123456789abcdef' }])
+  })
+  it('approves no more than the user was shown', async () => {
+    const change = (changes: string[]) => at(4, { observedGeneration: 4, rollout: { pending: { code: 'c', changes } } })
+    const threads = '--threads: ["4"], the model says ["8"]'
+    const image = 'image: a, the model says b'
+    const c = client([change([image, threads])], [])
+    const e = await submitChange(c, instance(), { threads: '8' }, [], noSleep).catch((x) => x)
+    expect(e).toBeInstanceOf(UnexpectedError)
+    expect(e.changes).toEqual([image])
+    expect(c.sent).toHaveLength(1)
+    // Shown, it is the user's to confirm; another one since is not.
+    expect(await submitChange(client([change([image, threads]), at(5, {})], []), instance(), { threads: '8' }, [image], noSleep)).toBe(5)
+    await expect(submitChange(client([change(['image: a, the model says c'])], []), instance(), { threads: '8' }, [image], noSleep)).rejects.toThrow()
+    // Another model brings its own flags, and no other image.
+    const model = ['--hf-repo: ["x/y"], the model says ["z/y"]', '--ctx-size: ["1"], the model says ["2"]']
+    expect(await submitChange(client([change(model), at(5, {})], []), instance(), { model: 'c' }, [], noSleep)).toBe(5)
+    await expect(submitChange(client([change([...model, image])], []), instance(), { model: 'c' }, [], noSleep)).rejects.toThrow()
   })
   it('approves nothing once someone else changed the instance', async () => {
     const c = client([at(4, { observedGeneration: 3 })], [at(5, { observedGeneration: 5, ...pending })])
-    await expect(submitChange(c, instance(), {}, noSleep)).rejects.toThrow('mgr.err.moved')
+    await expect(submitChange(c, instance(), {}, [], noSleep)).rejects.toThrow('mgr.err.moved')
     expect(c.sent).toHaveLength(1)
   })
   it('approves nothing when there is nothing to approve', async () => {
     const c = client([at(4, { observedGeneration: 4 })], [])
-    expect(await submitChange(c, instance(), {}, noSleep)).toBe(4)
+    expect(await submitChange(c, instance(), {}, [], noSleep)).toBe(4)
     expect(c.sent).toHaveLength(1)
   })
   it('looks again when status moved under the approval, and stops at any other refusal', async () => {
     const seen = at(4, { observedGeneration: 4, ...pending })
     const conflict = Object.assign(new Error('conflict'), { statusCode: 409 })
-    expect(await submitChange(client([seen, conflict, at(5, {})], [seen]), instance(), {}, noSleep)).toBe(5)
+    expect(await submitChange(client([seen, conflict, at(5, {})], [seen]), instance(), {}, [], noSleep)).toBe(5)
     const denied = Object.assign(new Error('denied'), { statusCode: 403 })
-    await expect(submitChange(client([seen, denied], [seen]), instance(), {}, noSleep)).rejects.toThrow('denied')
+    await expect(submitChange(client([seen, denied], [seen]), instance(), {}, [], noSleep)).rejects.toThrow('denied')
   })
   it('gives up on an operator that does not answer', async () => {
     const silent = at(4, { observedGeneration: 3 })
-    await expect(submitChange(client([silent], [silent, silent]), instance(), {}, noSleep, 2)).rejects.toThrow('mgr.err.slow')
+    await expect(submitChange(client([silent], [silent, silent]), instance(), {}, [], noSleep, 2)).rejects.toThrow('mgr.err.slow')
+  })
+})
+
+describe('unchangedSince', () => {
+  it('sees another administrator’s settings, and not the approval', () => {
+    expect(unchangedSince({ model: 'a', acceptChanges: 'x' }, { model: 'a' })).toBe(true)
+    expect(unchangedSince({ model: 'a' }, { model: 'a', threads: '8' })).toBe(false)
+    expect(unchangedSince({ model: 'a', threads: '8' }, { model: 'a' })).toBe(false)
   })
 })
 

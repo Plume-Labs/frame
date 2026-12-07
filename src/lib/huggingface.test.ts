@@ -68,6 +68,18 @@ describe('pickFile', () => {
       .toEqual({ quant: 'Q4_K_M', path: 'Q4/m-Q4_K_M-00001-of-00002.gguf', bytes: 12, parts: 2, visionBytes: 3 })
     expect(pickFile({ siblings: [f('m-UD-Q4_K_XL.gguf')] })?.quant).toBe('UD-Q4_K_XL')
   })
+  it('reads a name in any case', () => {
+    expect(pickFile({ siblings: [f('m-q2_k.gguf', 4), f('m-q4_k_m.gguf', 9)] })).toMatchObject({ quant: 'q4_k_m', bytes: 9 })
+  })
+  it('counts once what is there twice, whole and in parts', () => {
+    const parts = [f('Q4/m-Q4_K_M-00001-of-00002.gguf', 5), f('Q4/m-Q4_K_M-00002-of-00002.gguf', 6)]
+    for (const siblings of [[f('m-Q4_K_M.gguf', 11), ...parts], [...parts, f('m-Q4_K_M.gguf', 11)]]) {
+      expect(pickFile({ siblings })).toMatchObject({ path: 'm-Q4_K_M.gguf', bytes: 11, parts: 1 })
+    }
+  })
+  it('does not add two models of one repository up', () => {
+    expect(pickFile({ siblings: [f('small-Q4_K_M.gguf', 4), f('large-Q4_K_M.gguf', 9)] })).toMatchObject({ bytes: 9, parts: 1 })
+  })
   it('takes the smallest otherwise, and nothing that is not a model', () => {
     expect(pickFile({ siblings: [f('m-Q6_K.gguf', 9), f('m-IQ2_M.gguf', 4), f('imatrix-Q4_K_M.gguf', 1)] })?.quant).toBe('IQ2_M')
     expect(pickFile({ siblings: [f('../m-Q4_K_M.gguf'), f('m-Q4_K_M.bin'), { rfilename: 3 }] })).toBeNull()

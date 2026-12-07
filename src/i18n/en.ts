@@ -1158,6 +1158,7 @@ export const en = {
   'mgr.outage.vision': 'Image reading is down for {dur}.',
   'mgr.outage.embeddings': 'Search is down for {dur}.',
   'mgr.also': 'The server differs elsewhere too, and this applies it all:',
+  'mgr.more.changes': 'This change brings others. Apply them too?',
   'mgr.apply': 'Apply',
   'mgr.unchanged': 'Nothing changed.',
   'mgr.prog.0': 'Stopping the running model',

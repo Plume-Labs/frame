@@ -22,6 +22,8 @@ import {
   submitChange,
   tunedParameters,
   tuningOf,
+  unchangedSince,
+  UnexpectedError,
   verdictOf,
   type CatalogModel,
   type InferenceInstanceCR,
@@ -65,7 +67,9 @@ export function InferenceModelDialog({
   const [search, setSearch] = useState<SearchState>({ query: '', kind: '' })
   const [step, setStep] = useState(start.kind === 'tune' ? 3 : pick ? 2 : 1)
   const [found, setFound] = useState<NewModel>()
-  const [applying, setApplying] = useState<Record<string, string>>()
+  const [applying, setApplying] = useState<{ params: Record<string, string>; shown: string[] }>()
+  // What the user set out from: the instance itself follows the server.
+  const [opened] = useState(() => instance.spec.parameters ?? {})
 
   const runningModel = catalog.find((m) => m.name === running.model)
   const runningName = view.model ?? running.model ?? ''
@@ -79,7 +83,7 @@ export function InferenceModelDialog({
         className="flex h-dvh max-h-dvh max-w-none flex-col gap-0 rounded-none border-0 p-0 sm:h-auto sm:max-h-[92dvh] sm:max-w-[600px] sm:rounded-xl sm:border"
       >
         {applying ? (
-          <ApplyStep instance={instance} params={applying} newModel={pick && found} name={name} onClose={onClose} />
+          <ApplyStep instance={instance} opened={opened} {...applying} newModel={pick && found} name={name} onClose={onClose} />
         ) : step === 1 ? (
           <SearchStep
             instance={instance}
@@ -112,13 +116,14 @@ export function InferenceModelDialog({
             title={name}
             instance={instance}
             view={view}
+            opened={opened}
             base={base}
             model={pick ? (found ? { name: found.name, ...asStrings(found.spec) } : catalog.find((m) => m.name === pick.name)) : runningModel}
             found={pick && found}
             replaces={pick && runningName}
             room={room}
             onBack={pick && (() => setStep(2))}
-            onApply={setApplying}
+            onApply={(params, shown) => setApplying({ params, shown })}
           />
         )}
       </DialogContent>
@@ -413,6 +418,7 @@ function SettingsStep({
   title,
   instance,
   view,
+  opened,
   base,
   model,
   found,
@@ -424,6 +430,7 @@ function SettingsStep({
   title: string
   instance: InferenceInstanceCR
   view: InferenceServiceView
+  opened: Record<string, string>
   base: Record<string, string>
   model: CatalogModel | undefined
   /** Not in the catalog yet. */
@@ -432,18 +439,21 @@ function SettingsStep({
   replaces?: string
   room: Room
   onBack?: () => void
-  onApply: (params: Record<string, string>) => void
+  onApply: (params: Record<string, string>, shown: string[]) => void
 }) {
   const { t, tm, locale } = useI18n()
   const [from] = useState(() => tuningOf(base, model))
   const [tuning, setTuning] = useState<Tuning>(from)
   const set = (part: Partial<Tuning>) => setTuning((cur) => ({ ...cur, ...part }))
   const params = tunedParameters(base, from, tuning)
-  const patch = parameterPatch(instance.spec.parameters ?? {}, params)
+  const patch = parameterPatch(opened, params)
   const asked = JSON.stringify(patch)
+  // The server has no opinion on what it already runs.
+  const same = !found && asked === '{}'
 
   const [answer, setAnswer] = useState<{ asked: string; verdict: Verdict }>()
   useEffect(() => {
+    if (same) return
     let live = true
     const timer = setTimeout(() => {
       const ask = found
@@ -461,7 +471,7 @@ function SettingsStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [asked, instance.metadata.namespace, instance.metadata.name])
   // A verdict is of the settings it was asked for: never of those on screen now.
-  const verdict = answer?.asked === asked ? answer.verdict : undefined
+  const verdict: Verdict | undefined = same ? { fits: true } : answer?.asked === asked ? answer.verdict : undefined
 
   const ro = instance.status?.rollout
   // Anything else the operator would change with it: the user sees it before applying.
@@ -546,7 +556,9 @@ function SettingsStep({
         >
           {!verdict
             ? t('mgr.checking')
-            : verdict.fits
+            : same
+              ? ''
+              : verdict.fits
               ? `✓ ${t('mgr.fits')}`
               : `✕ ${t(verdict.over ? OVER[verdict.over] : 'mgr.refused')}`}
         </p>
@@ -593,7 +605,7 @@ function SettingsStep({
             </>
           )}
         </div>
-        <Button className="min-h-11 w-full" disabled={!verdict?.fits || nothing} onClick={() => onApply(params)}>
+        <Button className="min-h-11 w-full" disabled={!verdict?.fits || nothing} onClick={() => onApply(params, others)}>
           {t(replaces ? 'mgr.launch' : 'mgr.apply')}
         </Button>
       </Foot>
@@ -604,13 +616,18 @@ function SettingsStep({
 /** Writes the settings, then follows the operator: it finishes, or undoes it, on its own. */
 function ApplyStep({
   instance: i,
+  opened,
   params,
+  shown,
   newModel: found,
   name,
   onClose,
 }: {
   instance: InferenceInstanceCR
+  opened: Record<string, string>
   params: Record<string, string>
+  /** The changes the user was told of, beside their own. */
+  shown: string[]
   newModel?: NewModel
   name: string
   onClose: () => void
@@ -621,22 +638,25 @@ function ApplyStep({
   const [now, setNow] = useState(i)
   const [error, setError] = useState<{ key?: ChangeError['key']; text?: string }>()
 
+  const [more, setMore] = useState<string[]>()
+  const go = async (from: Record<string, string>, told: string[]) => {
+    try {
+      if (found) await frame.inferenceModels.add(found.name, found.spec)
+      const fresh = await frame.inference.get(i.metadata.namespace, i.metadata.name)
+      if (!unchangedSince(from, fresh.spec.parameters ?? {})) throw new ChangeError('mgr.err.moved')
+      setGeneration(await submitChange(frame.inference, fresh, parameterPatch(opened, params), told, sleep))
+    } catch (e) {
+      if (e instanceof UnexpectedError) return setMore(e.changes)
+      setError(e instanceof ChangeError ? { key: e.key } : { text: e instanceof Error ? e.message : String(e) })
+    }
+  }
   useEffect(() => {
     // Once, whatever React mounts twice: it is a write.
     if (started.current) return
     started.current = true
-    void (async () => {
-      try {
-        if (found) await frame.inferenceModels.add(found.name, found.spec)
-        // The latest, so that the write is refused only if someone is faster than this.
-        const fresh = await frame.inference.get(i.metadata.namespace, i.metadata.name)
-        const patch = parameterPatch(fresh.spec.parameters ?? {}, params)
-        setGeneration(await submitChange(frame.inference, fresh, patch, sleep))
-      } catch (e) {
-        setError(e instanceof ChangeError ? { key: e.key } : { text: e instanceof Error ? e.message : String(e) })
-      }
-    })()
-  }, [i, params, found])
+    void go(opened, shown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   const progress = generation === undefined ? undefined : progressOf(now, generation)
   const phase = error ? 'refused' : (progress?.phase ?? 'running')
@@ -650,6 +670,37 @@ function ApplyStep({
     }, 3000)
     return () => clearInterval(timer)
   }, [generation, over, i.metadata.namespace, i.metadata.name])
+
+  if (more) {
+    return (
+      <>
+        <Top title={name} />
+        <Middle>
+          <DialogDescription className="mb-2 font-bold text-warning">{t('mgr.more.changes')}</DialogDescription>
+          <ul className="list-disc pl-5 text-sm [overflow-wrap:anywhere]">
+            {more.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </Middle>
+        <Foot>
+          <Button
+            className="mb-2 min-h-11 w-full"
+            onClick={() => {
+              setMore(undefined)
+              // The settings are stored by now: those are what must not have moved.
+              void go(params, [...shown, ...more])
+            }}
+          >
+            {t('mgr.apply')}
+          </Button>
+          <Button className="min-h-11 w-full" variant="outline" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+        </Foot>
+      </>
+    )
+  }
 
   const undone = phase === 'rollingBack' || phase === 'rolledBack'
   const details = error?.text ?? progress?.message

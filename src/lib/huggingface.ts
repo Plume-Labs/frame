@@ -1,8 +1,8 @@
 // Finding a model on Hugging Face, from the browser.
 //
 // The operator fetches nothing it is told to: a search from the cluster would be a way
-// to make it call any address. The browser calls one host, with no credentials, bounded
-// in time and in size; what comes back is data, shown as text. Nothing here is trusted
+// to make it call any address. The browser calls one host, and the store it redirects a
+// file's bytes to, with no credentials, bounded in time and in size; what comes back is data, shown as text. Nothing here is trusted
 // further on: the apiserver checks the repository's name, and the size, again.
 
 const HOST = 'https://huggingface.co'
@@ -89,7 +89,8 @@ const PREFERRED = ['Q4_K_M', 'UD-Q4_K_M', 'UD-Q4_K_XL', 'Q4_K_XL', 'Q4_K_S', 'Q4
 export function pickFile(body: unknown): { path: string; quant: string; bytes: number; parts: number; visionBytes: number } | null {
   const siblings = (body as { siblings?: unknown } | null)?.siblings
   if (!Array.isArray(siblings)) return null
-  const quants = new Map<string, { path: string; bytes: number; parts: number }>()
+  // One file or a set of parts; a repository may hold both of the same thing.
+  const files = new Map<string, { quant: string; path: string; bytes: number; parts: number; split: boolean }>()
   let visionBytes = 0
   for (const s of siblings as Record<string, unknown>[]) {
     const { rfilename: path, size } = s ?? {}
@@ -98,15 +99,18 @@ export function pickFile(body: unknown): { path: string; quant: string; bytes: n
       visionBytes = Math.max(visionBytes, size)
       continue
     }
-    const quant = /(?:^|[-._/])((?:UD-)?I?Q[0-9][A-Z0-9_]*)(?:-00001-of-[0-9]{5}|-[0-9]{5}-of-[0-9]{5})?\.gguf$/i.exec(path)?.[1]
-    if (!quant || /imatrix/i.test(path)) continue
-    const q = quants.get(quant)
-    if (!q) quants.set(quant, { path, bytes: size, parts: 1 })
-    else quants.set(quant, { path: path < q.path ? path : q.path, bytes: q.bytes + size, parts: q.parts + 1 })
+    const m = /^(.*?(?:^|[-._/])((?:UD-)?I?Q[0-9][A-Z0-9_]*))(-[0-9]{5}-of-[0-9]{5})?\.gguf$/i.exec(path)
+    if (!m || /imatrix/i.test(path)) continue
+    const [, stem, quant, part] = m
+    const key = `${stem}${part ? '/split' : ''}`
+    const q = files.get(key) ?? { quant, path, bytes: 0, parts: 0, split: !!part }
+    files.set(key, { ...q, path: path < q.path ? path : q.path, bytes: q.bytes + size, parts: q.parts + 1 })
   }
-  const quant =
-    PREFERRED.find((p) => quants.has(p)) ?? [...quants].sort((a, b) => a[1].bytes - b[1].bytes)[0]?.[0]
-  return quant ? { quant, visionBytes, ...quants.get(quant)! } : null
+  // The whole file first, then the larger: an estimate errs that way.
+  const all = [...files.values()].sort((a, b) => Number(a.split) - Number(b.split) || b.bytes - a.bytes)
+  const picked =
+    PREFERRED.map((p) => all.find((f) => f.quant.toUpperCase() === p)).find(Boolean) ?? all.sort((a, b) => a.bytes - b.bytes)[0]
+  return picked ? { quant: picked.quant, path: picked.path, bytes: picked.bytes, parts: picked.parts, visionBytes } : null
 }
 
 // ── The file's own header ────────────────────────────────────────────────────

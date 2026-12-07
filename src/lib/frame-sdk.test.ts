@@ -1737,6 +1737,18 @@ describe('DatabaseClient', () => {
     expect((calls[0].init?.headers as Record<string, string>)['X-Frame-Action']).toBe('set database b-db')
   })
 
+  it('changes an inference instance only as it was read', async () => {
+    stubBrowser()
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    await createFrameClient().inference.patch({ metadata: { name: 'chat', namespace: 'x', resourceVersion: '9' }, spec: {} }, { threads: '8' })
+    expect(calls[0].url).toBe('/apis/services.plume-labs.io/v1beta1/namespaces/x/frameservices/chat')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ metadata: { resourceVersion: '9' }, spec: { parameters: { threads: '8' } } })
+  })
+
   it('writes the inference catalog at cluster scope, with the action the proxy traces', async () => {
     stubBrowser()
     const calls: Array<{ url: string; init?: RequestInit }> = []

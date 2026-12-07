@@ -1156,6 +1156,7 @@ export const fr: Record<MessageKey, string> = {
   'mgr.outage.vision': 'Lecture d’images coupée {dur}.',
   'mgr.outage.embeddings': 'Recherche coupée {dur}.',
   'mgr.also': 'Le serveur a d’autres écarts, appliqués en même temps :',
+  'mgr.more.changes': 'Ce changement en entraîne d’autres. Les appliquer aussi ?',
   'mgr.apply': 'Appliquer',
   'mgr.unchanged': 'Rien n’a changé.',
   'mgr.prog.0': 'Arrêt du modèle en service',

@@ -127,6 +127,11 @@ export function parameterPatch(stored: Record<string, string>, next: Record<stri
   return out
 }
 
+/** Whether an instance's parameters are still those the user set out from. */
+export function unchangedSince(opened: Record<string, string>, now: Record<string, string>): boolean {
+  return Object.keys(parameterPatch(opened, now)).length === 0
+}
+
 // ── Whether it fits ──────────────────────────────────────────────────────────
 
 export interface Verdict {
@@ -145,6 +150,7 @@ export interface Room {
 }
 
 const ESTIMATE = /inference estimate: gpu (\d+)Mi of (\d+)Mi, memory (\d+)Mi, cpu (\d+)/
+const NO_FIT = /inference estimate: does not fit: (.*)"/s
 const TOO_BIG = /needs (\d+)Mi\b.*\bGPU has (\d+)Mi/s
 
 /**
@@ -159,6 +165,8 @@ export function verdictOf(answer: { warning?: string | null; error?: string }, r
       ? { fits: false, over: 'gpu', gpuMiB: Number(m[1]), gpuLimitMiB: Number(m[2]) }
       : { fits: false, refusal: answer.error }
   }
+  const none = NO_FIT.exec(answer.warning ?? '')
+  if (none) return verdictOf({ error: none[1].replace(/\\(.)/g, '$1') })
   const m = ESTIMATE.exec(answer.warning ?? '')
   if (!m) return { fits: false, refusal: '' }
   const [gpuMiB, gpuLimitMiB, memMiB, cpu] = m.slice(1).map(Number)
@@ -176,6 +184,35 @@ export interface ChangeClient {
   patch(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<InferenceInstanceCR>
 }
 
+const FLAGS: Record<string, string[]> = {
+  contextLength: ['--ctx-size'],
+  parallel: ['--parallel'],
+  threads: ['--threads'],
+  reasoningBudget: ['--reasoning-budget'],
+  images: ['--mmproj', '--no-mmproj'],
+  // What differs from one model to the next, when it was made by newModel.
+  model: [
+    '--hf-repo', '--model', '--ctx-size', '--parallel', '--threads', '--reasoning-budget', '--mmproj', '--no-mmproj',
+    '--cache-type-k', '--cache-type-v', '--n-cpu-moe', '--gpu-layers', '--jinja', '--metrics',
+  ],
+}
+
+/**
+ * What the operator would change that the user was not told of: neither listed on the
+ * screen, nor what the settings they moved are for.
+ */
+export function unexpectedChanges(changes: string[], shown: string[], params: Record<string, string | null>): string[] {
+  const flags = new Set(Object.keys(params).flatMap((k) => FLAGS[k] ?? []))
+  return changes.filter((c) => !shown.includes(c) && !flags.has(c.split(':')[0]))
+}
+
+/** The change is more than the user was told of: they say whether to go on. */
+export class UnexpectedError extends Error {
+  constructor(readonly changes: string[]) {
+    super('unexpected changes')
+  }
+}
+
 /** Someone else changed the instance meanwhile, or the operator does not answer. */
 export class ChangeError extends Error {
   constructor(readonly key: 'mgr.err.moved' | 'mgr.err.slow') {
@@ -186,7 +223,8 @@ export class ChangeError extends Error {
 /**
  * Writes the settings, then approves the one change they make: the confirmation the user
  * just gave. The code is the operator's, for these settings on the server as it stands;
- * if anyone else changes either, nothing is approved.
+ * if anyone else changes either, or it does more than `shown` and what was moved, nothing
+ * is approved.
  *
  * Returns the generation to follow.
  */
@@ -194,6 +232,7 @@ export async function submitChange(
   c: ChangeClient,
   i: InferenceInstanceCR,
   params: Record<string, string | null>,
+  shown: string[],
   sleep: (ms: number) => Promise<void>,
   tries = 60,
 ): Promise<number> {
@@ -202,10 +241,12 @@ export async function submitChange(
   for (let n = 0; n < tries; n++) {
     if (now.metadata.generation !== generation) throw new ChangeError('mgr.err.moved')
     if ((now.status?.observedGeneration ?? 0) >= generation) {
-      const code = now.status?.rollout?.pending?.code
-      if (!code) return generation
+      const pending = now.status?.rollout?.pending
+      if (!pending?.code) return generation
+      const more = unexpectedChanges(pending.changes ?? [], shown, params)
+      if (more.length) throw new UnexpectedError(more)
       try {
-        return (await c.patch(now, { acceptChanges: code })).metadata.generation ?? 0
+        return (await c.patch(now, { acceptChanges: pending.code })).metadata.generation ?? 0
       } catch (e) {
         // The operator wrote status in between: look again.
         if ((e as { statusCode?: number } | null)?.statusCode !== 409) throw e
