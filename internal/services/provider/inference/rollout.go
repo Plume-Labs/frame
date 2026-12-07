@@ -256,7 +256,7 @@ func (p *Provider) startLimit(svc *servicesv1beta1.FrameService) time.Duration {
 	if err == nil && m.Strata != nil {
 		return strataStartMinutes * time.Minute
 	}
-	if err == nil && m.HFRepo != "" && !slices.Contains(rolloutOf(svc).Served, params["model"]) {
+	if err == nil && m.HFRepo != "" && m.HFRevision == "" && !slices.Contains(rolloutOf(svc).Served, params["model"]) {
 		limit += time.Duration(diskMiB(m)/slowestDownload) * time.Second
 	}
 	return limit

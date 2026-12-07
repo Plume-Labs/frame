@@ -6,6 +6,14 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — model files pinned to a version
+
+- `hfRevision` and `hfFile` on an InferenceModel: an adopted server loads that Hugging Face commit
+  from its volume, so a restart no longer downloads whatever was published since. Another commit is
+  fetched by a Job once approved, if there is room for it, then loaded on a second approval, with
+  the usual return to what worked. See "Pinning a model's files" in docs/crd-reference.md.
+- Nothing changes for a model that does not set them.
+
 ### Added — Strata, a second inference engine
 
 - An InferenceModel with a `strata` block runs on Strata; every other one stays on llama.cpp,

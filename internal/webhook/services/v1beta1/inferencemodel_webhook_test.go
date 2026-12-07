@@ -67,6 +67,26 @@ var _ = Describe("The estimate", func() {
 		}
 	}
 
+	It("takes a pinned model whole, or not at all", func() {
+		pinned := func(repo, revision, file string) error {
+			m := model(3000)
+			m.Spec.Image = "ghcr.io/ggml-org/llama.cpp@sha256:" + strings.Repeat("0", 64)
+			m.Spec.HFRepo, m.Spec.HFRevision, m.Spec.HFFile = repo, revision, file
+			_, err := estimate(m)
+			return err
+		}
+		const repo = "org/m-GGUF:Q4_K_M"
+		commit := strings.Repeat("a", 40)
+		Expect(pinned(repo, commit, "Q4/m-00001-of-00002.gguf")).To(Succeed())
+		Expect(pinned(repo, commit, "")).To(MatchError(ContainSubstring("go together")))
+		Expect(pinned(repo, "", "m.gguf")).To(MatchError(ContainSubstring("go together")))
+		Expect(pinned("", commit, "m.gguf")).To(MatchError(ContainSubstring("go together")))
+		Expect(pinned(repo, "main", "m.gguf")).NotTo(Succeed())
+		Expect(pinned(repo, commit, "../m.gguf")).NotTo(Succeed())
+		Expect(pinned(repo, commit, "a b;c.gguf")).NotTo(Succeed())
+		Expect(pinned(repo, commit, "m-00002-of-00002.gguf")).To(MatchError(ContainSubstring("first of")))
+	})
+
 	// src/lib/inference-manager.test.ts reads these very texts.
 	It("says what a model would take, and only on a dry run", func() {
 		got, err := estimate(model(4696))

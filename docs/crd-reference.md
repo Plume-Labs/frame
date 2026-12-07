@@ -1022,6 +1022,36 @@ leaves the server running.
 **An adopted server keeps the authentication it had, usually none**: Hearthrack
 generates no API key for it and writes no binding Secret.
 
+#### Pinning a model's files
+
+With `hfRepo` alone, llama.cpp loads whatever the repository's `main` branch is when it starts:
+a restart can download another version, and fill the volume. `hfRevision` and `hfFile` pin it: the
+server loads that commit's files from its cache, by path, and a restart needs no network.
+
+To pin an adopted server to what it runs, read the commit and the files it has:
+
+```bash
+kubectl -n models exec deploy/chat -- curl -s localhost:8080/props | grep -o '"model_path":"[^"]*"'
+kubectl -n models exec deploy/chat -- find /models -path '*/snapshots/*.gguf'
+kubectl patch inferencemodel example-moe --type merge \
+  -p '{"spec":{"hfRevision":"<commit>","hfFile":"<path under it>","mmproj":"<mmproj file>"}}'
+```
+
+**Name `mmproj`, or the server stops reading images**: by path, llama.cpp does not look for one.
+The changes to approve say so.
+
+Pinning, and each change of `hfRevision` after it, takes two approvals with `acceptChanges`:
+
+1. **The files.** A Job brings those the volume lacks from huggingface.co, on the server's node
+   and without the GPU, while the server goes on. It refuses before downloading anything if less
+   than 1 GiB would stay free, and checks every file's size and SHA-256. If it fails, the status
+   says why, and gives a code to try again. Gated repositories are not supported.
+2. **The restart**, on trial like any other change. Going back to a pinned version downloads
+   nothing, since its files stay. Going back from the first pin is going back to `-hf`.
+
+No model file is ever removed: room for new versions is yours to make. The Job is the record that
+the files are there; without it, they are checked again. An added model (`placement`) cannot be pinned.
+
 #### Strata
 
 A model with a `strata` block runs on Strata (`config/samples/services_v1beta1_frameservice_strata.yaml`).
@@ -1090,7 +1120,8 @@ instance's model cache, unless `hfRepo` is set.
 | `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. |
 | `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. With `strata`, `ghcr.io/niko1221/strata@sha256:…`, required. |
 | `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances only. |
-| `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache. |
+| `hfRevision`, `hfFile` | no | Pin `hfRepo` to one commit (40 hex digits), and name the file of it to load, the first if it is split. Adopted instances only: see [Pinning](#pinning-a-models-files). |
+| `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache, or of `hfRevision`. |
 | `imageMinTokens` | no | `--image-min-tokens`. |
 | `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
 | `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |

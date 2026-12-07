@@ -368,6 +368,9 @@ func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, e
 	if m.HFRepo != "" && params[adoptParam] == "" && params[placementParam] == "" {
 		return provider.Sizing{}, fmt.Errorf("model %q has hfRepo, which only an adopted instance serves", name)
 	}
+	if m.HFRevision != "" && params[adoptParam] == "" {
+		return provider.Sizing{}, fmt.Errorf("model %q has hfRevision, which only an adopted instance serves", name)
+	}
 	ctx, err := resolveContextLength(params, m)
 	if err != nil {
 		return provider.Sizing{}, err
@@ -1045,9 +1048,13 @@ func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.Fra
 // serverArgs is the whole llama.cpp command line.
 func serverArgs(name string, m model, contextLength int64) []string {
 	args := []string{"--host", listenHost, "--port", strconv.Itoa(containerPort)}
-	if m.HFRepo != "" {
+	switch {
+	case m.HFRevision != "":
+		// The name -hf gives it, which clients may ask for.
+		args = append(args, "-m", snapshotPath(m, m.HFFile), "--alias", m.HFRepo)
+	case m.HFRepo != "":
 		args = append(args, "-hf", m.HFRepo)
-	} else {
+	default:
 		args = append(args, "-m", modelPath(name))
 	}
 	args = append(args, "-c", strconv.FormatInt(contextLength, 10))
@@ -1080,7 +1087,11 @@ func modelArgs(m model) []string {
 		args = append(args, "--reasoning-budget-message", strings.ReplaceAll(m.ReasoningBudgetMessage, "$", "$$"))
 	}
 	if m.MMProj != "" {
-		args = append(args, "--mmproj", modelMountPath+"/"+m.MMProj)
+		path := modelMountPath + "/" + m.MMProj
+		if m.HFRevision != "" {
+			path = snapshotPath(m, m.MMProj)
+		}
+		args = append(args, "--mmproj", path)
 	}
 	if m.SpecType != "" {
 		args = append(args, "--spec-type", m.SpecType)
