@@ -17,6 +17,7 @@ limitations under the License.
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -185,10 +186,14 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, fmt.Errorf("provisioning %s: %w", svc.Spec.Type, err)
 	}
 
+	if result.Reason == provider.ReasonRollingBack {
+		r.Recorder.Event(&svc, corev1.EventTypeWarning, result.Reason, result.Message)
+	}
+
 	if !result.Ready {
 		// Degrading is not an error. Returning one would back off and bury the
 		// reason in controller-runtime's retry logging instead of status.
-		return ctrl.Result{RequeueAfter: degradedRequeue}, r.setStatus(ctx, &svc,
+		return ctrl.Result{RequeueAfter: cmp.Or(result.RequeueAfter, degradedRequeue)}, r.setStatus(ctx, &svc,
 			metav1.ConditionFalse, result.Reason, result.Message,
 			&sizing, result.Provisioned)
 	}
@@ -207,7 +212,7 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if binding.None {
 		svc.Status.Binding.Endpoint = binding.Endpoint
 		frameServiceReady.Inc()
-		return ctrl.Result{RequeueAfter: readyRequeue}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
+		return ctrl.Result{RequeueAfter: cmp.Or(result.RequeueAfter, readyRequeue)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
 			result.Reason, result.Message, &sizing, result.Provisioned)
 	}
 
@@ -239,7 +244,7 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// Ready still requeues: see readyRequeue. This is the only thing that
 	// converges a binding Secret someone deleted or overwrote out of band,
 	// because this controller does not watch Secrets.
-	return ctrl.Result{RequeueAfter: readyRequeue}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
+	return ctrl.Result{RequeueAfter: cmp.Or(result.RequeueAfter, readyRequeue)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
 		result.Reason, result.Message, &sizing, result.Provisioned)
 }
 
@@ -272,6 +277,7 @@ func (r *FrameServiceReconciler) setStatus(
 	}
 
 	fresh.Status.Binding = svc.Status.Binding
+	fresh.Status.Rollout = svc.Status.Rollout
 	// Provisioned is sticky, the same way Sizing is below: it is the
 	// controller's only handle on data objects (see reconcileDelete's own
 	// comment), so a degrade that has nothing new to report — UnknownType,

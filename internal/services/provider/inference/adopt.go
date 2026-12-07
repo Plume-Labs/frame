@@ -85,6 +85,7 @@ func (p *Provider) adopt(
 
 	want := d.DeepCopy()
 	c := &want.Spec.Template.Spec.Containers[0]
+	live := newSettings(svc, c.Image, c.Args, provider.Sizing{})
 	var changes []string
 	if !sameImage(c.Image, m.Image) {
 		changes = append(changes, fmt.Sprintf("image: %s, the model says %s", c.Image, m.Image))
@@ -96,27 +97,85 @@ func (p *Provider) adopt(
 		changes = append(changes, slices.Sorted(maps.Values(diff))...)
 		c.Args = args
 	}
-	if len(changes) > 0 {
-		if approval := approvalOf(&d, c); string(svc.Spec.Parameters[acceptChangesParam]) != approval {
-			return provider.Result{
-				Reason: "TemplateDiffers",
-				Message: fmt.Sprintf("the server is not what the model says, and is left as it is; to restart it with "+
-					"these changes, set parameters.acceptChanges to %q: %s", approval, strings.Join(changes, "; ")),
-			}, nil
-		}
+	asked := newSettings(svc, c.Image, c.Args, provider.Sizing{})
+
+	// A trial follows what runs, not what is asked: a second change that waits for
+	// approval must not leave the server on a first one that failed.
+	ro, liveFP, askedFP := rolloutOf(svc), fingerprint(d.UID, &live), fingerprint(d.UID, &asked)
+	liveIsGood := ro.LastGood != nil && fingerprint(d.UID, ro.LastGood) == liveFP
+	podLabels := d.Spec.Selector.MatchLabels
+	ro.Pending = nil
+	if tried(ro.Failed, liveFP) && !ro.Failed.Restored && ro.LastGood != nil {
+		// The one write nobody approves: undoing one that was, and only while the
+		// server is still as that one left it.
+		c.Image, c.Args = ro.LastGood.Image, ro.LastGood.Args
 		if err := p.client.Update(ctx, want); err != nil {
-			return provider.Result{}, fmt.Errorf("updating Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
+			return provider.Result{}, fmt.Errorf("rolling back Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
 		}
+		ro.Failed.Restored = true
+		return provider.Result{
+			Reason: reasonRolledBack, Message: "the last settings that worked are loading", RequeueAfter: trialRequeue,
+		}, nil
+	}
+	if ro.Failed != nil && liveIsGood {
+		ro.Failed.Restored = true
 	}
 
-	if want.Spec.Replicas != nil && *want.Spec.Replicas == 0 {
-		return provider.Result{Reason: "Stopped", Message: "Deployment is scaled to zero"}, nil
+	differs := ""
+	if len(changes) > 0 {
+		approval := approvalOf(&d, c)
+		if string(svc.Spec.Parameters[acceptChangesParam]) == approval {
+			// What to return to is what runs now, if it answers.
+			if !liveIsGood && d.Status.ReadyReplicas > 0 && p.trial(ctx, svc, podLabels, "") == nil {
+				live.Parameters = nil // those are already the new ones
+				p.succeed(svc, live)
+			}
+			if err := p.begin(ctx, svc, askedFP); err != nil {
+				return provider.Result{}, err
+			}
+			if err := p.client.Update(ctx, want); err != nil {
+				return provider.Result{}, fmt.Errorf("updating Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
+			}
+			live, liveFP = asked, askedFP
+		} else {
+			want = &d
+			ro.Pending = &servicesv1beta1.RolloutPending{Code: approval, Changes: changes}
+			differs = fmt.Sprintf("the server is not what the model says, and is left as it is; to restart it with "+
+				"these changes, set parameters.acceptChanges to %q: %s", approval, strings.Join(changes, "; "))
+		}
 	}
-	result, err := p.readiness(ctx, svc, want, want.Spec.Selector.MatchLabels, nil)
-	if err == nil && result.Ready {
-		result.Reason, result.Message = "Adopted", "Deployment adopted; it serves without an API key"
+	if ro.Trying != nil && ro.Trying.Settings != liveFP {
+		ro.Trying = nil // changed by hand since
 	}
-	return result, err
+
+	result := provider.Result{Reason: "Stopped", Message: "Deployment is scaled to zero"}
+	if want.Spec.Replicas == nil || *want.Spec.Replicas > 0 {
+		var err error
+		if result, err = p.readiness(ctx, svc, want, podLabels, nil); err != nil {
+			return result, err
+		}
+		if result.Ready {
+			result.Reason, result.Message = "Adopted", "Deployment adopted; it serves without an API key"
+		}
+		if result.Ready && differs == "" && ro.Trying == nil {
+			if liveIsGood {
+				ro.LastGood.Parameters, ro.Failed = live.Parameters, nil
+			} else if p.trial(ctx, svc, podLabels, "") == nil {
+				p.succeed(svc, live)
+			}
+		}
+		rolledBack := differs != "" && tried(ro.Failed, askedFP) && liveIsGood
+		if result, err = p.judge(ctx, svc, liveFP, live, rolledBack, podLabels, "", result); err != nil || rolledBack {
+			return result, err
+		}
+	} else if ro.Trying != nil {
+		// Stopped is not failing: the trial starts over with the server.
+		ro.Trying.Since = metav1.Now()
+	}
+	if differs != "" && result.Reason != provider.ReasonRollingBack {
+		return provider.Result{Reason: "TemplateDiffers", Message: differs, RequeueAfter: result.RequeueAfter}, nil
+	}
+	return result, nil
 }
 
 // approvalOf names one change to one Deployment as it stands. The generation is what

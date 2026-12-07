@@ -1,0 +1,263 @@
+package inference
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"net"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+
+	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	"github.com/Plume-Labs/frame/internal/services/provider"
+)
+
+// New settings are on trial until the server answers. If it does not, the last ones
+// that did are put back: once, because the failed ones are remembered and not tried
+// again until someone approves them. All of it is in status, which a restart of the
+// manager keeps and only the manager may write: an annotation would let whoever may
+// edit a FrameService choose the image and arguments to "put back".
+
+const (
+	startMinutesParam   = "startMinutes"
+	defaultStartMinutes = 30
+	// blockedGrace is how long a pod may look stuck: a crash may be a download
+	// that will go through next time.
+	blockedGrace = 2 * time.Minute
+	trialRequeue = 15 * time.Second
+	trialTimeout = 30 * time.Second
+	maxServed    = 16
+	// maxFailure keeps a failure readable in status.
+	maxFailure = 1024
+
+	reasonTrying     = "Trying"
+	reasonRolledBack = "RolledBack"
+)
+
+type settings = servicesv1beta1.RolloutSettings
+
+// newSettings are what svc's parameters rendered to.
+func newSettings(svc *servicesv1beta1.FrameService, image string, args []string, sizing provider.Sizing) settings {
+	params := provider.Params(svc.Spec.Parameters)
+	delete(params, acceptChangesParam)
+	return settings{Image: image, Args: args, CPU: sizing.CPU, Memory: sizing.Memory, Parameters: params}
+}
+
+// fingerprint names settings on one object. Another object of the same name is not
+// the one they were tried on.
+func fingerprint(uid types.UID, s *settings) string {
+	return shortHash("%q %q %q %q %q", uid, s.Image, s.Args, s.CPU, s.Memory)
+}
+
+func shortHash(format string, a ...any) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, format, a...))
+	return hex.EncodeToString(sum[:8])
+}
+
+func rolloutOf(svc *servicesv1beta1.FrameService) *servicesv1beta1.Rollout {
+	if svc.Status.Rollout == nil {
+		svc.Status.Rollout = &servicesv1beta1.Rollout{}
+	}
+	return svc.Status.Rollout
+}
+
+func tried(a *servicesv1beta1.RolloutAttempt, fp string) bool { return a != nil && a.Settings == fp }
+
+// begin puts settings on trial. It is stored before anything is written, so that a
+// manager that stops in between knows there is something to undo. With nothing to go
+// back to there is nothing to lose, and the end of the pass stores it.
+func (p *Provider) begin(ctx context.Context, svc *servicesv1beta1.FrameService, fp string) error {
+	ro := rolloutOf(svc)
+	ro.Trying = &servicesv1beta1.RolloutAttempt{Settings: fp, Since: metav1.Now()}
+	ro.Failed, ro.Pending = nil, nil
+	return p.store(ctx, svc)
+}
+
+func (p *Provider) store(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+	if svc.Status.Rollout.LastGood == nil {
+		return nil
+	}
+	if err := p.client.Status().Update(ctx, svc); err != nil {
+		return fmt.Errorf("recording the rollout of %s/%s: %w", svc.Namespace, svc.Name, err)
+	}
+	return nil
+}
+
+// choose says which settings an instance of our own runs: those it asks for, or the
+// last good ones if those already failed.
+func (p *Provider) choose(ctx context.Context, svc *servicesv1beta1.FrameService, want settings) (settings, error) {
+	ro, fp := rolloutOf(svc), fingerprint(svc.UID, &want)
+	if ro.LastGood != nil && fingerprint(svc.UID, ro.LastGood) == fp {
+		ro.LastGood, ro.Trying, ro.Failed, ro.Pending = &want, nil, nil, nil
+		return want, nil
+	}
+	if tried(ro.Failed, fp) && ro.LastGood != nil {
+		code := shortHash("%q %d", fp, ro.Failed.Since.Unix())
+		if string(svc.Spec.Parameters[acceptChangesParam]) != code {
+			ro.Failed.Restored = true
+			ro.Pending = &servicesv1beta1.RolloutPending{Code: code, Changes: changesBetween(ro.LastGood, &want)}
+			return *ro.LastGood, nil
+		}
+		return want, p.begin(ctx, svc, fp)
+	}
+	if !tried(ro.Trying, fp) {
+		return want, p.begin(ctx, svc, fp)
+	}
+	return want, nil
+}
+
+func changesBetween(from, to *settings) []string {
+	out := slices.Sorted(maps.Values(diffArgs(from.Args, to.Args)))
+	for _, f := range [][3]string{
+		{"image", from.Image, to.Image}, {"cpu", from.CPU, to.CPU}, {"memory", from.Memory, to.Memory},
+	} {
+		if f[1] != f[2] {
+			out = append(out, fmt.Sprintf("%s: %s, the model says %s", f[0], f[1], f[2]))
+		}
+	}
+	return out
+}
+
+// judge closes a trial, one way or the other, from what the Deployment does.
+func (p *Provider) judge(
+	ctx context.Context, svc *servicesv1beta1.FrameService, fp string, want settings, rolledBack bool,
+	labels map[string]string, apiKey string, result provider.Result,
+) (provider.Result, error) {
+	ro := rolloutOf(svc)
+	if rolledBack {
+		result.Message = fmt.Sprintf("%s. The new settings did not work (%s) and the last ones that did are back",
+			result.Message, ro.Failed.Message)
+		if ro.Pending != nil {
+			result.Message += fmt.Sprintf("; to try them again, set parameters.acceptChanges to %q", ro.Pending.Code)
+		}
+		if result.Ready {
+			result.Reason = reasonRolledBack
+		} else {
+			result.RequeueAfter = trialRequeue
+		}
+		return result, nil
+	}
+	if !tried(ro.Trying, fp) {
+		return result, nil
+	}
+
+	failure := fmt.Sprintf("%s: %s", result.Reason, result.Message)
+	blocked := result.Reason == corev1.PodReasonUnschedulable || blockedWaitingReasons[result.Reason]
+	if result.Ready {
+		err := p.trial(ctx, svc, labels, apiKey)
+		if err == nil {
+			p.succeed(svc, want)
+			return result, nil
+		}
+		failure = err.Error()
+		if ro.LastGood != nil {
+			// Not for an instance that never answered a trial: the manager may
+			// have no way to its pods, and it was Ready without one before.
+			result.Ready, result.Reason = false, reasonTrying
+			result.Message = "started, and has not answered yet: " + failure
+		}
+	}
+	age, limit := time.Since(ro.Trying.Since.Time), startLimit(svc)
+	if age < limit && (!blocked || age < blockedGrace) {
+		result.RequeueAfter = trialRequeue
+		return result, nil
+	}
+	if ro.LastGood == nil {
+		return result, nil
+	}
+	if len(failure) > maxFailure {
+		failure = strings.ToValidUTF8(failure[:maxFailure], "") + "…"
+	}
+	ro.Failed = &servicesv1beta1.RolloutAttempt{Settings: fp, Since: metav1.Now(), Message: failure}
+	ro.Trying = nil
+	if err := p.store(ctx, svc); err != nil {
+		return provider.Result{}, err
+	}
+	return provider.Result{
+		Reason:       provider.ReasonRollingBack,
+		Message:      "the new settings did not work, putting the last ones that did back: " + failure,
+		Provisioned:  result.Provisioned,
+		RequeueAfter: time.Second,
+	}, nil
+}
+
+// succeed records settings that answered.
+func (p *Provider) succeed(svc *servicesv1beta1.FrameService, good settings) {
+	ro := rolloutOf(svc)
+	ro.LastGood, ro.Trying, ro.Failed, ro.Pending = &good, nil, nil, nil
+	if name := good.Parameters["model"]; name != "" && !slices.Contains(ro.Served, name) {
+		ro.Served = append(ro.Served, name)
+		ro.Served = ro.Served[max(0, len(ro.Served)-maxServed):]
+	}
+}
+
+func startLimit(svc *servicesv1beta1.FrameService) time.Duration {
+	minutes, err := strconv.Atoi(string(svc.Spec.Parameters[startMinutesParam]))
+	if err != nil || minutes <= 0 {
+		minutes = defaultStartMinutes
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+// trial asks a ready pod for one token. A pod's own address, not the Service's: that
+// one could lead out of the cluster, and to a pod of the old settings.
+func (p *Provider) trial(
+	ctx context.Context, svc *servicesv1beta1.FrameService, labels map[string]string, apiKey string,
+) error {
+	var pods corev1.PodList
+	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace), client.MatchingLabels(labels)); err != nil {
+		return fmt.Errorf("listing pods: %w", err)
+	}
+	for i := range pods.Items {
+		pod := &pods.Items[i]
+		if pod.DeletionTimestamp == nil && pod.Status.PodIP != "" && slices.ContainsFunc(pod.Status.Conditions,
+			func(c corev1.PodCondition) bool { return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue }) {
+			return p.ask(ctx, pod.Status.PodIP, apiKey)
+		}
+	}
+	return errors.New("no ready pod to ask")
+}
+
+var trialClient = &http.Client{
+	Timeout:       trialTimeout,
+	Transport:     &http.Transport{DisableKeepAlives: true}, // and no proxy
+	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// askServer has llama.cpp complete one token.
+func askServer(ctx context.Context, ip, apiKey string) error {
+	url := "http://" + net.JoinHostPort(ip, strconv.Itoa(containerPort)) + "/completion"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(`{"prompt":"Hello","n_predict":1}`))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+	resp, err := trialClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		// The body is the server's to write, and status is shown.
+		return fmt.Errorf("a one-token request was answered %d", resp.StatusCode)
+	}
+	return nil
+}

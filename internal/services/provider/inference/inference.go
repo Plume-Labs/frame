@@ -196,6 +196,8 @@ type Provider struct {
 	// cluster-wide. Nil sizes against the compiled defaults: a caller that only
 	// ever calls Size and ParameterSchema, in a test.
 	apiReader client.Reader
+	// ask has the server at a pod's address answer one request: see trial.
+	ask func(ctx context.Context, ip, apiKey string) error
 }
 
 // New builds the provider for a card of the given size, using c to create and
@@ -204,7 +206,7 @@ type Provider struct {
 // cache). Both may be nil for a caller that only ever calls Size and
 // ParameterSchema, in a test.
 func New(gpuMemoryMiB int64, c client.Client, apiReader client.Reader) *Provider {
-	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader}
+	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer}
 }
 
 func (p *Provider) Type() string { return "inference" }
@@ -242,9 +244,15 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			acceptChangesParam: {
 				Type: "string",
-				Description: "Approves one change to an adopted server, which it restarts: the code the status " +
-					"gives beside what would change. Good once.",
+				Description: "Approves one change to an adopted server, or a second try at settings that were rolled " +
+					"back, which restarts it: the code the status gives beside what would change. Good once.",
 				Pattern: `^([0-9a-f]{16})?$`,
+			},
+			startMinutesParam: {
+				Type: "string",
+				Description: fmt.Sprintf("Minutes new settings have to start and answer before the last ones that did "+
+					"are put back. Defaults to %d.", defaultStartMinutes),
+				Pattern: `^[1-9][0-9]{0,2}$`,
 			},
 			endpointParam: {
 				Type:        "string",
@@ -591,6 +599,12 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	}
 
 	labels := map[string]string{"app": svc.Name}
+	want := newSettings(svc, cmp.Or(m.Image, image), args, sizing)
+	run, err := p.choose(ctx, svc, want)
+	if err != nil {
+		return provider.Result{}, err
+	}
+	sizing.CPU, sizing.Memory = run.CPU, run.Memory
 
 	deployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: svc.Name, Namespace: svc.Namespace},
@@ -673,7 +687,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		// than being recomputed here, so the resources a pod actually gets
 		// are the ones the operator's request was costed against.
 		setContainer(&deployment.Spec.Template.Spec, containerName,
-			cmp.Or(m.Image, image), args, containerPort, mounts, env, sizing)
+			run.Image, run.Args, containerPort, mounts, env, sizing)
 		return controllerutil.SetControllerReference(svc, deployment, p.client.Scheme())
 	}); err != nil {
 		return provider.Result{}, fmt.Errorf("reconciling Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
@@ -698,7 +712,12 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		{APIVersion: "v1", Kind: "Service", Name: service.Name, Namespace: service.Namespace},
 	}
 
-	return p.readiness(ctx, svc, deployment, labels, provisioned)
+	result, err = p.readiness(ctx, svc, deployment, labels, provisioned)
+	if err != nil {
+		return result, err
+	}
+	fp := fingerprint(svc.UID, &want)
+	return p.judge(ctx, svc, fp, want, tried(svc.Status.Rollout.Failed, fp), labels, apiKey, result)
 }
 
 // readiness reports whether the Deployment serves, and if not, why.

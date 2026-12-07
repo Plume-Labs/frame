@@ -929,6 +929,7 @@ provider behind the same `type`, not an API change.
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
+| `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30 |
 | `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
 Only a deliberately narrow slice of JSON Schema is enforced, on purpose: on
@@ -994,6 +995,16 @@ writes anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux),
 `NotAdoptable`, `NothingToAdopt`. A server with a setting an InferenceModel cannot say (an
 API key, TLS, another `--host`, any unlisted flag, `envFrom` or `LLAMA_*` variable) is
 `NotAdoptable` on every pass, and `acceptChanges` does not lift it.
+
+**Settings that do not work are undone.** A change is on trial until a pod is ready and
+answers a one-token request the manager sends it. After `startMinutes`, or two minutes of a
+pod that cannot start, the image and arguments that last answered are put back, once, with
+a `RollingBack` event; the instance then reports `RolledBack`, and why. The spec is left as
+asked, and is not tried again by itself: change it, or set `acceptChanges` to
+`status.rollout.pending.code`. All of it is in `status.rollout`, so a restart of the manager
+loses nothing. On an adopted server only a change Hearthrack applied is undone, never one
+made by hand. A first launch, or an instance whose pods the manager cannot reach on port
+8080, has nothing to return to.
 
 Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`
 leaves the server running.

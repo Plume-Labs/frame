@@ -6,6 +6,12 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — an inference FrameService returns to the settings that worked
+
+- New settings that do not start, or do not answer a one-token request, within
+  `parameters.startMinutes` (30) are replaced by the last that did: once, by the
+  controller, from `status.rollout`.
+
 ### Added — a FrameService can adopt a llama.cpp server that already runs
 
 - `parameters.adopt` manages an existing Deployment by name without recreating it, and

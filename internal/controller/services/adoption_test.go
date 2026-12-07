@@ -113,6 +113,9 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	if ready := meta.FindStatusCondition(got.Status.Conditions, "Ready"); ready == nil || ready.Reason != "Adopted" {
 		t.Fatalf("not adopted: %+v", ready)
 	}
+	if got.Status.Rollout == nil {
+		t.Fatal("the rollout is not kept")
+	}
 	if len(got.Status.Provisioned) > 0 {
 		t.Fatalf("still listed for deletion: %v", got.Status.Provisioned)
 	}

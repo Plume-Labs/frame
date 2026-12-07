@@ -83,6 +83,13 @@ func newAdoption(t *testing.T, edit func(d *appsv1.Deployment, svc *servicesv1be
 			wrote("patch", o)
 			return w.Patch(ctx, o, p, opts...)
 		},
+		SubResourceUpdate: func(ctx context.Context, w client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
+			if _, ours := o.(*servicesv1beta1.FrameService); !ours {
+				return w.SubResource(sub).Update(ctx, o, opts...)
+			}
+			wrote("status", o)
+			return nil
+		},
 		Delete: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.DeleteOption) error {
 			wrote("delete", o)
 			return w.Delete(ctx, o, opts...)

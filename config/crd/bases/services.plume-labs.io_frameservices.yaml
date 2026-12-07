@@ -252,6 +252,94 @@ spec:
                   - name
                   type: object
                 type: array
+              rollout:
+                description: |-
+                  Rollout records one change of settings: what to return to, what is being tried,
+                  what failed, and what waits for approval.
+                properties:
+                  failed:
+                    description: |-
+                      Failed is the attempt LastGood replaced. The same settings are not tried again
+                      without spec.parameters.acceptChanges.
+                    properties:
+                      message:
+                        type: string
+                      restored:
+                        description: Restored says LastGood was put back, which happens
+                          once.
+                        type: boolean
+                      settings:
+                        description: Settings is their fingerprint.
+                        type: string
+                      since:
+                        format: date-time
+                        type: string
+                    required:
+                    - settings
+                    - since
+                    type: object
+                  lastGood:
+                    description: LastGood are the last settings that served an answer.
+                    properties:
+                      args:
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      cpu:
+                        type: string
+                      image:
+                        type: string
+                      memory:
+                        type: string
+                      parameters:
+                        additionalProperties:
+                          type: string
+                        description: Parameters are the spec.parameters they came
+                          from, when known.
+                        type: object
+                    required:
+                    - image
+                    type: object
+                  pending:
+                    description: Pending is a change that waits for approval.
+                    properties:
+                      changes:
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      code:
+                        type: string
+                    required:
+                    - code
+                    type: object
+                  served:
+                    description: Served names the models that answered here, so are
+                      in the cache.
+                    items:
+                      type: string
+                    type: array
+                  trying:
+                    description: Trying is an attempt that has not answered yet.
+                    properties:
+                      message:
+                        type: string
+                      restored:
+                        description: Restored says LastGood was put back, which happens
+                          once.
+                        type: boolean
+                      settings:
+                        description: Settings is their fingerprint.
+                        type: string
+                      since:
+                        format: date-time
+                        type: string
+                    required:
+                    - settings
+                    - since
+                    type: object
+                type: object
               sizing:
                 description: |-
                   Sizing is what the provider derived from the parameters. It is reported
@@ -580,6 +668,95 @@ spec:
                   - name
                   type: object
                 type: array
+              rollout:
+                description: |-
+                  Rollout is how changes to the instance's settings go, for a provider that
+                  puts back the last ones that worked. Only the controller may write status,
+                  which is what makes these safe to put back.
+                properties:
+                  failed:
+                    description: |-
+                      Failed is the attempt LastGood replaced. The same settings are not tried again
+                      without spec.parameters.acceptChanges.
+                    properties:
+                      message:
+                        type: string
+                      restored:
+                        description: Restored says LastGood was put back, which happens
+                          once.
+                        type: boolean
+                      settings:
+                        description: Settings is their fingerprint.
+                        type: string
+                      since:
+                        format: date-time
+                        type: string
+                    required:
+                    - settings
+                    - since
+                    type: object
+                  lastGood:
+                    description: LastGood are the last settings that served an answer.
+                    properties:
+                      args:
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      cpu:
+                        type: string
+                      image:
+                        type: string
+                      memory:
+                        type: string
+                      parameters:
+                        additionalProperties:
+                          type: string
+                        description: Parameters are the spec.parameters they came
+                          from, when known.
+                        type: object
+                    required:
+                    - image
+                    type: object
+                  pending:
+                    description: Pending is a change that waits for approval.
+                    properties:
+                      changes:
+                        items:
+                          type: string
+                        type: array
+                        x-kubernetes-list-type: atomic
+                      code:
+                        type: string
+                    required:
+                    - code
+                    type: object
+                  served:
+                    description: Served names the models that answered here, so are
+                      in the cache.
+                    items:
+                      type: string
+                    type: array
+                  trying:
+                    description: Trying is an attempt that has not answered yet.
+                    properties:
+                      message:
+                        type: string
+                      restored:
+                        description: Restored says LastGood was put back, which happens
+                          once.
+                        type: boolean
+                      settings:
+                        description: Settings is their fingerprint.
+                        type: string
+                      since:
+                        format: date-time
+                        type: string
+                    required:
+                    - settings
+                    - since
+                    type: object
+                type: object
               sizing:
                 description: |-
                   Sizing is what the provider derived from the parameters. It is reported
