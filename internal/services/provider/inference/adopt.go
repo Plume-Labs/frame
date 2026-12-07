@@ -211,7 +211,7 @@ func (f *foreignObject) Error() string {
 
 // ensureOwn refuses an object that exists and that svc does not control.
 func ensureOwn(svc *servicesv1beta1.FrameService, kind string, o client.Object) error {
-	if o.GetResourceVersion() != "" && !metav1.IsControlledBy(o, svc) {
+	if o.GetResourceVersion() != "" && !metav1.IsControlledBy(o, svc) && !keyGiven(svc, o) {
 		return &foreignObject{kind, o.GetName()}
 	}
 	return nil

@@ -168,6 +168,9 @@ const (
 	// `kubectl describe pod` or read Events, which is a much wider audience
 	// than those who can read the Secret an env var's secretKeyRef points at.
 	apiKeyEnvVar = "LLAMA_API_KEY"
+	// apiKeyAnnotation, on the Secret apiKeySecretSuffix names, gives it to the one
+	// FrameService it names: see keyGiven.
+	apiKeyAnnotation = "services.plume-labs.io/api-key-of"
 	// apiKeyBytes is the entropy encoded into every generated API key: 32
 	// bytes (256 bits) of crypto/rand output, base64url-encoded without
 	// padding below, is far past the point where guessing it is easier than
@@ -494,6 +497,14 @@ func apiKeySecretName(svcName string) string {
 	return svcName + apiKeySecretSuffix
 }
 
+// keyGiven says whether o is an API key Secret an administrator made for svc: it is read
+// and never written, so `get` on that one name is all the manager needs, and a gateway can
+// hold the key before the instance exists.
+func keyGiven(svc *servicesv1beta1.FrameService, o client.Object) bool {
+	_, secret := o.(*corev1.Secret)
+	return secret && metav1.GetControllerOf(o) == nil && o.GetAnnotations()[apiKeyAnnotation] == svc.Name
+}
+
 // generateAPIKey mints a fresh token from crypto/rand — never math/rand,
 // which is predictable and unfit for anything a client authenticates with.
 // 32 bytes of entropy, base64url-encoded without padding, keeps the value
@@ -554,6 +565,12 @@ func (p *Provider) ensureAPIKey(ctx context.Context, svc *servicesv1beta1.FrameS
 		if err := ensureOwn(svc, "Secret", secret); err != nil {
 			return err
 		}
+		if keyGiven(svc, secret) {
+			if len(secret.Data[apiKeyDataKey]) == 0 {
+				return fmt.Errorf("the Secret has no %q key", apiKeyDataKey)
+			}
+			return nil
+		}
 		if len(secret.Data[apiKeyDataKey]) > 0 {
 			// Already generated on an earlier pass: reuse it rather than
 			// mint a second value that would invalidate every client
@@ -585,20 +602,20 @@ func (p *Provider) ensureAPIKey(ctx context.Context, svc *servicesv1beta1.FrameS
 // called — but the Get is real rather than assumed, so a Secret deleted out
 // from under a Ready instance surfaces as an error here instead of Bind
 // quietly returning an empty credential.
-func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameService) (string, error) {
+func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameService) (token string, given bool, err error) {
 	name := apiKeySecretName(svc.Name)
 	var secret corev1.Secret
 	if err := p.client.Get(ctx, types.NamespacedName{Name: name, Namespace: svc.Namespace}, &secret); err != nil {
 		if apierrors.IsForbidden(err) {
-			return "", &provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}
+			return "", false, &provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}
 		}
-		return "", fmt.Errorf("reading API key Secret %s/%s: %w", svc.Namespace, name, err)
+		return "", false, fmt.Errorf("reading API key Secret %s/%s: %w", svc.Namespace, name, err)
 	}
-	token := secret.Data[apiKeyDataKey]
-	if len(token) == 0 {
-		return "", fmt.Errorf("API key Secret %s/%s has no %q key", svc.Namespace, name, apiKeyDataKey)
+	key := secret.Data[apiKeyDataKey]
+	if len(key) == 0 {
+		return "", false, fmt.Errorf("API key Secret %s/%s has no %q key", svc.Namespace, name, apiKeyDataKey)
 	}
-	return string(token), nil
+	return string(key), keyGiven(svc, &secret), nil
 }
 
 // Reconcile creates or converges the Deployment and Service a FrameService
@@ -1401,9 +1418,12 @@ func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) 
 	if params := provider.Params(svc.Spec.Parameters); params[adoptParam] != "" {
 		return provider.Binding{Endpoint: cmp.Or(params[endpointParam], endpoint), None: true}, nil
 	}
-	token, err := p.readAPIKey(ctx, svc)
+	token, given, err := p.readAPIKey(ctx, svc)
 	if err != nil {
 		return provider.Binding{}, err
+	}
+	if given {
+		return provider.Binding{Endpoint: endpoint, None: true}, nil
 	}
 	return provider.Binding{
 		Endpoint: endpoint,

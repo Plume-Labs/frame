@@ -11,6 +11,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
@@ -32,6 +33,11 @@ const (
 	// strataStartMinutes covers a first start, which downloads and converts: half an
 	// hour was measured.
 	strataStartMinutes = 60
+	strataPython       = "/opt/strata/terminal/python/bin/python3"
+	strataProbeSeconds = 5
+	// strataDeadMinutes is how long the engine may be gone. Loading took over four minutes,
+	// and is tried three times.
+	strataDeadMinutes = 15
 	// nvidiaRuntimeClass is what makes the card usable in the pod.
 	nvidiaRuntimeClass = "nvidia"
 
@@ -137,10 +143,31 @@ func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, s
 	// The image runs as root and writes to its own root filesystem.
 	c.SecurityContext.AllowPrivilegeEscalation = new(false)
 	c.SecurityContext.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
-	// It listens once the model is loaded, so /health is refused until then. No liveness
-	// probe: the image exits by itself when its server is gone.
+	// It listens once the model is loaded, so /health is refused until then, and the image
+	// exits by itself when its server is gone.
 	setHealthProbe(c)
+	c.ReadinessProbe.TimeoutSeconds = strataProbeSeconds // the engine takes every CPU
+	if c.LivenessProbe == nil {
+		c.LivenessProbe = &corev1.Probe{}
+	}
+	c.LivenessProbe.Exec = &corev1.ExecAction{Command: []string{strataPython, "-c", strataEngineAlive}}
+	c.LivenessProbe.TimeoutSeconds = 2 * strataProbeSeconds
+	c.LivenessProbe.PeriodSeconds = 60
+	c.LivenessProbe.FailureThreshold = strataDeadMinutes
 }
+
+// strataEngineAlive fails when the server says its engine is gone, which /health answers
+// 200 to. The next request starts the engine again, so that is no reason to send it none:
+// it is one to restart the pod, once it has lasted longer than a load. A server that does
+// not answer is loading, or the image's to deal with.
+var strataEngineAlive = fmt.Sprintf(`import json, sys, urllib.request
+try:
+    with urllib.request.urlopen("http://127.0.0.1:%d/health", timeout=%d) as r:
+        loaded = json.load(r).get("loaded")
+except Exception:
+    sys.exit(0)
+sys.exit(loaded is False)
+`, containerPort, strataProbeSeconds)
 
 // checkStrataVolume refuses a claim that is not this instance's alone, before anything is
 // written.
@@ -223,8 +250,8 @@ func (p *Provider) engineChanged(ctx context.Context, svc *servicesv1beta1.Frame
 	}, nil
 }
 
-// cardFree refuses an instance whose card another pod holds. Its pod would wait, and take
-// the card from the other the day that one restarts.
+// cardFree refuses an instance whose card another pod holds, or waits for. Its pod would
+// wait, and take the card from the other the day that one restarts.
 func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameService) error {
 	var nodes corev1.NodeList
 	if err := p.client.List(ctx, &nodes, client.MatchingLabels{serviceClassLabel: string(svc.Spec.ServiceClass)}); err != nil {
@@ -243,7 +270,12 @@ func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameServi
 		free := n.Status.Allocatable[gpuResource].DeepCopy()
 		for j := range pods.Items {
 			pod := &pods.Items[j]
-			if pod.Spec.NodeName != n.Name || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed ||
+			here := pod.Spec.NodeName == n.Name
+			if pod.Spec.NodeName == "" {
+				// A server that restarts has no node yet, and may be given this one.
+				here = labels.SelectorFromSet(pod.Spec.NodeSelector).Matches(labels.Set(n.Labels))
+			}
+			if !here || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed ||
 				(pod.Namespace == svc.Namespace && pod.Labels["app"] == svc.Name) {
 				continue
 			}

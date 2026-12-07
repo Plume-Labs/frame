@@ -14,6 +14,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
@@ -104,6 +105,22 @@ containers:
   - name: VISION
     value: "on"
   image: ghcr.io/niko1221/strata@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+  livenessProbe:
+    exec:
+      command:
+      - /opt/strata/terminal/python/bin/python3
+      - -c
+      - |
+        import json, sys, urllib.request
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:8080/health", timeout=5) as r:
+                loaded = json.load(r).get("loaded")
+        except Exception:
+            sys.exit(0)
+        sys.exit(loaded is False)
+    failureThreshold: 15
+    periodSeconds: 60
+    timeoutSeconds: 10
   name: strata
   ports:
   - containerPort: 8080
@@ -112,6 +129,7 @@ containers:
       path: /health
       port: 8080
       scheme: HTTP
+    timeoutSeconds: 5
   resources:
     limits:
       cpu: "16"
@@ -158,6 +176,7 @@ volumes:
 	d.Spec.Template.Spec.Containers[0].ImagePullPolicy = corev1.PullIfNotPresent
 	d.Spec.Template.Spec.Containers[0].Ports[0].Protocol = corev1.ProtocolTCP
 	d.Spec.Template.Spec.Containers[0].ReadinessProbe.PeriodSeconds = 10
+	d.Spec.Template.Spec.Containers[0].LivenessProbe.SuccessThreshold = 1
 	d.Spec.Template.Spec.Containers[0].Resources.Requests[gpuResource] = d.Spec.Template.Spec.Containers[0].Resources.Limits[gpuResource]
 	if err := a.c.Update(context.Background(), d); err != nil {
 		t.Fatal(err)
@@ -293,6 +312,112 @@ func TestStrataWaitsForTheCard(t *testing.T) {
 	}
 	a.svc.Spec.ServiceClass = "HIGH"
 	wantRefusal(t, a.admit(), "no node of service class HIGH has a card")
+}
+
+// A server that restarts has a pod with no node yet: the card is still its own.
+func TestStrataWaitsForAPodThatWaitsForTheCard(t *testing.T) {
+	for name, c := range map[string]struct {
+		selector map[string]string
+		gpu      string
+		want     string
+	}{
+		"any node":         {nil, "1", "stop chat/chat-1 first"},
+		"this node":        {map[string]string{serviceClassLabel: "LOW"}, "1", "stop chat/chat-1 first"},
+		"another node":     {map[string]string{serviceClassLabel: "HIGH"}, "1", ""},
+		"not for the card": {nil, "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newStrata(t)
+			if err := a.c.Delete(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "chat-0", Namespace: "chat"}}); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.c.Create(context.Background(), &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "chat-1", Namespace: "chat"},
+				Spec: corev1.PodSpec{NodeSelector: c.selector, Containers: []corev1.Container{{
+					Resources: corev1.ResourceRequirements{Limits: resources("16", "", c.gpu)}}}},
+				Status: corev1.PodStatus{Phase: corev1.PodPending},
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if c.want != "" {
+				wantRefusal(t, a.admit(), c.want)
+			} else if err := a.admit(); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// An administrator's key is read and never written: the manager has only get on it.
+func TestAKeyGivenToTheInstance(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		annotation, key string
+		owned           bool
+		want            string
+	}{
+		"given":                    {"helper", "k", false, rolloutInProgressReason},
+		"not given":                {"", "k", false, "ForeignObject"},
+		"given to another":         {"other", "k", false, "ForeignObject"},
+		"given, and another's":     {"helper", "k", true, "ForeignObject"},
+		"given, and nothing in it": {"helper", "", false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newStrata(t)
+			secret := &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{
+					Name: "helper-inference-key", Namespace: "added", Annotations: map[string]string{apiKeyAnnotation: c.annotation},
+				},
+				Data: map[string][]byte{apiKeyDataKey: []byte(c.key)},
+			}
+			if c.owned {
+				secret.OwnerReferences = []metav1.OwnerReference{{
+					APIVersion: "v1", Kind: "X", Name: "x", UID: "x", Controller: new(true),
+				}}
+			}
+			if err := a.c.Create(ctx, secret); err != nil {
+				t.Fatal(err)
+			}
+			readOnly := func(o client.Object) error {
+				if _, ok := o.(*corev1.Secret); ok {
+					return apierrors.NewForbidden(corev1.Resource("secrets"), o.GetName(), errors.New("get only"))
+				}
+				return nil
+			}
+			a.p.client = interceptor.NewClient(a.c.(client.WithWatch), interceptor.Funcs{
+				Create: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+					if err := readOnly(o); err != nil {
+						return err
+					}
+					return w.Create(ctx, o, opts...)
+				},
+				Update: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
+					if err := readOnly(o); err != nil {
+						return err
+					}
+					return w.Update(ctx, o, opts...)
+				},
+			})
+			result, err := a.p.Reconcile(ctx, a.svc)
+			if result.Reason != c.want || (err != nil) != (c.want == "") {
+				t.Fatalf("got %+v, %v", result, err)
+			}
+			if c.want != rolloutInProgressReason {
+				key := client.ObjectKeyFromObject(a.svc)
+				if err := a.c.Get(ctx, key, &appsv1.Deployment{}); !apierrors.IsNotFound(err) {
+					t.Fatalf("a Deployment was written: %v", err)
+				}
+				return
+			}
+			if got := a.deployment().Spec.Template.Annotations[apiKeyDigestAnnotation]; got != apiKeyDigest(c.key) {
+				t.Fatalf("the pod has another key: %s", got)
+			}
+			b, err := a.p.Bind(ctx, a.svc)
+			if err != nil || !b.None || b.Data != nil || b.Endpoint == "" {
+				t.Fatalf("bound %+v, %v", b, err)
+			}
+		})
+	}
 }
 
 func TestStrataReturnsToTheSettingsThatWorked(t *testing.T) {
