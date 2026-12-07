@@ -24,6 +24,7 @@ import (
 
 const (
 	yes                = "true"
+	no                 = "false"
 	adoptParam         = provider.AdoptParameter
 	adoptPaused        = "paused"
 	acceptChangesParam = "acceptChanges"

@@ -82,7 +82,7 @@ func strataEnv(params map[string]string, m model, contextLength int64) map[strin
 		return nil
 	}
 	vision := "off"
-	if m.Strata.Vision && params[imagesParam] != "false" {
+	if m.Strata.Vision && params[imagesParam] != no {
 		vision = "on"
 	}
 	return map[string]string{

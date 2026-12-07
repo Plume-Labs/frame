@@ -167,7 +167,7 @@ volumes:
 		t.Fatal("a second pass wrote the Deployment")
 	}
 
-	a.svc.Spec.Parameters[imagesParam] = "false"
+	a.svc.Spec.Parameters[imagesParam] = no
 	a.reconcile(rolloutInProgressReason)
 	if got := a.deployment().Spec.Template.Spec.Containers[0].Env[6].Value; got != "off" {
 		t.Fatalf("VISION=%s", got)

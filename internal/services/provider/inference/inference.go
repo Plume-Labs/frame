@@ -341,7 +341,7 @@ func tuned(m model, params map[string]string) model {
 		m.ReasoningBudget = new(int32)
 		number(reasoningBudgetParam, m.ReasoningBudget)
 	}
-	if params[imagesParam] == "false" {
+	if params[imagesParam] == no {
 		m.MMProj = ""
 	}
 	return m
@@ -693,7 +693,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		m = onCPU(m)
 	}
 	args := serverArgs(params["model"], m, contextLength)
-	if params[imagesParam] == "false" {
+	if params[imagesParam] == no {
 		args = append(args, "--no-mmproj") // -hf fetches one by itself
 	}
 	if placed {
