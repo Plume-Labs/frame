@@ -19,15 +19,15 @@ import type { TaskRecord } from './frame-sdk'
 import type { Message, MessageKey } from '@/i18n'
 
 /** The integrations the panel may act on. Anything absent here gets no button. */
-export type InferenceServiceKey = 'llamacpp' | 'llamacppVision' | 'tei'
+export type InferenceServiceKey = 'llamacpp' | 'llamacppVision' | 'tei' | 'whisper' | 'piper'
 
 export interface InferenceServiceDef {
   key: InferenceServiceKey & keyof FrameConfig['integrations']
   label: MessageKey
-  role: 'chat' | 'vision' | 'embeddings'
+  role: 'chat' | 'vision' | 'embeddings' | 'hearing' | 'speech'
   /** Holds a GPU: may run 0 or 1 replica, never more (one card). */
   gpu: boolean
-  engine: 'llamacpp' | 'tei'
+  engine: 'llamacpp' | 'tei' | 'whisper' | 'piper'
   /** Typical model load when nothing better has been measured, in seconds. */
   typicalLoadSeconds: number
 }
@@ -38,7 +38,7 @@ export interface InferenceServiceDef {
  * gateway controller's server-side apply, Helm), so a console write there would
  * be undone by — or fight — whoever owns them. Keeping them off this list is
  * the first exclusion; {@link foreignManager} is the second, for a
- * configuration that points one of these three at such an object anyway.
+ * configuration that points one of these at such an object anyway.
  */
 export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
   { key: 'llamacpp', label: 'inf.svc.chat', role: 'chat', gpu: true, engine: 'llamacpp', typicalLoadSeconds: 360 },
@@ -51,6 +51,8 @@ export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
     typicalLoadSeconds: 60,
   },
   { key: 'tei', label: 'inf.svc.embeddings', role: 'embeddings', gpu: false, engine: 'tei', typicalLoadSeconds: 180 },
+  { key: 'whisper', label: 'inf.svc.hearing', role: 'hearing', gpu: false, engine: 'whisper', typicalLoadSeconds: 60 },
+  { key: 'piper', label: 'inf.svc.speech', role: 'speech', gpu: false, engine: 'piper', typicalLoadSeconds: 30 },
 ]
 
 // ── Kubernetes shapes (only the fields read here) ────────────────────────────
@@ -152,7 +154,8 @@ export function foreignManager(d: DeploymentLike): Message | undefined {
 
 export type Resolution =
   | { ok: true; deployment: DeploymentLike }
-  | { ok: false; reason: Message }
+  /** `seen`: there, and someone else's to write into. Its state may still be shown. */
+  | { ok: false; reason: Message; seen?: DeploymentLike }
 
 /**
  * The Deployment behind an integration.
@@ -190,7 +193,9 @@ export function resolveDeployment(i: Integration, deployments: DeploymentLike[])
     found = matches[0]
   }
   const foreign = foreignManager(found)
-  if (foreign) return { ok: false, reason: { key: 'inf.res.foreign', params: { name: found.metadata.name, why: foreign } } }
+  if (foreign) {
+    return { ok: false, seen: found, reason: { key: 'inf.res.foreign', params: { name: found.metadata.name, why: foreign } } }
+  }
   return { ok: true, deployment: found }
 }
 

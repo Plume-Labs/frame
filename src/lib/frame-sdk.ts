@@ -3252,15 +3252,14 @@ class InferenceServiceClient {
     try {
       const deployments = await k8sFetch<ListResponse<DeploymentLike>>(workloadPath('Deployment', i.namespace))
       const r = resolveDeployment(i, deployments.items ?? [])
-      if (!r.ok) {
-        view.unresolved = r.reason
-        return view
-      }
-      view.deployment = r.deployment.metadata.name
+      if (r.ok) view.deployment = r.deployment.metadata.name
+      else view.unresolved = r.reason
+      const deployment = r.ok ? r.deployment : r.seen
+      if (!deployment) return view
       // The Deployment's own selector, not the configured one: when
       // `deployment` is set explicitly the two may differ, and the pods that
       // matter are the ones this Deployment actually owns.
-      const sel = Object.entries(r.deployment.spec?.selector?.matchLabels ?? {})
+      const sel = Object.entries(deployment.spec?.selector?.matchLabels ?? {})
         .map(([k, v]) => `${k}=${v}`)
         .join(',')
       const pods = sel
@@ -3270,7 +3269,7 @@ class InferenceServiceClient {
             )
           ).items ?? []
         : []
-      view.state = serviceState(r.deployment, pods)
+      view.state = serviceState(deployment, pods)
       if (view.state.podName) view.use = await this.podUse(i.namespace, view.state.podName)
       if (view.state.pod === 'ready' && view.state.podName && i.port) {
         await this.readModel(def, i, view.state.podName, view)
@@ -3332,6 +3331,8 @@ class InferenceServiceClient {
 
   /** Best effort: a server that answers nothing here still gets its buttons. */
   private async readModel(def: InferenceServiceDef, i: Integration, pod: string, view: InferenceServiceView) {
+    // The voice servers speak a protocol of their own, which says no model over HTTP.
+    if (def.engine === 'whisper' || def.engine === 'piper') return
     try {
       if (def.engine === 'tei') {
         const info = await (await proxyFetch(integrationProxy(i, pod, '/info'))).json()

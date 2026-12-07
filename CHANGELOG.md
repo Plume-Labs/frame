@@ -14,6 +14,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
   verdict is admission's own, and confirming approves that one change.
 - Changing that model in three steps: from the catalog, or from a search of Hugging Face
   that the browser makes itself. An adopted llama.cpp instance only.
+- Whisper and Piper servers on the Inference screen, with their state, restart and stop.
+  A server that Helm or a controller manages shows its state, and why it has no button.
 
 ### Added — an inference FrameService returns to the settings that worked
 

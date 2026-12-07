@@ -54,7 +54,7 @@ const POD_LABEL: Record<PodState, { text: MessageKey; tone: string }> = {
   stopped: { text: 'inf.pod.stopped', tone: 'text-muted-foreground' },
 }
 
-const ENGINES: Record<InferenceServiceDef['engine'], string> = { llamacpp: 'llama.cpp', tei: 'TEI' }
+const ENGINES: Record<InferenceServiceDef['engine'], string> = { llamacpp: 'llama.cpp', tei: 'TEI', whisper: 'Whisper', piper: 'Piper' }
 const ICON: Record<ActionKind, typeof Play> = { restart: ArrowClockwise, stop: Stop, start: Play }
 const LABEL: Record<ActionKind, MessageKey> = { restart: 'inf.act.restart', stop: 'inf.act.stop', start: 'inf.act.start' }
 
