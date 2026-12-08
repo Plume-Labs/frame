@@ -1059,12 +1059,12 @@ The image is third-party, has no release default, and runs as root, without capa
 
 - **The model** states `image` by digest, `hostMemoryMiB` (the pod's memory, request and
   limit), `threads` (its CPU) and `weightsMiB` (all it takes of the card). `layers`, `kvHeads`
-  and `headDim` are still required, and not read. llama.cpp's own options are refused, `parallel`
-  and `reasoningBudget` included: it answers one request at a time.
+  and `headDim` are still required, and not read. llama.cpp's own options are refused, `reasoningBudget`
+  included. It answers one request at a time, unless [told otherwise](#several-requests-at-once-and-mtp).
 - **The instance** names a writable claim of its own in `modelCache`, mounted at `/data`: weights, their converted
   form and the API key, about 60 GiB for a 35B model. Strata overwrites it as root, so the claim must
   carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
-  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt`, `placement`, `parallel` and
+  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt`, `placement` and
   `reasoningBudget` are refused. It has no PriorityClass, so it evicts nothing.
 - **It is refused while another pod holds the card**, or waits for it, naming that pod.
 - **It is ready** once the model is loaded, half an hour or more the first time. Its trial
@@ -1098,6 +1098,34 @@ kubectl -n models scale deployment chat --replicas=1
 
 The claim stays, so the next switch downloads nothing. A llama.cpp instance Hearthrack created
 keeps one replica: delete it and create it again instead of scaling it.
+
+##### Several requests at once, and MTP
+
+For the `UD-` models of the family `qwen4-35b-a3b`. What differs from the sample:
+
+```yaml
+spec:
+  hostMemoryMiB: 49152       # 48 Gi: with MTP and a conversation cache, 42 was tight
+  parallel: 2                # requests at once, 1 to 8; also parameters.parallel of the instance
+  strata:
+    family: qwen4-35b-a3b
+    model: UD-Q4_K_XL
+    vision: true
+    mtp: true                # drafts with the model's own heads
+    prefill: 2048            # prompt tokens read at a time: 512, 1024, 2048 or 4096
+    conversationCacheMiB: 3072 # memory for conversations to resume, part of hostMemoryMiB
+```
+
+Any one of `parallel`, `mtp`, `prefill` and `conversationCacheMiB` changes how Strata starts (`parallel: 1` included):
+
+- **The engine is the image's.** Without them Strata's launcher looks for a newer one at every start, and downloads it.
+- **The model must be on the volume already**, downloaded and converted by one start without them, which the status
+  says if it is not. Vision too, if it is asked for. Nothing on the volume is changed, so they can be taken back.
+- **`mtp` adds an init container**, `prepare-mtp`, which needs neither the card nor the key. The first time, it downloads
+  1.7 GB from Hugging Face, at the commit the image names, and converts it (three minutes, 3 GB free on the volume, 0.5 kept) while the
+  pod already holds the card. If it cannot, the status says so, and the server does not start without MTP.
+- **Each request has the whole context.** Without `conversationCacheMiB`, several requests at once may keep no conversation,
+  and read each again in full.
 
 #### An API key of your own
 
@@ -1136,7 +1164,7 @@ instance's model cache, unless `hfRepo` is set.
 | `layers`, `kvHeads`, `headDim` | yes | KV cache per token. `layers` counts those holding a growing cache: a hybrid model's linear-attention layers do not. |
 | `hostMemoryMiB` | no | The pod's memory. Default twice `weightsMiB`. |
 | `contextLength` | no | Default context of an instance that states none. Passed as `-c`. Slots share it. |
-| `parallel` | no | `--parallel`. Absent leaves llama.cpp's choice. |
+| `parallel` | no | `--parallel`. Absent leaves llama.cpp's choice. With `strata`, 8 at most, and one if absent. |
 | `kvCacheType` | no | `f16`, `q8_0` or `q4_0`: `--cache-type-k` and `--cache-type-v`. Sizing follows it. A quantised V needs flash attention, which llama.cpp decides: a card that cannot do it fails at startup. |
 | `cpuMoELayers` | no | `--n-cpu-moe N`, with every other tensor on the GPU: the experts of the first N layers stay in host memory. Needs `hostMemoryMiB`. Passes `--threads` too. |
 | `threads` | no | `--threads`, and the pod's CPU. Absent keeps 4 CPUs. |
@@ -1150,7 +1178,7 @@ instance's model cache, unless `hfRepo` is set.
 | `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
 | `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |
 | `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`. |
-| `strata` | no | `family`, `model` and `vision`: runs the model on [Strata](#strata). |
+| `strata` | no | `family`, `model` and `vision`: runs the model on [Strata](#strata). `mtp`, `prefill` and `conversationCacheMiB`: see [there](#several-requests-at-once-and-mtp). |
 
 An option left out adds no flag. The default image is fixed per Hearthrack release, by digest
 (`server-cuda-b11277`, the build served on a Tesla P4): moving it means checking the

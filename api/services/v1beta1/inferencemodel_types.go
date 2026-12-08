@@ -62,7 +62,8 @@ type InferenceModelSpec struct {
 	ContextLength int64 `json:"contextLength,omitempty"`
 
 	// Parallel is llama.cpp's --parallel: server slots, which divide the
-	// context between them. Absent leaves llama.cpp's own choice.
+	// context between them. Absent leaves llama.cpp's own choice. With Strata, the
+	// requests answered at once, 8 at most, each with the whole context: absent is one.
 	// +optional
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=64
@@ -203,6 +204,23 @@ type StrataModel struct {
 	// Vision has it read images.
 	// +optional
 	Vision bool `json:"vision,omitempty"`
+
+	// MTP drafts with the model's own heads, which are downloaded and converted once,
+	// before the server starts. Any of MTP, Prefill, ConversationCacheMiB and the model's
+	// Parallel has the image's own engine run, and not the newest one, on a volume where
+	// the model has been prepared by a start without them.
+	// +optional
+	MTP bool `json:"mtp,omitempty"`
+	// Prefill is how many prompt tokens are read at a time. Absent keeps Strata's choice.
+	// +optional
+	// +kubebuilder:validation:Enum=512;1024;2048;4096
+	Prefill int32 `json:"prefill,omitempty"`
+	// ConversationCacheMiB is the memory, of HostMemoryMiB, that keeps conversations to
+	// resume. Absent leaves it to Strata, which may keep none with several requests at once.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	// +kubebuilder:validation:Maximum=65536
+	ConversationCacheMiB int32 `json:"conversationCacheMiB,omitempty"`
 }
 
 // +kubebuilder:object:root=true
@@ -212,7 +230,10 @@ type StrataModel struct {
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.specDraftMax) || has(self.spec.specType)",message="specDraftMax needs specType"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.image) || self.spec.image.startsWith('ghcr.io/niko1221/strata') == has(self.spec.strata)",message="image is not of the model's engine"
 // +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || (has(self.spec.image) && has(self.spec.hostMemoryMiB))",message="strata needs image and hostMemoryMiB"
-// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !(has(self.spec.parallel) || has(self.spec.kvCacheType) || has(self.spec.cpuMoELayers) || has(self.spec.reasoningBudget) || has(self.spec.hfRepo) || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType) || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch) || has(self.spec.extraArgs))",message="strata takes none of parallel, kvCacheType, cpuMoELayers, reasoningBudget, hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch, extraArgs: they are llama.cpp's"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !(has(self.spec.kvCacheType) || has(self.spec.cpuMoELayers) || has(self.spec.reasoningBudget) || has(self.spec.hfRepo) || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType) || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch) || has(self.spec.extraArgs))",message="strata takes none of kvCacheType, cpuMoELayers, reasoningBudget, hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch, extraArgs: they are llama.cpp's"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !has(self.spec.parallel) || self.spec.parallel <= 8",message="strata answers at most 8 requests at once"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !(has(self.spec.parallel) || (has(self.spec.strata.mtp) && self.spec.strata.mtp) || has(self.spec.strata.prefill) || has(self.spec.strata.conversationCacheMiB)) || (self.spec.strata.family == 'qwen4-35b-a3b' && self.spec.strata.model.startsWith('UD-'))",message="parallel, mtp, prefill and conversationCacheMiB are for the UD- models of Strata's family qwen4-35b-a3b"
+// +kubebuilder:validation:XValidation:rule="!has(self.spec.strata) || !has(self.spec.strata.conversationCacheMiB) || (has(self.spec.hostMemoryMiB) && self.spec.strata.conversationCacheMiB < self.spec.hostMemoryMiB)",message="conversationCacheMiB is part of hostMemoryMiB"
 // +kubebuilder:validation:XValidation:rule="has(self.spec.hfRevision) == has(self.spec.hfFile) && (!has(self.spec.hfRevision) || has(self.spec.hfRepo))",message="hfRevision and hfFile go together, with hfRepo"
 // +kubebuilder:printcolumn:name="Weights MiB",type=integer,JSONPath=`.spec.weightsMiB`
 // +kubebuilder:printcolumn:name="Context",type=integer,JSONPath=`.spec.contextLength`

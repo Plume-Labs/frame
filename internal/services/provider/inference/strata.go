@@ -2,6 +2,7 @@ package inference
 
 import (
 	"context"
+	_ "embed"
 	"fmt"
 	"maps"
 	"slices"
@@ -46,9 +47,21 @@ const (
 	// FrameService would be the right to overwrite any volume beside it.
 	strataVolumeAnnotation = "services.plume-labs.io/strata-volume-of"
 
+	// strataMaxParallel is how many requests its engine answers at once.
+	strataMaxParallel = 8
+	// strataParallelVar is set for a pod that strata.py starts, and only then.
+	strataParallelVar = "PARALLEL"
+	strataMTPVar      = "MTP"
+	strataMTPName     = "prepare-mtp"
+	strataOn          = "on"
+	strataOff         = "off"
+
 	reasonEngineChange       = "EngineChange"
 	reasonVolumeNotDedicated = "VolumeNotDedicated"
 )
+
+//go:embed strata.py
+var strataScript string
 
 // strataShmSize is what its processes exchange through: the runtime's 64Mi is too small.
 var strataShmSize = resource.MustParse("2Gi")
@@ -57,7 +70,7 @@ var strataShmSize = resource.MustParse("2Gi")
 // the model says it takes, so there is no KV arithmetic to do here.
 func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizing, error) {
 	name := params["model"]
-	for _, unused := range []string{adoptParam, placementParam, parallelParam, reasoningBudgetParam} {
+	for _, unused := range []string{adoptParam, placementParam, reasoningBudgetParam} {
 		if params[unused] != "" {
 			return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which has no parameters.%s", name, unused)
 		}
@@ -68,6 +81,13 @@ func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizin
 	}
 	if m.Image == "" || m.HostMemoryMiB == 0 {
 		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata and needs image and hostMemoryMiB", name)
+	}
+	if m.Parallel > strataMaxParallel {
+		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which answers at most %d requests at once", name, strataMaxParallel)
+	}
+	if strataPinned(m) && (m.Strata.Family != "qwen4-35b-a3b" || !strings.HasPrefix(m.Strata.Model, "UD-")) {
+		return provider.Sizing{}, fmt.Errorf("model %q: parallel, mtp, prefill and conversationCacheMiB are for the UD- models "+
+			"of Strata's family qwen4-35b-a3b", name)
 	}
 	if _, err := resolveContextLength(params, m); err != nil {
 		return provider.Sizing{}, err
@@ -81,24 +101,75 @@ func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizin
 	}, nil
 }
 
+// strataPinned says whether the model asks for what Strata's launcher cannot do. strata.py
+// then starts the server, on the image's own engine.
+func strataPinned(m model) bool {
+	return m.Parallel > 0 || m.Strata.MTP || m.Strata.Prefill > 0 || m.Strata.ConversationCacheMiB > 0
+}
+
 // strataEnv is the whole of Strata's settings, nil for a llama.cpp model. Strata saves
 // them on its volume, where one left out would keep its last value: each is always given.
 func strataEnv(params map[string]string, m model, contextLength int64) map[string]string {
 	if m.Strata == nil {
 		return nil
 	}
-	vision := "off"
-	if m.Strata.Vision && params[imagesParam] != no {
-		vision = "on"
+	onOff := func(on bool) string {
+		if on {
+			return strataOn
+		}
+		return strataOff
 	}
-	return map[string]string{
+	env := map[string]string{
 		"FAMILY":  m.Strata.Family,
 		"MODEL":   m.Strata.Model,
 		"CONTEXT": strconv.FormatInt(contextLength, 10),
-		"VISION":  vision,
+		"VISION":  onOff(m.Strata.Vision && params[imagesParam] != no),
 		"TUNE":    "skip",
 		"PORT":    strconv.Itoa(containerPort),
 	}
+	if strataPinned(m) {
+		env[strataParallelVar] = strconv.Itoa(int(max(m.Parallel, 1)))
+		env[strataMTPVar] = onOff(m.Strata.MTP)
+		env["PREFILL"] = strconv.Itoa(int(m.Strata.Prefill))
+		env["CONVERSATION_CACHE_MIB"] = strconv.Itoa(int(m.Strata.ConversationCacheMiB))
+	}
+	return env
+}
+
+// strataCommand has tini, as the image does, pass the stop signal on.
+func strataCommand(what string) []string {
+	return []string{"/usr/bin/tini", "--", strataPython, "-c", strataScript, what}
+}
+
+// setStrataMTP has the files MTP drafts with made once on the volume, before the server
+// starts: without the card, nor the key.
+func setStrataMTP(spec *corev1.PodSpec, run settings, sizing provider.Sizing) {
+	if run.Env[strataMTPVar] != strataOn {
+		spec.InitContainers = nil
+		return
+	}
+	if len(spec.InitContainers) == 0 {
+		spec.InitContainers = []corev1.Container{{Name: strataMTPName}}
+	}
+	c := &spec.InitContainers[0]
+	c.Image = run.Image
+	c.Command = strataCommand("prepare")
+	// The image asks for every card, and the runtime gives them.
+	c.Env = []corev1.EnvVar{{Name: "NVIDIA_VISIBLE_DEVICES", Value: "void"}}
+	c.VolumeMounts = []corev1.VolumeMount{{Name: modelCacheVolumeName, MountPath: strataDataPath}}
+	setContainerResources(c, sizing) // the server's, so that the pod asks for no more
+	delete(c.Resources.Limits, gpuResource)
+	delete(c.Resources.Requests, gpuResource)
+	setStrataSecurityContext(c)
+}
+
+// setStrataSecurityContext leaves the image root, and its root filesystem, which it writes to.
+func setStrataSecurityContext(c *corev1.Container) {
+	if c.SecurityContext == nil {
+		c.SecurityContext = &corev1.SecurityContext{}
+	}
+	c.SecurityContext.AllowPrivilegeEscalation = new(false)
+	c.SecurityContext.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
 }
 
 // setStrata makes spec Strata's pod. The fields it leaves alone are the API server's.
@@ -137,13 +208,13 @@ func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, s
 	}
 	setContainerPort(c, containerPort)
 	setContainerResources(c, sizing)
-	if c.SecurityContext == nil {
-		c.SecurityContext = &corev1.SecurityContext{}
+	setStrataSecurityContext(c)
+	setStrataMTP(spec, run, sizing)
+	c.Command = nil
+	if run.Env[strataParallelVar] != "" {
+		c.Command = strataCommand("serve")
 	}
-	// The image runs as root and writes to its own root filesystem.
-	c.SecurityContext.AllowPrivilegeEscalation = new(false)
-	c.SecurityContext.Capabilities = &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}}
-	// It listens once the model is loaded, so /health is refused until then, and the image
+	// It listens once the model is loaded, so /health is refused until then, and the pod
 	// exits by itself when its server is gone.
 	setHealthProbe(c)
 	c.ReadinessProbe.TimeoutSeconds = strataProbeSeconds // the engine takes every CPU

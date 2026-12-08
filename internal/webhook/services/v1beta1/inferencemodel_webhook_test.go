@@ -184,7 +184,12 @@ var _ = Describe("InferenceModel strata", func() {
 		}, "image is not of the model's engine"),
 		Entry("Strata's image on llama.cpp", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata = nil }, "image is not of the model's engine"),
 		Entry("a family that is no name", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.Family = "--x" }, "spec.strata.family"),
-		Entry("parallel", func(s *servicesv1beta1.InferenceModelSpec) { s.Parallel = 1 }, "they are llama.cpp's"),
+		Entry("too many requests at once", func(s *servicesv1beta1.InferenceModelSpec) { s.Parallel = 9 }, "at most 8 requests"),
+		Entry("a prefill it does not have", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.Prefill = 1000 }, "spec.strata.prefill"),
+		Entry("a cache over its bound", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.ConversationCacheMiB = 65537 }, "spec.strata.conversationCacheMiB"),
+		Entry("a cache larger than its memory", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.ConversationCacheMiB = 43008 }, "part of hostMemoryMiB"),
+		Entry("parallel on another family", func(s *servicesv1beta1.InferenceModelSpec) { s.Parallel, s.Strata.Family = 2, "other" }, "family qwen4-35b-a3b"),
+		Entry("MTP on another build", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.MTP, s.Strata.Model = true, "Compact" }, "family qwen4-35b-a3b"),
 		Entry("kvCacheType", func(s *servicesv1beta1.InferenceModelSpec) { s.KVCacheType = "f16" }, "they are llama.cpp's"),
 		Entry("cpuMoELayers", func(s *servicesv1beta1.InferenceModelSpec) { s.CPUMoELayers = 1 }, "they are llama.cpp's"),
 		Entry("reasoningBudget", func(s *servicesv1beta1.InferenceModelSpec) { s.ReasoningBudget = new(int32) }, "they are llama.cpp's"),
@@ -197,6 +202,15 @@ var _ = Describe("InferenceModel strata", func() {
 		Entry("threadsBatch", func(s *servicesv1beta1.InferenceModelSpec) { s.ThreadsBatch = 1 }, "they are llama.cpp's"),
 		Entry("extraArgs", func(s *servicesv1beta1.InferenceModelSpec) { s.ExtraArgs = []string{"--jinja"} }, "they are llama.cpp's"),
 	)
+
+	It("admits requests at once, MTP and 48 Gi", func() {
+		_, m := model()
+		m.Name = "tuned-strata"
+		m.Spec.Parallel, m.Spec.HostMemoryMiB = 2, 49152
+		m.Spec.Strata.MTP, m.Spec.Strata.Prefill, m.Spec.Strata.ConversationCacheMiB = true, 2048, 3072
+		Expect(k8sClient.Create(ctx, &m)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, &m)).To(Succeed())
+	})
 
 	It("admits the sample, once a card is free", func() {
 		svc, m := model()

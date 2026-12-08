@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -251,7 +252,7 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			parallelParam: {
 				Type:        "string",
-				Description: "Conversations at once, which share contextLength. Defaults to the model's.",
+				Description: "Conversations at once, which share contextLength, or have it each on Strata (8 at most). Defaults to the model's.",
 				Pattern:     `^([1-9]|[1-5][0-9]|6[0-4])$`,
 			},
 			threadsParam: {
@@ -981,7 +982,7 @@ func (p *Provider) readiness(
 					}, nil
 				}
 			}
-			for _, cs := range pods.Items[i].Status.ContainerStatuses {
+			for _, cs := range slices.Concat(pods.Items[i].Status.InitContainerStatuses, pods.Items[i].Status.ContainerStatuses) {
 				if cs.State.Waiting == nil || !blockedWaitingReasons[cs.State.Waiting.Reason] {
 					continue
 				}
