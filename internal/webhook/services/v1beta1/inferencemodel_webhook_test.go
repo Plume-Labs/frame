@@ -192,7 +192,14 @@ var _ = Describe("InferenceModel strata", func() {
 		Entry("MTP on another build", func(s *servicesv1beta1.InferenceModelSpec) { s.Strata.MTP, s.Strata.Model = true, "Compact" }, "family qwen4-35b-a3b"),
 		Entry("kvCacheType", func(s *servicesv1beta1.InferenceModelSpec) { s.KVCacheType = "f16" }, "they are llama.cpp's"),
 		Entry("cpuMoELayers", func(s *servicesv1beta1.InferenceModelSpec) { s.CPUMoELayers = 1 }, "they are llama.cpp's"),
-		Entry("reasoningBudget", func(s *servicesv1beta1.InferenceModelSpec) { s.ReasoningBudget = new(int32) }, "they are llama.cpp's"),
+		Entry("no thinking at all", func(s *servicesv1beta1.InferenceModelSpec) { s.ReasoningBudget = new(int32) }, "at least 1"),
+		Entry("a budget without a limit", func(s *servicesv1beta1.InferenceModelSpec) { s.ReasoningBudget = new(int32(-1)) }, "at least 1"),
+		Entry("a budget on another family", func(s *servicesv1beta1.InferenceModelSpec) {
+			s.ReasoningBudget, s.Strata.Family = new(int32(2000)), "other"
+		}, "family qwen4-35b-a3b"),
+		Entry("reasoningBudgetMessage", func(s *servicesv1beta1.InferenceModelSpec) {
+			s.ReasoningBudget, s.ReasoningBudgetMessage = new(int32(2000)), "stop"
+		}, "they are llama.cpp's"),
 		Entry("hfRepo", func(s *servicesv1beta1.InferenceModelSpec) { s.HFRepo = "a/b" }, "they are llama.cpp's"),
 		Entry("mmproj", func(s *servicesv1beta1.InferenceModelSpec) { s.MMProj = "a.gguf" }, "they are llama.cpp's"),
 		Entry("imageMinTokens", func(s *servicesv1beta1.InferenceModelSpec) { s.ImageMinTokens = 1 }, "they are llama.cpp's"),
@@ -203,10 +210,10 @@ var _ = Describe("InferenceModel strata", func() {
 		Entry("extraArgs", func(s *servicesv1beta1.InferenceModelSpec) { s.ExtraArgs = []string{"--jinja"} }, "they are llama.cpp's"),
 	)
 
-	It("admits requests at once, MTP and 48 Gi", func() {
+	It("admits requests at once, MTP, 48 Gi and a thinking budget", func() {
 		_, m := model()
 		m.Name = "tuned-strata"
-		m.Spec.Parallel, m.Spec.HostMemoryMiB = 2, 49152
+		m.Spec.Parallel, m.Spec.HostMemoryMiB, m.Spec.ReasoningBudget = 2, 49152, new(int32(2000))
 		m.Spec.Strata.MTP, m.Spec.Strata.Prefill, m.Spec.Strata.ConversationCacheMiB = true, 2048, 3072
 		Expect(k8sClient.Create(ctx, &m)).To(Succeed())
 		Expect(k8sClient.Delete(ctx, &m)).To(Succeed())

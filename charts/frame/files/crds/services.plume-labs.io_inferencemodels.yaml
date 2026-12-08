@@ -182,13 +182,14 @@ spec:
               reasoningBudget:
                 description: |-
                   ReasoningBudget is llama.cpp's --reasoning-budget: tokens of thinking,
-                  -1 for no limit, 0 for none. Absent leaves llama.cpp's default.
+                  -1 for no limit, 0 for none. Absent leaves llama.cpp's default. With Strata, at
+                  least 1, for the requests that do not set their own.
                 format: int32
                 minimum: -1
                 type: integer
               reasoningBudgetMessage:
                 description: ReasoningBudgetMessage is injected when the budget runs
-                  out.
+                  out. Strata has its own.
                 maxLength: 1024
                 minLength: 1
                 type: string
@@ -236,7 +237,7 @@ spec:
                     description: |-
                       MTP drafts with the model's own heads, which are downloaded and converted once,
                       before the server starts. Any of MTP, Prefill, ConversationCacheMiB and the model's
-                      Parallel has the image's own engine run, and not the newest one, on a volume where
+                      Parallel and ReasoningBudget has the image's own engine run, and not the newest one, on a volume where
                       the model has been prepared by a start without them.
                     type: boolean
                   prefill:
@@ -304,21 +305,25 @@ spec:
             == has(self.spec.strata)'
         - message: strata needs image and hostMemoryMiB
           rule: '!has(self.spec.strata) || (has(self.spec.image) && has(self.spec.hostMemoryMiB))'
-        - message: 'strata takes none of kvCacheType, cpuMoELayers, reasoningBudget,
+        - message: 'strata takes none of kvCacheType, cpuMoELayers, reasoningBudgetMessage,
             hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch,
             extraArgs: they are llama.cpp''s'
           rule: '!has(self.spec.strata) || !(has(self.spec.kvCacheType) || has(self.spec.cpuMoELayers)
-            || has(self.spec.reasoningBudget) || has(self.spec.hfRepo) || has(self.spec.mmproj)
+            || has(self.spec.reasoningBudgetMessage) || has(self.spec.hfRepo) || has(self.spec.mmproj)
             || has(self.spec.imageMinTokens) || has(self.spec.specType) || has(self.spec.batchSize)
             || has(self.spec.ubatchSize) || has(self.spec.threadsBatch) || has(self.spec.extraArgs))'
+        - message: strata's reasoningBudget is at least 1
+          rule: '!has(self.spec.strata) || !has(self.spec.reasoningBudget) || self.spec.reasoningBudget
+            > 0'
         - message: strata answers at most 8 requests at once
           rule: '!has(self.spec.strata) || !has(self.spec.parallel) || self.spec.parallel
             <= 8'
-        - message: parallel, mtp, prefill and conversationCacheMiB are for the UD-
-            models of Strata's family qwen4-35b-a3b
-          rule: '!has(self.spec.strata) || !(has(self.spec.parallel) || (has(self.spec.strata.mtp)
-            && self.spec.strata.mtp) || has(self.spec.strata.prefill) || has(self.spec.strata.conversationCacheMiB))
-            || (self.spec.strata.family == ''qwen4-35b-a3b'' && self.spec.strata.model.startsWith(''UD-''))'
+        - message: parallel, mtp, prefill, conversationCacheMiB and reasoningBudget
+            are for the UD- models of Strata's family qwen4-35b-a3b
+          rule: '!has(self.spec.strata) || !(has(self.spec.parallel) || has(self.spec.reasoningBudget)
+            || (has(self.spec.strata.mtp) && self.spec.strata.mtp) || has(self.spec.strata.prefill)
+            || has(self.spec.strata.conversationCacheMiB)) || (self.spec.strata.family
+            == ''qwen4-35b-a3b'' && self.spec.strata.model.startsWith(''UD-''))'
         - message: conversationCacheMiB is part of hostMemoryMiB
           rule: '!has(self.spec.strata) || !has(self.spec.strata.conversationCacheMiB)
             || (has(self.spec.hostMemoryMiB) && self.spec.strata.conversationCacheMiB

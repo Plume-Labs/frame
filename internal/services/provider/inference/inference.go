@@ -262,7 +262,7 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			reasoningBudgetParam: {
 				Type:        "string",
-				Description: "Tokens of thinking before an answer, 0 for none and -1 for no limit. Defaults to the model's.",
+				Description: "Tokens of thinking before an answer, 0 for none and -1 for no limit, neither of which Strata has. Defaults to the model's.",
 				Pattern:     `^(-1|[0-9]{1,6})$`,
 			},
 			imagesParam: {

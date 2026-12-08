@@ -1059,13 +1059,13 @@ The image is third-party, has no release default, and runs as root, without capa
 
 - **The model** states `image` by digest, `hostMemoryMiB` (the pod's memory, request and
   limit), `threads` (its CPU) and `weightsMiB` (all it takes of the card). `layers`, `kvHeads`
-  and `headDim` are still required, and not read. llama.cpp's own options are refused, `reasoningBudget`
-  included. It answers one request at a time, unless [told otherwise](#several-requests-at-once-and-mtp).
+  and `headDim` are still required, and not read. llama.cpp's own options are refused.
+  It answers one request at a time, unless [told otherwise](#several-requests-at-once-and-mtp).
 - **The instance** names a writable claim of its own in `modelCache`, mounted at `/data`: weights, their converted
   form and the API key, about 60 GiB for a 35B model. Strata overwrites it as root, so the claim must
   carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
-  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt`, `placement` and
-  `reasoningBudget` are refused. It has no PriorityClass, so it evicts nothing.
+  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt` and
+  `placement` are refused. It has no PriorityClass, so it evicts nothing.
 - **It is refused while another pod holds the card**, or waits for it, naming that pod.
 - **It is ready** once the model is loaded, half an hour or more the first time. Its trial
   request is `/v1/chat/completions`. It has two minutes to stop. A server whose engine has been
@@ -1114,9 +1114,10 @@ spec:
     mtp: true                # drafts with the model's own heads
     prefill: 2048            # prompt tokens read at a time: 512, 1024, 2048 or 4096
     conversationCacheMiB: 3072 # memory for conversations to resume, part of hostMemoryMiB
+  reasoningBudget: 2000      # tokens of thinking, 1 at least; also parameters.reasoningBudget
 ```
 
-Any one of `parallel`, `mtp`, `prefill` and `conversationCacheMiB` changes how Strata starts (`parallel: 1` included):
+Any one of `parallel`, `mtp`, `prefill`, `conversationCacheMiB` and `reasoningBudget` changes how Strata starts (`parallel: 1` included):
 
 - **The engine is the image's.** Without them Strata's launcher looks for a newer one at every start, and downloads it.
 - **The model must be on the volume already**, downloaded and converted by one start without them, which the status
@@ -1124,6 +1125,10 @@ Any one of `parallel`, `mtp`, `prefill` and `conversationCacheMiB` changes how S
 - **`mtp` adds an init container**, `prepare-mtp`, which needs neither the card nor the key. The first time, it downloads
   1.7 GB from Hugging Face, at the commit the image names, and converts it (three minutes, 3 GB free on the volume, 0.5 kept) while the
   pod already holds the card. If it cannot, the status says so, and the server does not start without MTP.
+- **`reasoningBudget` is for each request** that sets none of its own (`reasoning_budget_tokens`, where `0` lifts it).
+  Thinking that reaches it is closed by a sentence of Strata's, in English, and the answer follows. Strata
+  lowers it to keep a quarter of `max_tokens`, 512 at least, for the answer (half of a small one). Absent, only that holds, from
+  a `max_tokens` of 1024. A request without thinking is unchanged.
 - **Each request has the whole context.** Without `conversationCacheMiB`, several requests at once may keep no conversation,
   and read each again in full.
 
@@ -1168,8 +1173,8 @@ instance's model cache, unless `hfRepo` is set.
 | `kvCacheType` | no | `f16`, `q8_0` or `q4_0`: `--cache-type-k` and `--cache-type-v`. Sizing follows it. A quantised V needs flash attention, which llama.cpp decides: a card that cannot do it fails at startup. |
 | `cpuMoELayers` | no | `--n-cpu-moe N`, with every other tensor on the GPU: the experts of the first N layers stay in host memory. Needs `hostMemoryMiB`. Passes `--threads` too. |
 | `threads` | no | `--threads`, and the pod's CPU. Absent keeps 4 CPUs. |
-| `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. |
-| `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. |
+| `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. With `strata`, 1 at least: see [there](#several-requests-at-once-and-mtp). |
+| `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. Not with `strata`. |
 | `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. With `strata`, `ghcr.io/niko1221/strata@sha256:…`, required. |
 | `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances only. |
 | `hfRevision`, `hfFile` | no | Pin `hfRepo` to one commit (40 hex digits), and name the file of it to load, the first if it is split. Adopted instances only: see [Pinning](#pinning-a-models-files). |

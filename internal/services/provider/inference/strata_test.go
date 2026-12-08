@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -201,7 +202,7 @@ volumes:
 }
 
 func TestStrataRefusesWhatItDoesNotHave(t *testing.T) {
-	for _, param := range []string{adoptParam, placementParam, reasoningBudgetParam} {
+	for _, param := range []string{adoptParam, placementParam} {
 		a := newStrata(t)
 		a.svc.Spec.Parameters[param] = "1"
 		wantRefusal(t, a.admit(), "no parameters."+param)
@@ -213,6 +214,11 @@ func TestStrataRefusesWhatItDoesNotHave(t *testing.T) {
 	a = newStrata(t)
 	a.svc.Spec.Parameters[parallelParam] = "9"
 	wantRefusal(t, a.admit(), "at most 8 requests")
+	for _, none := range []framev1beta1.ParameterValue{"0", "-1"} { // no limit there, or nearly
+		a = newStrata(t)
+		a.svc.Spec.Parameters[reasoningBudgetParam] = none
+		wantRefusal(t, a.admit(), "reasoningBudget is at least 1")
+	}
 	a = newStrata(t)
 	a.svc.Spec.Parameters[parallelParam] = "2"
 	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { m.Strata.Family = "other" })
@@ -574,7 +580,7 @@ func TestStrataPinnedPod(t *testing.T) {
 	if _, card := prep.Resources.Limits[gpuResource]; card || len(prep.Env) != 1 || prep.Env[0].Value != "void" {
 		t.Errorf("the preparation has the card, or the key: %+v", prep)
 	}
-	if prep.Image != c.Image || prep.Command[5] != "prepare" || prep.VolumeMounts[0].MountPath != "/data" ||
+	if prep.Image != c.Image || prep.Command[4] != strataScript || prep.Command[5] != "prepare" || prep.VolumeMounts[0].MountPath != "/data" ||
 		!equality.Semantic.DeepEqual(prep.SecurityContext, c.SecurityContext) {
 		t.Errorf("preparation %+v", prep)
 	}
@@ -628,10 +634,79 @@ func TestStrataPinnedPod(t *testing.T) {
 	}
 }
 
+// Each of them alone has the image's engine run, and not the newest.
+func TestStrataPinsTheEngineForAnyOfThem(t *testing.T) {
+	for name, edit := range map[string]func(*servicesv1beta1.InferenceModelSpec){
+		"parallel":             func(m *servicesv1beta1.InferenceModelSpec) { m.Parallel = 1 },
+		"mtp":                  func(m *servicesv1beta1.InferenceModelSpec) { m.Strata.MTP = true },
+		"prefill":              func(m *servicesv1beta1.InferenceModelSpec) { m.Strata.Prefill = 2048 },
+		"conversationCacheMiB": func(m *servicesv1beta1.InferenceModelSpec) { m.Strata.ConversationCacheMiB = 3072 },
+		"reasoningBudget":      func(m *servicesv1beta1.InferenceModelSpec) { m.ReasoningBudget = new(int32(2000)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			a := newStrata(t)
+			a.editModel(edit)
+			a.reconcile(rolloutInProgressReason)
+			c := a.deployment().Spec.Template.Spec.Containers[0]
+			if len(c.Command) != 6 || c.Command[5] != "serve" {
+				t.Errorf("command %q", c.Command)
+			}
+			env := map[string]string{}
+			for _, e := range c.Env {
+				env[e.Name] = e.Value
+			}
+			for _, set := range []string{strataParallelVar, strataMTPVar, "PREFILL", "CONVERSATION_CACHE_MIB"} {
+				if env[set] == "" { // the script needs each of them
+					t.Errorf("no %s", set)
+				}
+			}
+		})
+	}
+}
+
+// A budget changes the server's script and one variable, and nothing without it.
+func TestStrataReasoningBudget(t *testing.T) {
+	a := newStrata(t)
+	a.editModel(tuneStrata)
+	a.reconcile(rolloutInProgressReason)
+	without := a.deployment().Spec.Template.DeepCopy()
+
+	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { m.ReasoningBudget = new(int32(2000)) })
+	a.reconcile(rolloutInProgressReason)
+	with := a.deployment().Spec.Template.DeepCopy()
+	c := &with.Spec.Containers[0]
+	if c.Command[4] != strataBudgetScript || strataBudgetScript == strataScript {
+		t.Error("the script does not read the budget")
+	}
+	i := slices.Index(c.Env, corev1.EnvVar{Name: strataBudgetVar, Value: "2000"})
+	if i < 0 {
+		t.Fatalf("env %v", c.Env)
+	}
+	c.Env = slices.Delete(c.Env, i, i+1)
+	c.Command[4] = strataScript
+	if !equality.Semantic.DeepEqual(with, without) {
+		t.Errorf("the rest of the pod changed: %+v", with)
+	}
+
+	// The instance's own, and back.
+	a.svc.Spec.Parameters[reasoningBudgetParam] = "500"
+	a.reconcile(rolloutInProgressReason)
+	if got := a.deployment().Spec.Template.Spec.Containers[0].Env; !slices.Contains(got, corev1.EnvVar{Name: strataBudgetVar, Value: "500"}) {
+		t.Errorf("env %v", got)
+	}
+	delete(a.svc.Spec.Parameters, reasoningBudgetParam)
+	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { m.ReasoningBudget = nil })
+	a.reconcile(rolloutInProgressReason)
+	if got := a.deployment().Spec.Template; !equality.Semantic.DeepEqual(got, *without) {
+		t.Errorf("not as it was: %+v", got)
+	}
+}
+
 // strataImage is as much of the image and of a prepared volume as strata.py reads.
 type strataImage struct {
-	t    *testing.T
-	root string
+	t      *testing.T
+	root   string
+	script string
 }
 
 const (
@@ -645,7 +720,7 @@ func newStrataImage(t *testing.T) *strataImage {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("no python3")
 	}
-	s := &strataImage{t, t.TempDir()}
+	s := &strataImage{t, t.TempDir(), strataScript}
 	s.write("data/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json", strings.Replace(strataBase, "MMPROJ", s.root+"/mmproj", 1))
 	s.write("mmproj", "")
 	s.write("app/components/shapes/q4_lite/engine/1/strata", "")
@@ -672,7 +747,7 @@ func (s *strataImage) write(name, body string) { write(s.t, filepath.Join(s.root
 func (s *strataImage) run(what string, env ...string) (string, error) {
 	s.t.Helper()
 	script := strings.NewReplacer(`"/opt/strata"`, strconv.Quote(s.root+"/app"), `"/data"`, strconv.Quote(s.root+"/data"),
-		"/dev/termination-log", s.root+"/said", "/tmp/strata.json", s.root+"/strata.json").Replace(strataScript)
+		"/dev/termination-log", s.root+"/said", "/tmp/strata.json", s.root+"/strata.json").Replace(s.script)
 	cmd := exec.Command("python3", "-c", script, what)
 	cmd.Env = append(os.Environ(), append([]string{"FAMILY=qwen4-35b-a3b", "MODEL=UD-Q4_K_XL", "CONTEXT=65536", "VISION=on", "PORT=8080",
 		"PARALLEL=2", "MTP=on", "PREFILL=2048", "CONVERSATION_CACHE_MIB=3072", "API_KEY=secret"}, env...)...)
@@ -744,6 +819,17 @@ func TestStrataScriptServes(t *testing.T) {
 	}
 	if cfg["vision"] != nil || cfg["qwen4_mtp"] != nil || cfg["drafting"] != "off" {
 		t.Errorf("got %v", cfg)
+	}
+	if _, set := cfg["reasoning_budget_tokens"]; set {
+		t.Errorf("a budget nobody asked for: %v", cfg)
+	}
+	s.script = strataBudgetScript
+	with := s.serves("MTP=off", "VISION=off", "PREFILL=0", "CONVERSATION_CACHE_MIB=0", "REASONING_BUDGET=2000")
+	if with["reasoning_budget_tokens"] != 2000.0 { // a number: Strata does not start with text
+		t.Errorf("budget %v", with["reasoning_budget_tokens"])
+	}
+	if delete(with, "reasoning_budget_tokens"); !equality.Semantic.DeepEqual(with, cfg) {
+		t.Errorf("a budget changes the rest: %v", with)
 	}
 	// Strata's own settings are as they were, for a return to its launcher.
 	if got, _ := os.ReadFile(filepath.Join(s.root, "data/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json")); string(got) != strings.Replace(strataBase, "MMPROJ", s.root+"/mmproj", 1) {

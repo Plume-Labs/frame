@@ -6,6 +6,11 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Strata: a limit on thinking
+
+- `reasoningBudget` on a Strata model or instance, for the requests that do not set their own.
+  Nothing changes for a model that does not set it.
+
 ### Added — Strata: several requests at once, MTP, and the image's own engine
 
 - `parallel` on a Strata model or instance, up to 8, and `mtp`, `prefill` and `conversationCacheMiB`
