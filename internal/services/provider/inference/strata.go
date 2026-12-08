@@ -53,6 +53,7 @@ const (
 	strataParallelVar = "PARALLEL"
 	strataMTPVar      = "MTP"
 	strataMTPName     = "prepare-mtp"
+	strataBudgetVar   = "REASONING_BUDGET"
 	strataOn          = "on"
 	strataOff         = "off"
 
@@ -63,6 +64,11 @@ const (
 //go:embed strata.py
 var strataScript string
 
+// strataBudgetScript is strata.py for a model with a reasoningBudget. The line is not in
+// strata.py, whose text is in the pods: changing it restarts every server it started.
+var strataBudgetScript = strings.Replace(strataScript, "    return cfg\n",
+	"    cfg[\"reasoning_budget_tokens\"] = int(env[\""+strataBudgetVar+"\"])\n    return cfg\n", 1)
+
 // strataShmSize is what its processes exchange through: the runtime's 64Mi is too small.
 var strataShmSize = resource.MustParse("2Gi")
 
@@ -70,7 +76,7 @@ var strataShmSize = resource.MustParse("2Gi")
 // the model says it takes, so there is no KV arithmetic to do here.
 func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizing, error) {
 	name := params["model"]
-	for _, unused := range []string{adoptParam, placementParam, reasoningBudgetParam} {
+	for _, unused := range []string{adoptParam, placementParam} {
 		if params[unused] != "" {
 			return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which has no parameters.%s", name, unused)
 		}
@@ -86,8 +92,11 @@ func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizin
 		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, which answers at most %d requests at once", name, strataMaxParallel)
 	}
 	if strataPinned(m) && (m.Strata.Family != "qwen4-35b-a3b" || !strings.HasPrefix(m.Strata.Model, "UD-")) {
-		return provider.Sizing{}, fmt.Errorf("model %q: parallel, mtp, prefill and conversationCacheMiB are for the UD- models "+
+		return provider.Sizing{}, fmt.Errorf("model %q: parallel, mtp, prefill, conversationCacheMiB and reasoningBudget are for the UD- models "+
 			"of Strata's family qwen4-35b-a3b", name)
+	}
+	if m.ReasoningBudget != nil && *m.ReasoningBudget < 1 {
+		return provider.Sizing{}, fmt.Errorf("model %q runs on Strata, whose reasoningBudget is at least 1", name)
 	}
 	if _, err := resolveContextLength(params, m); err != nil {
 		return provider.Sizing{}, err
@@ -104,7 +113,8 @@ func (p *Provider) sizeStrata(params map[string]string, m model) (provider.Sizin
 // strataPinned says whether the model asks for what Strata's launcher cannot do. strata.py
 // then starts the server, on the image's own engine.
 func strataPinned(m model) bool {
-	return m.Parallel > 0 || m.Strata.MTP || m.Strata.Prefill > 0 || m.Strata.ConversationCacheMiB > 0
+	return m.Parallel > 0 || m.Strata.MTP || m.Strata.Prefill > 0 || m.Strata.ConversationCacheMiB > 0 ||
+		m.ReasoningBudget != nil
 }
 
 // strataEnv is the whole of Strata's settings, nil for a llama.cpp model. Strata saves
@@ -133,12 +143,15 @@ func strataEnv(params map[string]string, m model, contextLength int64) map[strin
 		env["PREFILL"] = strconv.Itoa(int(m.Strata.Prefill))
 		env["CONVERSATION_CACHE_MIB"] = strconv.Itoa(int(m.Strata.ConversationCacheMiB))
 	}
+	if m.ReasoningBudget != nil {
+		env[strataBudgetVar] = strconv.Itoa(int(*m.ReasoningBudget))
+	}
 	return env
 }
 
 // strataCommand has tini, as the image does, pass the stop signal on.
-func strataCommand(what string) []string {
-	return []string{"/usr/bin/tini", "--", strataPython, "-c", strataScript, what}
+func strataCommand(script, what string) []string {
+	return []string{"/usr/bin/tini", "--", strataPython, "-c", script, what}
 }
 
 // setStrataMTP has the files MTP drafts with made once on the volume, before the server
@@ -153,7 +166,7 @@ func setStrataMTP(spec *corev1.PodSpec, run settings, sizing provider.Sizing) {
 	}
 	c := &spec.InitContainers[0]
 	c.Image = run.Image
-	c.Command = strataCommand("prepare")
+	c.Command = strataCommand(strataScript, "prepare")
 	// The image asks for every card, and the runtime gives them.
 	c.Env = []corev1.EnvVar{{Name: "NVIDIA_VISIBLE_DEVICES", Value: "void"}}
 	c.VolumeMounts = []corev1.VolumeMount{{Name: modelCacheVolumeName, MountPath: strataDataPath}}
@@ -212,7 +225,10 @@ func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, s
 	setStrataMTP(spec, run, sizing)
 	c.Command = nil
 	if run.Env[strataParallelVar] != "" {
-		c.Command = strataCommand("serve")
+		c.Command = strataCommand(strataScript, "serve")
+		if run.Env[strataBudgetVar] != "" {
+			c.Command = strataCommand(strataBudgetScript, "serve")
+		}
 	}
 	// It listens once the model is loaded, so /health is refused until then, and the pod
 	// exits by itself when its server is gone.
