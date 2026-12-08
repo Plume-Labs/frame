@@ -2,15 +2,22 @@ package inference
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -194,7 +201,7 @@ volumes:
 }
 
 func TestStrataRefusesWhatItDoesNotHave(t *testing.T) {
-	for _, param := range []string{adoptParam, placementParam, parallelParam, reasoningBudgetParam} {
+	for _, param := range []string{adoptParam, placementParam, reasoningBudgetParam} {
 		a := newStrata(t)
 		a.svc.Spec.Parameters[param] = "1"
 		wantRefusal(t, a.admit(), "no parameters."+param)
@@ -202,6 +209,14 @@ func TestStrataRefusesWhatItDoesNotHave(t *testing.T) {
 	a := newStrata(t)
 	delete(a.svc.Spec.Parameters, "modelCache")
 	wantRefusal(t, a.admit(), "parameters.modelCache")
+
+	a = newStrata(t)
+	a.svc.Spec.Parameters[parallelParam] = "9"
+	wantRefusal(t, a.admit(), "at most 8 requests")
+	a = newStrata(t)
+	a.svc.Spec.Parameters[parallelParam] = "2"
+	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { m.Strata.Family = "other" })
+	wantRefusal(t, a.admit(), "family qwen4-35b-a3b")
 
 	for text, edit := range map[string]func(*servicesv1beta1.InferenceModelSpec){
 		"hostMemoryMiB":             func(m *servicesv1beta1.InferenceModelSpec) { m.HostMemoryMiB = 0 },
@@ -506,5 +521,277 @@ func TestTheTrialRequestOfEachEngine(t *testing.T) {
 		if err := c.ask(context.Background(), "192.0.2.1", "k"); err != nil || got != c.want {
 			t.Fatalf("got %s, %v", got, err)
 		}
+	}
+}
+
+// What the trial of 2026-12-08 settled on: two requests at once, and MTP.
+func tuneStrata(m *servicesv1beta1.InferenceModelSpec) {
+	m.Parallel, m.HostMemoryMiB = 2, 49152
+	m.Strata.MTP, m.Strata.Prefill, m.Strata.ConversationCacheMiB = true, 2048, 3072
+}
+
+func TestStrataPinnedPod(t *testing.T) {
+	a := newStrata(t)
+	a.reconcile(rolloutInProgressReason)
+	plain := a.deployment().Spec.Template.DeepCopy()
+
+	a.editModel(tuneStrata)
+	a.reconcile(rolloutInProgressReason)
+	d := a.deployment()
+	spec := &d.Spec.Template.Spec
+	c := &spec.Containers[0]
+	if got := c.Command; len(got) != 6 || got[0] != "/usr/bin/tini" || got[4] != strataScript || got[5] != "serve" {
+		t.Fatalf("command %q", got)
+	}
+	if strings.Contains(strataScript, "$(") {
+		t.Fatal("the kubelet would expand what is in the script")
+	}
+	env := map[string]string{}
+	for _, e := range c.Env {
+		env[e.Name] = e.Value
+	}
+	for name, want := range map[string]string{"PARALLEL": "2", "MTP": "on", "PREFILL": "2048", "CONVERSATION_CACHE_MIB": "3072", "VISION": "on"} {
+		if env[name] != want {
+			t.Errorf("%s=%s", name, env[name])
+		}
+	}
+	if got := c.Resources.Limits.Memory().String(); got != "48Gi" {
+		t.Errorf("memory %s", got)
+	}
+	// All else is as it was.
+	same := c.DeepCopy()
+	same.Command, same.Env, same.Resources = nil, plain.Spec.Containers[0].Env, plain.Spec.Containers[0].Resources
+	rest := spec.DeepCopy()
+	rest.Containers[0], rest.InitContainers = *same, nil
+	if !equality.Semantic.DeepEqual(*rest, plain.Spec) {
+		t.Errorf("the rest of the pod changed: %+v", rest)
+	}
+
+	if len(spec.InitContainers) != 1 {
+		t.Fatalf("%d init containers", len(spec.InitContainers))
+	}
+	prep := spec.InitContainers[0]
+	if _, card := prep.Resources.Limits[gpuResource]; card || len(prep.Env) != 1 || prep.Env[0].Value != "void" {
+		t.Errorf("the preparation has the card, or the key: %+v", prep)
+	}
+	if prep.Image != c.Image || prep.Command[5] != "prepare" || prep.VolumeMounts[0].MountPath != "/data" ||
+		!equality.Semantic.DeepEqual(prep.SecurityContext, c.SecurityContext) {
+		t.Errorf("preparation %+v", prep)
+	}
+
+	// What the API server defaults is left alone.
+	spec.InitContainers[0].ImagePullPolicy = corev1.PullIfNotPresent
+	spec.InitContainers[0].TerminationMessagePath = corev1.TerminationMessagePathDefault
+	if err := a.c.Update(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile(rolloutInProgressReason)
+	if a.deployment().ResourceVersion != d.ResourceVersion {
+		t.Fatal("a second pass wrote the Deployment")
+	}
+
+	// A preparation that fails is said in the status.
+	if err := a.c.Create(context.Background(), &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "pod", Namespace: a.svc.Namespace, Labels: map[string]string{"app": a.svc.Name}},
+		Status: corev1.PodStatus{InitContainerStatuses: []corev1.ContainerStatus{{
+			Name:  strataMTPName,
+			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+			LastTerminationState: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{
+				ExitCode: 1, Message: "MTP could not be prepared",
+			}},
+		}}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.p.Reconcile(context.Background(), a.svc)
+	if err != nil || !strings.Contains(got.Message, "MTP could not be prepared") {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+
+	// And back.
+	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { m.Strata.MTP = false })
+	a.reconcile("CrashLoopBackOff")
+	if got := a.deployment().Spec.Template.Spec; len(got.InitContainers) != 0 || got.Containers[0].Command == nil {
+		t.Fatalf("without MTP: %+v", got)
+	}
+	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { *m = strataModel().Spec })
+	a.reconcile("CrashLoopBackOff")
+	if got := a.deployment().Spec.Template; !equality.Semantic.DeepEqual(got, *plain) {
+		t.Fatalf("not as it was: %+v", got)
+	}
+
+	// The instance may ask for it, too.
+	a.svc.Spec.Parameters[parallelParam] = "1"
+	a.reconcile("CrashLoopBackOff")
+	if got := a.deployment().Spec.Template.Spec; got.Containers[0].Command == nil || len(got.InitContainers) != 0 {
+		t.Fatalf("with parallel 1: %+v", got)
+	}
+}
+
+// strataImage is as much of the image and of a prepared volume as strata.py reads.
+type strataImage struct {
+	t    *testing.T
+	root string
+}
+
+const (
+	strataBase = `{"exe":"component:strata-q4-lite","args":["--native","/m","--prefill","4096","--vision","--spec","2",
+"--max-context","131072"],"args_written":["--prefill"],"state_epoch":1,"drafting":"off","vision":{"exe":"/old/strata-vision","mmproj":"MMPROJ"}}`
+	strataMTPDir = "data/hearthrack/mtp-q4_0-rev"
+)
+
+func newStrataImage(t *testing.T) *strataImage {
+	t.Helper()
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("no python3")
+	}
+	s := &strataImage{t, t.TempDir()}
+	s.write("data/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json", strings.Replace(strataBase, "MMPROJ", s.root+"/mmproj", 1))
+	s.write("mmproj", "")
+	s.write("app/components/shapes/q4_lite/engine/1/strata", "")
+	s.write("app/terminal/strata_control/qwen4_family.py", "HF_REVISION, MTP_REPO = 'rev', 'org/repo'\n")
+	s.write("app/terminal/data/draft_vocab_fr.bin", "french")
+	const tool = `import os, sys
+open("calls", "a").write(" ".join([os.path.basename(sys.argv[0]), *sys.argv[1:]]) + "\n")
+if os.environ.get("BROKEN") == os.path.basename(sys.argv[0]): sys.exit(5)
+`
+	s.write("app/terminal/tools/mtp_fetch.py", tool)
+	s.write("app/terminal/tools/mtp_pack.py", tool)
+	s.write("app/terminal/tools/mtp_rt.py", tool+`out = sys.argv[-1]; os.makedirs(out)
+for f in ("dense.bin", "dense.txt", "experts.bin", "experts.txt"): open(out + "/" + f, "w").close()
+`)
+	s.write("app/terminal/serve/server.py", `import json, os, sys
+print(json.dumps({"argv": sys.argv[1:], "key": os.environ["STRATA_API_KEY"], "preset": os.environ["STRATA_NO_PRESET"],
+ "cfg": json.load(open(sys.argv[sys.argv.index("--config") + 1]))}))
+`)
+	return s
+}
+
+func (s *strataImage) write(name, body string) { write(s.t, filepath.Join(s.root, name), body) }
+
+func (s *strataImage) run(what string, env ...string) (string, error) {
+	s.t.Helper()
+	script := strings.NewReplacer(`"/opt/strata"`, strconv.Quote(s.root+"/app"), `"/data"`, strconv.Quote(s.root+"/data"),
+		"/dev/termination-log", s.root+"/said", "/tmp/strata.json", s.root+"/strata.json").Replace(strataScript)
+	cmd := exec.Command("python3", "-c", script, what)
+	cmd.Env = append(os.Environ(), append([]string{"FAMILY=qwen4-35b-a3b", "MODEL=UD-Q4_K_XL", "CONTEXT=65536", "VISION=on", "PORT=8080",
+		"PARALLEL=2", "MTP=on", "PREFILL=2048", "CONVERSATION_CACHE_MIB=3072", "API_KEY=secret"}, env...)...)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+func (s *strataImage) serves(env ...string) (cfg map[string]any) {
+	s.t.Helper()
+	out, err := s.run("serve", env...)
+	var got struct {
+		Argv        []string
+		Key, Preset string
+		Cfg         map[string]any
+	}
+	if err != nil || json.Unmarshal([]byte(out), &got) != nil {
+		s.t.Fatalf("%v: %s", err, out)
+	}
+	if want := "--engine strata --config " + s.root + "/strata.json --host 0.0.0.0 --port 8080"; strings.Join(got.Argv, " ") != want ||
+		got.Key != "secret" || got.Preset != "1" {
+		s.t.Errorf("started as %+v", got)
+	}
+	if got.Cfg["exe"] != s.root+"/app/components/shapes/q4_lite/engine/1/strata" {
+		s.t.Errorf("engine %v", got.Cfg["exe"])
+	}
+	return got.Cfg
+}
+
+// refuses has the script fail, and say why where the status reads it.
+func (s *strataImage) refuses(what, why string, env ...string) {
+	s.t.Helper()
+	out, err := s.run(what, env...)
+	said, _ := os.ReadFile(filepath.Join(s.root, "said"))
+	if err == nil || !strings.Contains(string(said), why) {
+		s.t.Errorf("%v, said %q: %s", err, said, out)
+	}
+}
+
+func argsOf(cfg map[string]any) string { return strings.Trim(fmt.Sprint(cfg["args"]), "[]") }
+
+func TestStrataScriptServes(t *testing.T) {
+	s := newStrataImage(t)
+	s.refuses("serve", "MTP is not prepared")
+	if out, err := s.run("prepare"); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
+	cfg := s.serves()
+	if got, want := argsOf(cfg), "--native /m --prefill 2048 --vision --spec 2 --max-context 65536 "+
+		"--conversation-cache-mib 3072 --conversation-cache-min-tokens 1024 --batch-mtp"; got != want {
+		t.Errorf("args %s", got)
+	}
+	for name, want := range map[string]any{"parallel": 2.0, "drafting": "mtp", "qwen4_mtp": filepath.Join(s.root, strataMTPDir),
+		"qwen4_mtp_mode": "on", "qwen4_mtp_spec": 3.0, "args_written": nil, "state_epoch": nil} {
+		if cfg[name] != want {
+			t.Errorf("%s: %v", name, cfg[name])
+		}
+	}
+	if got := cfg["vision"].(map[string]any)["exe"]; got != s.root+"/app/components/shapes/q4_lite/engine/1/strata-vision" {
+		t.Errorf("vision by %v", got)
+	}
+	if got := argsOf(s.serves("PARALLEL=1")); strings.Contains(got, "--batch-mtp") {
+		t.Errorf("one request: %s", got)
+	}
+
+	cfg = s.serves("MTP=off", "VISION=off", "PREFILL=0", "CONVERSATION_CACHE_MIB=0")
+	if got, want := argsOf(cfg), "--native /m --prefill 4096 --spec 2 --max-context 65536"; got != want {
+		t.Errorf("args %s", got)
+	}
+	if cfg["vision"] != nil || cfg["qwen4_mtp"] != nil || cfg["drafting"] != "off" {
+		t.Errorf("got %v", cfg)
+	}
+	// Strata's own settings are as they were, for a return to its launcher.
+	if got, _ := os.ReadFile(filepath.Join(s.root, "data/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json")); string(got) != strings.Replace(strataBase, "MMPROJ", s.root+"/mmproj", 1) {
+		t.Errorf("the volume's settings were written: %s", got)
+	}
+}
+
+func TestStrataScriptSaysWhatIsMissing(t *testing.T) {
+	s := newStrataImage(t)
+	s.refuses("serve", "not on this volume yet", "MODEL=UD-IQ4_XS")
+	s.write("app/components/shapes/q4_lite/engine/2/strata", "")
+	s.refuses("serve", "2 engines")
+	s = newStrataImage(t)
+	s.write("data/install/strata-qwen4-35b-a3b-ud-q4_k_xl.json", `{"args":[]}`)
+	s.refuses("serve", "without vision")
+	s = newStrataImage(t)
+	if err := os.Remove(filepath.Join(s.root, "mmproj")); err != nil {
+		t.Fatal(err)
+	}
+	s.refuses("serve", "vision needs")
+}
+
+func TestStrataScriptPreparesMTPOnce(t *testing.T) {
+	s := newStrataImage(t)
+	s.refuses("prepare", "mtp_rt.py exited with code 5", "BROKEN=mtp_rt.py")
+	if _, err := os.Stat(filepath.Join(s.root, strataMTPDir)); err == nil {
+		t.Fatal("half of it is there as if it were whole")
+	}
+	calls := filepath.Join(s.root, "app/terminal/calls")
+	if err := os.Remove(calls); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if out, err := s.run("prepare"); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+	}
+	got, _ := os.ReadFile(calls)
+	work := filepath.Join(s.root, strataMTPDir) + ".work"
+	if want := "mtp_fetch.py fetch --out " + work + " --repo https://huggingface.co/org/repo/resolve/rev/\n" +
+		"mtp_pack.py --src " + work + " --experts q4_0 --out " + work + "/mtp.gguf\n" +
+		"mtp_rt.py --gguf " + work + "/mtp.gguf --out " + work + "/made\n"; string(got) != want {
+		t.Errorf("ran:\n%s", got)
+	}
+	if got, _ := os.ReadFile(filepath.Join(s.root, strataMTPDir, "draft_vocab.bin")); string(got) != "french" {
+		t.Errorf("vocabulary %q", got)
+	}
+	if _, err := os.Stat(work); err == nil {
+		t.Error("what it was made from is left on the volume")
 	}
 }

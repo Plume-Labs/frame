@@ -6,6 +6,13 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Strata: several requests at once, MTP, and the image's own engine
+
+- `parallel` on a Strata model or instance, up to 8, and `mtp`, `prefill` and `conversationCacheMiB`
+  in its `strata` block. With any of them the engine of the pinned image runs, where Strata's own
+  launcher downloads the newest. See "Several requests at once" in docs/crd-reference.md.
+- Nothing changes for a Strata model that sets none of them, nor for llama.cpp.
+
 ### Added — model files pinned to a version
 
 - `hfRevision` and `hfFile` on an InferenceModel: an adopted server loads that Hugging Face commit

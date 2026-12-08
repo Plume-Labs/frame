@@ -173,7 +173,8 @@ spec:
               parallel:
                 description: |-
                   Parallel is llama.cpp's --parallel: server slots, which divide the
-                  context between them. Absent leaves llama.cpp's own choice.
+                  context between them. Absent leaves llama.cpp's own choice. With Strata, the
+                  requests answered at once, 8 at most, each with the whole context: absent is one.
                 format: int32
                 maximum: 64
                 minimum: 1
@@ -212,6 +213,14 @@ spec:
                   and Threads the pod's CPU. Layers, KVHeads and HeadDim are not read, and the
                   options only llama.cpp has are refused.
                 properties:
+                  conversationCacheMiB:
+                    description: |-
+                      ConversationCacheMiB is the memory, of HostMemoryMiB, that keeps conversations to
+                      resume. Absent leaves it to Strata, which may keep none with several requests at once.
+                    format: int32
+                    maximum: 65536
+                    minimum: 1
+                    type: integer
                   family:
                     description: Family is Strata's FAMILY, such as qwen4-35b-a3b.
                     maxLength: 128
@@ -223,6 +232,23 @@ spec:
                     maxLength: 128
                     pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
                     type: string
+                  mtp:
+                    description: |-
+                      MTP drafts with the model's own heads, which are downloaded and converted once,
+                      before the server starts. Any of MTP, Prefill, ConversationCacheMiB and the model's
+                      Parallel has the image's own engine run, and not the newest one, on a volume where
+                      the model has been prepared by a start without them.
+                    type: boolean
+                  prefill:
+                    description: Prefill is how many prompt tokens are read at a time.
+                      Absent keeps Strata's choice.
+                    enum:
+                    - 512
+                    - 1024
+                    - 2048
+                    - 4096
+                    format: int32
+                    type: integer
                   vision:
                     description: Vision has it read images.
                     type: boolean
@@ -278,14 +304,25 @@ spec:
             == has(self.spec.strata)'
         - message: strata needs image and hostMemoryMiB
           rule: '!has(self.spec.strata) || (has(self.spec.image) && has(self.spec.hostMemoryMiB))'
-        - message: 'strata takes none of parallel, kvCacheType, cpuMoELayers, reasoningBudget,
+        - message: 'strata takes none of kvCacheType, cpuMoELayers, reasoningBudget,
             hfRepo, mmproj, imageMinTokens, specType, batchSize, ubatchSize, threadsBatch,
             extraArgs: they are llama.cpp''s'
-          rule: '!has(self.spec.strata) || !(has(self.spec.parallel) || has(self.spec.kvCacheType)
-            || has(self.spec.cpuMoELayers) || has(self.spec.reasoningBudget) || has(self.spec.hfRepo)
-            || has(self.spec.mmproj) || has(self.spec.imageMinTokens) || has(self.spec.specType)
-            || has(self.spec.batchSize) || has(self.spec.ubatchSize) || has(self.spec.threadsBatch)
-            || has(self.spec.extraArgs))'
+          rule: '!has(self.spec.strata) || !(has(self.spec.kvCacheType) || has(self.spec.cpuMoELayers)
+            || has(self.spec.reasoningBudget) || has(self.spec.hfRepo) || has(self.spec.mmproj)
+            || has(self.spec.imageMinTokens) || has(self.spec.specType) || has(self.spec.batchSize)
+            || has(self.spec.ubatchSize) || has(self.spec.threadsBatch) || has(self.spec.extraArgs))'
+        - message: strata answers at most 8 requests at once
+          rule: '!has(self.spec.strata) || !has(self.spec.parallel) || self.spec.parallel
+            <= 8'
+        - message: parallel, mtp, prefill and conversationCacheMiB are for the UD-
+            models of Strata's family qwen4-35b-a3b
+          rule: '!has(self.spec.strata) || !(has(self.spec.parallel) || (has(self.spec.strata.mtp)
+            && self.spec.strata.mtp) || has(self.spec.strata.prefill) || has(self.spec.strata.conversationCacheMiB))
+            || (self.spec.strata.family == ''qwen4-35b-a3b'' && self.spec.strata.model.startsWith(''UD-''))'
+        - message: conversationCacheMiB is part of hostMemoryMiB
+          rule: '!has(self.spec.strata) || !has(self.spec.strata.conversationCacheMiB)
+            || (has(self.spec.hostMemoryMiB) && self.spec.strata.conversationCacheMiB
+            < self.spec.hostMemoryMiB)'
         - message: hfRevision and hfFile go together, with hfRepo
           rule: has(self.spec.hfRevision) == has(self.spec.hfFile) && (!has(self.spec.hfRevision)
             || has(self.spec.hfRepo))
