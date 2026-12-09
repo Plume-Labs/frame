@@ -2,6 +2,14 @@
 
 Read at each iteration of `/loop` without a prompt. One turn does the following, in order.
 
+## 0. Check usage
+- Call `get_claude_usage` (usage MCP) and read the session and weekly percentages in `raw_text`.
+- 95% or more (session or week): stop, start nothing.
+- 80% or more: finish what is under way, start nothing new.
+- 60% or more: slow down (one short job only, targeted reviews).
+- MCP failure: treat as 80%.
+- At 80% or more, skip to d and ask for a long delay (20 to 30 min).
+
 ## a. Look around
 - `git fetch origin`; state of the current branch against `origin/main`.
 - `gh pr list` and `gh pr checks <n>` for each open pull request. A red check on one of our
