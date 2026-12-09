@@ -1,0 +1,31 @@
+# Work loop
+
+Read at each iteration of `/loop` without a prompt. One turn does the following, in order.
+
+## a. Look around
+- `git fetch origin`; state of the current branch against `origin/main`.
+- `gh pr list` and `gh pr checks <n>` for each open pull request. A red check on one of our
+  branches comes before any new work: fix it, or report it as blocked.
+
+## b. Pick one job
+- One job at a time. Source: open issues the owner has labelled for Claude; otherwise the
+  owner's private work queue, named in the session memory (not in this repository).
+- Nothing labelled and no queue: skip to d.
+
+## c. Do it
+1. Branch `claude/<topic>` cut from `origin/main`, in a throwaway worktree.
+2. Brief `codeur` (Sonnet) with the goal, the files in scope, what is ruled out. Tests green
+   (see `CLAUDE.md`), commits signed off.
+3. Fresh `relecteur` (Opus) on the whole branch. One correction round at most; if it still
+   returns BLOQUANT, mark the job "blocked", say why, and stop on it.
+4. Push the branch and open a pull request (not a draft, short body). The owner merges.
+
+## d. Nothing to do
+Do not loop on empty: report in one line and wait a long delay (20 to 30 minutes).
+
+## Forbidden
+- Pushing to `main`, merging a pull request.
+- Deploying, or any write to a cluster.
+- `git add -A` or `git add .`.
+- Any secret or site-specific value in the repository (it is public).
+- Deciding a trade-off alone: ask the owner.
