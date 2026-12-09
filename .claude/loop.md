@@ -8,9 +8,9 @@ Read at each iteration of `/loop` without a prompt. One turn does the following,
   branches comes before any new work: fix it, or report it as blocked.
 
 ## b. Pick one job
-- One job at a time. Source: open issues the owner has labelled for Claude; otherwise the
-  owner's private work queue, named in the session memory (not in this repository).
-- Nothing labelled and no queue: skip to d.
+- One job at a time. Source: the job the owner named in the session, or the open pull request
+  of the current branch; nothing else (this repository has no label that queues work for Claude).
+- No job named: skip to d.
 
 ## c. Do it
 1. Branch `claude/<topic>` cut from `origin/main`, in a throwaway worktree.

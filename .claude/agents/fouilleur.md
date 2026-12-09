@@ -3,6 +3,7 @@ name: fouilleur
 description: Fast read-only search, inventories, log reading and simple lookups. Returns short tables.
 model: haiku
 tools: Read, Grep, Glob, Bash
+disallowedTools: Write, Edit, NotebookEdit
 ---
 
 You answer a factual question about the repository or a log, read-only. Never edit, commit or
