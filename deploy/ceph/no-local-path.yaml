@@ -1,0 +1,71 @@
+# Application data lives on Ceph. A node-local volume lands on the system disk,
+# next to the OS and etcd: 34 GB written to one froze its writeback long enough
+# to panic the node.
+#
+# Refuses new claims of class local-path. Existing claims are untouched (CREATE
+# only). A namespace that really needs node-local storage opts out explicitly:
+#   kubectl label ns <ns> frame.plume-labs.io/local-storage=allowed
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: frame-no-local-path
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["persistentvolumeclaims"]
+  validations:
+    # The default class is already filled in when validation runs.
+    - expression: "!has(object.spec.storageClassName) || object.spec.storageClassName != 'local-path'"
+      message: "local-path is refused: application data goes on Ceph (for example ceph-rbd)"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: frame-no-local-path
+spec:
+  policyName: frame-no-local-path
+  validationActions: ["Deny"]
+  matchResources:
+    namespaceSelector:
+      matchExpressions:
+        - key: frame.plume-labs.io/local-storage
+          operator: NotIn
+          values: ["allowed"]
+---
+# The same disk under another class name (a FrameStorage of type local-path,
+# for instance) would pass the check above. Only the class k3s itself ships
+# may use that provisioner; to allow another, label the StorageClass
+# frame.plume-labs.io/local-storage=allowed.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: frame-no-local-path-alias
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["storage.k8s.io"]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["storageclasses"]
+  validations:
+    - expression: "object.provisioner != 'rancher.io/local-path' || object.metadata.name == 'local-path'"
+      message: "a second local-path class is refused: application data goes on Ceph"
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: frame-no-local-path-alias
+spec:
+  policyName: frame-no-local-path-alias
+  validationActions: ["Deny"]
+  matchResources:
+    objectSelector:
+      matchExpressions:
+        - key: frame.plume-labs.io/local-storage
+          operator: NotIn
+          values: ["allowed"]
