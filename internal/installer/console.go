@@ -38,7 +38,7 @@ func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) e
 	}
 
 	say("\n=== Hearthrack guided installer (text mode) ===")
-	prev := Answers{}
+	prev := srv.Defaults
 	for {
 		hw, err := srv.Hardware(ctx)
 		if err != nil {
