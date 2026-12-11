@@ -140,6 +140,8 @@ type Assessment struct {
 	// WearUnreported counts the SSDs with no endurance figure, from their BMC
 	// or from themselves.
 	WearUnreported int
+	// SMARTWear counts the disks whose own report gives a current wear figure.
+	SMARTWear int
 	// SMARTSilent lists the disks whose last read gave nothing on their health,
 	// failed or empty, though their wear may come from the BMC.
 	SMARTSilent []string
@@ -459,6 +461,9 @@ func (a *Assessment) assessSMART(s *framev1beta1.MachineStorage, inv *framev1bet
 			a.add(CheckDegraded, d.SerialNumber, ScopeSMART, severityCritical,
 				fmt.Sprintf("disk %s (%s, %s) reports a failing SMART self-assessment", d.SerialNumber, d.Path, d.Model))
 		}
+		if d.SMART != nil && d.SMART.WearUsedPercent != nil {
+			a.SMARTWear++
+		}
 		switch {
 		case bmc != nil && bmc.SSDEnduranceUsedPercent != nil:
 		case d.SMART == nil || d.SMART.WearUsedPercent == nil:
@@ -518,6 +523,11 @@ func (a Assessment) Verdict(check string, open Open) Verdict {
 	}
 	var unread []string
 	for _, s := range checkScopes[check] {
+		// The agent's own figures stand in for a BMC that lists nothing or does
+		// not answer (disks behind a RAID card or AHCI): wear is read from the node.
+		if check == CheckWearHigh && s == ScopeDrives && a.SMARTWear > 0 {
+			continue
+		}
 		if why, ok := a.Unread[s]; ok {
 			unread = append(unread, fmt.Sprintf("%s: %s", s, why))
 		} else if why, ok := a.Cut[s]; ok {
