@@ -124,7 +124,7 @@ func run() error {
 	// The local-storage collector outlives the ticks: it holds the last
 	// result and the in-flight commands (see agent.LocalCollector).
 	local := agent.NewLocalCollector(agent.DefaultLocalSources())
-	// SMART too: reads are hours apart and never wait on a tick.
+	// SMART too: reads are an hour apart and never wait on a tick.
 	smart := agent.NewNodeSMARTReader()
 	// The links too: a read goes through the driver, which can hang.
 	network := agent.NewNetworkCollector(root)
