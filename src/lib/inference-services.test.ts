@@ -20,6 +20,7 @@ import {
   templateDrift,
   resolveDeployment,
   serviceState,
+  servedByStrata,
   type DeploymentLike,
   type Permissions,
   type PodLike,
@@ -523,5 +524,15 @@ describe('templateDrift', () => {
     expect(templateDrift(withTemplate(c, c))).toEqual([])
     expect(templateDrift(tei)).toEqual([])
     expect(applyWarning(serviceState(withTemplate(c, c), []))).not.toContain('differs')
+  })
+})
+
+describe('servedByStrata', () => {
+  const dep = (name: string) =>
+    ({ metadata: { name: 'chat' }, spec: { template: { spec: { containers: [{ name }] } } } }) as DeploymentLike
+  it('is true only for a container named strata', () => {
+    expect(servedByStrata(dep('strata'))).toBe(true)
+    expect(servedByStrata(dep('llama'))).toBe(false)
+    expect(servedByStrata({ metadata: { name: 'x' } })).toBe(false)
   })
 })

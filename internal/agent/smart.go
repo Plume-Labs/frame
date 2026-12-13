@@ -54,11 +54,11 @@ var smartDevice = regexp.MustCompile(`^/dev/(sd[a-z]{1,3}|nvme[0-9]{1,3}n[0-9]{1
 
 // smartInterval spaces the reads: wear moves over months, and each read is
 // several ATA commands on a disk in service.
-const smartInterval = 6 * time.Hour
+const smartInterval = time.Hour
 
 // smartRetry is how soon a read that gave no self-assessment is tried again, and
 // how often new disks are looked for: one timeout must not leave a disk unread for
-// six hours. Per disk, so that one failing for good leaves the others in peace.
+// an hour. Per disk, so that one failing for good leaves the others in peace.
 const smartRetry = 30 * time.Minute
 
 // smartArgv builds the one command this file runs.

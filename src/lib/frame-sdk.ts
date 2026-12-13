@@ -24,6 +24,7 @@ import {
   resolveDeployment,
   sanitizeReason,
   serviceState,
+  servedByStrata,
   type DeploymentLike,
   type InferenceServiceDef,
   type PodLike,
@@ -3240,6 +3241,12 @@ export interface InferenceServiceView {
   error?: string
   /** A model added beside the others. */
   added?: InferenceInstanceCR
+  /** Set when the server runs Strata: llama.cpp's tuning does not apply to it. */
+  engine?: 'strata'
+  /** An inference FrameService no card of the integrations stands for; shown, never written. */
+  other?: InferenceInstanceCR
+  /** The Deployment read for this card, even when the page may not act on it. */
+  seen?: string
 }
 
 /**
@@ -3250,10 +3257,21 @@ export interface InferenceServiceView {
 class InferenceServiceClient {
   async list(): Promise<InferenceServiceView[]> {
     const instances = await this.instances().catch(() => [])
-    return Promise.all([
+    const views = await Promise.all([
       ...INFERENCE_SERVICES.map((def) => this.one(def)),
       ...instances.filter(isAdded).map((i) => this.added(i)),
     ])
+    // A FrameService that is neither added here nor behind an integration (the chat
+    // served by Strata, once llamacpp is off): read-only, its Deployment goes by its name.
+    const seen = new Set(views.map((v) => `${v.namespace}/${v.deployment ?? v.seen}`))
+    const others = instances.filter((i) => !isAdded(i) && !seen.has(`${i.metadata.namespace}/${i.metadata.name}`))
+    return [...views, ...(await Promise.all(others.map((i) => this.otherView(i))))]
+  }
+
+  private async otherView(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+    const { name, namespace } = i.metadata
+    const view = await this.one(addedDef(true), { namespace, selector: `app=${name}`, deployment: name })
+    return { ...view, model: view.model ?? i.spec.parameters?.model, other: i }
   }
 
   private async added(i: InferenceInstanceCR): Promise<InferenceServiceView> {
@@ -3273,6 +3291,7 @@ class InferenceServiceClient {
       else view.unresolved = r.reason
       const deployment = r.ok ? r.deployment : r.seen
       if (!deployment) return view
+      view.seen = deployment.metadata.name
       // The Deployment's own selector, not the configured one: when
       // `deployment` is set explicitly the two may differ, and the pods that
       // matter are the ones this Deployment actually owns.
@@ -3287,8 +3306,9 @@ class InferenceServiceClient {
           ).items ?? []
         : []
       view.state = serviceState(deployment, pods)
+      if (servedByStrata(deployment)) view.engine = 'strata'
       if (view.state.podName) view.use = await this.podUse(i.namespace, view.state.podName)
-      if (view.state.pod === 'ready' && view.state.podName && i.port) {
+      if (view.state.pod === 'ready' && view.state.podName && i.port && view.engine !== 'strata') {
         await this.readModel(def, i, view.state.podName, view)
       }
     } catch (e) {
