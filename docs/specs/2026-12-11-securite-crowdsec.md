@@ -1,12 +1,12 @@
 # Sécurité : détection et blocage des attaques (CrowdSec) et panneau Sécurité : spécification
 
 **Date :** 2026-12-11 · **Issue :** #241
-**Statut :** **à valider par Romuald** avant tout code.
+**Statut :** décisions de Romuald du 13/12 prises (§6) ; reste le relevé du cluster (Traefik, journaux d'accès). Aucun code avant la validation finale.
 **Demande :** détecter et bloquer ce qui frappe les services exposés (80/443), et montrer l'état de sécurité dans la console, sans embarquer un Wazuh complet (manager, indexeur et tableau de bord : trop lourd pour un cluster de trois nœuds).
 
 ## 1. Constat
 
-- Falco tourne déjà dans le cluster (valeurs d'exemple sous `deploy/samples/test-cluster/falco-*`), mais personne ne regarde ses alertes dans la console.
+- Falco tourne déjà dans le cluster (valeurs d'exemple sous `deploy/samples/test-cluster/falco-*`) et envoie ses détections à Falcosidekick. **La console a déjà un écran Sécurité** (`src/components/SecurityView.tsx`) : il lit les compteurs Prometheus de Falco (par priorité et par règle), Tetragon et les rapports trivy-operator. Falco n'a donc pas de base ni de fichier d'événements à relire : seuls des compteurs existent. Ce que cet écran ne montre pas, c'est CrowdSec.
 - Rien ne bloque une IP qui balaie les services exposés.
 - Je n'ai **pas** vérifié ce que le cluster réel fait tourner : cette spec décrit le dépôt, pas un site.
 
@@ -30,10 +30,10 @@
 
 Manifestes sous `deploy/kubernetes/security/` (kustomize), **hors du chemin par défaut** : un site les active en connaissance de cause. Rien de propre à un site dans ce dépôt public : domaines, plages réseau et clés restent dans l'overlay privé.
 
-### 3.3 Panneau « Sécurité » de la console
+### 3.3 Écran « Sécurité » de la console : on l'étend, on n'en crée pas un autre
 
 - **Décisions CrowdSec** : IP bloquées, scénario déclenché, origine, date d'expiration. Lecture seule en v1 ; débloquer à la main est un choix de §6.
-- **Alertes Falco** : les dernières, par priorité, avec la règle et la charge de travail concernée.
+- **Alertes Falco** : déjà affichées par l'écran existant, sous forme de compteurs. En v1 on n'y touche pas. Si l'on veut les événements eux-mêmes (règle, charge de travail), Falcosidekick devra les garder (sortie vers un stockage) : hors périmètre.
 - La console ne parle pas au LAPI : une lecture côté serveur (un lecteur à clé de lecture seule, par nom de Secret, borné et testé comme les autres lectures de Secret du dépôt) expose une liste courte et déjà filtrée. Aucune clé n'atteint le navigateur.
 
 ## 4. Sécurité du dispositif lui-même
@@ -46,9 +46,9 @@ Manifestes sous `deploy/kubernetes/security/` (kustomize), **hors du chemin par 
 
 Requêtes de balayage depuis un hôte contrôlé : l'IP est décidée, bloquée, visible dans la console, puis débloquée à l'expiration. Test du fail-open : LAPI arrêté, le service répond encore.
 
-## 6. Questions pour Romuald
+## 6. Décisions de Romuald (13/12)
 
-1. Le panneau est-il en lecture seule, ou un administrateur peut-il lever une décision depuis la console ?
-2. Le contrôleur d'entrée réel est-il bien Traefik, avec des journaux d'accès activés ? (à confirmer sur le site : le dépôt n'en dit rien.)
-3. Où vivent les alertes Falco aujourd'hui (journaux, Falcosidekick, autre) ? Cela décide du lecteur du §3.3.
-4. Durée par défaut d'une décision, et plafond du nombre d'IP affichées.
+1. **Lecture seule en v1.** Lever une décision depuis la console viendra plus tard.
+2. **Traefik** est le contrôleur d'entrée, à confirmer avec le relevé du site (journaux d'accès activés).
+3. **Falco** : pas de base d'événements, seulement des compteurs Prometheus lus par l'écran existant. Rien à changer pour la v1.
+4. **Décision CrowdSec : 4 h par défaut** (le défaut de CrowdSec) ; **200 IP affichées au plus**.
