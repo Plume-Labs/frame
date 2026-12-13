@@ -346,13 +346,17 @@ func (a *Assessment) holdUnlisted(open Open, scope Scope, listed []string) {
 	}
 }
 
+// reasonNoDrives is the one unread BMC reason the node's own wear figures may stand in
+// for: a BMC that did not answer may hold a stale list, and its figures come first.
+const reasonNoDrives = "the BMC lists no drives"
+
 func (a *Assessment) assessDrives(inv *framev1beta1.MachineInventory, s *framev1beta1.MachineStorage, t Thresholds, fresh bool, open Open) {
 	switch {
 	case !fresh:
 		a.Unread[ScopeDrives] = "the BMC did not answer the last probe"
 		return
 	case inv == nil || len(inv.Drives) == 0:
-		a.Unread[ScopeDrives] = "the BMC lists no drives"
+		a.Unread[ScopeDrives] = reasonNoDrives
 		return
 	}
 	listed := make([]string, 0, len(inv.Drives))
@@ -525,7 +529,7 @@ func (a Assessment) Verdict(check string, open Open) Verdict {
 	for _, s := range checkScopes[check] {
 		// The agent's own figures stand in for a BMC that lists nothing or does
 		// not answer (disks behind a RAID card or AHCI): wear is read from the node.
-		if check == CheckWearHigh && s == ScopeDrives && a.SMARTWear > 0 {
+		if check == CheckWearHigh && s == ScopeDrives && a.SMARTWear > 0 && a.Unread[ScopeDrives] == reasonNoDrives {
 			continue
 		}
 		if why, ok := a.Unread[s]; ok {
