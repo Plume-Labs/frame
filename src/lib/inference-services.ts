@@ -108,6 +108,15 @@ export const RESTARTED_AT = 'kubectl.kubernetes.io/restartedAt'
 const LAST_APPLIED = 'kubectl.kubernetes.io/last-applied-configuration'
 const CLIENT_SIDE_APPLY = 'kubectl-client-side-apply'
 
+/**
+ * Whether a Deployment runs Strata: its container carries that name (the
+ * manager names it so, `strataContainerName` in the inference provider). The
+ * page cannot ask the engine, whose `/metrics` wants a key only the manager holds.
+ */
+export function servedByStrata(d: DeploymentLike): boolean {
+  return !!d.spec?.template?.spec?.containers?.some((c) => c.name === 'strata')
+}
+
 // ── Selector → Deployment name ───────────────────────────────────────────────
 
 /**
