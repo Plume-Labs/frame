@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -323,6 +324,22 @@ func forbidden(t *testing.T, what string, err error) {
 	}
 }
 
+// untilAllowed runs op until the API server stops answering Forbidden, for at most
+// ten seconds. Its RBAC authorizer learns of a new RoleBinding a moment after the
+// binding is created: a call made at once can be refused although the grant is there.
+// Only Forbidden is retried: any other error, and a grant that never arrives, are
+// returned as they are. The checks that expect a refusal do not use it.
+func untilAllowed(op func() error) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := op()
+		if !apierrors.IsForbidden(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 	apply(t)
 	ctx := context.Background()
@@ -380,9 +397,12 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	svcSecret := secret(writeNS, "svc-binding", nil)
-	if _, err := controllerutil.CreateOrUpdate(ctx, mgr, svcSecret, func() error {
-		svcSecret.Data = map[string][]byte{"k": []byte("v1")}
-		return nil
+	if err := untilAllowed(func() error {
+		_, err := controllerutil.CreateOrUpdate(ctx, mgr, svcSecret, func() error {
+			svcSecret.Data = map[string][]byte{"k": []byte("v1")}
+			return nil
+		})
+		return err
 	}); err != nil {
 		t.Errorf("FrameService create: %v", err)
 	}
@@ -415,7 +435,7 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := mgr.Create(ctx, volume(writeNS)); err != nil {
+	if err := untilAllowed(func() error { return mgr.Create(ctx, volume(writeNS)) }); err != nil {
 		t.Errorf("an added model's volume: %v", err)
 	}
 	forbidden(t, "volume in an unbound namespace", mgr.Create(ctx, volume(otherNS)))
