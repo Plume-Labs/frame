@@ -1,7 +1,7 @@
 # Sécurité : détection et blocage des attaques (CrowdSec) et panneau Sécurité : spécification
 
 **Date :** 2026-12-11 · **Issue :** #241
-**Statut :** décisions de Romuald du 13/12 prises (§6) ; reste le relevé du cluster (Traefik, journaux d'accès). Aucun code avant la validation finale.
+**Statut :** décisions de Romuald du 13/12 prises (§6), relevé de l'existant fait (§7). Aucun code avant la validation finale.
 **Demande :** détecter et bloquer ce qui frappe les services exposés (80/443), et montrer l'état de sécurité dans la console, sans embarquer un Wazuh complet (manager, indexeur et tableau de bord : trop lourd pour un cluster de trois nœuds).
 
 ## 1. Constat
@@ -39,12 +39,20 @@ Manifestes sous `deploy/kubernetes/security/` (kustomize), **hors du chemin par 
 ## 4. Sécurité du dispositif lui-même
 
 - Le LAPI n'est joignable que depuis l'agent, le bouncer et le lecteur de la console (NetworkPolicy).
+- Une décision sur l'IP du proxy amont bloquerait tout le trafic : la liste blanche doit l'inclure, et un test doit le vérifier.
 - La liste d'IP bloquées est une donnée d'entrée non fiable : elle est affichée échappée, et sa taille est plafonnée.
 - Un faux positif sur une adresse d'administration est le risque principal : d'où la liste blanche obligatoire et l'expiration de toute décision.
 
 ## 5. Test (critère de clôture)
 
 Requêtes de balayage depuis un hôte contrôlé : l'IP est décidée, bloquée, visible dans la console, puis débloquée à l'expiration. Test du fail-open : LAPI arrêté, le service répond encore.
+
+## 7. Relevé de l'existant (cluster de référence, le 13/12)
+
+- Traefik 3.x est déployé par le chart de k3s, surchargé par une `HelmChartConfig`, en **DaemonSet** (un pod par nœud, `maxUnavailable: 1`). Providers `kubernetescrd` et `kubernetesingress`.
+- **Journaux d'accès : non configurés.** Il faut activer `accesslog` (format JSON, sur la sortie standard ou un fichier lu par l'agent CrowdSec). C'est une modification de la configuration du contrôleur d'entrée : écriture réseau, à faire passer par Romuald.
+- **Aucun plugin Traefik** n'est chargé. Le bouncer en est un : l'activer demande `experimental.plugins` dans la configuration statique, donc un redémarrage des pods Traefik, un nœud à la fois.
+- **Adresse IP des clients** : les ports 80 et 443 sont publiés en `hostPort` derrière une adresse virtuelle, sans SNAT, et un seul proxy amont est déclaré de confiance pour `X-Forwarded-For` (`forwardedHeaders.trustedIPs`). La vraie IP d'un client arrive donc par `X-Forwarded-For`, pas par l'adresse source de la connexion. **L'agent CrowdSec et le bouncer doivent lire l'IP depuis cet en-tête** (et le bouncer s'appuyer sur la même liste de confiance), sinon ils décideraient sur l'adresse du proxy amont et bloqueraient tout le monde, ou personne.
 
 ## 6. Décisions de Romuald (13/12)
 
