@@ -55,7 +55,7 @@ const POD_LABEL: Record<PodState, { text: MessageKey; tone: string }> = {
   stopped: { text: 'inf.pod.stopped', tone: 'text-muted-foreground' },
 }
 
-const ENGINES: Record<InferenceServiceDef['engine'], string> = { llamacpp: 'llama.cpp', tei: 'TEI', whisper: 'Whisper', piper: 'Piper' }
+const ENGINES: Record<InferenceServiceDef['engine'] | 'strata', string> = { llamacpp: 'llama.cpp', strata: 'Strata', tei: 'TEI', whisper: 'Whisper', piper: 'Piper' }
 const ICON: Record<ActionKind, typeof Play> = { restart: ArrowClockwise, stop: Stop, start: Play }
 const LABEL: Record<ActionKind, MessageKey> = { restart: 'inf.act.restart', stop: 'inf.act.stop', start: 'inf.act.start' }
 
@@ -99,8 +99,8 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
 
-  const shown = state.data.filter((v) => v.state || v.added)
-  const hidden = state.data.filter((v) => !v.state && !v.added)
+  const shown = state.data.filter((v) => v.state || v.added || v.other)
+  const hidden = state.data.filter((v) => !v.state && !v.added && !v.other)
   // The machine of the card, or of the chat model when it has none.
   const nodeName = (shown.find((v) => v.def.gpu) ?? shown[0])?.state?.node
   const node = nodeState.phase === 'ready' ? nodeState.data.find((n) => n.name === nodeName) : undefined
@@ -165,7 +165,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
         <div className="grid gap-3 md:grid-cols-2">
           {shown.map((v) => (
             <ServiceCard
-              key={v.added ? `${v.namespace}/${v.deployment}` : v.def.key}
+              key={v.added || v.other ? `${v.namespace}/${v.deployment}` : v.def.key}
               view={v}
               gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
               tasks={tasks}
@@ -381,7 +381,7 @@ function ServiceCard({
     )
   }
   const noTune =
-    !deployment || def.engine !== 'llamacpp' ? undefined
+    !deployment || def.engine !== 'llamacpp' || view.engine === 'strata' ? undefined
     : !instance ? t('mgr.noInstance')
     : !admin ? t('mgr.adminOnly')
     : s?.desired === 0 && !view.added ? t('mgr.startFirst')
@@ -417,7 +417,7 @@ function ServiceCard({
           </span>
         )}
       </div>
-      <p className="text-sm text-muted-foreground">{t('mgr.use', { use: t(def.label), engine: ENGINES[def.engine] })}</p>
+      <p className="text-sm text-muted-foreground">{t('mgr.use', { use: t(def.label), engine: ENGINES[view.engine ?? def.engine] })}</p>
 
       <dl className="my-3.5 grid grid-cols-3 gap-2 tabular-nums">
         {(
@@ -439,7 +439,7 @@ function ServiceCard({
       {added && <AddedAddress instance={added} />}
       {notice && <p className="mb-2.5 text-sm text-warning" role="status">{t(notice)}</p>}
       <div className="flex flex-wrap gap-2.5">
-        {deployment && def.engine === 'llamacpp' && (
+        {deployment && def.engine === 'llamacpp' && view.engine !== 'strata' && (
           <>
             <Button variant="secondary" className="min-h-11" disabled={!canTune} onClick={() => onOpen('tune')}>
               {t('mgr.tune')}
