@@ -71,3 +71,29 @@ func TestClipKeepsShortStringsIntact(t *testing.T) {
 		t.Fatalf("clip changed a short string: %q", got)
 	}
 }
+
+// PCI devices are cut at the CRD's MaxItems and each text at its MaxLength, with the
+// vendor and device numbers left where they are.
+func TestMapInventoryBoundsPCIDevices(t *testing.T) {
+	long := strings.Repeat("é", 300)
+	inv := &redfish.Inventory{}
+	for range 70 {
+		inv.PCIDevices = append(inv.PCIDevices, redfish.PCIDevice{Name: long, DeviceType: long, Path: long, VendorID: 4318, DeviceID: 7091})
+	}
+	out := mapInventory(inv)
+	if got := len(out.PCIDevices); got != maxPCIDevices {
+		t.Fatalf("pciDevices = %d, want %d", got, maxPCIDevices)
+	}
+	d := out.PCIDevices[0]
+	if d.VendorID != 4318 || d.DeviceID != 7091 {
+		t.Errorf("identifiers = %d/%d, want 4318/7091", d.VendorID, d.DeviceID)
+	}
+	for name, c := range map[string]struct {
+		v   string
+		max int
+	}{"name": {d.Name, 256}, "deviceType": {d.DeviceType, 64}, "path": {d.Path, 256}} {
+		if n := utf8.RuneCountInString(c.v); n > c.max {
+			t.Errorf("%s = %d runes, want at most %d", name, n, c.max)
+		}
+	}
+}

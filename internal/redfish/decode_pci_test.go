@@ -3,6 +3,10 @@ package redfish
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 )
 
@@ -47,5 +51,32 @@ func TestPCIIDAcceptsNumbersAndStrings(t *testing.T) {
 		if _, ok := pciID(json.RawMessage(raw)); ok {
 			t.Errorf("pciID(%q) read as an identifier", raw)
 		}
+	}
+}
+
+// A BMC that lists more devices than the inventory keeps is not read past the limit.
+func TestPCIDevicesAreNotReadPastTheLimit(t *testing.T) {
+	var reads atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/redfish/v1/Systems/1/PCIDevices/{$}", func(w http.ResponseWriter, r *http.Request) {
+		members := make([]map[string]string, 0, 200)
+		for i := range 200 {
+			members = append(members, map[string]string{"@odata.id": fmt.Sprintf("/redfish/v1/Systems/1/PCIDevices/%d/", i)})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"Members": members})
+	})
+	mux.HandleFunc("/redfish/v1/Systems/1/PCIDevices/{id}/{$}", func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		_, _ = w.Write([]byte(`{"Name":"d","DeviceType":"x","VendorID":1,"DeviceID":2}`))
+	})
+	srv := httptest.NewTLSServer(mux)
+	t.Cleanup(srv.Close)
+	var snap Snapshot
+	insecureClient(srv.URL).(*client).readPCIDevices(context.Background(), "/redfish/v1/Systems/1/PCIDevices/", &snap)
+	if n := reads.Load(); n != maxPCIDevices {
+		t.Errorf("device reads = %d, want %d", n, maxPCIDevices)
+	}
+	if got := len(snap.Inventory.PCIDevices); got != maxPCIDevices {
+		t.Errorf("PCIDevices = %d, want %d", got, maxPCIDevices)
 	}
 }

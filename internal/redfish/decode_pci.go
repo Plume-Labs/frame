@@ -3,10 +3,12 @@ package redfish
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strconv"
 	"strings"
 )
+
+// maxPCIDevices mirrors the MaxItems marker on MachineInventory.PCIDevices.
+const maxPCIDevices = 64
 
 // pciDeviceJSON mirrors the PCI device document of Systems/{id}/PCIDevices on an
 // iLO, which gives the vendor and device identifiers as decimal integers.
@@ -42,12 +44,15 @@ func (c *client) readPCIDevices(ctx context.Context, collectionPath string, snap
 	if err != nil {
 		return
 	}
+	// Cut at the inventory's own limit before reading, not after: a BMC that is slow
+	// would cost one HTTP timeout per member before the rest of the probe could run.
+	refs = refs[:min(len(refs), maxPCIDevices)]
 	for _, ref := range refs {
+		if ctx.Err() != nil {
+			return
+		}
 		var d pciDeviceJSON
 		if gerr := c.get(ctx, ref, &d); gerr != nil {
-			if errors.Is(gerr, errNotFound) {
-				continue
-			}
 			continue
 		}
 		vendor, okV := pciID(d.VendorID)
