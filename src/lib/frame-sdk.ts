@@ -3245,6 +3245,8 @@ export interface InferenceServiceView {
   engine?: 'strata'
   /** An inference FrameService no card of the integrations stands for; shown, never written. */
   other?: InferenceInstanceCR
+  /** The Deployment read for this card, even when the page may not act on it. */
+  seen?: string
 }
 
 /**
@@ -3261,7 +3263,7 @@ class InferenceServiceClient {
     ])
     // A FrameService that is neither added here nor behind an integration (the chat
     // served by Strata, once llamacpp is off): read-only, its Deployment goes by its name.
-    const seen = new Set(views.map((v) => `${v.namespace}/${v.deployment}`))
+    const seen = new Set(views.map((v) => `${v.namespace}/${v.deployment ?? v.seen}`))
     const others = instances.filter((i) => !isAdded(i) && !seen.has(`${i.metadata.namespace}/${i.metadata.name}`))
     return [...views, ...(await Promise.all(others.map((i) => this.otherView(i))))]
   }
@@ -3289,6 +3291,7 @@ class InferenceServiceClient {
       else view.unresolved = r.reason
       const deployment = r.ok ? r.deployment : r.seen
       if (!deployment) return view
+      view.seen = deployment.metadata.name
       // The Deployment's own selector, not the configured one: when
       // `deployment` is set explicitly the two may differ, and the pods that
       // matter are the ones this Deployment actually owns.

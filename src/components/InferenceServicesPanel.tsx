@@ -165,7 +165,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
         <div className="grid gap-3 md:grid-cols-2">
           {shown.map((v) => (
             <ServiceCard
-              key={v.added || v.other ? `${v.namespace}/${v.deployment}` : v.def.key}
+              key={v.added || v.other ? `${v.namespace}/${(v.added ?? v.other)?.metadata.name}` : v.def.key}
               view={v}
               gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
               tasks={tasks}
@@ -321,7 +321,7 @@ function ServiceCard({
 }) {
   const { t, tm, locale } = useI18n()
   const { def, namespace, deployment, state: s } = view
-  const [perms, updatePerms] = usePermissions(namespace, view.added ? undefined : deployment)
+  const [perms, updatePerms] = usePermissions(namespace, view.added || view.other ? undefined : deployment)
   const [pending, setPending] = useState<ActionKind>()
   const [typed, setTyped] = useState('')
   const [reason, setReason] = useState('')
@@ -363,7 +363,7 @@ function ServiceCard({
 
   const amount = (n: number | undefined, unit: MessageKey) =>
     n === undefined ? t('mgr.unmeasured') : `${formatAmount(n, locale)} ${t(unit)}`
-  const offers = s && deployment && !view.added ? actionsFor(s, perms) : []
+  const offers = s && deployment && !view.added && !view.other ? actionsFor(s, perms) : []
   const button = (o: ActionOffer) => {
     const Icon = ICON[o.kind]
     return (
@@ -381,7 +381,7 @@ function ServiceCard({
     )
   }
   const noTune =
-    !deployment || def.engine !== 'llamacpp' || view.engine === 'strata' ? undefined
+    !deployment || def.engine !== 'llamacpp' || view.engine === 'strata' || view.other ? undefined
     : !instance ? t('mgr.noInstance')
     : !admin ? t('mgr.adminOnly')
     : s?.desired === 0 && !view.added ? t('mgr.startFirst')
@@ -439,7 +439,7 @@ function ServiceCard({
       {added && <AddedAddress instance={added} />}
       {notice && <p className="mb-2.5 text-sm text-warning" role="status">{t(notice)}</p>}
       <div className="flex flex-wrap gap-2.5">
-        {deployment && def.engine === 'llamacpp' && view.engine !== 'strata' && (
+        {deployment && def.engine === 'llamacpp' && view.engine !== 'strata' && !view.other && (
           <>
             <Button variant="secondary" className="min-h-11" disabled={!canTune} onClick={() => onOpen('tune')}>
               {t('mgr.tune')}
