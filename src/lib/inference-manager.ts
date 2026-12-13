@@ -38,6 +38,19 @@ export function formatAmount(n: number, locale: string): string {
   return n.toLocaleString(locale, { maximumFractionDigits: 1 })
 }
 
+/** `status.metrics` of a FrameService: every figure is optional, an absent one is not zero. */
+export interface EngineMetrics {
+  observedAt?: string
+  gpuName?: string
+  gpuUtilPercent?: number
+  gpuMemoryUsedMiB?: number
+  gpuMemoryTotalMiB?: number
+  queued?: number
+  running?: number
+  parallel?: number
+  tokensPerSecond?: number
+}
+
 /** A FrameService of type inference, as the manager reads it. */
 export interface InferenceInstanceCR {
   metadata: { name: string; namespace: string; generation?: number; resourceVersion?: string; uid?: string }
@@ -45,6 +58,8 @@ export interface InferenceInstanceCR {
   status?: {
     observedGeneration?: number
     conditions?: { type: string; status: string; reason?: string; message?: string; observedGeneration?: number }[]
+    /** What the engine last said of its load, as the manager summarized it (status.metrics). */
+    metrics?: EngineMetrics
     rollout?: {
       lastGood?: { parameters?: Record<string, string> }
       trying?: { settings: string; since: string }

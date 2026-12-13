@@ -148,3 +148,11 @@ type Provisioner interface {
 	// reports Ready.
 	Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (Binding, error)
 }
+
+// Observer is a Provisioner that can also read how loaded its instance is. The controller
+// asks it once the instance is Ready, and publishes the answer in status.metrics.
+type Observer interface {
+	// Observe returns nil, nil for an instance with nothing to read. An error means it
+	// could not be read this time: its text is published, so it must carry no credential.
+	Observe(ctx context.Context, svc *servicesv1beta1.FrameService) (*servicesv1beta1.ServiceMetrics, error)
+}

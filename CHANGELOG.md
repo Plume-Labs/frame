@@ -6,6 +6,12 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — Strata: its load in the status of the FrameService (#242)
+
+- `status.metrics` of a FrameService: GPU use and memory, requests queued and running, tokens per second,
+  read by the manager from Strata's `/metrics` every 30 seconds (the key never leaves the manager), and the
+  condition `MetricsAvailable` when it cannot. `Ready` is not affected. The console's Inference page reads it.
+
 ### Added — Strata: a limit on thinking
 
 - `reasoningBudget` on a Strata model or instance, for the requests that do not set their own.

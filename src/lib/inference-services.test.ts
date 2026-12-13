@@ -10,6 +10,7 @@ import {
   applyWarning,
   canConfirm,
   confirmationFor,
+  engineLoad,
   foreignManager,
   lastTaskFor,
   parseSelector,
@@ -534,5 +535,34 @@ describe('servedByStrata', () => {
     expect(servedByStrata(dep('strata'))).toBe(true)
     expect(servedByStrata(dep('llama'))).toBe(false)
     expect(servedByStrata({ metadata: { name: 'x' } })).toBe(false)
+  })
+})
+
+describe("engineLoad", () => {
+  const now = Date.parse("2026-01-01T12:00:00Z")
+  const at = (secondsAgo: number) => new Date(now - secondsAgo * 1000).toISOString()
+  const fresh = { observedAt: at(10), gpuMemoryUsedMiB: 7777, gpuMemoryTotalMiB: 8192, queued: 0, running: 1, parallel: 2 }
+
+  it("gives the card in GiB and the queue of a fresh reading", () => {
+    const l = engineLoad(fresh, now)
+    expect(l?.gpu?.usedGiB).toBeCloseTo(7777 / 1024)
+    expect(l?.gpu?.usedGiB).toBeLessThanOrEqual(l?.gpu?.totalGiB ?? 0)
+    expect(l?.queue).toEqual({ queued: 0, running: 1, parallel: 2 })
+  })
+
+  it("is not measured when absent, undated or older than two minutes", () => {
+    expect(engineLoad(undefined, now)).toBeUndefined()
+    expect(engineLoad({ ...fresh, observedAt: undefined }, now)).toBeUndefined()
+    expect(engineLoad({ ...fresh, observedAt: "nope" }, now)).toBeUndefined()
+    expect(engineLoad({ ...fresh, observedAt: at(119) }, now)).toBeDefined()
+    expect(engineLoad({ ...fresh, observedAt: at(121) }, now)).toBeUndefined()
+  })
+
+  it("leaves out a figure the engine did not give, rather than showing zero", () => {
+    const l = engineLoad({ observedAt: at(5), queued: 2, running: 1 }, now)
+    expect(l?.gpu).toBeUndefined()
+    expect(l?.queue).toEqual({ queued: 2, running: 1, parallel: undefined })
+    expect(engineLoad({ observedAt: at(5), running: 1 }, now)).toBeUndefined()
+    expect(engineLoad({ observedAt: at(5), gpuMemoryUsedMiB: 9000, gpuMemoryTotalMiB: 8192 }, now)).toBeUndefined()
   })
 })

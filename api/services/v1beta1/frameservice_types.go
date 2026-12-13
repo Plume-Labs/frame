@@ -222,6 +222,56 @@ type FrameServiceStatus struct {
 	// which is what makes these safe to put back.
 	// +optional
 	Rollout *Rollout `json:"rollout,omitempty"`
+
+	// Metrics is what the engine last said of its load, in numbers the console can
+	// show. Only the controller writes it, and only for an engine that has no
+	// Prometheus endpoint of its own; it is cleared or left to go stale, never invented.
+	// +optional
+	Metrics *ServiceMetrics `json:"metrics,omitempty"`
+}
+
+// ServiceMetrics is a normalized summary of an engine's own load figures. Every
+// figure is optional: an engine says what it has, and an absent one is not zero.
+type ServiceMetrics struct {
+	// ObservedAt is when the controller read the engine. A reader treats an old one as
+	// not measured.
+	ObservedAt metav1.Time `json:"observedAt"`
+	// GPUName is the card's name as the engine reports it.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	GPUName string `json:"gpuName,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	GPUUtilPercent *int32 `json:"gpuUtilPercent,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4194304
+	// +optional
+	GPUMemoryUsedMiB *int64 `json:"gpuMemoryUsedMiB,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4194304
+	// +optional
+	GPUMemoryTotalMiB *int64 `json:"gpuMemoryTotalMiB,omitempty"`
+	// Queued is the requests waiting for a slot.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	Queued *int32 `json:"queued,omitempty"`
+	// Running is the requests being answered.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	Running *int32 `json:"running,omitempty"`
+	// Parallel is how many requests the engine answers at once.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	Parallel *int32 `json:"parallel,omitempty"`
+	// TokensPerSecond is the current generation speed, rounded to a whole token.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	TokensPerSecond *int32 `json:"tokensPerSecond,omitempty"`
 }
 
 // Rollout records one change of settings: what to return to, what is being tried,

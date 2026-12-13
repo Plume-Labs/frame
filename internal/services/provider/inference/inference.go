@@ -213,6 +213,8 @@ type Provider struct {
 	ask func(ctx context.Context, ip, apiKey string) error
 	// askStrata is ask for a Strata server.
 	askStrata func(ctx context.Context, ip, apiKey string) error
+	// readStrata reads Strata's load at a pod's address: see Observe.
+	readStrata func(ctx context.Context, ip, apiKey string) (*servicesv1beta1.ServiceMetrics, error)
 	// watches are the trials this manager follows, by instance: see watchedFrom.
 	watches sync.Map
 	// admitted are the placed instances just let in: see room.
@@ -226,7 +228,7 @@ type Provider struct {
 // cache). Both may be nil for a caller that only ever calls Size and
 // ParameterSchema, in a test.
 func New(gpuMemoryMiB int64, c client.Client, apiReader client.Reader) *Provider {
-	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer, askStrata: askStrata,
+	return &Provider{gpuMemoryMiB: gpuMemoryMiB, client: c, apiReader: apiReader, ask: askServer, askStrata: askStrata, readStrata: readStrata,
 		admitted: map[client.ObjectKey]admitted{}}
 }
 
