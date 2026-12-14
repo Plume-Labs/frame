@@ -11,6 +11,13 @@ release tags follow [Semantic Versioning](https://semver.org/).
 - `status.metrics` of a FrameService: GPU use and memory, requests queued and running, tokens per second,
   read by the manager from Strata's `/metrics` every 30 seconds (the key never leaves the manager), and the
   condition `MetricsAvailable` when it cannot. `Ready` is not affected. The console's Inference page reads it.
+### Added — the PCI devices a machine's BMC lists
+
+- `status.inventory.pciDevices[]` on a FrameMachine: `name`, `deviceType`, `vendorId`, `deviceId` (the PCI
+  numbers as integers, as the BMC gives them: 4318 is 0x10DE, NVIDIA) and `path`. Read from the
+  system's `PCIDevices`, so a GPU the BMC names generically (a "Video Controller") shows up; match it
+  on the identifiers. A BMC without the collection leaves the list empty. Nothing changes for anything
+  that does not read the field. Frame#247.
 
 ### Added — Strata: a limit on thinking
 

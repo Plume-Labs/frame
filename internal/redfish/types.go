@@ -112,6 +112,16 @@ type NetworkAdapter struct {
 	Status string
 }
 
+// PCIDevice is one device the BMC lists under the system's PCIDevices. The
+// identifiers are the PCI vendor and device numbers as integers (0x10DE is 4318).
+type PCIDevice struct {
+	Name       string
+	DeviceType string
+	VendorID   int32
+	DeviceID   int32
+	Path       string
+}
+
 type Inventory struct {
 	Manufacturer   string
 	Model          string
@@ -126,6 +136,7 @@ type Inventory struct {
 	// Drives, and is nil on a BMC without that tree.
 	StorageControllers []StorageController
 	NetworkAdapters    []NetworkAdapter
+	PCIDevices         []PCIDevice
 }
 
 type Temperature struct {

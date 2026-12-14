@@ -370,6 +370,7 @@ const (
 	maxDrives             = 32
 	maxStorageControllers = 8
 	maxNetworkAdapters    = 16
+	maxPCIDevices         = 64
 	maxStatusReasons      = 16
 )
 
@@ -454,6 +455,12 @@ func mapInventory(inv *redfish.Inventory) *framev1beta1.MachineInventory {
 			Name:   clip(n.Name, 256),
 			MAC:    clip(n.MAC, 64),
 			Status: clip(n.Status, 64),
+		})
+	}
+	for _, d := range capped(inv.PCIDevices, maxPCIDevices) {
+		out.PCIDevices = append(out.PCIDevices, framev1beta1.PCIDeviceInfo{
+			Name: clip(d.Name, 256), DeviceType: clip(d.DeviceType, 64),
+			VendorID: d.VendorID, DeviceID: d.DeviceID, Path: clip(d.Path, 256),
 		})
 	}
 	return out
