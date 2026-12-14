@@ -186,6 +186,7 @@ thing. `make helm-parity` compares them, including this label.
 - roleBase: inferencemodel
   apiGroup: services.plume-labs.io
   resource: inferencemodels
+  aggregate: [admin, viewer]
 - roleBase: storagehealthpolicy
   apiGroup: frame.plume-labs.io
   resource: storagehealthpolicies

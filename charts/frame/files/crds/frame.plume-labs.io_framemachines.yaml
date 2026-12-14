@@ -448,6 +448,43 @@ spec:
                       type: object
                     maxItems: 16
                     type: array
+                  pciDevices:
+                    description: |-
+                      PCIDevices are the devices the BMC lists under the system's PCIDevices
+                      (a GPU, a RAID card, a NIC), empty when it lists none.
+                    items:
+                      description: |-
+                        PCIDeviceInfo is one PCI device as the BMC reports it. A BMC may name a GPU
+                        generically ("Video Controller"): match on the identifiers, not the name.
+                      properties:
+                        deviceId:
+                          description: 'DeviceID is the PCI device number as an integer:
+                            7091 is 0x1BB3, a Tesla P4.'
+                          format: int32
+                          type: integer
+                        deviceType:
+                          description: DeviceType is the BMC's own word for it.
+                          maxLength: 64
+                          type: string
+                        name:
+                          maxLength: 256
+                          type: string
+                        path:
+                          description: Path is the UEFI device path, when the BMC
+                            gives one.
+                          maxLength: 256
+                          type: string
+                        vendorId:
+                          description: 'VendorID is the PCI vendor number as an integer:
+                            4318 is 0x10DE, NVIDIA.'
+                          format: int32
+                          type: integer
+                      required:
+                      - deviceId
+                      - vendorId
+                      type: object
+                    maxItems: 64
+                    type: array
                   processors:
                     items:
                       description: ProcessorInfo describes one installed CPU.

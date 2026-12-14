@@ -38,3 +38,7 @@ patches:
   target:
     kind: ValidatingWebhookConfiguration
     name: validating-webhook-configuration
+- path: patches/matchconditions_in_inferencemodels.yaml
+  target:
+    kind: ValidatingWebhookConfiguration
+    name: validating-webhook-configuration

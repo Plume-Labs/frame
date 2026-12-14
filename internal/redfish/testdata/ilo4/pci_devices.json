@@ -1,0 +1,10 @@
+{
+  "@odata.id": "/redfish/v1/Systems/1/PCIDevices/",
+  "Name": "PCI Devices",
+  "Members": [
+    { "@odata.id": "/redfish/v1/Systems/1/PCIDevices/8/" },
+    { "@odata.id": "/redfish/v1/Systems/1/PCIDevices/9/" },
+    { "@odata.id": "/redfish/v1/Systems/1/PCIDevices/10/" }
+  ],
+  "Members@odata.count": 3
+}

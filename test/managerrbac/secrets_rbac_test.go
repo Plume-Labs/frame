@@ -22,10 +22,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	k8syaml "k8s.io/apimachinery/pkg/util/yaml"
@@ -322,6 +324,22 @@ func forbidden(t *testing.T, what string, err error) {
 	}
 }
 
+// untilAllowed runs op until the API server stops answering Forbidden, for at most
+// ten seconds. Its RBAC authorizer learns of a new RoleBinding a moment after the
+// binding is created: a call made at once can be refused although the grant is there.
+// Only Forbidden is retried: any other error, and a grant that never arrives, are
+// returned as they are. The checks that expect a refusal do not use it.
+func untilAllowed(op func() error) error {
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		err := op()
+		if !apierrors.IsForbidden(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
 func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 	apply(t)
 	ctx := context.Background()
@@ -379,9 +397,12 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 		t.Fatal(err)
 	}
 	svcSecret := secret(writeNS, "svc-binding", nil)
-	if _, err := controllerutil.CreateOrUpdate(ctx, mgr, svcSecret, func() error {
-		svcSecret.Data = map[string][]byte{"k": []byte("v1")}
-		return nil
+	if err := untilAllowed(func() error {
+		_, err := controllerutil.CreateOrUpdate(ctx, mgr, svcSecret, func() error {
+			svcSecret.Data = map[string][]byte{"k": []byte("v1")}
+			return nil
+		})
+		return err
 	}); err != nil {
 		t.Errorf("FrameService create: %v", err)
 	}
@@ -394,6 +415,30 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 	if err := mgr.Delete(ctx, svcSecret); err != nil {
 		t.Errorf("FrameService delete: %v", err)
 	}
+
+	// An added model's volume: only where its role is bound.
+	volume := func(ns string) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{
+			ObjectMeta: metav1.ObjectMeta{Name: "models", Namespace: ns},
+			Spec: corev1.PersistentVolumeClaimSpec{
+				AccessModes: []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce},
+				Resources: corev1.VolumeResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse("1Gi")},
+				},
+			},
+		}
+	}
+	if err := admin.Create(ctx, &rbacv1.RoleBinding{
+		ObjectMeta: metav1.ObjectMeta{Name: "frame-manager-models", Namespace: writeNS},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "frame-manager-models"},
+		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: mgrSA, Namespace: mgrNS}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := untilAllowed(func() error { return mgr.Create(ctx, volume(writeNS)) }); err != nil {
+		t.Errorf("an added model's volume: %v", err)
+	}
+	forbidden(t, "volume in an unbound namespace", mgr.Create(ctx, volume(otherNS)))
 
 	// ── What it can no longer do ──
 

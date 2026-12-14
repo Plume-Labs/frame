@@ -23,7 +23,8 @@ export interface Integration {
   port?: number
   /**
    * The Deployment the Inference panel restarts, stops and starts, for the
-   * model-server integrations only (`llamacpp`, `llamacppVision`, `tei`).
+   * model-server integrations only (`llamacpp`, `llamacppVision`, `tei`, `whisper`,
+   * `piper`).
    *
    * Restart and scale address a Deployment by name, while everything above
    * finds pods by selector. Left empty, the panel uses the one Deployment in
@@ -100,6 +101,8 @@ export interface FrameConfig {
     /** The llama.cpp server behind image understanding, separate from chat. */
     llamacppVision: Integration
     tei: Integration
+    whisper: Integration
+    piper: Integration
     falcosidekick: Integration
     tetragon: Integration
     prometheus: Integration
@@ -119,6 +122,8 @@ export interface FrameConfig {
     argo: string
     /** Where Volcano queue open/close Commands are created. */
     volcanoCommands: string
+    /** Where models are added: set aside for them, and nobody else's. */
+    models: string
   }
   network: {
     /** Interfaces charted on the Network screen; anything else is ignored. */
@@ -193,6 +198,8 @@ export const DEFAULT_CONFIG: FrameConfig = {
     llamacpp: { namespace: 'inference', selector: 'app=llamacpp', port: 8080 },
     llamacppVision: { namespace: 'inference', selector: 'app=llamacpp-vision', port: 8080 },
     tei: { namespace: 'inference', selector: 'app=tei', port: 80 },
+    whisper: { namespace: 'inference', selector: 'app=whisper' },
+    piper: { namespace: 'inference', selector: 'app=piper' },
     falcosidekick: {
       namespace: 'falco',
       selector: 'app.kubernetes.io/name=falcosidekick',
@@ -212,6 +219,7 @@ export const DEFAULT_CONFIG: FrameConfig = {
     velero: 'velero',
     argo: 'argo',
     volcanoCommands: 'default',
+    models: 'models',
   },
   network: { devices: ['eth0', 'flannel.1', 'cni0'] },
   burstBuffer: { mount: '/burst-buffer' },

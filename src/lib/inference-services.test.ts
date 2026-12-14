@@ -20,6 +20,7 @@ import {
   templateDrift,
   resolveDeployment,
   serviceState,
+  servedByStrata,
   type DeploymentLike,
   type Permissions,
   type PodLike,
@@ -96,7 +97,7 @@ describe('parseSelector', () => {
 
 describe('resolveDeployment', () => {
   it('maps each configured selector to the one Deployment whose matchLabels equal it', () => {
-    const got = INFERENCE_SERVICES.map((s) => {
+    const got = INFERENCE_SERVICES.filter((s) => s.engine === 'llamacpp' || s.engine === 'tei').map((s) => {
       const r = resolveDeployment(DEFAULT_CONFIG.integrations[s.key], ALL)
       return r.ok ? r.deployment.metadata.name : r.reason
     })
@@ -131,6 +132,16 @@ describe('resolveDeployment', () => {
   })
 })
 
+describe('a server someone else manages', () => {
+  it('is seen, and not acted on', () => {
+    const d = deploy('whisper', { app: 'whisper' })
+    d.metadata.labels = { 'app.kubernetes.io/managed-by': 'Helm' }
+    const r = resolveDeployment(DEFAULT_CONFIG.integrations.whisper, [d])
+    expect(r).toMatchObject({ ok: false, seen: d })
+    expect(resolveDeployment(DEFAULT_CONFIG.integrations.piper, [d])).not.toHaveProperty('seen')
+  })
+})
+
 describe('gateway and EPP are never operable', () => {
   // Even a configuration pointed straight at them resolves to no button.
   it('refuses both, by selector and by explicit name', () => {
@@ -162,7 +173,7 @@ describe('gateway and EPP are never operable', () => {
   })
 
   it('lists no gateway or EPP among the operable services', () => {
-    expect(INFERENCE_SERVICES.map((s) => s.key)).toEqual(['llamacpp', 'llamacppVision', 'tei'])
+    expect(INFERENCE_SERVICES.map((s) => s.key)).toEqual(['llamacpp', 'llamacppVision', 'tei', 'whisper', 'piper'])
   })
 })
 
@@ -416,9 +427,11 @@ describe('patches sent', () => {
 describe('inference.list', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('resolves the three servers, reads the served model, and never the gateway or EPP', async () => {
+  it('resolves the servers, reads the served model, and never the gateway or EPP', async () => {
+    const helm = deploy('whisper', { app: 'whisper' })
+    helm.metadata.labels = { 'app.kubernetes.io/managed-by': 'Helm' }
     const seen = capture((url) => {
-      if (url === '/apis/apps/v1/namespaces/inference/deployments') return json({ items: ALL })
+      if (url === '/apis/apps/v1/namespaces/inference/deployments') return json({ items: [...ALL, helm, deploy('piper', { app: 'piper' })] })
       if (url.includes('/pods?')) return json({ items: [pod('p-1', { ready: true })] })
       if (url.endsWith('/props')) return json({ model_alias: 'example-model', total_slots: 2, default_generation_settings: { n_ctx: 4096 } })
       if (url.endsWith('/info')) return json({ model_id: 'example/embedder' })
@@ -431,7 +444,11 @@ describe('inference.list', () => {
       ['llamacpp', 'llamacpp', 'example-model'],
       ['llamacppVision', 'llamacpp-vision', 'example-model'],
       ['tei', 'tei', 'example/embedder'],
+      ['whisper', undefined, undefined],
+      ['piper', 'piper', undefined],
     ])
+    // Helm's: its state, why not, and no name to act on.
+    expect(views[3]).toMatchObject({ state: { pod: 'ready' }, unresolved: { key: 'inf.res.foreign' } })
     expect(views[0].contextSize).toBe(4096)
     // Pods are listed by each Deployment's own selector.
     expect(seen.some((s) => s.url.includes(encodeURIComponent('app=llamacpp-vision')))).toBe(true)
@@ -507,5 +524,15 @@ describe('templateDrift', () => {
     expect(templateDrift(withTemplate(c, c))).toEqual([])
     expect(templateDrift(tei)).toEqual([])
     expect(applyWarning(serviceState(withTemplate(c, c), []))).not.toContain('differs')
+  })
+})
+
+describe('servedByStrata', () => {
+  const dep = (name: string) =>
+    ({ metadata: { name: 'chat' }, spec: { template: { spec: { containers: [{ name }] } } } }) as DeploymentLike
+  it('is true only for a container named strata', () => {
+    expect(servedByStrata(dep('strata'))).toBe(true)
+    expect(servedByStrata(dep('llama'))).toBe(false)
+    expect(servedByStrata({ metadata: { name: 'x' } })).toBe(false)
   })
 })

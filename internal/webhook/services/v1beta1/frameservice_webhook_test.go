@@ -17,9 +17,15 @@ limitations under the License.
 package v1beta1
 
 import (
+	"context"
+	"errors"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
@@ -89,16 +95,19 @@ var _ = Describe("FrameService Webhook", func() {
 		obj       *servicesv1beta1.FrameService
 		oldObj    *servicesv1beta1.FrameService
 		validator FrameServiceCustomValidator
+		denied    error
 	)
 
 	BeforeEach(func() {
+		denied = nil
 		obj = &servicesv1beta1.FrameService{}
 		oldObj = &servicesv1beta1.FrameService{}
 		validator = FrameServiceCustomValidator{
 			// nil client, nil apiReader: the validator only calls Size and
 			// ParameterSchema, never Reconcile or Bind, so nothing here
 			// dereferences either.
-			Registry: provider.NewRegistry(inference.New(7680, nil, nil), cache.New(nil, nil)),
+			Registry:  provider.NewRegistry(inference.New(7680, nil, nil), cache.New(nil, nil)),
+			Authorize: func(context.Context) error { return denied },
 		}
 	})
 
@@ -124,6 +133,70 @@ var _ = Describe("FrameService Webhook", func() {
 		Expect(err).To(MatchError(ContainSubstring("collides")))
 	})
 
+	It("lets only who may write the catalog change what an inference instance runs", func() {
+		denied = errors.New("not an administrator")
+		obj.Spec, oldObj.Spec = valid(), valid()
+		_, err := validator.ValidateCreate(ctx, obj)
+		Expect(err).To(MatchError(denied))
+		obj.Spec.Parameters["contextLength"] = "4096"
+		_, err = validator.ValidateUpdate(ctx, oldObj, obj)
+		Expect(err).To(MatchError(denied))
+
+		By("the machine it runs on included, and what deleting it deletes")
+		for _, edit := range []func(*servicesv1beta1.FrameServiceSpec){
+			func(s *servicesv1beta1.FrameServiceSpec) { s.ServiceClass = "LOW" },
+			func(s *servicesv1beta1.FrameServiceSpec) { s.DeletionPolicy = "Delete" },
+		} {
+			obj.Spec = valid()
+			edit(&obj.Spec)
+			_, err = validator.ValidateUpdate(ctx, oldObj, obj)
+			Expect(err).To(MatchError(denied))
+		}
+
+		By("but not the controller's own writes, nor another type's")
+		obj.Spec = valid()
+		obj.Labels = map[string]string{"a": "b"}
+		_, err = validator.ValidateUpdate(ctx, oldObj, obj)
+		Expect(err).NotTo(HaveOccurred())
+		obj.Spec = servicesv1beta1.FrameServiceSpec{
+			Type:       "cache",
+			Parameters: map[string]framev1beta1.ParameterValue{"profile": "cache", "maxMemory": "64Mi"},
+		}
+		_, err = validator.ValidateCreate(ctx, obj)
+		Expect(err).NotTo(HaveOccurred())
+	})
+
+	It("asks the API server who that is", func() {
+		user, err := testEnv.AddUser(envtest.User{Name: "someone"}, nil)
+		Expect(err).NotTo(HaveOccurred())
+		c, err := client.New(user.Config(), client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		services, models := []string{"frameservices"}, []string{"inferencemodels"}
+		grant := func(name string, resources []string) {
+			Expect(k8sClient.Create(ctx, &rbacv1.ClusterRole{
+				ObjectMeta: metav1.ObjectMeta{Name: name},
+				Rules: []rbacv1.PolicyRule{{
+					APIGroups: []string{"services.plume-labs.io"}, Resources: resources, Verbs: []string{"create", "update"},
+				}},
+			})).To(Succeed())
+			Expect(k8sClient.Create(ctx, &rbacv1.ClusterRoleBinding{
+				ObjectMeta: metav1.ObjectMeta{Name: name},
+				RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: name},
+				Subjects:   []rbacv1.Subject{{Kind: rbacv1.UserKind, APIGroup: rbacv1.GroupName, Name: "someone"}},
+			})).To(Succeed())
+		}
+		create := func() error {
+			return c.Create(ctx, &servicesv1beta1.FrameService{
+				ObjectMeta: metav1.ObjectMeta{Name: "someones", Namespace: "default"},
+				Spec:       valid(),
+			}, client.DryRunAll)
+		}
+		grant("operator", services)
+		Eventually(create).Should(MatchError(ContainSubstring("only whoever may update inferencemodels")))
+		grant("administrator", models)
+		Eventually(create).Should(Or(Succeed(), MatchError(ContainSubstring("is not a model this provider serves"))))
+	})
+
 	It("does not size again what nobody is resizing", func() {
 		// 70B cannot fit: a model edited under a running instance looks like this.
 		oldObj.Spec = valid()
@@ -137,6 +210,28 @@ var _ = Describe("FrameService Webhook", func() {
 		moved.Spec.Parameters = map[string]framev1beta1.ParameterValue{"model": "llama-3.1-70b-instruct", "contextLength": "1024"}
 		_, err = validator.ValidateUpdate(ctx, oldObj, moved)
 		Expect(err).To(MatchError(ContainSubstring("weights alone")))
+	})
+
+	It("asks the provider where a new model may go", func() {
+		m := &servicesv1beta1.InferenceModel{ObjectMeta: metav1.ObjectMeta{Name: "placed"}, Spec: servicesv1beta1.InferenceModelSpec{
+			WeightsMiB: 100, Layers: 1, KVHeads: 1, HeadDim: 1, HFRepo: "example/placed-GGUF:Q4_K_M",
+		}}
+		Expect(k8sClient.Create(ctx, m)).To(Succeed())
+		DeferCleanup(func() { Expect(k8sClient.Delete(ctx, m)).To(Succeed()) })
+		spec := valid()
+		spec.Parameters = map[string]framev1beta1.ParameterValue{"model": "placed", "placement": "cpu"}
+		Expect(k8sClient.Create(ctx, &servicesv1beta1.FrameService{
+			ObjectMeta: metav1.ObjectMeta{Name: "placed", Namespace: "default"}, Spec: spec,
+		}, client.DryRunAll)).To(MatchError(ContainSubstring("not set aside for new models")))
+		tried := m.DeepCopy()
+		tried.ObjectMeta = metav1.ObjectMeta{Name: "tried", Annotations: map[string]string{inference.TryAsAnnotation: "default/LOW/cpu"}}
+		w := &recordWarnings{}
+		c := *cfg
+		c.WarningHandler = w
+		k, err := client.New(&c, client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k.Create(ctx, tried, client.DryRunAll)).To(Succeed())
+		Expect(w.got).To(ContainElement(ContainSubstring("not set aside for new models")))
 	})
 
 	It("lets the finalizer go whatever the catalog says", func() {

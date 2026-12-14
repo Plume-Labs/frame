@@ -717,3 +717,34 @@ func TestSilentAgentHoldsSMARTAlerts(t *testing.T) {
 		t.Fatal("cleared")
 	}
 }
+
+// A BMC that lists no drives (disks on AHCI or behind a RAID card) leaves the
+// agent's wear figures to speak: the check reads, it is not Unknown.
+func TestWearFromTheNodeWhenTheBMCListsNoDrives(t *testing.T) {
+	st := healthyStatus()
+	st.Inventory.Drives = nil
+	w := int32(22)
+	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("NODE-ONLY", &w, new(true))}
+	a := Assess(st, defaults, noNet, true, nil, now)
+	if v := a.Verdict(CheckWearHigh, nil); v.Status != "False" {
+		t.Fatalf("%+v", v)
+	}
+	// Same node, no figure from the disk either: still nobody read it.
+	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("NODE-ONLY", nil, new(true))}
+	a = Assess(st, defaults, noNet, true, nil, now)
+	if v := a.Verdict(CheckWearHigh, nil); v.Status != "Unknown" {
+		t.Fatalf("%+v", v)
+	}
+}
+
+// A BMC that did not answer may hold a stale list whose figures come first: the
+// node's figure for another disk must not turn the check healthy.
+func TestWearStaysUnknownWhenTheBMCDidNotAnswer(t *testing.T) {
+	st := healthyStatus()
+	hi, ok := int32(95), int32(22)
+	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", &hi, new(true)), smartDisk("OTHER", &ok, new(true))}
+	a := Assess(st, defaults, noNet, false, nil, now)
+	if v := a.Verdict(CheckWearHigh, nil); v.Status != "Unknown" {
+		t.Fatalf("%+v", v)
+	}
+}
