@@ -66,6 +66,9 @@ func readStrata(ctx context.Context, ip, apiKey string) (*servicesv1beta1.Servic
 
 // readStrataAt asks /health, then /metrics, at base, and returns the summary.
 func readStrataAt(ctx context.Context, base, apiKey string) (*servicesv1beta1.ServiceMetrics, error) {
+	// One budget for both requests: a frozen pod must not hold the worker for twice the delay.
+	ctx, cancel := context.WithTimeout(ctx, strataMetricsTimeout)
+	defer cancel()
 	health, err := getJSON(ctx, base+"/health", "", 1<<16)
 	if err != nil {
 		return nil, fmt.Errorf("reading Strata /health: %w", err)

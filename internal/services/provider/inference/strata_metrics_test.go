@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -244,5 +245,30 @@ func TestObserveOfAnInstanceWithoutItsKeyFails(t *testing.T) {
 	var forbidden *provider.SecretAccessForbidden
 	if err == nil || errors.As(err, &forbidden) {
 		t.Fatalf("%v, want a plain failure", err)
+	}
+}
+
+// A pod that answers /health late and then holds /metrics must not keep the reader for
+// more than one delay in all.
+func TestReadStrataHasOneBudgetForBothRequests(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			time.Sleep(3 * time.Second)
+		} else {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(strataMetricsTimeout + 3*time.Second):
+			}
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+	start := time.Now()
+	_, err := readStrataAt(context.Background(), srv.URL, "k")
+	if err == nil {
+		t.Fatal("a reader that timed out reported success")
+	}
+	if d := time.Since(start); d > strataMetricsTimeout+time.Second {
+		t.Fatalf("the read took %s", d)
 	}
 }

@@ -47,6 +47,8 @@ var _ = Describe("FrameService load (status.metrics)", func() {
 	var obs *observingProvisioner
 
 	BeforeEach(func() {
+		readGap = 0
+		DeferCleanup(func() { readGap = metricsRequeue })
 		obs = &observingProvisioner{
 			fakeProvisioner: &fakeProvisioner{
 				result:  provider.Result{Ready: true, Reason: "Provisioned", Message: "Serving"},
@@ -111,6 +113,18 @@ var _ = Describe("FrameService load (status.metrics)", func() {
 		svc := get()
 		Expect(*svc.Status.Metrics.Queued).To(BeEquivalentTo(3))
 		Expect(svc.Status.Metrics.ObservedAt.After(first.Time)).To(BeTrue())
+	})
+
+	It("does not read again at once when its own write wakes it, however the gauge moves", func() {
+		readGap = metricsRequeue
+		reconcileOnce() // the finalizer
+		reconcileOnce()
+		before := obs.calls
+		obs.metrics.GPUUtilPercent = new(int32(0))
+		res := reconcileOnce()
+		Expect(obs.calls).To(Equal(before), "a moving gauge was read again within the gap")
+		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+		Expect(res.RequeueAfter).To(BeNumerically("<=", metricsRequeue))
 	})
 
 	It("keeps Ready when the engine cannot be read, leaves the figures to age, and leaks no key", func() {

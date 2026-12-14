@@ -13,6 +13,10 @@ import (
 	"github.com/Plume-Labs/frame/internal/services/provider"
 )
 
+// readGap is the least time between two reads of one instance. A variable only so a test
+// can read twice in a row.
+var readGap = metricsRequeue
+
 const (
 	// metricsRequeue is how often a Ready instance's load is read.
 	metricsRequeue = 30 * time.Second
@@ -35,6 +39,13 @@ func (r *FrameServiceReconciler) observe(ctx context.Context, svc *servicesv1bet
 	observer, ok := prov.(provider.Observer)
 	if !ok {
 		return 0
+	}
+	// Our own status write wakes this reconcile again at once: figures read less than one
+	// period ago are not read again, or a moving gauge would write in a loop.
+	if m := svc.Status.Metrics; m != nil {
+		if age := time.Since(m.ObservedAt.Time); age >= 0 && age < readGap {
+			return readGap - age
+		}
 	}
 	got, err := observer.Observe(ctx, svc)
 	cond := metav1.Condition{Type: conditionMetrics, Status: metav1.ConditionTrue, Reason: reasonMetricsRead,
