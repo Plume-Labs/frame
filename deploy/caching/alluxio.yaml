@@ -204,7 +204,8 @@ spec:
         - name: nvme-cache
           hostPath:
             path: /mnt/nvme0
-            type: DirectoryOrCreate
+            # a dedicated cache SSD, never created on the system disk
+            type: Directory
         - name: ramdisk
           emptyDir:
             medium: Memory

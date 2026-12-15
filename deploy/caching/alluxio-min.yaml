@@ -11,6 +11,8 @@ spec:
   template:
     metadata: {labels: {app: alluxio}}
     spec:
+      # the image runs as 1000; a fresh RBD filesystem belongs to root
+      securityContext: {fsGroup: 1000}
       containers:
         - name: alluxio
           image: alluxio/alluxio:2.9.3
@@ -47,5 +49,18 @@ spec:
             - {name: ufs, mountPath: /opt/alluxio/underFSStorage}
       volumes:
         - {name: shm, emptyDir: {medium: Memory, sizeLimit: 640Mi}}
-        - {name: ssd, emptyDir: {sizeLimit: 3Gi}}
-        - {name: ufs, emptyDir: {sizeLimit: 3Gi}}
+        # on Ceph, not the node's system disk; same lifetime as the pod
+        - name: ssd
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                storageClassName: ceph-rbd
+                resources: {requests: {storage: 3Gi}}
+        - name: ufs
+          ephemeral:
+            volumeClaimTemplate:
+              spec:
+                accessModes: [ReadWriteOnce]
+                storageClassName: ceph-rbd
+                resources: {requests: {storage: 3Gi}}
