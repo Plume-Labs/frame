@@ -177,6 +177,9 @@ func (p *Provider) judge(
 		if len(want.Env) > 0 {
 			ask = p.askStrata
 		}
+		if m, merr := p.lookup(provider.Params(svc.Spec.Parameters)["model"]); merr == nil && m.Decision {
+			ask = p.askDecision
+		}
 		err := p.trial(ctx, svc, labels, apiKey, ask)
 		if err == nil {
 			p.succeed(svc, want)

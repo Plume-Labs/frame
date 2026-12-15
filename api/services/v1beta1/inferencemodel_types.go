@@ -133,6 +133,12 @@ type InferenceModelSpec struct {
 	// +kubebuilder:validation:Pattern=`^([A-Za-z0-9][A-Za-z0-9._-]*/)*[A-Za-z0-9][A-Za-z0-9._-]*\.gguf$`
 	HFFile string `json:"hfFile,omitempty"`
 
+	// Decision marks a decision model (Laya, Kev): llama.cpp answers it on /v1/systemone, one
+	// probability per option and no generated text, and has no /completion. A new instance of
+	// it is tried there. Needs an image from llama.cpp b11382 on.
+	// +optional
+	Decision bool `json:"decision,omitempty"`
+
 	// MMProj is the vision projector, a file at the root of the model cache, or of
 	// HFRevision when there is one: pinned, llama.cpp no longer finds it by itself.
 	// +optional
