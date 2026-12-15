@@ -177,10 +177,7 @@ func (p *Provider) judge(
 		if len(want.Env) > 0 {
 			ask = p.askStrata
 		}
-		if m, merr := p.lookup(provider.Params(svc.Spec.Parameters)["model"]); merr == nil && m.Decision {
-			ask = p.askDecision
-		}
-		err := p.trial(ctx, svc, labels, apiKey, ask)
+		err := p.trial(ctx, svc, labels, apiKey, p.askAs(svc, ask))
 		if err == nil {
 			p.succeed(svc, want)
 			return result, nil
@@ -330,6 +327,14 @@ var trialClient = &http.Client{
 	Timeout:       trialTimeout,
 	Transport:     &http.Transport{DisableKeepAlives: true}, // and no proxy
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// askAs is ask, or the question a decision model answers when the instance serves one.
+func (p *Provider) askAs(svc *servicesv1beta1.FrameService, ask func(context.Context, string, string) error) func(context.Context, string, string) error {
+	if m, err := p.lookup(provider.Params(svc.Spec.Parameters)["model"]); err == nil && m.Decision {
+		return p.askDecision
+	}
+	return ask
 }
 
 // askServer has llama.cpp complete one token.

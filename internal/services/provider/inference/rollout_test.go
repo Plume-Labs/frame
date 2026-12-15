@@ -571,3 +571,22 @@ func TestABusyServerIsToldFromOneOutOfReach(t *testing.T) {
 		}
 	}
 }
+
+// An adopted decision model is tried on /v1/systemone too, or it never counts as one that worked.
+func TestAnAdoptedDecisionModelIsALastGoodOne(t *testing.T) {
+	r := newRollout(t, false)
+	var m servicesv1beta1.InferenceModel
+	if err := r.c.Get(context.Background(), client.ObjectKey{Name: string(r.svc.Spec.Parameters["model"])}, &m); err != nil {
+		t.Fatal(err)
+	}
+	m.Spec.Decision = true
+	if err := r.c.Update(context.Background(), &m); err != nil {
+		t.Fatal(err)
+	}
+	r.answer = errors.New("answered 500") // /completion
+	r.p.askDecision = func(context.Context, string, string) error { return nil }
+	r.reconcile("Adopted")
+	if ro := r.svc.Status.Rollout; ro == nil || ro.LastGood == nil {
+		t.Fatal("an adopted decision model that answers is not recorded as one that worked")
+	}
+}
