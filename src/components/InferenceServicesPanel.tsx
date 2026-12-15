@@ -28,6 +28,7 @@ import {
   applyWarning,
   canConfirm,
   confirmationFor,
+  engineLoad,
   formatDuration,
   lastTaskFor,
   permissionFromError,
@@ -326,6 +327,12 @@ function ServiceCard({
   const [typed, setTyped] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  // The age of the load figures is read against a clock that moves, so they go stale on screen.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 15_000)
+    return () => clearInterval(id)
+  }, [])
 
   const lastTask = deployment ? lastTaskFor(tasks, namespace, deployment) : undefined
   const confirmation =
@@ -363,6 +370,15 @@ function ServiceCard({
 
   const amount = (n: number | undefined, unit: MessageKey) =>
     n === undefined ? t('mgr.unmeasured') : `${formatAmount(n, locale)} ${t(unit)}`
+  // Strata has no Prometheus: its load is what the manager read and put in the FrameService's status.
+  const load = view.engine === 'strata' ? engineLoad((instance ?? view.added ?? view.other)?.status?.metrics, now) : undefined
+  const gpuText = load?.gpu
+    ? `${formatAmount(load.gpu.usedGiB, locale)} / ${formatAmount(load.gpu.totalGiB, locale)} ${t('mgr.unit.gib')}`
+    : def.gpu ? amount(gpuGiB, 'mgr.unit.gib') : t('mgr.noGpu')
+  const q = load?.queue
+  const queueText = !q ? t('mgr.unmeasured')
+    : q.parallel === undefined ? t('mgr.queue.noSlots', { running: q.running, queued: q.queued })
+    : t('mgr.queue', { running: q.running, parallel: q.parallel, queued: q.queued })
   const offers = s && deployment && !view.added && !view.other ? actionsFor(s, perms) : []
   const button = (o: ActionOffer) => {
     const Icon = ICON[o.kind]
@@ -422,7 +438,7 @@ function ServiceCard({
       <dl className="my-3.5 grid grid-cols-3 gap-2 tabular-nums">
         {(
           [
-            ['mgr.gpuShort', def.gpu ? amount(gpuGiB, 'mgr.unit.gib') : t('mgr.noGpu')],
+            ['mgr.gpuShort', view.engine === 'strata' ? gpuText : def.gpu ? amount(gpuGiB, 'mgr.unit.gib') : t('mgr.noGpu')],
             ['mgr.memory', amount(view.use?.memGiB, 'mgr.unit.gib')],
             ['mgr.cpu', amount(view.use?.cpu, 'mgr.unit.threads')],
           ] as [MessageKey, string][]
@@ -432,6 +448,12 @@ function ServiceCard({
             <dd className="font-semibold">{value}</dd>
           </div>
         ))}
+        {view.engine === 'strata' && (
+          <div className="col-span-3">
+            <dt className="text-[0.8125rem] text-muted-foreground">{t('mgr.queueLabel')}</dt>
+            <dd className="font-semibold">{queueText}</dd>
+          </div>
+        )}
       </dl>
 
       {view.unresolved && <p className="text-sm text-muted-foreground">{tm(view.unresolved)}</p>}

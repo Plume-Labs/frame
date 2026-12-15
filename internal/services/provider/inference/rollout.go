@@ -289,22 +289,31 @@ func (p *Provider) trial(
 	ctx context.Context, svc *servicesv1beta1.FrameService, labels map[string]string, apiKey string,
 	ask func(ctx context.Context, ip, apiKey string) error,
 ) error {
+	ip, err := p.readyPodIP(ctx, svc, labels)
+	if err != nil {
+		return err
+	}
+	err = ask(ctx, ip, apiKey)
+	if errors.Is(err, errBusy) {
+		return nil
+	}
+	return err
+}
+
+// readyPodIP is the address of a ready pod of the instance.
+func (p *Provider) readyPodIP(ctx context.Context, svc *servicesv1beta1.FrameService, labels map[string]string) (string, error) {
 	var pods corev1.PodList
 	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace), client.MatchingLabels(labels)); err != nil {
-		return fmt.Errorf("%w: listing pods: %w", errUnreachable, err)
+		return "", fmt.Errorf("%w: listing pods: %w", errUnreachable, err)
 	}
 	for i := range pods.Items {
 		pod := &pods.Items[i]
 		if pod.DeletionTimestamp == nil && pod.Status.PodIP != "" && slices.ContainsFunc(pod.Status.Conditions,
 			func(c corev1.PodCondition) bool { return c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue }) {
-			err := ask(ctx, pod.Status.PodIP, apiKey)
-			if errors.Is(err, errBusy) {
-				return nil
-			}
-			return err
+			return pod.Status.PodIP, nil
 		}
 	}
-	return fmt.Errorf("%w: no ready pod", errUnreachable)
+	return "", fmt.Errorf("%w: no ready pod", errUnreachable)
 }
 
 var (

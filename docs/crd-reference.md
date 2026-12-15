@@ -1132,6 +1132,20 @@ Any one of `parallel`, `mtp`, `prefill`, `conversationCacheMiB` and `reasoningBu
 - **Each request has the whole context.** Without `conversationCacheMiB`, several requests at once may keep no conversation,
   and read each again in full.
 
+#### Load of a Strata instance: `status.metrics`
+
+Strata has no Prometheus: its `GET /metrics` is JSON behind the instance's API key. Once the instance is Ready,
+the manager reads `/health`, then `/metrics` (at the pod's own address, with the key of
+`<FrameService>-inference-key`), every 30 seconds, and publishes a summary in `status.metrics`:
+`observedAt`, `gpuName`, `gpuUtilPercent`, `gpuMemoryUsedMiB`, `gpuMemoryTotalMiB`, `queued`, `running`, `parallel`
+and `tokensPerSecond` (whole numbers; one the engine does not give is absent, not zero). The key goes nowhere else:
+not into status, events, logs or the browser. The status is rewritten only when a figure moves by a visible step,
+or once a minute to keep `observedAt` fresh; the console counts anything older than two minutes as not measured.
+
+A read that fails never changes `Ready`. It leaves the last figures to age, and the condition `MetricsAvailable`
+says `False`, with the reason (`reading Strata /metrics: answered 401`). The manager needs no Secret access beyond the
+`get` on the key it already has.
+
 #### An API key of your own
 
 Hearthrack makes the key of an instance it creates, in the Secret `<FrameService>-inference-key`. To choose it,

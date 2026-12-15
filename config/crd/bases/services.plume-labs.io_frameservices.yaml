@@ -221,6 +221,66 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              metrics:
+                description: |-
+                  ServiceMetrics is a normalized summary of an engine's own load figures. Every
+                  figure is optional: an engine says what it has, and an absent one is not zero.
+                properties:
+                  gpuMemoryTotalMiB:
+                    format: int64
+                    maximum: 4194304
+                    minimum: 0
+                    type: integer
+                  gpuMemoryUsedMiB:
+                    format: int64
+                    maximum: 4194304
+                    minimum: 0
+                    type: integer
+                  gpuName:
+                    description: GPUName is the card's name as the engine reports
+                      it.
+                    maxLength: 64
+                    type: string
+                  gpuUtilPercent:
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  observedAt:
+                    description: |-
+                      ObservedAt is when the controller read the engine. A reader treats an old one as
+                      not measured.
+                    format: date-time
+                    type: string
+                  parallel:
+                    description: Parallel is how many requests the engine answers
+                      at once.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                  queued:
+                    description: Queued is the requests waiting for a slot.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                  running:
+                    description: Running is the requests being answered.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                  tokensPerSecond:
+                    description: TokensPerSecond is the current generation speed,
+                      rounded to a whole token.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                required:
+                - observedAt
+                type: object
               observedGeneration:
                 format: int64
                 type: integer
@@ -659,6 +719,67 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              metrics:
+                description: |-
+                  Metrics is what the engine last said of its load, in numbers the console can
+                  show. Only the controller writes it, and only for an engine that has no
+                  Prometheus endpoint of its own; it is cleared or left to go stale, never invented.
+                properties:
+                  gpuMemoryTotalMiB:
+                    format: int64
+                    maximum: 4194304
+                    minimum: 0
+                    type: integer
+                  gpuMemoryUsedMiB:
+                    format: int64
+                    maximum: 4194304
+                    minimum: 0
+                    type: integer
+                  gpuName:
+                    description: GPUName is the card's name as the engine reports
+                      it.
+                    maxLength: 64
+                    type: string
+                  gpuUtilPercent:
+                    format: int32
+                    maximum: 100
+                    minimum: 0
+                    type: integer
+                  observedAt:
+                    description: |-
+                      ObservedAt is when the controller read the engine. A reader treats an old one as
+                      not measured.
+                    format: date-time
+                    type: string
+                  parallel:
+                    description: Parallel is how many requests the engine answers
+                      at once.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                  queued:
+                    description: Queued is the requests waiting for a slot.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                  running:
+                    description: Running is the requests being answered.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                  tokensPerSecond:
+                    description: TokensPerSecond is the current generation speed,
+                      rounded to a whole token.
+                    format: int32
+                    maximum: 1000000
+                    minimum: 0
+                    type: integer
+                required:
+                - observedAt
+                type: object
               observedGeneration:
                 description: |-
                   ObservedGeneration is the metadata.generation this status was computed

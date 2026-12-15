@@ -15,6 +15,7 @@
  * embedded in a component could not be pinned by a test.
  */
 import type { FrameConfig, Integration } from './frame-config'
+import type { EngineMetrics } from './inference-manager'
 import type { TaskRecord } from './frame-sdk'
 import type { Message, MessageKey } from '@/i18n'
 
@@ -115,6 +116,38 @@ const CLIENT_SIDE_APPLY = 'kubectl-client-side-apply'
  */
 export function servedByStrata(d: DeploymentLike): boolean {
   return !!d.spec?.template?.spec?.containers?.some((c) => c.name === 'strata')
+}
+
+// ── Load read by the manager ─────────────────────────────────────────────────
+
+/** Figures older than this are shown as not measured: the manager reads every 30 s. */
+export const METRICS_MAX_AGE_MS = 2 * 60 * 1000
+
+export interface EngineLoad {
+  gpu?: { usedGiB: number; totalGiB: number }
+  queue?: { queued: number; running: number; parallel?: number }
+}
+
+/**
+ * The load a card shows, from `status.metrics`, or undefined (not measured) when it is absent,
+ * has no readable time, or is more than two minutes old. A figure the engine did not give stays
+ * out rather than reading as zero, and used memory above the total is not a reading.
+ */
+export function engineLoad(m: EngineMetrics | undefined, now: number): EngineLoad | undefined {
+  if (!m?.observedAt) return undefined
+  const at = Date.parse(m.observedAt)
+  if (!Number.isFinite(at) || now - at > METRICS_MAX_AGE_MS) return undefined
+  const num = (n: number | undefined) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined)
+  const out: EngineLoad = {}
+  const used = num(m.gpuMemoryUsedMiB)
+  const total = num(m.gpuMemoryTotalMiB)
+  if (used !== undefined && total !== undefined && total > 0 && used <= total) {
+    out.gpu = { usedGiB: used / 1024, totalGiB: total / 1024 }
+  }
+  const queued = num(m.queued)
+  const running = num(m.running)
+  if (queued !== undefined && running !== undefined) out.queue = { queued, running, parallel: num(m.parallel) }
+  return out.gpu || out.queue ? out : undefined
 }
 
 // ── Selector → Deployment name ───────────────────────────────────────────────

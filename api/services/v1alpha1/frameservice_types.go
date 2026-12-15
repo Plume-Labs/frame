@@ -146,6 +146,8 @@ type FrameServiceStatus struct {
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 	// +optional
 	Rollout *servicesv1beta1.Rollout `json:"rollout,omitempty"`
+	// +optional
+	Metrics *servicesv1beta1.ServiceMetrics `json:"metrics,omitempty"`
 }
 
 // This version is served and deprecated; v1beta1 is the storage version. The

@@ -212,7 +212,7 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if binding.None {
 		svc.Status.Binding.Endpoint = binding.Endpoint
 		frameServiceReady.Inc()
-		return ctrl.Result{RequeueAfter: cmp.Or(result.RequeueAfter, readyRequeue)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
+		return ctrl.Result{RequeueAfter: r.readyAfter(ctx, &svc, prov, result)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
 			result.Reason, result.Message, &sizing, result.Provisioned)
 	}
 
@@ -244,8 +244,20 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// Ready still requeues: see readyRequeue. This is the only thing that
 	// converges a binding Secret someone deleted or overwrote out of band,
 	// because this controller does not watch Secrets.
-	return ctrl.Result{RequeueAfter: cmp.Or(result.RequeueAfter, readyRequeue)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
+	return ctrl.Result{RequeueAfter: r.readyAfter(ctx, &svc, prov, result)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
 		result.Reason, result.Message, &sizing, result.Provisioned)
+}
+
+// readyAfter is when a Ready instance is looked at again: see readyRequeue, or sooner while
+// its load is being read (see observe). The load is read before the status is written, so
+// that this pass's write carries it.
+func (r *FrameServiceReconciler) readyAfter(ctx context.Context, svc *servicesv1beta1.FrameService,
+	prov provider.Provisioner, result provider.Result) time.Duration {
+	after := cmp.Or(result.RequeueAfter, readyRequeue)
+	if again := r.observe(ctx, svc, prov); again > 0 {
+		after = min(after, again)
+	}
+	return after
 }
 
 // setStatus re-fetches the FrameService and writes the outcome of this
