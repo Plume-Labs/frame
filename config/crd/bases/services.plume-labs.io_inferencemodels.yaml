@@ -80,6 +80,12 @@ spec:
                 maximum: 1024
                 minimum: 1
                 type: integer
+              decision:
+                description: |-
+                  Decision marks a decision model (Laya, Kev): llama.cpp answers it on /v1/systemone, one
+                  probability per option and no generated text, and has no /completion. A new instance of
+                  it is tried there. Needs an image from llama.cpp b11382 on.
+                type: boolean
               extraArgs:
                 description: |-
                   ExtraArgs are further llama.cpp arguments, one token each. Only flags that

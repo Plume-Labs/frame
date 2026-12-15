@@ -383,6 +383,12 @@ func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameServi
 	return fmt.Errorf("no card is free on a node of service class %s: stop %s first", svc.Spec.ServiceClass, strings.Join(holders, ", "))
 }
 
+// askDecision has a decision model answer one question, which is all /v1/systemone asks of it.
+func askDecision(ctx context.Context, ip, apiKey string) error {
+	return ask(ctx, ip, apiKey, "/v1/systemone",
+		`{"state":"Hello","questions":{"q":{"type":"noul","instructions":"Is this a greeting?"}}}`)
+}
+
 // askStrata has Strata complete one token: it has no /completion.
 func askStrata(ctx context.Context, ip, apiKey string) error {
 	return ask(ctx, ip, apiKey, "/v1/chat/completions", `{"messages":[{"role":"user","content":"Hello"}],"max_tokens":1}`)

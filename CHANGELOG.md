@@ -6,6 +6,14 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — decision models (Laya, Kev) in the inference provider
+
+- `decision: true` on an InferenceModel: the instance is tried on `/v1/systemone`, which a decision
+  model answers, and not on `/completion`, which it refuses (500, checked on llama.cpp b11382).
+  Nothing changes for a model that does not set it. Needs llama.cpp b11382 or later: the image pinned
+  by default (b11277) predates `/v1/systemone`, so the model names its own `image`.
+  Sample: `config/samples/services_v1beta1_inferencemodel_laya.yaml`.
+
 ### Added — Strata: its load in the status of the FrameService (#242)
 
 - `status.metrics` of a FrameService: GPU use and memory, requests queued and running, tokens per second,

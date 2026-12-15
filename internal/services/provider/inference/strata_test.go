@@ -522,6 +522,7 @@ func TestTheTrialRequestOfEachEngine(t *testing.T) {
 		want string
 	}{
 		{askServer, `POST http://192.0.2.1:8080/completion Bearer k {"prompt":"Hello","n_predict":1}`},
+		{askDecision, `POST http://192.0.2.1:8080/v1/systemone Bearer k {"state":"Hello","questions":{"q":{"type":"noul","instructions":"Is this a greeting?"}}}`},
 		{askStrata, `POST http://192.0.2.1:8080/v1/chat/completions Bearer k {"messages":[{"role":"user","content":"Hello"}],"max_tokens":1}`},
 	} {
 		if err := c.ask(context.Background(), "192.0.2.1", "k"); err != nil || got != c.want {
@@ -879,5 +880,28 @@ func TestStrataScriptPreparesMTPOnce(t *testing.T) {
 	}
 	if _, err := os.Stat(work); err == nil {
 		t.Error("what it was made from is left on the volume")
+	}
+}
+
+// A decision model has no /completion: its trial goes to /v1/systemone, and only for it.
+func TestADecisionModelIsTriedOnSystemOne(t *testing.T) {
+	for _, decision := range []bool{true, false} {
+		extra := &servicesv1beta1.InferenceModel{
+			ObjectMeta: metav1.ObjectMeta{Name: "laya"},
+			Spec: servicesv1beta1.InferenceModelSpec{WeightsMiB: 500, Layers: 22, KVHeads: 12, HeadDim: 64,
+				HFRepo: "example/laya-GGUF:Q8_0", Decision: decision},
+		}
+		a := newPlacement(t, extra)
+		a.svc.Spec.Parameters["model"] = "laya"
+		var asked string
+		a.p.ask = func(context.Context, string, string) error { asked += "completion "; return nil }
+		a.p.askDecision = func(context.Context, string, string) error { asked += "systemone "; return nil }
+		a.reconcile(rolloutInProgressReason)
+		a.serve()
+		a.reconcile("Provisioned")
+		want := map[bool]string{true: "systemone ", false: "completion "}[decision]
+		if asked != want {
+			t.Fatalf("decision=%v: tried %q, want %q", decision, asked, want)
+		}
 	}
 }
