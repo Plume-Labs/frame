@@ -10,8 +10,9 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 - `deploy/kubernetes/base/nvidiadriver-580.yaml` uses the precompiled driver images (branch 580), so a
   reboot needs neither a build nor an apt mirror. The image follows the running kernel: check that
-  `driver:580-<kernel>-ubuntu24.04` exists before a kernel upgrade. **On an existing cluster the field
-  is immutable**: delete the `gpu-580` NVIDIADriver and apply again, in a maintenance window.
+  `driver:580-<kernel>-ubuntu24.04` exists before a kernel upgrade, and hold the kernel against automatic
+  updates. The point release is no longer pinned to 580.178.04. **On an existing cluster the field
+  is immutable**: delete the `gpu-580` NVIDIADriver and apply again, in a maintenance window, then reboot the node.
 - Chart alert `FrameNodeGPUNotAdvertised`, with its runbook entry.
 
 ### Added — decision models (Laya, Kev) in the inference provider

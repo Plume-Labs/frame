@@ -13,11 +13,15 @@
 # Precompiled modules, so that a node comes back from a reboot without
 # compiling the driver or reaching an apt mirror. The operator pulls
 # driver:580-<running kernel>-ubuntu24.04: before moving a GPU node to a new
-# kernel, check that this tag exists, or the node comes up without its GPU.
+# kernel, check that this tag exists, or the node comes up without its GPU. An
+# automatic security update counts: hold the kernel packages on GPU nodes
+# (docs/runbook.md). The tag names the branch only, so the point release is
+# whatever the image carries when the node pulls it.
 #
 # usePrecompiled is immutable. On a cluster that already has gpu-580 with
 # false, `kubectl apply` is refused: delete the NVIDIADriver and apply again,
-# in a maintenance window (the GPU is unavailable meanwhile).
+# in a maintenance window, then reboot the GPU node: processes that hold the old
+# modules (nvidia-mps among them) keep the new driver from loading.
 apiVersion: nvidia.com/v1alpha1
 kind: NVIDIADriver
 metadata:

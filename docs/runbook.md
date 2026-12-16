@@ -278,6 +278,11 @@ the startup probe by hand recreated it (a write on the node, so decide it first)
 `kubectl exec -n gpu-operator <driver pod> -c nvidia-driver-ctr -- sh /usr/local/bin/startup-probe.sh`.
 Why the file went missing is not known.
 
+If instead the driver pod is in `ImagePullBackOff`, the running kernel has no precompiled image
+(`driver:580-<kernel>-ubuntu24.04`): boot the previous kernel. To keep it from happening, hold the
+kernel on GPU nodes and upgrade it on purpose, after checking the tag:
+`apt-mark hold linux-generic linux-image-generic linux-headers-generic`.
+
 ## Node tuning
 
 Install and first use are in [deployment.md](deployment.md); the field
