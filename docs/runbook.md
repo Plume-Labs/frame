@@ -263,6 +263,21 @@ Log lines carry `controller`, `controllerKind`, the object's
 namespace/name, and a `reconcileID` that ties every line of one reconcile
 together — grep that, not the object name, when two reconciles interleave.
 
+## A node no longer advertises its GPU (`FrameNodeGPUNotAdvertised`)
+
+The node stays `Ready`, GPU pods stay `Pending` with `Insufficient nvidia.com/gpu`. Read, in order:
+`kubectl get pods -n gpu-operator -o wide`, then, if the driver pod is `Ready` and the other pods of
+the node wait in `Init`, whether it left its ready signal:
+
+```
+kubectl exec -n gpu-operator <driver pod> -c nvidia-driver-ctr -- ls -a /run/nvidia/validations
+```
+
+Seen once after a power cut: `.driver-ctr-ready` was missing under a `Ready` driver pod, and running
+the startup probe by hand recreated it (a write on the node, so decide it first):
+`kubectl exec -n gpu-operator <driver pod> -c nvidia-driver-ctr -- sh /usr/local/bin/startup-probe.sh`.
+Why the file went missing is not known.
+
 ## Node tuning
 
 Install and first use are in [deployment.md](deployment.md); the field

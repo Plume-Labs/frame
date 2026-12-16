@@ -3,13 +3,21 @@
 # driver.nvidiaDriverCRD.enabled=true and deployDefaultCR=false
 # (deploy/scripts/hpc-bootstrap.sh), so this is the only driver CR.
 #
-# 580 is the last driver branch that supports Pascal (Tesla P4); the image
-# nvcr.io/nvidia/driver:580.178.04-ubuntu24.04 exists, and there is none for
-# Debian or Ubuntu 26.04. Hence the OS selector: a GPU node on another release
-# is left alone instead of being handed an image that does not exist. A node
-# whose driver is already installed on the host is detected by the operator
-# and labelled nvidia.com/gpu.deploy.driver=pre-installed, so a mixed cluster
-# during migration is safe.
+# 580 is the last driver branch that supports Pascal (Tesla P4); there is no
+# image for Debian or Ubuntu 26.04. Hence the OS selector: a GPU node on
+# another release is left alone instead of being handed an image that does not
+# exist. A node whose driver is already installed on the host is detected by
+# the operator and labelled nvidia.com/gpu.deploy.driver=pre-installed, so a
+# mixed cluster during migration is safe.
+#
+# Precompiled modules, so that a node comes back from a reboot without
+# compiling the driver or reaching an apt mirror. The operator pulls
+# driver:580-<running kernel>-ubuntu24.04: before moving a GPU node to a new
+# kernel, check that this tag exists, or the node comes up without its GPU.
+#
+# usePrecompiled is immutable. On a cluster that already has gpu-580 with
+# false, `kubectl apply` is refused: delete the NVIDIADriver and apply again,
+# in a maintenance window (the GPU is unavailable meanwhile).
 apiVersion: nvidia.com/v1alpha1
 kind: NVIDIADriver
 metadata:
@@ -18,7 +26,7 @@ spec:
   driverType: gpu
   repository: nvcr.io/nvidia
   image: driver
-  version: "580.178.04"
+  version: "580"
   # Proprietary modules, never open: the open GPU kernel modules require
   # Turing or newer, and the Tesla P4 is Pascal. "auto" (the CRD default)
   # is meant to pick the same, but that choice is left to the operator's
@@ -26,7 +34,7 @@ spec:
   # gpu-operator v26.3.3 (config/crd/bases/nvidia.com_nvidiadrivers.yaml:
   # enum auto, open, proprietary; useOpenKernelModules is deprecated there).
   kernelModuleType: proprietary
-  usePrecompiled: false
+  usePrecompiled: true
   imagePullPolicy: IfNotPresent
   nodeSelector:
     nvidia.com/gpu.present: "true"

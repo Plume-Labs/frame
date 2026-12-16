@@ -6,6 +6,14 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed — GPU nodes come back from a reboot without compiling the driver
+
+- `deploy/kubernetes/base/nvidiadriver-580.yaml` uses the precompiled driver images (branch 580), so a
+  reboot needs neither a build nor an apt mirror. The image follows the running kernel: check that
+  `driver:580-<kernel>-ubuntu24.04` exists before a kernel upgrade. **On an existing cluster the field
+  is immutable**: delete the `gpu-580` NVIDIADriver and apply again, in a maintenance window.
+- Chart alert `FrameNodeGPUNotAdvertised`, with its runbook entry.
+
 ### Added — decision models (Laya, Kev) in the inference provider
 
 - `decision: true` on an InferenceModel: the instance is tried on `/v1/systemone`, which a decision
