@@ -14,6 +14,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
   updates. The point release is no longer pinned to 580.178.04. **On an existing cluster the field
   is immutable**: delete the `gpu-580` NVIDIADriver and apply again, in a maintenance window, then reboot the node.
 - Chart alert `FrameNodeGPUNotAdvertised`, with its runbook entry.
+- `deploy/scripts/gpu-kernel-check.sh` and the runbook procedure to update a GPU node.
+  `hpc-bootstrap.sh` now pins the GPU operator to v26.3.3.
 
 ### Added — decision models (Laya, Kev) in the inference provider
 

@@ -283,6 +283,29 @@ If instead the driver pod is in `ImagePullBackOff`, the running kernel has no pr
 kernel on GPU nodes and upgrade it on purpose, after checking the tag:
 `apt-mark hold linux-generic linux-image-generic linux-headers-generic`.
 
+## Updating a GPU node (kernel, driver, operator)
+
+The kernel is held on GPU nodes, so nothing moves by itself. To move it, one node at a time:
+
+1. `deploy/scripts/gpu-kernel-check.sh` lists the newest kernels that have a driver image. Choose one,
+   `<k>` (for example `6.8.0-155-generic`). A kernel missing from the list must wait.
+2. On the node: `apt-get update && apt-get install linux-image-<k> linux-headers-<k> linux-modules-extra-<k>`.
+   The held meta packages stay held.
+3. Check what will boot: `deploy/scripts/gpu-kernel-check.sh $(ls -v /boot/vmlinuz-* | tail -1 | sed 's|.*/vmlinuz-||')`.
+4. Drain GPU work, reboot, then check that the node advertises `nvidia.com/gpu` again.
+   If it does not, boot the previous kernel from the GRUB menu.
+
+The first boot on a new kernel pulls its driver image, so it needs the registry; later boots do not.
+
+What to change for the rest:
+
+| To update | Change | Watch out |
+| --- | --- | --- |
+| Driver point release (same branch) | nothing in the repo | the node keeps the image it has: `crictl rmi` it in a maintenance window to pull the current one |
+| Driver branch | `version` in `deploy/kubernetes/base/nvidiadriver-580.yaml`, `BRANCH` for the check script | 580 is the last branch for Pascal (Tesla P4) |
+| Ubuntu release | `nodeSelector` in the same file, `OS` for the check script | an image must exist for that release |
+| GPU operator | `--version` in `deploy/scripts/hpc-bootstrap.sh`, then run it | it does not upgrade the operator's CRDs: apply them first, from NVIDIA's upgrade notes |
+
 ## Node tuning
 
 Install and first use are in [deployment.md](deployment.md); the field

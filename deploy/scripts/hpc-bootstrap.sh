@@ -54,6 +54,7 @@ step1_gpu_operator() {
   fi
 
   helm upgrade --install gpu-operator nvidia/gpu-operator \
+    --version v26.3.3 \
     --namespace gpu-operator \
     --create-namespace \
     --set migManager.enabled=true \
