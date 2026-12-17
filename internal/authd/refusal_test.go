@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -17,16 +18,18 @@ func TestLogRefusalNamesTheCauseAndNoAccount(t *testing.T) {
 	var out bytes.Buffer
 	prev, limiter := slog.Default(), refusalLog
 	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
-	refusalLog = rate.NewLimiter(0, 2)
+	refusalLog = rate.NewLimiter(0, 4)
 	defer func() { slog.SetDefault(prev); refusalLog = limiter }()
 
 	conflict := apierrors.NewConflict(schema.GroupResource{Resource: "frameusers"}, "jane-example-com", errors.New("stale"))
 	logRefusal("login: assertion", fmt.Errorf("recording sign count: %w", conflict))
 	logRefusal("session: cookie", errBadChallenge)
+	logRefusal("session: account lookup", &url.Error{Op: "Get", URL: "https://h/frameusers/jane-example-com", Err: errors.New("connection refused")})
+	logRefusal("login: assertion", apierrors.NewInternalError(errors.New("conversion webhook failed")))
 	logRefusal("session: cookie", errors.New("over the burst"))
 
 	got := out.String()
-	for _, want := range []string{"kubernetes API: Conflict", errBadChallenge.Error()} {
+	for _, want := range []string{"kubernetes API: Conflict", errBadChallenge.Error(), "Get: connection refused", "conversion webhook failed"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("log %q does not say %q", got, want)
 		}
