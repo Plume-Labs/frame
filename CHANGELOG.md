@@ -6,6 +6,11 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed — authd says why it refused a sign-in
+
+- A refused passkey sign-in or session cookie is logged (`Sign-in refused`, with the step and the
+  reason), ten lines at once then one per second. It was at debug level, so nothing showed in production.
+
 ### Changed — GPU nodes come back from a reboot without compiling the driver
 
 - `deploy/kubernetes/base/nvidiadriver-580.yaml` uses the precompiled driver images (branch 580), so a
