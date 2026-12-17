@@ -123,23 +123,28 @@ func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes
 	}
 	var email []byte
 	opened := false
+	var openErr error
 	for _, purpose := range purposes {
-		if e, err := s.cfg.Codec.Open(purpose, c.Value); err == nil {
+		e, err := s.cfg.Codec.Open(purpose, c.Value)
+		if openErr = err; err == nil {
 			email = e
 			opened = true
 			break
 		}
 	}
 	if !opened {
+		logRefusal("session: cookie", openErr)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
 	u, err := s.cfg.Store.ByEmail(r.Context(), string(email))
 	if err != nil {
+		logRefusal("session: account lookup", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
 	if err := requireIssuable(u); err != nil {
+		logRefusal("session: account", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
