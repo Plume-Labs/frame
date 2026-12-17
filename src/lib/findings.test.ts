@@ -139,7 +139,7 @@ describe('collectFindings — machine checks and services', () => {
   })
   const service = (name: string, over: Partial<{ ready: boolean; reason: string; message: string }> = {}) => ({
     name,
-    namespace: 'neura',
+    namespace: 'app',
     ready: true,
     reason: 'Ready',
     message: '',
@@ -189,13 +189,13 @@ describe('collectFindings — machine checks and services', () => {
     const f = collectFindings(
       {
         caches: [service('jobs', { ready: false, reason: 'InstanceLost', message: 'volume replaced' }), service('lru')],
-        databases: [service('neura-db', { ready: false, reason: 'Provisioning' })],
+        databases: [service('app-db', { ready: false, reason: 'Provisioning' })],
       },
       NOW,
     )
     const cache = f.find((x) => x.screen === 'caches')
     expect(cache?.tone).toBe('destructive')
-    expect(en(cache?.label)).toBe('Cache neura/jobs not ready')
+    expect(en(cache?.label)).toBe('Cache app/jobs not ready')
     expect(f.find((x) => x.screen === 'databases')).toMatchObject({ tone: 'warning', detail: 'Provisioning' })
     expect(f).toHaveLength(2)
   })

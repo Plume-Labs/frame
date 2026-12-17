@@ -65,7 +65,7 @@ function inputs(over: Partial<VolumeLoadInputs> = {}): VolumeLoadInputs {
   return {
     pvcs: [
       toPvcInfo({
-        metadata: { name: 'pgdata-neura-db-0', namespace: 'neura' },
+        metadata: { name: 'pgdata-app-db-0', namespace: 'app' },
         spec: { storageClassName: 'ceph-block', volumeName: 'pv-db', resources: { requests: { storage: '10Gi' } } },
         status: { phase: 'Bound', capacity: { storage: '10Gi' } },
       }),
@@ -75,7 +75,7 @@ function inputs(over: Partial<VolumeLoadInputs> = {}): VolumeLoadInputs {
         status: { phase: 'Bound', capacity: { storage: '16Gi' } },
       }),
       toPvcInfo({
-        metadata: { name: 'pending', namespace: 'neura' },
+        metadata: { name: 'pending', namespace: 'app' },
         spec: { storageClassName: 'ceph-block', resources: { requests: { storage: '1Gi' } } },
         status: { phase: 'Pending' },
       }),
@@ -108,8 +108,8 @@ function inputs(over: Partial<VolumeLoadInputs> = {}): VolumeLoadInputs {
     blockPools: [toBlockPoolInfo({ metadata: { name: 'replicapool' }, spec: { failureDomain: 'host', replicated: { size: 3 } } })],
     pods: [
       toPodClaimInfo({
-        metadata: { name: 'neura-db-0', namespace: 'neura', ownerReferences: [{ kind: 'StatefulSet', name: 'neura-db', controller: true }] },
-        spec: { nodeName: 'r320', volumes: [{ persistentVolumeClaim: { claimName: 'pgdata-neura-db-0' } }] },
+        metadata: { name: 'app-db-0', namespace: 'app', ownerReferences: [{ kind: 'StatefulSet', name: 'app-db', controller: true }] },
+        spec: { nodeName: 'r320', volumes: [{ persistentVolumeClaim: { claimName: 'pgdata-app-db-0' } }] },
         status: { phase: 'Running' },
       })!,
       toPodClaimInfo({
@@ -126,11 +126,11 @@ function inputs(over: Partial<VolumeLoadInputs> = {}): VolumeLoadInputs {
     prom: {
       volUsed: [
         sample({ namespace: 'monitoring', persistentvolumeclaim: 'prometheus-data' }, 16 * 0.97 * 2 ** 30),
-        sample({ namespace: 'neura', persistentvolumeclaim: 'pgdata-neura-db-0' }, 2 * 2 ** 30),
+        sample({ namespace: 'app', persistentvolumeclaim: 'pgdata-app-db-0' }, 2 * 2 ** 30),
       ],
       volCapacity: [
         sample({ namespace: 'monitoring', persistentvolumeclaim: 'prometheus-data' }, 16 * 2 ** 30),
-        sample({ namespace: 'neura', persistentvolumeclaim: 'pgdata-neura-db-0' }, 10 * 2 ** 30),
+        sample({ namespace: 'app', persistentvolumeclaim: 'pgdata-app-db-0' }, 10 * 2 ** 30),
       ],
       osdCommitWorst24h: [sample({ ceph_daemon: 'osd.0' }, 240), sample({ ceph_daemon: 'osd.7' }, 300)],
     },
@@ -144,8 +144,8 @@ const en = (m: Message) => translate('en', m.key, m.params)
 
 describe('buildVolumeRows', () => {
   it('walks a Ceph claim to its pool, rule, OSDs, disks and hosts', () => {
-    const r = row(buildVolumeRows(inputs()), 'neura/pgdata-neura-db-0')
-    expect(r.consumers.map((c) => c.workload)).toEqual(['StatefulSet/neura-db'])
+    const r = row(buildVolumeRows(inputs()), 'app/pgdata-app-db-0')
+    expect(r.consumers.map((c) => c.workload)).toEqual(['StatefulSet/app-db'])
     expect(r.nodes).toEqual(['r320'])
     expect(r.reclaimPolicy).toBe('Retain')
     expect(r.path.kind).toBe('ceph')
@@ -158,7 +158,7 @@ describe('buildVolumeRows', () => {
   })
 
   it('names the slowest OSD as the likely write latency, and the worst 24 h separately', () => {
-    const r = row(buildVolumeRows(inputs()), 'neura/pgdata-neura-db-0')
+    const r = row(buildVolumeRows(inputs()), 'app/pgdata-app-db-0')
     expect(r.likelyWrite).toEqual({ osd: 0, ms: 106 })
     // A different OSD may own the worst five minutes of the day.
     expect(r.worst24h).toEqual({ osd: 7, ms: 300 })
@@ -173,7 +173,7 @@ describe('buildVolumeRows', () => {
   })
 
   it('keeps an unscraped claim at unknown fill, never 0 %', () => {
-    const r = row(buildVolumeRows(inputs({ prom: null })), 'neura/pgdata-neura-db-0')
+    const r = row(buildVolumeRows(inputs({ prom: null })), 'app/pgdata-app-db-0')
     expect(r.usePct).toBeNull()
     expect(r.fill).toBeNull()
     expect(r.sizeBytes).toBe(10 * 2 ** 30)
@@ -182,14 +182,14 @@ describe('buildVolumeRows', () => {
   it('lists a pending claim with no volume, and sorts the fullest first', () => {
     const rows = buildVolumeRows(inputs())
     expect(rows[0]!.key).toBe('monitoring/prometheus-data')
-    const p = row(rows, 'neura/pending')
+    const p = row(rows, 'app/pending')
     expect(p.consumers).toEqual([])
     expect(p.path.kind).toBe('ceph')
     expect(p.sizeBytes).toBe(2 ** 30)
   })
 
   it('says so when the pool is not declared by a CephBlockPool, and lists every OSD', () => {
-    const r = row(buildVolumeRows(inputs({ blockPools: [] })), 'neura/pgdata-neura-db-0')
+    const r = row(buildVolumeRows(inputs({ blockPools: [] })), 'app/pgdata-app-db-0')
     expect(r.path.kind === 'ceph' && r.path.declared).toBe(false)
     expect(en(pathLine(r.path))).toContain('not declared')
     expect(r.path.kind === 'ceph' && r.path.osds.length).toBe(OSDS.length)
@@ -198,7 +198,7 @@ describe('buildVolumeRows', () => {
   it('uses the attachment node when no pod mounts the claim', () => {
     const r = row(
       buildVolumeRows(inputs({ pods: [], attachments: [toAttachmentInfo({ spec: { nodeName: 'g9', source: { persistentVolumeName: 'pv-db' } }, status: { attached: true } })!] })),
-      'neura/pgdata-neura-db-0',
+      'app/pgdata-app-db-0',
     )
     expect(r.nodes).toEqual(['g9'])
   })
@@ -206,7 +206,7 @@ describe('buildVolumeRows', () => {
 
 describe('unknowns and special pools', () => {
   it('says the OSDs are not collected rather than showing an empty path', () => {
-    const r = row(buildVolumeRows(inputs({ osds: [], osdsKnown: false })), 'neura/pgdata-neura-db-0')
+    const r = row(buildVolumeRows(inputs({ osds: [], osdsKnown: false })), 'app/pgdata-app-db-0')
     expect(en(pathLine(r.path))).toContain('OSDs not collected')
     expect(en(pathLine(r.path))).not.toContain('0 OSD')
   })
@@ -223,7 +223,7 @@ describe('unknowns and special pools', () => {
           ],
         }),
       ),
-      'neura/pgdata-neura-db-0',
+      'app/pgdata-app-db-0',
     )
     expect(r.path.kind === 'ceph' && r.path.pool).toBe('ec-data')
     expect(en(pathLine(r.path))).toContain('rbd EC')
@@ -273,7 +273,7 @@ describe('slowSharedOsds', () => {
   })
 
   it('does not count a claim with no volume yet', () => {
-    const p = row(buildVolumeRows(inputs()), 'neura/pending')
+    const p = row(buildVolumeRows(inputs()), 'app/pending')
     expect(p.bound).toBe(false)
     expect(p.likelyWrite).toBeNull()
   })
