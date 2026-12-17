@@ -8,7 +8,7 @@
 #
 # What it proves, per step: the operator rolls out and does not restart; the
 # stored objects (4 FrameNodes, 4 SchedulingPolicies, 3 FrameJobs, the same
-# fixtures as `make demo`) keep their spec byte for byte (no CRD pruning, no
+# fixtures as `make demo`, plus the FrameMachine, FrameService and InferenceModel samples) keep their spec byte for byte (no CRD pruning, no
 # defaulting drift) and their status; the admission webhook and the CRD schema
 # still accept a new object; and, after the rollback, N-1 reconciles new work (the jobs are
 # deleted and submitted again).
@@ -19,7 +19,8 @@
 #
 # Needs: docker, kind, kubectl, go (kustomize), git, jq, curl. The cluster has
 # its own kubeconfig in a temp directory: ~/.kube/config is neither read nor
-# changed.
+# changed. The four Kind nodes share the host's inotify limit: with
+# fs.inotify.max_user_instances=128 the manager crash-loops ("too many open files").
 set -euo pipefail
 umask 077
 
@@ -80,8 +81,9 @@ log "N-1 = $(git log -1 --format='%h %s' "$from")"
 log "N   = $(git log -1 --format='%h %s' HEAD) (this tree, with its local changes)"
 git worktree add --detach "$prev" "$from" >/dev/null
 
-IMG_PREV="frame-controller:upgrade-prev"
-IMG_NEXT="frame-controller:upgrade-next"
+# UPGRADE_IMG_PREFIX=localhost/ when `docker` is podman, which names local images so.
+IMG_PREV="${UPGRADE_IMG_PREFIX:-}frame-controller:upgrade-prev"
+IMG_NEXT="${UPGRADE_IMG_PREFIX:-}frame-controller:upgrade-next"
 log "Building both controller images"
 docker build -q -f "$prev/Dockerfile.controller" -t "$IMG_PREV" "$prev"
 docker build -q -f Dockerfile.controller -t "$IMG_NEXT" .
@@ -138,6 +140,9 @@ snapshot() {
   for kind in framenodes schedulingpolicies framejobs; do
     k -n frame-system get "$kind" -o json | jq -cS '.items[] | {kind, name: .metadata.name, spec}'
   done | sort
+  for kind in framemachines frameservices inferencemodels; do
+    k get "$kind" -A -o json | jq -cS '.items[] | {kind, name: .metadata.name, spec}'
+  done | sort
 }
 
 # check STEP: the operator is healthy and nothing stored has changed.
@@ -182,6 +187,10 @@ apply_retry hack/demo/workloads.yaml
 for pc in frame-critical frame-high frame-medium frame-low; do wait_for "PriorityClass $pc" k get priorityclass "$pc"; done
 apply_retry hack/demo/jobs.yaml
 wait_for "jobs Completed, Running, Failed" jobs_settled
+# N-1's own samples of the kinds the demo does not have.
+for sample in frame_v1beta1_framemachine services_v1beta1_frameservice services_v1beta1_inferencemodel; do
+  apply_retry "$prev/config/samples/$sample.yaml"
+done
 snapshot >"$tmp/baseline.json"
 [ -s "$tmp/baseline.json" ] || fail "the baseline snapshot is empty"
 echo "baseline: $(wc -l <"$tmp/baseline.json") stored objects"
