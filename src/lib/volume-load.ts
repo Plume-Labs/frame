@@ -187,7 +187,7 @@ export type VolumePath =
   | { kind: 'unbound' }
 
 export interface VolumeConsumer {
-  /** "StatefulSet/neura-db", "Deployment/api", "Pod/foo" (bare pod). */
+  /** "StatefulSet/app-db", "Deployment/api", "Pod/foo" (bare pod). */
   workload: string
   pods: Array<{ name: string; node: string; phase: string }>
 }

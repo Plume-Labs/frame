@@ -160,7 +160,7 @@ describe('updates validators shared with the Settings form', () => {
 })
 
 describe('sanitizeUpdateApps', () => {
-  const ok = { name: 'Fusora', namespace: 'neura', prepareCommands: 'echo {sha}', gitopsUrl: 'https://example.test/g' }
+  const ok = { name: 'Fusora', namespace: 'app', prepareCommands: 'echo {sha}', gitopsUrl: 'https://example.test/g' }
   it('keeps a well-formed app', () => {
     expect(sanitizeUpdateApps([ok])).toEqual([ok])
   })
@@ -173,7 +173,7 @@ describe('sanitizeUpdateApps', () => {
       { ...ok, name: 'Twin' },
       { ...ok, namespace: 'other', gitopsUrl: 'http://insecure' },
     ])
-    expect(out.map((a) => a.namespace)).toEqual(['neura', 'other'])
+    expect(out.map((a) => a.namespace)).toEqual(['app', 'other'])
     expect(out[1].gitopsUrl).toBe('')
   })
   it('is bounded and tolerates junk', () => {

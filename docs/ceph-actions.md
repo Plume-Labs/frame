@@ -89,7 +89,7 @@ others (`pause`, `noup`, `nodown`, `noin`…) are left to the command line.
 ## Not here yet
 
 - Pools (create, size, min_size, CRUSH rule, quota, compression) and CRUSH
-  rules: the CephBlockPools and the CephCluster live in the Neura repository,
+  rules: the CephBlockPools and the CephCluster live in the repository that holds your cluster configuration,
   synchronised by Argo. A pool changed from the console would be put back at
   the next sync. This waits for the decision on question 6 of the spec
   (Argo `ignoreDifferences` on those fields, or a PR per change).
