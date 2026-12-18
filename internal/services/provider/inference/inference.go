@@ -269,6 +269,12 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 				Description: "Tokens of thinking before an answer, 0 for none and -1 for no limit, neither of which Strata has. Defaults to the model's.",
 				Pattern:     `^(-1|[0-9]{1,6})$`,
 			},
+			downloadParam: {
+				Type: "string",
+				Description: fmt.Sprintf("MiB per second a new instance (placement) downloads a pinned model's files at. "+
+					"Defaults to %d.", defaultDownloadMiBps),
+				Pattern: `^[1-9][0-9]{0,3}$`,
+			},
 			imagesParam: {
 				Type:        "string",
 				Description: "Set to \"false\" to leave the vision projector out.",
@@ -374,10 +380,8 @@ func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, e
 		return provider.Sizing{}, err
 	}
 	if m.HFRepo != "" && params[adoptParam] == "" && params[placementParam] == "" {
-		return provider.Sizing{}, fmt.Errorf("model %q has hfRepo, which only an adopted instance serves", name)
-	}
-	if m.HFRevision != "" && params[adoptParam] == "" {
-		return provider.Sizing{}, fmt.Errorf("model %q has hfRevision, which only an adopted instance serves", name)
+		return provider.Sizing{}, fmt.Errorf("model %q has hfRepo, which only an adopted instance, "+
+			"or one with a placement, serves", name)
 	}
 	ctx, err := resolveContextLength(params, m)
 	if err != nil {
@@ -723,7 +727,11 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	}
 	if placed {
 		// The name clients know it by, whatever the model behind it.
-		args = append(args, "--alias", svc.Name)
+		if at := slices.Index(args, "--alias"); at >= 0 {
+			args[at+1] = svc.Name // a pinned model's repository name, and only one
+		} else {
+			args = append(args, "--alias", svc.Name)
+		}
 	}
 	if params[placementParam] == placementCPU {
 		args = append(args, cpuOnlyArgs...)
@@ -739,6 +747,15 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return provider.Result{}, err
 	} else if refusal != nil {
 		return *refusal, nil
+	}
+
+	// Before anything is put on trial: its window starts once the files are there.
+	if placed && m.HFRevision != "" {
+		if waiting, err := p.download(ctx, svc, cacheName, m, args); err != nil {
+			return provider.Result{}, err
+		} else if waiting != nil {
+			return *waiting, nil
+		}
 	}
 
 	// The API key Secret must exist before the Deployment that reads it: see
@@ -835,9 +852,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		setPodSecurityContext(&deployment.Spec.Template.Spec)
 		setModelCacheVolume(&deployment.Spec.Template.Spec, cacheName, !placed)
 		if placed {
-			// A new volume is root's. Its own, so there is nothing of others to chown.
-			deployment.Spec.Template.Spec.SecurityContext.FSGroup = new(runAsUser)
-			deployment.Spec.Template.Spec.SecurityContext.FSGroupChangePolicy = new(corev1.FSGroupChangeOnRootMismatch)
+			setOwnVolumeGroup(&deployment.Spec.Template.Spec)
 		}
 		setTmpVolume(&deployment.Spec.Template.Spec)
 		// Read-only: several instances can share one cache, and none of them
@@ -1270,6 +1285,13 @@ func setPodSecurityContext(spec *corev1.PodSpec) {
 	spec.SecurityContext.SeccompProfile = &corev1.SeccompProfile{
 		Type: corev1.SeccompProfileTypeRuntimeDefault,
 	}
+}
+
+// setOwnVolumeGroup lets a placed instance write its volume: a new one is root's. Its
+// own, so there is nothing of others to chown.
+func setOwnVolumeGroup(spec *corev1.PodSpec) {
+	spec.SecurityContext.FSGroup = new(runAsUser)
+	spec.SecurityContext.FSGroupChangePolicy = new(corev1.FSGroupChangeOnRootMismatch)
 }
 
 // setContainerSecurityContext hardens llama.cpp's own container, for the same

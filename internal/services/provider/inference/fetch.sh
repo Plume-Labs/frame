@@ -2,7 +2,8 @@
 # nothing of the cache is removed or replaced, refs/main included. It checks the room
 # first, resumes what a run before it left, and links files in only once all are checked.
 #
-# In: HF, REPO, REVISION, FILES (separated by spaces), CACHE, MARGIN_MIB, RESULT.
+# In: HF, REPO, REVISION, FILES (separated by spaces), CACHE, MARGIN_MIB, RESULT, and
+# RATE if the download is to be slowed, in MiB per second.
 set -eu
 
 say() {
@@ -58,7 +59,7 @@ for item in $list; do
 		while [ "$(bytes "$at")" -lt "$size" ]; do
 			tries=$((tries + 1))
 			[ "$tries" -le 20 ] || die "the download of $f keeps failing; approve it again to resume"
-			curl -sSfL --connect-timeout 20 --speed-limit 1024 --speed-time 60 -C - -o "$at" \
+			curl -sSfL ${RATE:+--limit-rate "${RATE}M"} --connect-timeout 20 --speed-limit 1024 --speed-time 60 -C - -o "$at" \
 				"$HF/$REPO/resolve/$REVISION/$f" || sleep "${PAUSE:-15}"
 		done
 	fi

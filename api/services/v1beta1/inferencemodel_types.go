@@ -114,7 +114,8 @@ type InferenceModelSpec struct {
 
 	// HFRepo is llama.cpp's -hf, <org>/<repo>:<quant>: weights, and their vision
 	// projector, in a cache llama.cpp filled itself. It writes there, so only an
-	// adopted instance serves it: the others mount their cache read-only.
+	// adopted instance or one with a placement serves it: the others mount their
+	// cache read-only.
 	// +optional
 	// +kubebuilder:validation:MaxLength=256
 	// +kubebuilder:validation:Pattern=`^[A-Za-z0-9][A-Za-z0-9._-]*/[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9._-]+)?$`
@@ -122,7 +123,8 @@ type InferenceModelSpec struct {
 
 	// HFRevision pins HFRepo to one commit: the server loads that commit's files from
 	// the cache, and nothing else, network or not. Absent, llama.cpp follows the
-	// repository's main branch whenever it starts. Adopted instances only.
+	// repository's main branch whenever it starts. For adopted instances and those
+	// with a placement.
 	// +optional
 	// +kubebuilder:validation:Pattern=`^[0-9a-f]{40}$`
 	HFRevision string `json:"hfRevision,omitempty"`
