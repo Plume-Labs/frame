@@ -430,6 +430,7 @@ var extraFlags = map[string]*regexp.Regexp{
 	"--metrics":         nil,
 	"--gpu-layers":      wholeNumber,
 	"--top-k":           wholeNumber,
+	"--cache-reuse":     wholeNumber,
 	"--temp":            decimal,
 	"--top-p":           decimal,
 	"--min-p":           decimal,

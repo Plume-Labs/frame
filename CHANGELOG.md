@@ -6,6 +6,19 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — a pinned model added beside the others is downloaded slowly, before it starts
+
+- An added model (`parameters.placement: cpu`) may use an InferenceModel with `hfRevision` and
+  `hfFile`: a Job fetches the files before its server is made or changed, at
+  `parameters.downloadMiBps` (15 MiB/s by default), and checks their size and SHA-256. A failed
+  download is tried again only on approval. See "Pinning a model's files" in docs/crd-reference.md.
+- One download at a time writes an instance's volume. A failed one is kept in the new
+  `status.rollout.failedDownload`, so deleting its Job does not try it again. The volume of a pinned
+  added model has room for a second commit; an existing claim is only ever grown.
+- `--cache-reuse` is admitted in `extraArgs`.
+- Nothing changes for a model without `hfRevision`. For an adopted server, approving a download now
+  first deletes its other unfinished one.
+
 ### Changed — authd says why it refused a sign-in
 
 - A refused passkey sign-in or session cookie is logged (`Sign-in refused`, with the step and the

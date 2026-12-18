@@ -931,6 +931,7 @@ Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI nee
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
 | `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30, or 60 on Strata |
+| `downloadMiBps` | string | no | MiB per second an added model (`placement`) downloads a [pinned](#pinning-a-models-files) model's files at. Defaults to 15. A change applies to the next download, not one that runs, and restarts nothing |
 | `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
 Creating an inference FrameService, or changing its spec, takes the right to `update
@@ -1050,7 +1051,19 @@ Pinning, and each change of `hfRevision` after it, takes two approvals with `acc
    nothing, since its files stay. Going back from the first pin is going back to `-hf`.
 
 No model file is ever removed: room for new versions is yours to make. The Job is the record that
-the files are there; without it, they are checked again. An added model (`placement`) cannot be pinned.
+the files are there; without it, they are checked again.
+
+**An added model** (`placement`) may be pinned too, and its files are fetched the same way, before
+its server is made or changed: on a node of its service class, as its user, at `downloadMiBps`
+(15 MiB/s by default), so that the disks behind the volume keep serving the others. The first try
+needs no approval; after a failed one, the status gives the code to try again with, and the
+failure is kept in `status.rollout.failedDownload`, so deleting the Job does not try again. Only one
+download writes the volume: a newer one waits for the Job it replaces to be deleted, pod included.
+The volume is made for two commits, with 1 GiB free beside each and a tenth for the filesystem; an
+existing one is grown, which needs a StorageClass that allows it, and never shrunk. A server that
+runs is left as it is meanwhile, and the FrameService reports `Downloading`, not ready. There is no
+second approval: the server is then on trial like any other. The check of the files' SHA-256 reads
+them at full speed. Without `hfRevision`, llama.cpp downloads by itself, as fast as it can.
 
 #### Strata
 
@@ -1190,13 +1203,13 @@ instance's model cache, unless `hfRepo` is set.
 | `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. With `strata`, 1 at least: see [there](#several-requests-at-once-and-mtp). |
 | `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. Not with `strata`. |
 | `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. With `strata`, `ghcr.io/niko1221/strata@sha256:…`, required. |
-| `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances only. |
-| `hfRevision`, `hfFile` | no | Pin `hfRepo` to one commit (40 hex digits), and name the file of it to load, the first if it is split. Adopted instances only: see [Pinning](#pinning-a-models-files). |
+| `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances and added models (`placement`). |
+| `hfRevision`, `hfFile` | no | Pin `hfRepo` to one commit (40 hex digits), and name the file of it to load, the first if it is split. Adopted instances and added models: see [Pinning](#pinning-a-models-files). |
 | `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache, or of `hfRevision`. |
 | `imageMinTokens` | no | `--image-min-tokens`. |
 | `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
 | `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |
-| `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`. |
+| `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`, `--cache-reuse`. |
 | `strata` | no | `family`, `model` and `vision`: runs the model on [Strata](#strata). `mtp`, `prefill` and `conversationCacheMiB`: see [there](#several-requests-at-once-and-mtp). |
 
 An option left out adds no flag. The default image is fixed per Hearthrack release, by digest

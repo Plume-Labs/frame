@@ -130,6 +130,13 @@ compatible, with the key of the Secret `<name>-inference-key`. `<name>` is also 
 name there, and neither changes with the model behind them. Deleting it deletes its volume:
 on a StorageClass that retains, the PersistentVolume stays to be removed by hand.
 
+By default llama.cpp downloads the weights itself, at full speed, which can stall the disks
+behind the volume and whatever else uses them. Give the InferenceModel `hfRevision` and `hfFile`
+(and `mmproj`, if it reads images) to have a Job fetch them first, at
+`parameters.downloadMiBps` (15 MiB/s by default): see "Pinning a model's files" in
+[crd-reference.md](crd-reference.md#pinning-a-models-files). The two role bindings above are all it
+needs: the manager's ClusterRole already lets it make Jobs and list pods.
+
 Not `config/default` either: it grants the manager nothing on Secrets
 outside `frame-system`, so every FrameMachine, FrameInstall or FrameService
 elsewhere would fail with Forbidden. `make deploy` (config/default) now

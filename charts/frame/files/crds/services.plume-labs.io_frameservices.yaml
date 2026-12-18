@@ -344,6 +344,24 @@ spec:
                     - settings
                     - since
                     type: object
+                  failedDownload:
+                    description: |-
+                      FailedDownload is the last download of a placement's files that failed. It is not
+                      tried again without spec.parameters.acceptChanges, its Job kept or not.
+                    properties:
+                      code:
+                        description: Code approves another try.
+                        type: string
+                      files:
+                        description: Files is the fingerprint of what it was to fetch,
+                          and where.
+                        type: string
+                      message:
+                        type: string
+                    required:
+                    - code
+                    - files
+                    type: object
                   lastGood:
                     description: LastGood are the last settings that served an answer.
                     properties:
@@ -839,6 +857,24 @@ spec:
                     required:
                     - settings
                     - since
+                    type: object
+                  failedDownload:
+                    description: |-
+                      FailedDownload is the last download of a placement's files that failed. It is not
+                      tried again without spec.parameters.acceptChanges, its Job kept or not.
+                    properties:
+                      code:
+                        description: Code approves another try.
+                        type: string
+                      files:
+                        description: Files is the fingerprint of what it was to fetch,
+                          and where.
+                        type: string
+                      message:
+                        type: string
+                    required:
+                    - code
+                    - files
                     type: object
                   lastGood:
                     description: LastGood are the last settings that served an answer.
