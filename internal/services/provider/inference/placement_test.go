@@ -567,3 +567,98 @@ func TestAFailedDownloadOfANewModelWaitsForApproval(t *testing.T) {
 		t.Error("still to approve")
 	}
 }
+
+func (a *placement) revise(revision string) {
+	a.t.Helper()
+	m := &servicesv1beta1.InferenceModel{}
+	if err := a.c.Get(context.Background(), client.ObjectKey{Name: "pinned"}, m); err != nil {
+		a.t.Fatal(err)
+	}
+	m.Spec.HFRevision = revision
+	if err := a.c.Update(context.Background(), m); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+func TestTwoDownloadsNeverWriteOneVolume(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	// A finalizer stands for a pod that has not stopped yet.
+	first := a.jobs()[0]
+	first.Finalizers = []string{"test/pod"}
+	if err := a.c.Update(context.Background(), &first); err != nil {
+		t.Fatal(err)
+	}
+	a.revise(newRevision)
+	for range 2 {
+		a.reconcile("Downloading")
+		if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name != first.Name || jobs[0].DeletionTimestamp == nil {
+			t.Fatalf("the first is not on its way out alone: %+v", jobs)
+		}
+	}
+	first = a.jobs()[0]
+	first.Finalizers = nil
+	if err := a.c.Update(context.Background(), &first); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("Downloading")
+	if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name == first.Name {
+		t.Fatalf("%+v", jobs)
+	}
+}
+
+func TestAFailedDownloadOutlivesItsJob(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	failed := a.endJob(batchv1.JobFailed)
+	a.reconcile("DownloadFailed")
+	if err := a.c.Delete(context.Background(), &failed); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("DownloadFailed")
+	if len(a.jobs()) != 0 {
+		t.Fatal("tried again without approval")
+	}
+	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.reconcile("Downloading")
+	if len(a.jobs()) != 1 || a.svc.Status.Rollout.FailedDownload != nil {
+		t.Fatalf("%+v %+v", a.jobs(), a.svc.Status.Rollout.FailedDownload)
+	}
+}
+
+// fetch.sh wants the second commit and its margin free beside the first, on a filesystem
+// that does not give all of the volume.
+func TestAPinnedModelsVolumeTakesTheNextCommit(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	var pvc corev1.PersistentVolumeClaim
+	if err := a.c.Get(context.Background(), client.ObjectKey{Namespace: "added", Name: "helper-models"}, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	const model = 22000
+	usable := pvc.Spec.Resources.Requests.Storage().Value() / bytesPerMiB * 93 / 100
+	if free := usable - model; free < model+1+fetchMarginMiB {
+		t.Fatalf("%d MiB free after the first commit", free)
+	}
+}
+
+// lateJobs is a cache that has not seen any Job yet.
+type lateJobs struct{ client.Client }
+
+func (c lateJobs) List(ctx context.Context, l client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := l.(*batchv1.JobList); ok {
+		return nil
+	}
+	return c.Client.List(ctx, l, opts...)
+}
+
+func TestADownloadTheCacheDoesNotShowIsNotDeleted(t *testing.T) {
+	a := pinned(t)
+	a.p.client = lateJobs{a.c}
+	a.reconcile("Downloading")
+	first := a.jobs()
+	a.reconcile("Downloading")
+	if jobs := a.jobs(); len(first) != 1 || len(jobs) != 1 || jobs[0].ResourceVersion != first[0].ResourceVersion {
+		t.Fatalf("%+v then %+v", first, jobs)
+	}
+}

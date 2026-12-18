@@ -1056,7 +1056,11 @@ the files are there; without it, they are checked again.
 **An added model** (`placement`) may be pinned too, and its files are fetched the same way, before
 its server is made or changed: on a node of its service class, as its user, at `downloadMiBps`
 (15 MiB/s by default), so that the disks behind the volume keep serving the others. The first try
-needs no approval; after a failed one, the status gives the code to try again with. A server that
+needs no approval; after a failed one, the status gives the code to try again with, and the
+failure is kept in `status.rollout.failedDownload`, so deleting the Job does not try again. Only one
+download writes the volume: a newer one waits for the Job it replaces to be deleted, pod included.
+The volume is made for two commits, with 1 GiB free beside each and a tenth for the filesystem; an
+existing one is grown, which needs a StorageClass that allows it, and never shrunk. A server that
 runs is left as it is meanwhile, and the FrameService reports `Downloading`, not ready. There is no
 second approval: the server is then on trial like any other. The check of the files' SHA-256 reads
 them at full speed. Without `hfRevision`, llama.cpp downloads by itself, as fast as it can.

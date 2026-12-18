@@ -12,8 +12,12 @@ release tags follow [Semantic Versioning](https://semver.org/).
   `hfFile`: a Job fetches the files before its server is made or changed, at
   `parameters.downloadMiBps` (15 MiB/s by default), and checks their size and SHA-256. A failed
   download is tried again only on approval. See "Pinning a model's files" in docs/crd-reference.md.
+- One download at a time writes an instance's volume. A failed one is kept in the new
+  `status.rollout.failedDownload`, so deleting its Job does not try it again. The volume of a pinned
+  added model has room for a second commit; an existing claim is only ever grown.
 - `--cache-reuse` is admitted in `extraArgs`.
-- Nothing changes for a model without `hfRevision`, nor for an adopted server's downloads.
+- Nothing changes for a model without `hfRevision`. For an adopted server, approving a download now
+  first deletes its other unfinished one.
 
 ### Changed — authd says why it refused a sign-in
 

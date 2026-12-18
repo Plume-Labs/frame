@@ -403,10 +403,16 @@ func addUse(to corev1.ResourceList, usage map[string]string) {
 func placedCacheName(svcName string) string { return svcName + "-models" }
 
 // ensureCache makes the volume a placed instance downloads to, twice the model so that
-// the next one fits beside it. It is owned, unlike data: anyone may download it again,
+// the next one fits beside it. A pinned one is fetched by fetch.sh, which wants a margin
+// free beside each, of a filesystem that keeps some of the volume to itself. It only
+// grows. It is owned, unlike data: anyone may download it again,
 // and no other instance can mount it (checkModelCache).
 func (p *Provider) ensureCache(ctx context.Context, svc *servicesv1beta1.FrameService, m model) error {
-	want := resource.MustParse(fmt.Sprintf("%dMi", 2*diskMiB(m)+cpuOverheadMiB))
+	size := 2*diskMiB(m) + cpuOverheadMiB
+	if m.HFRevision != "" {
+		size = 2 * (diskMiB(m) + fetchMarginMiB) * 11 / 10
+	}
+	want := resource.MustParse(fmt.Sprintf("%dMi", size))
 	pvc := &corev1.PersistentVolumeClaim{}
 	key := client.ObjectKey{Namespace: svc.Namespace, Name: placedCacheName(svc.Name)}
 	err := p.apiReader.Get(ctx, key, pvc)

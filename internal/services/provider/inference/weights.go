@@ -183,6 +183,12 @@ func (p *Provider) fetch(
 		}
 	}
 
+	placed := downloadRate(svc) > 0
+	var record *servicesv1beta1.RolloutDownload
+	if ro := svc.Status.Rollout; ro != nil && ro.FailedDownload != nil && ro.FailedDownload.Files == key {
+		record = ro.FailedDownload
+	}
+
 	running := &unfetched{message: fmt.Sprintf(
 		"the files of %s at %s are being fetched; the server is not touched until they are there", m.HFRepo, m.HFRevision)}
 	code := shortHash("%q %q", svc.UID, key)
@@ -190,6 +196,9 @@ func (p *Provider) fetch(
 	if last != nil {
 		switch {
 		case hasCondition(last, batchv1.JobComplete):
+			if record != nil {
+				svc.Status.Rollout.FailedDownload = nil
+			}
 			return nil, nil
 		case !hasCondition(last, batchv1.JobFailed):
 			return running, nil
@@ -201,9 +210,19 @@ func (p *Provider) fetch(
 			return nil, err
 		}
 		failure = "fetching the model's files failed: " + message + ". "
+		// A placement's first try is unasked: the failure must outlive the Job.
+		if placed {
+			record = &servicesv1beta1.RolloutDownload{Files: key, Code: code, Message: message}
+			rolloutOf(svc).FailedDownload = record
+		}
+	} else if record != nil {
+		code, failure = record.Code, "fetching the model's files failed: "+record.Message+". "
 	}
-	unasked := last == nil && downloadRate(svc) > 0
+	unasked := placed && last == nil && record == nil
 	if unasked || string(svc.Spec.Parameters[acceptChangesParam]) == code {
+		if busy, err := p.stopOtherDownloads(ctx, svc, key, last); err != nil || busy {
+			return running, err
+		}
 		job, err := p.fetchJob(ctx, svc, d, cacheName, m, files, key, code)
 		if err != nil {
 			return nil, err
@@ -217,6 +236,9 @@ func (p *Provider) fetch(
 				return nil, fmt.Errorf("deleting Job %s/%s: %w", last.Namespace, last.Name, err)
 			}
 		}
+		if record != nil {
+			svc.Status.Rollout.FailedDownload = nil
+		}
 		return running, nil
 	}
 	change := fmt.Sprintf("download: %s at %s, whichever of %s the volume does not have, while the server goes on",
@@ -226,6 +248,37 @@ func (p *Provider) fetch(
 			failure, code, change),
 		pending: &servicesv1beta1.RolloutPending{Code: code, Changes: []string{change}},
 	}, nil
+}
+
+// stopOtherDownloads deletes the FrameService's downloads that have not ended, and says
+// whether one may still write: two never do at once on a volume. In the foreground, a
+// Job stays until its pod is gone.
+func (p *Provider) stopOtherDownloads(
+	ctx context.Context, svc *servicesv1beta1.FrameService, key string, last *batchv1.Job,
+) (bool, error) {
+	var jobs batchv1.JobList
+	// Uncached: a Job made a moment ago counts.
+	if err := p.apiReader.List(ctx, &jobs, client.InNamespace(svc.Namespace), client.HasLabels{filesLabel}); err != nil {
+		return false, fmt.Errorf("listing the downloads of %s/%s: %w", svc.Namespace, svc.Name, err)
+	}
+	busy := false
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
+		ended := hasCondition(j, batchv1.JobComplete) || hasCondition(j, batchv1.JobFailed)
+		if !metav1.IsControlledBy(j, svc) || (last != nil && j.UID == last.UID && j.Name == last.Name) ||
+			(ended && j.DeletionTimestamp == nil) {
+			continue
+		}
+		busy = true
+		// One of the same files is this download, which the cache does not show yet.
+		if j.DeletionTimestamp == nil && j.Labels[filesLabel] != key {
+			err := p.client.Delete(ctx, j, client.PropagationPolicy(metav1.DeletePropagationForeground))
+			if client.IgnoreNotFound(err) != nil {
+				return false, fmt.Errorf("deleting Job %s/%s: %w", j.Namespace, j.Name, err)
+			}
+		}
+	}
+	return busy, nil
 }
 
 func hasCondition(j *batchv1.Job, t batchv1.JobConditionType) bool {
