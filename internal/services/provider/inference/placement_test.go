@@ -10,6 +10,7 @@ import (
 
 	admissionv1 "k8s.io/api/admission/v1"
 	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -46,7 +47,9 @@ type placement struct {
 func newPlacement(t *testing.T, extra ...client.Object) *placement {
 	t.Helper()
 	s := runtime.NewScheme()
-	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, servicesv1beta1.AddToScheme} {
+	for _, add := range []func(*runtime.Scheme) error{
+		corev1.AddToScheme, appsv1.AddToScheme, batchv1.AddToScheme, servicesv1beta1.AddToScheme,
+	} {
 		if err := add(s); err != nil {
 			t.Fatal(err)
 		}
@@ -444,4 +447,218 @@ func TestAModelNotInTheCatalogIsTriedWhereItWouldGo(t *testing.T) {
 	wantRefusal(t, try("chat/LOW/cpu"), "not set aside")
 	wantRefusal(t, try("added/LOW"), TryAsAnnotation)
 	wantRefusal(t, try("added/LOW/gpu"), TryAsAnnotation)
+}
+
+func (a *placement) jobs() []batchv1.Job {
+	a.t.Helper()
+	var l batchv1.JobList
+	if err := a.c.List(context.Background(), &l); err != nil {
+		a.t.Fatal(err)
+	}
+	return l.Items
+}
+
+func (a *placement) endJob(how batchv1.JobConditionType) batchv1.Job {
+	a.t.Helper()
+	jobs := a.jobs()
+	if len(jobs) != 1 {
+		a.t.Fatalf("%d downloads", len(jobs))
+	}
+	j := jobs[0]
+	j.UID = "job-1"
+	if err := a.c.Update(context.Background(), &j); err != nil { // the UID
+		a.t.Fatal(err)
+	}
+	j.Status.Conditions = []batchv1.JobCondition{{Type: how, Status: corev1.ConditionTrue}}
+	if err := a.c.Status().Update(context.Background(), &j); err != nil {
+		a.t.Fatal(err)
+	}
+	return j
+}
+
+func (a *placement) noDeployment() {
+	a.t.Helper()
+	err := a.c.Get(context.Background(), client.ObjectKeyFromObject(a.svc), &appsv1.Deployment{})
+	if !apierrors.IsNotFound(err) {
+		a.t.Fatalf("a server before its files: %v", err)
+	}
+}
+
+func pinned(t *testing.T) *placement {
+	t.Helper()
+	a := newPlacement(t, entry("pinned", servicesv1beta1.InferenceModelSpec{
+		WeightsMiB: 22000, Layers: 32, KVHeads: 8, HeadDim: 128, HFRepo: "example/pinned-GGUF:Q4_K_M",
+		HFRevision: oldRevision, HFFile: "pinned.gguf",
+	}))
+	a.svc.Spec.Parameters["model"] = "pinned"
+	return a
+}
+
+func TestAPinnedNewModelIsDownloadedBeforeItsServerIsMade(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	a.noDeployment()
+	a.reconcile("Downloading")
+	job := a.endJob(batchv1.JobComplete)
+	spec := job.Spec.Template.Spec
+	if spec.NodeSelector[serviceClassLabel] != "LOW" || *spec.SecurityContext.RunAsUser != runAsUser ||
+		*spec.SecurityContext.FSGroup != runAsUser || spec.SecurityContext.SeccompProfile == nil {
+		t.Errorf("not where and as the server: %+v %v", spec.SecurityContext, spec.NodeSelector)
+	}
+	c := spec.Containers[0]
+	if c.Image != image || *job.Spec.BackoffLimit != 0 ||
+		!slices.Contains(c.Env, corev1.EnvVar{Name: "RATE", Value: "15"}) {
+		t.Errorf("%s %v", c.Image, c.Env)
+	}
+
+	a.reconcile("RolloutInProgress")
+	args := parseArgs(a.deployment().Spec.Template.Spec.Containers[0].Args)
+	want := "/models/models--example--pinned-GGUF/snapshots/" + oldRevision + "/pinned.gguf"
+	if !slices.Equal(args["--alias"], []string{"helper"}) || !slices.Equal(args["--model"], []string{want}) {
+		t.Fatalf("%v", args)
+	}
+
+	// The rate restarts nothing, and what the server loads is not fetched again.
+	before := a.deployment().ResourceVersion
+	if err := a.c.Delete(context.Background(), &job); err != nil {
+		t.Fatal(err)
+	}
+	a.svc.Spec.Parameters[downloadParam] = "1"
+	a.reconcile("RolloutInProgress")
+	if a.deployment().ResourceVersion != before || len(a.jobs()) != 0 {
+		t.Fatal("restarted, or downloaded again")
+	}
+
+	// Another commit: the server stays while it comes, and the deadline follows the rate.
+	m := &servicesv1beta1.InferenceModel{}
+	if err := a.c.Get(context.Background(), client.ObjectKey{Name: "pinned"}, m); err != nil {
+		t.Fatal(err)
+	}
+	m.Spec.HFRevision = newRevision
+	if err := a.c.Update(context.Background(), m); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("Downloading")
+	if a.deployment().ResourceVersion != before {
+		t.Fatal("the server was changed")
+	}
+	if got := *a.jobs()[0].Spec.ActiveDeadlineSeconds; got <= 22000 || got <= int64(fetchDeadline/time.Second) {
+		t.Fatalf("22000 MiB at 1 MiB/s in %ds", got)
+	}
+}
+
+func TestAFailedDownloadOfANewModelWaitsForApproval(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	failed := a.endJob(batchv1.JobFailed)
+	for range 2 {
+		a.reconcile("DownloadFailed")
+		if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name != failed.Name {
+			t.Fatalf("made again without approval: %+v", jobs)
+		}
+	}
+	a.noDeployment()
+	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.reconcile("Downloading")
+	if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name == failed.Name {
+		t.Fatalf("%+v", jobs)
+	}
+	if a.svc.Status.Rollout.Pending != nil {
+		t.Error("still to approve")
+	}
+}
+
+func (a *placement) revise(revision string) {
+	a.t.Helper()
+	m := &servicesv1beta1.InferenceModel{}
+	if err := a.c.Get(context.Background(), client.ObjectKey{Name: "pinned"}, m); err != nil {
+		a.t.Fatal(err)
+	}
+	m.Spec.HFRevision = revision
+	if err := a.c.Update(context.Background(), m); err != nil {
+		a.t.Fatal(err)
+	}
+}
+
+func TestTwoDownloadsNeverWriteOneVolume(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	// A finalizer stands for a pod that has not stopped yet.
+	first := a.jobs()[0]
+	first.Finalizers = []string{"test/pod"}
+	if err := a.c.Update(context.Background(), &first); err != nil {
+		t.Fatal(err)
+	}
+	a.revise(newRevision)
+	for range 2 {
+		a.reconcile("Downloading")
+		if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name != first.Name || jobs[0].DeletionTimestamp == nil {
+			t.Fatalf("the first is not on its way out alone: %+v", jobs)
+		}
+	}
+	first = a.jobs()[0]
+	first.Finalizers = nil
+	if err := a.c.Update(context.Background(), &first); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("Downloading")
+	if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name == first.Name {
+		t.Fatalf("%+v", jobs)
+	}
+}
+
+func TestAFailedDownloadOutlivesItsJob(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	failed := a.endJob(batchv1.JobFailed)
+	a.reconcile("DownloadFailed")
+	if err := a.c.Delete(context.Background(), &failed); err != nil {
+		t.Fatal(err)
+	}
+	a.reconcile("DownloadFailed")
+	if len(a.jobs()) != 0 {
+		t.Fatal("tried again without approval")
+	}
+	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.reconcile("Downloading")
+	if len(a.jobs()) != 1 || a.svc.Status.Rollout.FailedDownload != nil {
+		t.Fatalf("%+v %+v", a.jobs(), a.svc.Status.Rollout.FailedDownload)
+	}
+}
+
+// fetch.sh wants the second commit and its margin free beside the first, on a filesystem
+// that does not give all of the volume.
+func TestAPinnedModelsVolumeTakesTheNextCommit(t *testing.T) {
+	a := pinned(t)
+	a.reconcile("Downloading")
+	var pvc corev1.PersistentVolumeClaim
+	if err := a.c.Get(context.Background(), client.ObjectKey{Namespace: "added", Name: "helper-models"}, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	const model = 22000
+	usable := pvc.Spec.Resources.Requests.Storage().Value() / bytesPerMiB * 93 / 100
+	if free := usable - model; free < model+1+fetchMarginMiB {
+		t.Fatalf("%d MiB free after the first commit", free)
+	}
+}
+
+// lateJobs is a cache that has not seen any Job yet.
+type lateJobs struct{ client.Client }
+
+func (c lateJobs) List(ctx context.Context, l client.ObjectList, opts ...client.ListOption) error {
+	if _, ok := l.(*batchv1.JobList); ok {
+		return nil
+	}
+	return c.Client.List(ctx, l, opts...)
+}
+
+func TestADownloadTheCacheDoesNotShowIsNotDeleted(t *testing.T) {
+	a := pinned(t)
+	a.p.client = lateJobs{a.c}
+	a.reconcile("Downloading")
+	first := a.jobs()
+	a.reconcile("Downloading")
+	if jobs := a.jobs(); len(first) != 1 || len(jobs) != 1 || jobs[0].ResourceVersion != first[0].ResourceVersion {
+		t.Fatalf("%+v then %+v", first, jobs)
+	}
 }

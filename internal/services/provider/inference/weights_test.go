@@ -263,6 +263,9 @@ func TestTheDownloadRunsBesideTheServerWithoutItsCard(t *testing.T) {
 			t.Errorf("%v selects the download's pod", selector)
 		}
 	}
+	if slices.ContainsFunc(c.Env, func(e corev1.EnvVar) bool { return e.Name == "RATE" }) {
+		t.Error("an adopted server's download is slowed")
+	}
 	if !metav1.IsControlledBy(&job, r.svc) {
 		t.Error("it outlives the FrameService")
 	}
@@ -301,14 +304,14 @@ func TestLosingImagesIsSaidBeforeTheRestart(t *testing.T) {
 	}
 }
 
-func TestAPinIsForAnAdoptedInstance(t *testing.T) {
+func TestAPinIsNotForASharedCache(t *testing.T) {
 	r := newRollout(t, false)
 	r.pin(oldRevision)
 	m, err := r.p.lookup("example-moe")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.p.sizeOf(map[string]string{"model": "example-moe", placementParam: placementCPU}, m); err == nil || !strings.Contains(err.Error(), "hfRevision") {
+	if _, err := r.p.sizeOf(map[string]string{"model": "example-moe"}, m); err == nil || !strings.Contains(err.Error(), "placement") {
 		t.Fatal(err)
 	}
 	for file, ok := range map[string]bool{
@@ -436,6 +439,34 @@ func TestFetchBringsWhatIsMissingAndTouchesNothingElse(t *testing.T) {
 	h.gets = nil
 	if said, err := h.run(t, cache, "MARGIN_MIB=999999999"); err != nil || len(h.gets) > 0 {
 		t.Fatal(said, err, h.gets)
+	}
+}
+
+func TestTheRateReachesCurl(t *testing.T) {
+	real, err := exec.LookPath("curl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	log := filepath.Join(dir, "args")
+	shim := fmt.Sprintf("#!/bin/sh\necho \"$*\" >>%q\nexec %q \"$@\"\n", log, real)
+	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(shim), 0o700); err != nil { //nolint:gosec // it is run
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	for rate, want := range map[string]bool{"3": true, "": false} {
+		if err := os.WriteFile(log, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h := newHub(t)
+		if said, err := h.run(t, t.TempDir(), "RATE="+rate); err != nil {
+			t.Fatal(said, err)
+		}
+		args, err := os.ReadFile(log)
+		if err != nil || strings.Contains(string(args), "--limit-rate 3M -") != want ||
+			strings.Contains(string(args), "--limit-rate") != want {
+			t.Errorf("RATE=%q: %s %v", rate, args, err)
+		}
 	}
 }
 

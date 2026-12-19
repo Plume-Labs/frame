@@ -21,6 +21,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	"github.com/Plume-Labs/frame/internal/services/provider"
 )
 
 // A pinned model is loaded by path, from the directory llama.cpp's cache keeps for a
@@ -28,6 +29,9 @@ import (
 // the commit takes two approvals, of the same kind as any other change: one to have a
 // Job fetch its files while the server goes on, one to restart the server on them. The
 // files it had stay, so undoing that takes no download.
+//
+// A placed instance (placement.go) is fetched the same way, without the first approval:
+// it asked for that model, and there is no server to leave as it was.
 //
 // The Job is the only record of what was fetched: without it, it is fetched again, which
 // costs no more than checking the files. The manager itself calls no one.
@@ -43,6 +47,10 @@ const (
 	fetchMarginMiB = 1024
 	// fetchDeadline ends a Job that hangs: it holds the volume on its node.
 	fetchDeadline = 12 * time.Hour
+	// A placed instance's download is slowed: at full speed it stalls whatever else
+	// shares the disks behind its volume.
+	downloadParam        = "downloadMiBps"
+	defaultDownloadMiBps = 15
 	// maxParts bounds the files of a split model.
 	maxParts = "00099"
 	// maxFetchName leaves room for the code and the pod's suffix.
@@ -97,6 +105,57 @@ func losesImages(has, wants []string) bool {
 	return finds && !hadNone && !none && len(b["--mmproj"]) == 0
 }
 
+// downloadRate is the MiB per second a placed instance downloads at, and 0, no limit,
+// for any other.
+func downloadRate(svc *servicesv1beta1.FrameService) int64 {
+	params := provider.Params(svc.Spec.Parameters)
+	if params[placementParam] == "" {
+		return 0
+	}
+	if n, err := strconv.ParseInt(params[downloadParam], 10, 64); err == nil && n > 0 {
+		return n
+	}
+	return defaultDownloadMiBps
+}
+
+// download brings a placed pinned model's files before its server is made or changed,
+// and says why that waits. A server that runs is left as it is meanwhile.
+func (p *Provider) download(
+	ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string, m model, args []string,
+) (*provider.Result, error) {
+	var d appsv1.Deployment
+	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d); client.IgnoreNotFound(err) != nil {
+		return nil, fmt.Errorf("reading Deployment %s/%s: %w", svc.Namespace, svc.Name, err)
+	}
+	ro := rolloutOf(svc)
+	ro.Pending = nil
+	// What the server already loads needs no download, recorded or not.
+	if c := d.Spec.Template.Spec.Containers; len(c) > 0 && !loadsOtherFiles(m, c[0].Args, args) {
+		return nil, nil
+	}
+	// The Job's pod is made like the server's, which may not exist yet. Nothing here is
+	// written to the Deployment.
+	d.Namespace, d.Name = svc.Namespace, svc.Name
+	d.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": svc.Name}}
+	spec := &d.Spec.Template.Spec
+	spec.NodeSelector = map[string]string{serviceClassLabel: string(svc.Spec.ServiceClass)}
+	setPodSecurityContext(spec)
+	setOwnVolumeGroup(spec)
+	if len(spec.Containers) == 0 {
+		spec.Containers = []corev1.Container{{}}
+	}
+	missing, err := p.fetch(ctx, svc, &d, cacheName, m)
+	if err != nil || missing == nil {
+		return nil, err
+	}
+	ro.Pending = missing.pending
+	reason := "Downloading"
+	if missing.pending != nil {
+		reason = "DownloadFailed"
+	}
+	return &provider.Result{Reason: reason, Message: missing.message}, nil
+}
+
 // unfetched is why the files of a model are not there yet.
 type unfetched struct {
 	message string
@@ -104,8 +163,8 @@ type unfetched struct {
 	pending *servicesv1beta1.RolloutPending
 }
 
-// fetch has the model's files brought to the cache, once that is approved. It returns
-// nil when they are there.
+// fetch has the model's files brought to the cache, once that is approved, which a
+// placed instance's first try needs not. It returns nil when they are there.
 func (p *Provider) fetch(
 	ctx context.Context, svc *servicesv1beta1.FrameService, d *appsv1.Deployment, cacheName string, m model,
 ) (*unfetched, error) {
@@ -124,13 +183,22 @@ func (p *Provider) fetch(
 		}
 	}
 
+	placed := downloadRate(svc) > 0
+	var record *servicesv1beta1.RolloutDownload
+	if ro := svc.Status.Rollout; ro != nil && ro.FailedDownload != nil && ro.FailedDownload.Files == key {
+		record = ro.FailedDownload
+	}
+
 	running := &unfetched{message: fmt.Sprintf(
-		"the files of %s at %s are being fetched; the server is left as it is until they are there", m.HFRepo, m.HFRevision)}
+		"the files of %s at %s are being fetched; the server is not touched until they are there", m.HFRepo, m.HFRevision)}
 	code := shortHash("%q %q", svc.UID, key)
 	failure := ""
 	if last != nil {
 		switch {
 		case hasCondition(last, batchv1.JobComplete):
+			if record != nil {
+				svc.Status.Rollout.FailedDownload = nil
+			}
 			return nil, nil
 		case !hasCondition(last, batchv1.JobFailed):
 			return running, nil
@@ -142,8 +210,19 @@ func (p *Provider) fetch(
 			return nil, err
 		}
 		failure = "fetching the model's files failed: " + message + ". "
+		// A placement's first try is unasked: the failure must outlive the Job.
+		if placed {
+			record = &servicesv1beta1.RolloutDownload{Files: key, Code: code, Message: message}
+			rolloutOf(svc).FailedDownload = record
+		}
+	} else if record != nil {
+		code, failure = record.Code, "fetching the model's files failed: "+record.Message+". "
 	}
-	if string(svc.Spec.Parameters[acceptChangesParam]) == code {
+	unasked := placed && last == nil && record == nil
+	if unasked || string(svc.Spec.Parameters[acceptChangesParam]) == code {
+		if busy, err := p.stopOtherDownloads(ctx, svc, key, last); err != nil || busy {
+			return running, err
+		}
 		job, err := p.fetchJob(ctx, svc, d, cacheName, m, files, key, code)
 		if err != nil {
 			return nil, err
@@ -157,6 +236,9 @@ func (p *Provider) fetch(
 				return nil, fmt.Errorf("deleting Job %s/%s: %w", last.Namespace, last.Name, err)
 			}
 		}
+		if record != nil {
+			svc.Status.Rollout.FailedDownload = nil
+		}
 		return running, nil
 	}
 	change := fmt.Sprintf("download: %s at %s, whichever of %s the volume does not have, while the server goes on",
@@ -166,6 +248,37 @@ func (p *Provider) fetch(
 			failure, code, change),
 		pending: &servicesv1beta1.RolloutPending{Code: code, Changes: []string{change}},
 	}, nil
+}
+
+// stopOtherDownloads deletes the FrameService's downloads that have not ended, and says
+// whether one may still write: two never do at once on a volume. In the foreground, a
+// Job stays until its pod is gone.
+func (p *Provider) stopOtherDownloads(
+	ctx context.Context, svc *servicesv1beta1.FrameService, key string, last *batchv1.Job,
+) (bool, error) {
+	var jobs batchv1.JobList
+	// Uncached: a Job made a moment ago counts.
+	if err := p.apiReader.List(ctx, &jobs, client.InNamespace(svc.Namespace), client.HasLabels{filesLabel}); err != nil {
+		return false, fmt.Errorf("listing the downloads of %s/%s: %w", svc.Namespace, svc.Name, err)
+	}
+	busy := false
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
+		ended := hasCondition(j, batchv1.JobComplete) || hasCondition(j, batchv1.JobFailed)
+		if !metav1.IsControlledBy(j, svc) || (last != nil && j.UID == last.UID && j.Name == last.Name) ||
+			(ended && j.DeletionTimestamp == nil) {
+			continue
+		}
+		busy = true
+		// One of the same files is this download, which the cache does not show yet.
+		if j.DeletionTimestamp == nil && j.Labels[filesLabel] != key {
+			err := p.client.Delete(ctx, j, client.PropagationPolicy(metav1.DeletePropagationForeground))
+			if client.IgnoreNotFound(err) != nil {
+				return false, fmt.Errorf("deleting Job %s/%s: %w", j.Namespace, j.Name, err)
+			}
+		}
+	}
+	return busy, nil
 }
 
 func hasCondition(j *batchv1.Job, t batchv1.JobConditionType) bool {
@@ -205,12 +318,27 @@ func (p *Provider) fetchJob(
 	server := &d.Spec.Template.Spec
 	labels := map[string]string{filesLabel: key}
 	name := strings.Trim(strings.ReplaceAll(svc.Name[:min(len(svc.Name), maxFetchName)], ".", "-"), "-")
+	deadline := fetchDeadline
+	env := append([]corev1.EnvVar{
+		{Name: "HF", Value: hfHost},
+		{Name: "REPO", Value: hfRepository(m)},
+		{Name: "REVISION", Value: m.HFRevision},
+		{Name: "FILES", Value: strings.Join(files, " ")},
+		{Name: "CACHE", Value: modelMountPath},
+		{Name: "MARGIN_MIB", Value: strconv.Itoa(fetchMarginMiB)},
+		{Name: "RESULT", Value: corev1.TerminationMessagePathDefault},
+	}, cpuOnlyEnv...)
+	if rate := downloadRate(svc); rate > 0 {
+		env = append(env, corev1.EnvVar{Name: "RATE", Value: strconv.FormatInt(rate, 10)})
+		// Twice what the weights take at that rate: the projector, and the checks.
+		deadline = max(deadline, time.Duration(2*diskMiB(m)/rate)*time.Second)
+	}
 	job := &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{Name: name + "-files-" + code, Namespace: svc.Namespace, Labels: labels},
 		Spec: batchv1.JobSpec{
 			// The script tries again by itself what is worth it.
 			BackoffLimit:          new(int32(0)),
-			ActiveDeadlineSeconds: new(int64(fetchDeadline / time.Second)),
+			ActiveDeadlineSeconds: new(int64(deadline / time.Second)),
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
 				Spec: corev1.PodSpec{
@@ -226,18 +354,10 @@ func (p *Provider) fetchJob(
 					}}},
 					Containers: []corev1.Container{{
 						Name:  "fetch",
-						Image: m.Image, // the node has it
+						Image: cmp.Or(m.Image, image), // the server's
 						// The kubelet expands $(NAME) only for a variable, and the script has none so.
-						Command: []string{"sh", "-c", fetchScript},
-						Env: append([]corev1.EnvVar{
-							{Name: "HF", Value: hfHost},
-							{Name: "REPO", Value: hfRepository(m)},
-							{Name: "REVISION", Value: m.HFRevision},
-							{Name: "FILES", Value: strings.Join(files, " ")},
-							{Name: "CACHE", Value: modelMountPath},
-							{Name: "MARGIN_MIB", Value: strconv.Itoa(fetchMarginMiB)},
-							{Name: "RESULT", Value: corev1.TerminationMessagePathDefault},
-						}, cpuOnlyEnv...),
+						Command:      []string{"sh", "-c", fetchScript},
+						Env:          env,
 						VolumeMounts: []corev1.VolumeMount{{Name: modelCacheVolumeName, MountPath: modelMountPath}},
 						Resources: corev1.ResourceRequirements{
 							Requests: corev1.ResourceList{

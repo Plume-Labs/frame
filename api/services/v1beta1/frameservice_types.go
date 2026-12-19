@@ -290,6 +290,10 @@ type Rollout struct {
 	// Pending is a change that waits for approval.
 	// +optional
 	Pending *RolloutPending `json:"pending,omitempty"`
+	// FailedDownload is the last download of a placement's files that failed. It is not
+	// tried again without spec.parameters.acceptChanges, its Job kept or not.
+	// +optional
+	FailedDownload *RolloutDownload `json:"failedDownload,omitempty"`
 	// Served names the models that answered here, so are in the cache.
 	// +optional
 	Served []string `json:"served,omitempty"`
@@ -327,6 +331,16 @@ type RolloutAttempt struct {
 	// Restored says LastGood was put back, which happens once.
 	// +optional
 	Restored bool `json:"restored,omitempty"`
+}
+
+// RolloutDownload is a download that failed.
+type RolloutDownload struct {
+	// Files is the fingerprint of what it was to fetch, and where.
+	Files string `json:"files"`
+	// Code approves another try.
+	Code string `json:"code"`
+	// +optional
+	Message string `json:"message,omitempty"`
 }
 
 // RolloutPending is a change and the code that approves it.
