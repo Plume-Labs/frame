@@ -45,13 +45,6 @@ export function isTerminal(p: InstallPhase): boolean {
   return p === 'Ready' || p === 'Failed'
 }
 
-export function phaseTone(p: InstallPhase): 'pending' | 'running' | 'good' | 'bad' {
-  if (p === 'Failed') return 'bad'
-  if (p === 'Ready') return 'good'
-  if (p === 'Pending') return 'pending'
-  return 'running'
-}
-
 // One threshold for every phase either cries wolf on Installing, which
 // legitimately takes twenty minutes, or never fires on Preparing, which takes
 // seconds. So the budget is per phase.

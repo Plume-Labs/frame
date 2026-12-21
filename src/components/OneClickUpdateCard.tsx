@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { ArrowCircleUp, ArrowUUpLeft, CheckCircle, Warning } from '@phosphor-icons/react'
 import { toast } from 'sonner'
+import { StatusBadge } from '@/components/StatusBadge'
 import { ConfirmAction } from '@/components/ConfirmAction'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useI18n } from '@/i18n/context'
@@ -201,7 +201,8 @@ function Progress({ request }: { request: UpdateRequestView }) {
   return (
     <div className="space-y-1 rounded-md border border-border p-3" role="status">
       <p className="font-mono">
-        {t('updates.oneclick.inProgress', { version: request.targetVersion || '↩' })} · {request.phase || 'Pending'}
+        {t('updates.oneclick.inProgress', { version: request.targetVersion || '↩' })}{' '}
+        <StatusBadge domain="update" phase={request.phase || 'Pending'} />
         {request.step ? ` · ${request.step}` : ''}
       </p>
       <OperationStepper operation={updateOperation(request)} />
@@ -227,7 +228,7 @@ function History({ requests }: { requests: UpdateRequestView[] }) {
       <ul className="space-y-1 font-mono text-xs">
         {requests.map((r) => (
           <li key={r.name} className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">{r.phase || 'Pending'}</Badge>
+            <StatusBadge domain="update" phase={r.phase || 'Pending'} />
             <span>
               {r.rollback ? '↩ ' : ''}
               {r.fromVersion || '?'} → {r.targetVersion || '?'}
