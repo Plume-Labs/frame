@@ -1296,6 +1296,49 @@ the operator's Secret themselves. Other Ready reasons: `Provisioning`,
 
 ---
 
+### The `objects` provider (`internal/services/provider/objects/`)
+
+One S3 bucket, asked for through a Rook `ObjectBucketClaim` on the `ceph-bucket`
+StorageClass, named `claimName` (default: the FrameService name). The object store itself stays outside
+Hearthrack. The rules are the `postgres` provider's: the claim is data, so it
+carries no owner reference, is not in `status.provisioned`, and the manager has
+no `delete` verb on it. Its label and `helm.sh/resource-policy: keep` are the
+only things written to an existing claim; its spec is never touched.
+
+| Parameter | Required | After creation | Meaning |
+|---|---|---|---|
+| `adoptUID` | no | stays | UID of an existing claim to take over, compared on every pass (a restore changes it). Excludes `create`. |
+| `create` | no | stays | `true` creates the claim, for a FrameService that never served. Excludes `adoptUID`. |
+| `claimName` | no | fixed once served | Name of the claim, and of its ConfigMap and Secret. Default: the FrameService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
+| `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the FrameService name. |
+| `binding` | no | fixed | `none` publishes no credentials Secret: the manager then reads no Secret in the namespace. |
+
+An existing claim nobody adopts degrades with `ClaimNotOwned`; a missing one with
+`ClaimMissing`, `AdoptionTargetMissing`, or `InstanceLost` if the FrameService
+served before (never recreated: a new bucket would be empty). A `storageClassName`
+other than `ceph-bucket` is reported as `SpecDrift`, writing nothing. A claim not
+yet `Bound` is `ClaimNotBound`.
+
+A claim seen `Bound` counts as having served from then on, even if its binding never
+completes: its deletion degrades with `InstanceLost`, and `create` never makes another.
+A claim is never created over a ConfigMap or Secret of the same name (`ClaimNameTaken`),
+and a Bound claim whose ConfigMap or Secret lacks a key is `ClaimDataIncomplete`.
+`claimName` and `binding` can be set until the service has served (`status.binding.endpoint` set, which happens when its claim is first seen Bound); after that the webhook refuses to change them.
+If the manager stops between creating the claim and labelling it, the next pass finds an
+unclaimed claim and degrades with `ClaimNotOwned`: set `adoptUID` to its UID.
+
+A claim labelled for another FrameService is never adopted (`ClaimNotOwned`). The
+binding is refused, and nothing published, when the claim's ConfigMap or Secret lacks
+`BUCKET_HOST`, `BUCKET_NAME`, `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY`; an empty
+`BUCKET_PORT` is left out.
+
+The binding Secret carries the claim's own keys, `BUCKET_HOST`, `BUCKET_PORT`,
+`BUCKET_NAME`, `BUCKET_REGION` (when set), `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`, plus `endpoint`, the internal URL (`https` only when the
+port is 443). `status.binding.endpoint` is `host:port`.
+
+---
+
 ### The `cache` provider (`internal/services/provider/cache/`)
 
 One [Valkey](https://valkey.io) server, run by Hearthrack as a single-replica

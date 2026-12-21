@@ -6,6 +6,17 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — a FrameService type `objects`: one S3 bucket through an ObjectBucketClaim
+
+- `spec.type: objects` asks for one Rook `ObjectBucketClaim` on `ceph-bucket`. Like `postgres`, the
+  claim is data: never owned, never deleted by Hearthrack, adopted only by `adoptUID`, created only
+  with `create: "true"` and never again once it served. The binding carries the claim's own keys.
+  `claimName` names the claim when it differs from the FrameService, which the default binding Secret
+  name requires: with both defaults the instance degrades with `BindingNameClash`.
+  A claim seen Bound counts as served, `claimName` and `binding` are immutable, a claim is not
+  created over an existing ConfigMap or Secret of its name, and incomplete claim data degrades.
+  See docs/crd-reference.md. The bucket-claim code `postgres` used moved to a shared package.
+
 ### Added — a pinned model added beside the others is downloaded slowly, before it starts
 
 - An added model (`parameters.placement: cpu`) may use an InferenceModel with `hfRevision` and
