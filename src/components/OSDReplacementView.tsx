@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
   availableActions,
@@ -21,7 +21,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -38,15 +38,6 @@ const frame = createFrameClient()
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-function phaseBadge(phase: string, t: ReturnType<typeof useI18n>['t']) {
-  if (phase === 'Succeeded') return <Badge variant="secondary">{t('osr.phase.succeeded')}</Badge>
-  if (phase === 'Paused') return <Badge variant="destructive">{t('osr.phase.paused')}</Badge>
-  if (phase === 'Failed') return <Badge variant="destructive">{t('cax.phase.failed')}</Badge>
-  if (phase === 'Cancelled') return <Badge variant="outline">{t('osr.phase.cancelled')}</Badge>
-  if (phase.startsWith('Awaiting')) return <Badge>{t('osr.phase.waiting')}</Badge>
-  return <Badge variant="outline">{phase}</Badge>
 }
 
 /** A disk as found. The new disk's path goes through shownPath: an NVMe path can carry its serial. */
@@ -119,7 +110,7 @@ function SerialApproval({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
               disabled={stale}
               onClick={async () => {
                 setBusy(true)
@@ -163,7 +154,7 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
           <HardDrives size={18} />
           <span className="font-mono">osd.{r.osdID}</span>
           {r.host && <span className="text-muted-foreground text-sm">{t('osr.on', { host: r.host })}</span>}
-          {phaseBadge(r.phase, t)}
+          <StatusBadge domain="osdReplacement" phase={r.phase} />
           {r.pgs && <span className="text-xs text-muted-foreground font-mono">{t('osr.pgs', { pgs: r.pgs })}</span>}
         </CardTitle>
       </CardHeader>
@@ -340,9 +331,7 @@ export function OSDReplacementView() {
     [frame.osdReplacements.watchPath()],
     30_000,
   )
-  // Hides the controls only: the apiserver is what refuses a non-admin write.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' ? isAdminToken(token) : false
+  const { admin } = useSession()
   const items = state.phase === 'ready' ? state.data : []
   const running = items.some((r) => !isTerminal(r.phase))
   return (

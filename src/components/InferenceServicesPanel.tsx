@@ -20,7 +20,8 @@ import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { StaleNotice } from '@/components/LiveStates'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
+import { usePhaseText } from '@/components/StatusBadge'
 import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
 import { addedTitle, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
@@ -94,9 +95,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
     instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
   const target = dialog?.view && instanceOf(dialog.view)
 
-  // Hides the controls only: the apiserver is what refuses a non-admin write.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' && isAdminToken(token)
+  const { admin } = useSession()
 
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
@@ -332,6 +331,7 @@ function ServiceCard({
   stale: boolean
 }) {
   const { t, tm, locale } = useI18n()
+  const phaseText = usePhaseText()
   const { def, namespace, deployment, state: s } = view
   const [perms, updatePerms] = usePermissions(namespace, view.added || view.other ? undefined : deployment)
   const [pending, setPending] = useState<ActionKind>()
@@ -515,7 +515,7 @@ function ServiceCard({
               {s.podStartedAt && <li>{t('inf.podSince', { when: new Date(s.podStartedAt).toLocaleString(locale) })}</li>}
               {s.lastLoadSeconds !== undefined && <li>{t('inf.lastLoad', { dur: tm(formatDuration(s.lastLoadSeconds)) })}</li>}
               <li>{t('inf.lastRestart', { when: s.lastRestart ? new Date(s.lastRestart).toLocaleString(locale) : t('inf.noRestart') })}</li>
-              {lastTask && <li>{t('inf.lastAction', { action: lastTask.action, user: lastTask.user, phase: lastTask.phase })}</li>}
+              {lastTask && <li>{t('inf.lastAction', { action: lastTask.action, user: lastTask.user, phase: phaseText('task', lastTask.phase) })}</li>}
             </ul>
             <p className="flex gap-1 text-xs text-warning">
               <Warning size={14} className="mt-px shrink-0" />
