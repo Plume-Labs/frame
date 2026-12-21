@@ -126,6 +126,7 @@ export const fr: Record<MessageKey, string> = {
   'updates.oneclick.history': 'Dernières mises à jour',
   'updates.oneclick.verified': 'Signature vérifiée. Le programme de mise à jour refuse une release non signée.',
   'updates.oneclick.updateIrreversible': 'Réversible : non, cette version ne permet pas de revenir en arrière d\'ici.',
+  'updates.oneclick.updateUnknown': 'Réversible : inconnu, la version en cours n\'a pas pu être déterminée.',
   'updates.oneclick.rollbackBlocked': 'Retour arrière indisponible tant qu\'un travail est en cours ou qu\'un composant n\'est pas prêt. La console ne force pas un retour arrière.',
   'updates.manual.title': 'Autres applications et préparation manuelle',
   'updates.components.title': 'Composants',

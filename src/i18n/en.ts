@@ -129,6 +129,7 @@ export const en = {
   'updates.oneclick.history': 'Recent updates',
   'updates.oneclick.verified': 'Signature verified. The updater refuses a release without one.',
   'updates.oneclick.updateIrreversible': 'Reversible: no, this version offers no rollback from here.',
+  'updates.oneclick.updateUnknown': 'Reversible: unknown, the running version could not be determined.',
   'updates.oneclick.rollbackBlocked': 'Rollback unavailable while something is in flight or a component is not ready. The console does not force a rollback.',
   'updates.manual.title': 'Other applications and manual preparation',
   'updates.components.title': 'Components',

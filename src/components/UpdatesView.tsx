@@ -174,14 +174,14 @@ function Body({ data, onChanged, stale }: { data: UpdatesData; onChanged: () => 
   )
 }
 
-/** Other applications and the by-hand preparation, folded unless a read failed. */
+/** Other applications and the by-hand preparation, folded unless a read failed or versions are mixed. */
 function Manual({ data }: { data: UpdatesData }) {
   const { t } = useI18n()
   const { gitopsUrl, prepareCommands } = config().updates
   const own = data.components.length > 0 && Boolean(gitopsUrl || prepareCommands)
   if (!own && data.apps.length === 0) return null
   return (
-    <details open={data.apps.some((r) => r.error) || undefined}>
+    <details open={data.apps.some((r) => r.error || summarizeVersions(r.components).mixed) || undefined}>
       <summary className="cursor-pointer text-sm">{t('updates.manual.title')}</summary>
       <div className="mt-2 space-y-6">
         {own && (

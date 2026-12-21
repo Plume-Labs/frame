@@ -15,6 +15,7 @@ import {
   availableRelease,
   canRollBackTo,
   currentVersion,
+  isInFlight,
   rollbackTarget,
   type Disturbance,
 } from '@/lib/updates'
@@ -73,7 +74,7 @@ export function OneClickUpdateCard({
 
   const reversibility = reversible
     ? t('updates.oneclick.updateReversible', { current })
-    : t('updates.oneclick.updateIrreversible')
+    : t(current === '' ? 'updates.oneclick.updateUnknown' : 'updates.oneclick.updateIrreversible')
 
   async function run(action: () => Promise<void>, ok: MessageKey) {
     setBusy(true)
@@ -243,8 +244,11 @@ function Progress({ request }: { request: UpdateRequestView }) {
 
 function History({ requests }: { requests: UpdateRequestView[] }) {
   const { t } = useI18n()
+  const last = requests.find((r) => !isInFlight(r))
+  const failed = last && last.phase !== 'Succeeded' ? last.name : undefined
   return (
-    <details>
+    // Keyed by the failure, so a new one opens the list again after it was closed.
+    <details key={failed} open={failed !== undefined || undefined}>
       <summary className="cursor-pointer text-muted-foreground">{t('updates.oneclick.history')}</summary>
       <ul className="mt-2 space-y-1 font-mono text-xs">
         {requests.map((r) => (
