@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { HardDrives, Plus, Warning } from '@phosphor-icons/react'
+import { Plus, Warning } from '@phosphor-icons/react'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { InstallDialog } from '@/components/hardware/InstallDialog'
+import { OperationStepper } from '@/components/OperationStepper'
+import { installOperation } from '@/lib/operations'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { isAdminToken } from '@/lib/auth'
 import { createFrameClient } from '@/lib/frame-sdk'
@@ -20,6 +22,7 @@ import type { Machine } from '@/lib/machines'
 import { TONE_TEXT, type Tone } from '@/lib/thresholds'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -104,24 +107,17 @@ export function InstallsTab() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('inst.title')}
-            {canCreate && (
-              <Button
-                size="sm"
-                className="ml-auto font-mono gap-1.5"
-                disabled={stale}
-                onClick={() => setDialogOpen(true)}
-              >
-                <Plus />
-                {t('inst.new')}
-              </Button>
-            )}
-          </CardTitle>
-        </CardHeader>
+      <PageHeader
+        state={state}
+        actions={
+          canCreate && (
+            <Button size="sm" className="font-mono gap-1.5" disabled={stale} onClick={() => setDialogOpen(true)}>
+              <Plus />
+              {t('inst.new')}
+            </Button>
+          )
+        }
+      >
         {state.phase === 'ready' && installs.length > 0 && (
           <CardContent className="space-y-2">
             <div className="border rounded-md divide-y">
@@ -146,6 +142,7 @@ export function InstallsTab() {
                         {elapsedLabel(install.phaseSince, now)}
                       </span>
                     </div>
+                    {install.phase !== 'Ready' && <OperationStepper operation={installOperation(install)} />}
                     {stalled && (
                       <div className="flex items-center gap-1.5 text-warning">
                         <Warning className="shrink-0" size={12} />
@@ -169,7 +166,7 @@ export function InstallsTab() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('inst.empty')} />
       <StaleNotice state={machineState} />

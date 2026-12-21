@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { TaskRecord, createFrameClient, taskListPath } from '@/lib/frame-sdk'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -10,12 +9,11 @@ import { useI18n } from '@/i18n/context'
 import { LiveStates } from '@/components/LiveStates'
 import { formatAge } from '@/lib/thresholds'
 import {
-  ArrowClockwise,
   CheckCircle,
-  ListChecks,
   Spinner,
   XCircle,
 } from '@phosphor-icons/react'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -47,23 +45,7 @@ export function TasksView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ListChecks className="text-primary" />
-            {tr('tasks.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {tr('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && tasks.length > 0 && (
           <CardContent className="space-y-3">
             <Input
@@ -116,7 +98,7 @@ export function TasksView() {
             </Table>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={tr('tasks.empty')} />
     </div>

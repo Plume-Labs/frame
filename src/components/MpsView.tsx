@@ -3,7 +3,6 @@ import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
-import { Gauge } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -49,8 +48,6 @@ export function MpsView() {
 
   return (
     <TuningDashboard
-      title={t('mps.title')}
-      icon={<Gauge className="text-primary" />}
       badge={
         <Badge variant="outline" className="font-mono text-[10px]">
           {t('mps.badge')}

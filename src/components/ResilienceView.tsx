@@ -7,8 +7,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Stat } from '@/components/Primitives'
-import { ShieldWarning, ArrowClockwise, Database, ShieldCheck, Archive, Play } from '@phosphor-icons/react'
+import { Stat, PageHeader } from '@/components/Primitives'
+import { Database, ShieldCheck, Archive, Play } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
@@ -58,29 +58,13 @@ export function ResilienceView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ShieldWarning className="text-primary" />
-            {t('res.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {t('res.desc')}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('res.empty')} />
 

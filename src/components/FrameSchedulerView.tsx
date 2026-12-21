@@ -21,9 +21,10 @@ import {
 } from '@/components/ui/alert-dialog'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Calendar, ArrowClockwise, Plus, Trash } from '@phosphor-icons/react'
+import { Plus, Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -145,32 +146,13 @@ export function FrameSchedulerView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Calendar className="text-primary" />
-            {t('pol.title')}
-            <div className="ml-auto flex gap-2">
-              <NewPolicyDialog onCreated={reload} stale={stale} />
-              <Button
-                variant="outline"
-                size="sm"
-                className="font-mono gap-1.5"
-                onClick={reload}
-                disabled={state.phase === 'loading'}
-              >
-                <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-                {t('common.refresh')}
-              </Button>
-            </div>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload} actions={<NewPolicyDialog onCreated={reload} stale={stale} />}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('pol.desc'), { kind: <span className="font-mono">SchedulingPolicy</span> })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('pol.empty')} />
 

@@ -1,14 +1,11 @@
 import { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { LiveState } from '@/hooks/useLiveResource'
-import { Stat, StatGrid } from '@/components/Primitives'
+import { PageHeader, Stat, StatGrid } from '@/components/Primitives'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
-import { useI18n } from '@/i18n/context'
-import { ArrowClockwise } from '@phosphor-icons/react'
 
 /**
  * Shared shell for the tuning dashboards (KV-Cache, MPS, PTP Sync, Burst
@@ -33,11 +30,10 @@ export interface StatTile {
 }
 
 export interface TuningDashboardProps<T> {
-  /** Summary card heading, e.g. "KSM — Kernel Same-Page Merging". */
-  title: string
-  icon: ReactNode
-  /** Optional right-aligned badge on the summary card (backend, strategy…). */
+  /** Optional badge on the summary card (backend, strategy…). */
   badge?: ReactNode
+  /** One sentence in the header, e.g. where the readings come from. */
+  summary?: ReactNode
   stats: StatTile[]
   /** Full-width bar under the stat grid, with a caption row beneath it. */
   progress?: {
@@ -89,9 +85,8 @@ const COLUMN_CLASS: Record<2 | 3 | 4, string> = {
 }
 
 export function TuningDashboard<T>({
-  title,
-  icon,
   badge,
+  summary,
   stats,
   progress,
   note,
@@ -109,62 +104,46 @@ export function TuningDashboard<T>({
   onReload,
   emptyLabel,
 }: TuningDashboardProps<T>) {
-  const { t } = useI18n()
   return (
     <div className="space-y-6">
       {/* ── Summary ─────────────────────────────────────────────────────── */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            {icon}
-            {title}
-            {badge && <span className="ml-auto">{badge}</span>}
-            {onReload && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn('font-mono gap-1.5', badge ? '' : 'ml-auto')}
-                onClick={onReload}
-                disabled={state?.phase === 'loading'}
-              >
-                <ArrowClockwise className={state?.phase === 'loading' ? 'animate-spin' : ''} />
-                {t('common.refresh')}
-              </Button>
+      <PageHeader state={state} onReload={onReload} actions={badge} summary={summary}>
+        {(stats.length > 0 || progress || trend || note) && (
+          <CardContent className="space-y-4">
+            {stats.length > 0 && (
+              <StatGrid count={stats.length}>
+                {stats.map((stat) => (
+                  <Stat
+                    key={stat.label}
+                    label={stat.label}
+                    value={stat.value}
+                    tone={stat.tone}
+                    size={stat.size === 'sm' ? 'sm' : 'lg'}
+                  />
+                ))}
+              </StatGrid>
             )}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <StatGrid count={stats.length}>
-            {stats.map((stat) => (
-              <Stat
-                key={stat.label}
-                label={stat.label}
-                value={stat.value}
-                tone={stat.tone}
-                size={stat.size === 'sm' ? 'sm' : 'lg'}
-              />
-            ))}
-          </StatGrid>
 
-          {progress && (
-            <div className="space-y-1">
-              <Progress value={progress.value} className="h-3" />
-              {(progress.captionLeft || progress.captionRight) && (
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{progress.captionLeft}</span>
-                  <span>{progress.captionRight}</span>
-                </div>
-              )}
-            </div>
-          )}
+            {progress && (
+              <div className="space-y-1">
+                <Progress value={progress.value} className="h-3" />
+                {(progress.captionLeft || progress.captionRight) && (
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>{progress.captionLeft}</span>
+                    <span>{progress.captionRight}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
-          {trendState && <StaleNotice state={trendState} />}
+            {trendState && <StaleNotice state={trendState} />}
 
-          {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
+            {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
 
-          {note}
-        </CardContent>
-      </Card>
+            {note}
+          </CardContent>
+        )}
+      </PageHeader>
 
       {state && emptyLabel && <LiveStates state={state} emptyLabel={emptyLabel} />}
 

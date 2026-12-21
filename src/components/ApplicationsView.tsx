@@ -32,15 +32,14 @@ import {
 import { TONE_TEXT, Tone } from '@/lib/thresholds'
 import {
   Cube,
-  ArrowClockwise,
   Warning,
   CheckCircle,
-  Package,
   ArrowsClockwise,
   Minus,
   Plus,
   FileText,
 } from '@phosphor-icons/react'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -75,29 +74,13 @@ export function ApplicationsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Package className="text-primary" />
-            {t('apps.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={() => reload()}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={() => reload()}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('apps.desc'), { label: <span className="font-mono">app.kubernetes.io/instance</span> })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       {state.phase === 'loading' && (
         <Card>

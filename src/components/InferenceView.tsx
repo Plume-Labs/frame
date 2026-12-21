@@ -5,7 +5,7 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone } from '@/lib/thresholds'
-import { Lightning, Database } from '@phosphor-icons/react'
+import { Database } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -49,8 +49,6 @@ export function InferenceView() {
   return (
     <div className="space-y-6">
     <TuningDashboard
-      title={t('inf.title')}
-      icon={<Lightning className="text-primary" />}
       state={state}
       onReload={reload}
       emptyLabel={t('inf.empty')}

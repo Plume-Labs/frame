@@ -4,7 +4,6 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone, scoreTone } from '@/lib/thresholds'
-import { Clock } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -55,9 +54,8 @@ export function PtpView() {
 
   return (
     <TuningDashboard
-      title={t('ptp.title')}
-      icon={<Clock className="text-primary" />}
       state={state}
+      summary={nodes.length > 0 && t('ptp.source')}
       onReload={reload}
       emptyLabel={t('ptp.empty')}
       stats={[

@@ -1,12 +1,11 @@
 import { NetNode, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
-import { Stat } from '@/components/Primitives'
+import { Stat, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
-import { Network, ArrowClockwise, WarningCircle, TrendUp } from '@phosphor-icons/react'
+import { WarningCircle, TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -68,23 +67,7 @@ export function NetworkView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Network className="text-primary" />
-            {t('net.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <Stat label={t('net.stat.rx')} value={fmt(rx)} />
@@ -93,7 +76,7 @@ export function NetworkView() {
             <Stat label={t('net.stat.drops')} value={`${drops}`} tone={drops ? 'warning' : 'accent'} />
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <StaleNotice state={trendState} />
 

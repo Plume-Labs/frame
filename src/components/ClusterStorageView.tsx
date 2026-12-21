@@ -21,13 +21,12 @@ import { config } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
-import { Stat } from '@/components/Primitives'
+import { Stat, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { Tone, TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
-import { Database, ArrowClockwise, Stack, Lightning, TrendUp } from '@phosphor-icons/react'
+import { Stack, Lightning, TrendUp } from '@phosphor-icons/react'
 
 const frame = createFrameClient()
 
@@ -170,26 +169,13 @@ export function ClusterStorageView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Database className="text-primary" />
-            {t('cst.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={() => {
+      <PageHeader
+        state={state}
+        onReload={() => {
                 reload()
                 diag.reload()
               }}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      >
         {c && (
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -230,7 +216,7 @@ export function ClusterStorageView() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       {c && <AttentionBanner items={diag.attention} />}
 

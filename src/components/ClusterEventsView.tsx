@@ -1,12 +1,11 @@
 import { ClusterEvent, createFrameClient, coreListPath } from '@/lib/frame-sdk'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useI18n } from '@/i18n/context'
 import { LiveStates } from '@/components/LiveStates'
-import { Info, ArrowClockwise } from '@phosphor-icons/react'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -21,23 +20,7 @@ export function ClusterEventsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Info className="text-primary" />
-            {t('events.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent>
             <ScrollArea className="h-[520px]">
@@ -70,7 +53,7 @@ export function ClusterEventsView() {
             </ScrollArea>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('events.empty')} />
     </div>

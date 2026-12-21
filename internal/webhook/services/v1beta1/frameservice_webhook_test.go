@@ -84,7 +84,8 @@ var _ = Describe("InferenceModel", func() {
 		Expect(k8sClient.Create(ctx, svc)).To(Succeed())
 
 		held := valid("llama-3.1-8b-instruct")
-		Eventually(func() error { return k8sClient.Delete(ctx, held) }).
+		// Dry run: a try made before the webhook sees the instance must not delete the model.
+		Eventually(func() error { return k8sClient.Delete(ctx, held, client.DryRunAll) }).
 			Should(MatchError(ContainSubstring("default/uses-served")))
 		Expect(k8sClient.Delete(ctx, svc)).To(Succeed())
 	})

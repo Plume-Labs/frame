@@ -20,7 +20,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
-import { Stat, StatGrid, ScreenHeader } from '@/components/Primitives'
+import { Stat, StatGrid, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { TONE_TEXT, formatAge, inverseScoreTone } from '@/lib/thresholds'
 import { Finding, collectFindings, unreadSources } from '@/lib/findings'
@@ -37,7 +37,6 @@ import {
   CheckCircle,
   Detective,
   Lightning,
-  SquaresFour,
   TrendUp,
   Warning,
 } from '@phosphor-icons/react'
@@ -88,7 +87,6 @@ const TREND_QUERIES = [
  * context before this could exist.
  */
 export function OverviewView() {
-  const { t } = useI18n()
   const cephNs = config().namespaces.ceph
   const veleroNs = config().namespaces.velero
   // Sourced from the same integration config ceph() itself reads osd/mon pods
@@ -163,9 +161,7 @@ export function OverviewView() {
 
   return (
     <div className="space-y-6">
-      <ScreenHeader
-        icon={<SquaresFour className="text-primary" />}
-        title={t('tab.overview')}
+      <PageHeader
         state={loading ? { phase: 'loading' } : { phase: 'ready', data: null }}
         onReload={reloadAll}
       />
