@@ -22,3 +22,9 @@ describe('stateAfterFailure status', () => {
     expect(stateAfterFailure({ phase: 'loading' }, 'down')).not.toHaveProperty('status')
   })
 })
+
+describe('a refused refresh', () => {
+  it.each([401, 403])('drops the data on %i', (status) => {
+    expect(stateAfterFailure(stateAfterSuccess(['x'], 1), 'refused', status)).toEqual({ phase: 'error', message: 'refused', status })
+  })
+})

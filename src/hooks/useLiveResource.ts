@@ -31,7 +31,8 @@ export function stateAfterFailure<T>(
   message: string,
   status?: number,
 ): LiveState<T> {
-  if (prev.phase === 'ready') return { ...prev, staleError: message }
+  // A refused read is not an outage: what this person may no longer see goes away.
+  if (prev.phase === 'ready' && status !== 401 && status !== 403) return { ...prev, staleError: message }
   return status === undefined ? { phase: 'error', message } : { phase: 'error', message, status }
 }
 
