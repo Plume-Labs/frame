@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { collectFindings, unreadSources, BACKUP_STALE_MS } from './findings'
 import type { RegistryAlert } from './alert-registry'
+import { isTarget } from './nav'
 import { translate, type Message } from '@/i18n'
 import type { BackupStatus, CephStatus, ClusterNodeInfo } from './frame-sdk'
 
@@ -129,6 +130,31 @@ describe('collectFindings', () => {
       ['storage', undefined],
       ['capacity', 'resilience'],
     ])
+  })
+})
+
+describe('collectFindings: targets', () => {
+  it('every finding lands on a screen and tab the console has', () => {
+    const alert = { name: 'A', severity: 'critical', state: 'firing', summary: '', namespace: 'ns', startsAt: '1', labels: {} }
+    const down = { type: 'StorageDegraded', status: 'True' }
+    const link = { type: 'LinkSaturated', status: 'True' }
+    const unready = { name: 'x', namespace: 'ns', ready: false, reason: 'R', message: '' }
+    const inputs = [
+      { alerts: { alerts: [alert], bySeverity: {} } },
+      { nodes: [node('a', { ready: false }), node('b', { unschedulable: true })] },
+      { ceph: { ...healthyCeph, health: 'HEALTH_ERR' } },
+      { volumes: [{ key: 'ns/v', namespace: 'ns', name: 'v', usePct: 95, severity: 'critical' as const }] },
+      { backups: backups({ storageReady: false }) },
+      { backups: backups({ lastSuccess: undefined }) },
+      { backups: backups({ lastSuccess: new Date(NOW - 2 * BACKUP_STALE_MS).toISOString() }) },
+      { machines: [{ name: 'm', storageConditions: [down, link] }] },
+      { caches: [unready], databases: [unready] },
+    ]
+    for (const input of inputs) {
+      const found = collectFindings(input, NOW)
+      expect(found.length).toBeGreaterThan(0)
+      for (const f of found) expect(isTarget(f.screen, f.tab), f.key).toBe(true)
+    }
   })
 })
 
