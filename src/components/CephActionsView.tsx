@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
-  actionLabel,
   activeFlags,
   DEFAULT_FLAG_MINUTES,
   describeAction,
@@ -13,6 +12,7 @@ import {
   SETTABLE_FLAGS,
   type CephAction,
   type CephActionKind,
+  shownPhase,
   type SettableFlag,
 } from '@/lib/ceph-action'
 import {
@@ -25,7 +25,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -35,7 +35,7 @@ import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { Flag } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
-import type { Message, MessageKey } from '@/i18n'
+import type { MessageKey } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -52,22 +52,8 @@ function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
-function isAdmin(): boolean {
-  // Hides the controls only: the apiserver is what refuses a non-admin write.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  return typeof token === 'string' ? isAdminToken(token) : false
-}
-
 function when(iso: string | null, locale?: string): string {
   return iso ? new Date(iso).toLocaleString(locale) : '—'
-}
-
-function phaseBadge(a: CephAction, text: (x: string | Message) => string) {
-  const phase = a.phase
-  if (phase === 'Done') return <Badge variant="secondary">{text(actionLabel(a))}</Badge>
-  if (phase === 'Refused' || phase === 'Failed') return <Badge variant="destructive">{text(actionLabel(a))}</Badge>
-  if (phase === 'Active') return <Badge>{text(actionLabel(a))}</Badge>
-  return <Badge variant="outline">{text(actionLabel(a))}</Badge>
 }
 
 /**
@@ -128,6 +114,7 @@ export function ActiveFlagsBanner({ items, admin }: { items: CephAction[]; admin
 
 /** The banner on its own, for the other Ceph screens. */
 export function LiveActiveFlags() {
+  const { admin } = useSession()
   const { state } = useLiveResource<CephAction[]>(
     () => frame.cephActions.list(),
     [],
@@ -138,7 +125,7 @@ export function LiveActiveFlags() {
   return (
     <>
       <StaleNotice state={state} />
-      <ActiveFlagsBanner items={state.phase === 'ready' ? state.data : []} admin={isAdmin()} />
+      <ActiveFlagsBanner items={state.phase === 'ready' ? state.data : []} admin={admin} />
     </>
   )
 }
@@ -245,13 +232,12 @@ function NewAction() {
 }
 
 function ActionRow({ a }: { a: CephAction }) {
-  const { t, tm, locale } = useI18n()
-  const text = (x: string | Message) => (typeof x === 'string' ? x : tm(x))
+  const { t, locale } = useI18n()
   const what = a.action === 'SetFlag' ? `${a.flag} (${t('cax.min', { n: a.durationMinutes })})` : `osd.${a.osdID}`
   return (
     <li className="border-t border-border py-2 text-sm space-y-0.5">
       <div className="flex flex-wrap items-center gap-2">
-        {phaseBadge(a, text)}
+        <StatusBadge domain="cephAction" phase={shownPhase(a)} />
         <span className="font-semibold">{a.action}</span>
         <span className="font-mono">{what}</span>
         <span className="text-xs text-muted-foreground">{when(a.createdAt, locale)}</span>
@@ -271,7 +257,7 @@ export function CephActionsView() {
     30_000,
     { keepStaleOnError: true },
   )
-  const admin = isAdmin()
+  const { admin } = useSession()
   const items = state.phase === 'ready' ? state.data : []
   const pending = items.filter((a) => !isTerminalAction(a.phase) && a.phase !== 'Active' && !a.sentAt)
   const running = items.filter((a) => a.phase === 'Pending' && a.sentAt)

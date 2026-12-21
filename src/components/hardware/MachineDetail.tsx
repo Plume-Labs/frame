@@ -8,7 +8,7 @@ import { InventoryTab } from '@/components/hardware/InventoryTab'
 import { MachineActions } from '@/components/hardware/MachineActions'
 import { MachineEventLog } from '@/components/hardware/MachineEventLog'
 import { SensorsTab } from '@/components/hardware/SensorsTab'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
 import { isStale, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 
@@ -46,8 +46,7 @@ export function MachineDetail({
   const { t, tm } = useI18n()
   const now = new Date()
   const stale = isStale(machine.lastProbeAt, now)
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' ? isAdminToken(token) : false
+  const { admin } = useSession()
 
   return (
     <Card>

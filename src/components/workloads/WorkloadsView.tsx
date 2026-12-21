@@ -15,20 +15,13 @@ import { Switch } from '@/components/ui/switch'
 import { LiveStates } from '@/components/LiveStates'
 import { PodDetailPanel, type PodSelection } from '@/components/workloads/PodDetailPanel'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
+import { StatusBadge } from '@/components/StatusBadge'
 import { createFrameClient, workloadWatchPaths } from '@/lib/frame-sdk'
 import { resolveSelection, type NamespaceNode, type WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
-
-const PHASE_TONE: Record<string, string> = {
-  Running: 'text-accent',
-  Succeeded: 'text-muted-foreground',
-  Pending: 'text-primary',
-  Failed: 'text-destructive',
-  Unknown: 'text-destructive',
-}
 
 /**
  * Every workload on the cluster: namespace → controller → pods, with a detail
@@ -83,13 +76,9 @@ export function WorkloadsView() {
     if (selection) setSelection(resolveSelection(selection, tree))
   }
 
-  // The admin gate on the terminal tab. A courtesy, not a control: the token
-  // is decoded rather than verified, and `create pods/exec` is refused
-  // server-side for a non-admin whatever this renders.
-  const admin = useMemo(() => {
-    const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-    return typeof token === 'string' ? isAdminToken(token) : false
-  }, [])
+  // The admin gate on the terminal tab. A courtesy, not a control: the
+  // server refuses a non-admin whatever this renders.
+  const { admin } = useSession()
 
   const q = query.trim().toLowerCase()
   const visible = useMemo(
@@ -137,7 +126,7 @@ export function WorkloadsView() {
       }
       className="w-full flex items-center gap-3 pl-12 pr-3 py-1.5 text-left hover:bg-muted/50 font-mono text-xs"
     >
-      <span className={PHASE_TONE[pod.phase] ?? 'text-muted-foreground'}>●</span>
+      <StatusBadge domain="pod" phase={pod.phase} iconOnly />
       <span className="flex-1 truncate">{pod.name}</span>
       {pod.restarts > 0 && (
         <Badge variant="outline" className="font-mono text-[10px] border-current text-destructive">

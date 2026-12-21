@@ -1,45 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { HardDrives, Plus, Warning } from '@phosphor-icons/react'
 
-import { Badge } from '@/components/ui/badge'
+import { StatusBadge, usePhaseText } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { LiveStates } from '@/components/LiveStates'
 import { InstallDialog } from '@/components/hardware/InstallDialog'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
   canCreateInstall,
   elapsedLabel,
   isStalledInPhase,
-  phaseTone,
   type Install,
 } from '@/lib/installs'
 import type { Machine } from '@/lib/machines'
-import { TONE_TEXT, type Tone } from '@/lib/thresholds'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
 
 const frame = createFrameClient()
-
-const PHASE_TONE_CLASS: Record<ReturnType<typeof phaseTone>, Tone> = {
-  pending: 'muted',
-  running: 'primary',
-  good: 'accent',
-  bad: 'destructive',
-}
-
-const PHASE_LABEL: Record<Install['phase'], MessageKey> = {
-  Pending: 'inst.phase.Pending',
-  Preparing: 'inst.phase.Preparing',
-  MediaAttached: 'inst.phase.MediaAttached',
-  Installing: 'inst.phase.Installing',
-  Installed: 'inst.phase.Installed',
-  Joining: 'inst.phase.Joining',
-  Ready: 'inst.phase.Ready',
-  Failed: 'inst.phase.Failed',
-}
 
 /**
  * Every `FrameInstall` on the cluster: which machine, which phase, which
@@ -60,10 +39,8 @@ const PHASE_LABEL: Record<Install['phase'], MessageKey> = {
  */
 export function InstallsTab() {
   const { t } = useI18n()
-  const phaseText = (p: string) => {
-    const key = (PHASE_LABEL as Record<string, MessageKey | undefined>)[p]
-    return key ? t(key) : p
-  }
+  const phaseLabel = usePhaseText()
+  const phaseText = (p: string) => phaseLabel('install', p)
   const { state, reload } = useLiveResource<Install[]>(
     () => frame.installs.list(),
     [],
@@ -94,11 +71,7 @@ export function InstallsTab() {
 
   const [dialogOpen, setDialogOpen] = useState(false)
 
-  // The admin check mirrors MachineDetail's: the token is decoded, not
-  // verified, so this is a courtesy that hides the button — a create is
-  // refused server-side by RBAC for anyone else regardless of what renders.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' ? isAdminToken(token) : false
+  const { admin } = useSession()
   const canCreate = canCreateInstall(admin)
 
   return (
@@ -124,7 +97,6 @@ export function InstallsTab() {
           <CardContent className="space-y-2">
             <div className="border rounded-md divide-y">
               {installs.map((install) => {
-                const tone = PHASE_TONE_CLASS[phaseTone(install.phase)]
                 const stalled = isStalledInPhase(install.phase, install.phaseSince, now)
                 return (
                   <div
@@ -134,9 +106,7 @@ export function InstallsTab() {
                     <div className="flex items-center gap-3">
                       <span className="flex-1 truncate">{install.machineRef}</span>
                       <span className="text-muted-foreground w-40 truncate">{install.hostname}</span>
-                      <Badge variant="outline" className={`text-[10px] ${TONE_TEXT[tone]}`}>
-                        {phaseText(install.phase)}
-                      </Badge>
+                      <StatusBadge domain="install" phase={install.phase} />
                       <span className="text-muted-foreground w-40 truncate">
                         {t('inst.node', { v: install.nodeName || '—' })}
                       </span>

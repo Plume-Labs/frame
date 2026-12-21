@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { translate, type Message } from '@/i18n'
-import { actionLabel, activeFlags, crToCephAction, isOverdue, describeAction, newActionBody, newActionError, type FrameCephActionCR } from './ceph-action'
+import { shownPhase, activeFlags, crToCephAction, isOverdue, describeAction, newActionBody, newActionError, type FrameCephActionCR } from './ceph-action'
 
 const en = (m: Message | string) => (typeof m === 'string' ? m : translate('en', m.key, m.params))
 
@@ -50,10 +50,10 @@ describe('ceph actions', () => {
   })
 
   it('tells a sent gesture from one not sent yet', () => {
-    expect(en(actionLabel(crToCephAction(cr({ action: 'OSDRestart', osdID: 8 }, { phase: 'Pending' }))))).toBe('Pending')
+    expect(shownPhase(crToCephAction(cr({ action: 'OSDRestart', osdID: 8 }, { phase: 'Pending' })))).toBe('Pending')
     expect(
-      en(actionLabel(crToCephAction(cr({ action: 'OSDRestart', osdID: 8 }, { phase: 'Pending', sentAt: '2026-11-13T18:00:00Z' })))),
-    ).toBe('In progress')
+      shownPhase(crToCephAction(cr({ action: 'OSDRestart', osdID: 8 }, { phase: 'Pending', sentAt: '2026-11-13T18:00:00Z' }))),
+    ).toBe('InProgress')
   })
 
   it('calls a flag overdue once its end has passed with a grace, unless it was set by hand', () => {
