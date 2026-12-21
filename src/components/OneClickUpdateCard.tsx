@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useI18n } from '@/i18n/context'
+import { OperationStepper } from '@/components/OperationStepper'
+import { updateOperation } from '@/lib/operations'
 import type { MessageKey } from '@/i18n'
 import { createFrameClient, type ReleaseView, type UpdateRequestView } from '@/lib/frame-sdk'
 import { activeRequest, availableRelease, currentVersion, rollbackTarget, type Disturbance } from '@/lib/updates'
@@ -167,6 +169,7 @@ function Progress({ request }: { request: UpdateRequestView }) {
         {t('updates.oneclick.inProgress', { version: request.targetVersion || '↩' })} · {request.phase || 'Pending'}
         {request.step ? ` · ${request.step}` : ''}
       </p>
+      <OperationStepper operation={updateOperation(request)} />
       {request.components.length > 0 && (
         <ul className="font-mono text-xs">
           {request.components.map((c) => (

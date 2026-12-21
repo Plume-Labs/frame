@@ -7,7 +7,6 @@ import {
   newReplacementError,
   REPLACEMENT_STEPS,
   shownPath,
-  stepStates,
   type FrameOSDReplacementCR,
 } from './osd-replacement'
 
@@ -32,15 +31,6 @@ describe('osd replacement projection', () => {
     const r = crToReplacement(cr({ phase: 'Paused', pausedPhase: 'Purging' }))
     const i = REPLACEMENT_STEPS.findIndex((s) => s.phase === 'Purging')
     expect(currentStepIndex(r)).toBe(i)
-    const states = stepStates(r)
-    expect(states[i]).toBe('paused')
-    expect(states[i - 1]).toBe('done')
-    expect(states[i + 1]).toBe('pending')
-  })
-
-  it('marks every step done once succeeded', () => {
-    const r = crToReplacement(cr({ phase: 'Succeeded' }))
-    expect(stepStates(r).every((s) => s === 'done')).toBe(true)
   })
 
   it('offers each approval only at its own step', () => {

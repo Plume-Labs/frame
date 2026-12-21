@@ -167,19 +167,6 @@ export function currentStepIndex(r: OSDReplacement): number {
   return i < 0 ? 0 : i
 }
 
-export type StepState = 'done' | 'current' | 'paused' | 'pending' | 'stopped'
-
-export function stepStates(r: OSDReplacement): StepState[] {
-  const cur = currentStepIndex(r)
-  return REPLACEMENT_STEPS.map((_, i) => {
-    if (i < cur) return 'done'
-    if (i > cur) return 'pending'
-    if (r.phase === 'Paused') return 'paused'
-    if (r.phase === 'Cancelled' || r.phase === 'Failed') return 'stopped'
-    return 'current'
-  })
-}
-
 /**
  * What the person can do now. A cancel before the purge marks the OSD in
  * again; after it, nothing is undone (the screen says so).
