@@ -8,9 +8,8 @@ import { formatRoute, parseRoute } from '@/lib/route'
 import { loadConfig } from '@/lib/frame-config'
 
 import { PasskeysDialog } from '@/components/PasskeysDialog'
-import { HeaderStats } from '@/components/HeaderStats'
+import { TopBar } from '@/components/TopBar'
 import { LoginView } from '@/components/LoginView'
-import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { InviteAcceptView } from '@/components/InviteAcceptView'
@@ -72,7 +71,6 @@ import {
   SidebarGroup,
   SidebarGroupContent,
   SidebarGroupLabel,
-  SidebarFooter,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
@@ -80,7 +78,6 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarRail,
-  SidebarTrigger,
 } from '@/components/ui/sidebar'
 import {
   Calendar,
@@ -90,7 +87,6 @@ import {
   Cpu,
   Database,
   Detective,
-  Fingerprint,
   Gauge,
   Gear,
   ArrowsClockwise,
@@ -100,7 +96,6 @@ import {
   Network,
   Package,
   Queue,
-  SignOut,
   Speedometer,
   SquaresFour,
   TreeStructure,
@@ -398,7 +393,7 @@ function App() {
   // Session gate: the console must not mount — and so must not fire a single
   // /api/ request — until authd has confirmed a signed-in session. Checked
   // once on mount; the early returns below keep the rest of the component
-  // (Sidebar, HeaderStats, the screens) from ever being part of the render
+  // (Sidebar, TopBar, the screens) from ever being part of the render
   // tree while this is 'checking' or 'signed-out'.
   const [sessionState, setSessionState] = useState<SessionState>({ phase: 'checking' })
 
@@ -783,71 +778,24 @@ function App() {
           ))}
         </SidebarContent>
 
-        <SidebarFooter className="border-t border-sidebar-border">
-          <div className="px-2 group-data-[collapsible=icon]:hidden">
-            <LanguageSwitcher />
-          </div>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                tooltip={t('sidebar.passkeys')}
-                className="font-mono text-xs"
-                onClick={() => setPasskeysOpen(true)}
-              >
-                <Fingerprint />
-                <span>{t('sidebar.passkeys')}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton
-                tooltip={t('sidebar.signOut')}
-                className="font-mono text-xs"
-                onClick={() => {
-                  // logout() clears the in-memory token in its own `finally`
-                  // even when the network call to authd fails — it re-throws
-                  // in that case, but the token is already gone by then. The
-                  // UI must follow it to signed-out regardless of what authd
-                  // said: the user asked to leave, and staying on
-                  // 'signed-in' with no token would just mean every live
-                  // screen starts 401ing instead of showing the login gate.
-                  void logout()
-                    .catch(() => {})
-                    .finally(() => setSessionState({ phase: 'signed-out' }))
-                }}
-              >
-                <SignOut />
-                <span>{t('sidebar.signOut')}</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarFooter>
-
         <SidebarRail />
       </Sidebar>
 
       <SidebarInset className="min-w-0 bg-background">
-        {/* Page header — cluster stats live here on every screen, so no screen
-            repeats them in its own body. */}
-        <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-          <div className="flex items-center gap-3 px-4 sm:px-6 py-3">
-            <SidebarTrigger className="shrink-0" />
-            <div className="min-w-0 flex-1">
-              <h1 className="font-mono text-lg font-bold text-primary leading-tight truncate">
-                {t(active.label)}
-              </h1>
-              <p className="text-xs text-muted-foreground leading-tight truncate">
-                {t(active.description)}
-              </p>
-            </div>
-            <div className="hidden lg:block shrink-0">
-              <HeaderStats />
-            </div>
-          </div>
-          {/* Stats wrap below the title on narrow viewports instead of vanishing */}
-          <div className="lg:hidden px-4 sm:px-6 pb-3">
-            <HeaderStats />
-          </div>
-        </header>
+        <TopBar
+          title={t(active.label)}
+          description={t(active.description)}
+          onPasskeys={() => setPasskeysOpen(true)}
+          onSignOut={() => {
+            // logout() clears the in-memory token in its own `finally` even
+            // when the call to authd fails — it re-throws then, but the token
+            // is already gone. The UI must follow it to signed-out regardless:
+            // staying 'signed-in' with no token would only 401 every screen.
+            void logout()
+              .catch(() => {})
+              .finally(() => setSessionState({ phase: 'signed-out' }))
+          }}
+        />
 
         <div className="p-4 sm:p-6 min-w-0">
           <Suspense
