@@ -7,7 +7,7 @@ set -euo pipefail
 base=${1:?base sha}
 head=${2:?head sha}
 
-git rev-parse --verify --quiet "$base^{commit}" "$head^{commit}" >/dev/null \
+{ git rev-parse --verify --quiet "$base^{commit}" && git rev-parse --verify --quiet "$head^{commit}"; } >/dev/null \
   || { echo "::error::Cannot resolve $base..$head"; exit 2; }
 
 providers='gmail\.com|googlemail\.com|outlook\.[a-z.]+|hotmail\.[a-z.]+|live\.[a-z.]+|yahoo\.[a-z.]+|icloud\.com|me\.com|proton\.me|protonmail\.com|free\.fr|orange\.fr|wanadoo\.fr|laposte\.net|sfr\.fr|gmx\.[a-z]+|aol\.com'
