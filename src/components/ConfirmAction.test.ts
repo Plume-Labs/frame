@@ -270,5 +270,6 @@ describe('an open confirmation whose data goes stale', () => {
         stale,
       })
     await blockedWhileStale(card, 'Update', 'Update to 2.0.0', updates.requestUpdate)
+    await blockedWhileStale(card, 'Roll back to 0.9.0', 'Roll back to 0.9.0', updates.requestRollback)
   })
 })
