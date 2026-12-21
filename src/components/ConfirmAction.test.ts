@@ -10,20 +10,21 @@ import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
 import { WorkloadActions } from '@/components/workloads/WorkloadActions'
 
 const updates = vi.hoisted(() => ({ requestUpdate: vi.fn(async () => {}), requestRollback: vi.fn(async () => {}) }))
-const machines = vi.hoisted(() => ({ power: vi.fn(async () => {}) }))
+const machines = vi.hoisted(() => ({ power: vi.fn(async () => {}), watchPath: () => '' }))
 const workloads = vi.hoisted(() => ({
   restart: vi.fn(async () => {}),
   scale: vi.fn(async () => {}),
   deletePod: vi.fn(async () => {}),
 }))
 const live = vi.hoisted(() => ({ staleError: undefined as string | undefined }))
-vi.mock('@/lib/frame-sdk', () => ({ createFrameClient: () => ({ updates, machines, workloads }), coreListPath: () => '' }))
+vi.mock('@/lib/frame-sdk', () => ({ createFrameClient: () => ({ updates, machines, workloads, installs: { watchPath: () => '' } }), coreListPath: () => 'nodes' }))
 vi.mock('@/hooks/useLiveResource', async (original) => ({
   ...(await original<object>()),
-  useLiveResource: () => ({
+  useLiveResource: (_fetch: unknown, _deps: unknown, watch: string[] = []) => ({
     state: {
       phase: 'ready',
-      data: [{ name: 'node-a', roles: [], ready: true, cpuCores: 1, memGiB: 1 }],
+      // Only the node list watches the (mocked, empty) core path and has rows.
+      data: watch[0] === 'nodes' ? [{ name: 'node-a', roles: [], ready: true, cpuCores: 1, memGiB: 1 }] : [],
       staleError: live.staleError,
     },
     reload: () => {},
@@ -198,6 +199,7 @@ describe('caller gates', () => {
 
   it('does not drain on a stale node list', async () => {
     render(createElement(ClusterNodesView))
+    await click(document.querySelector('button[aria-pressed]')!)
     await click(button('Drain'))
     live.staleError = 'watch lost'
     render(createElement(ClusterNodesView))
