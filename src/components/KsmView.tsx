@@ -4,7 +4,6 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { scoreTone } from '@/lib/thresholds'
-import { Archive } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
@@ -48,8 +47,6 @@ export function KsmView() {
 
   return (
     <TuningDashboard
-      title={t('ksm.title')}
-      icon={<Archive className="text-primary" />}
       state={state}
       onReload={reload}
       emptyLabel={t('ksm.empty')}

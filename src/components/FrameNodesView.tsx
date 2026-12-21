@@ -16,9 +16,10 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { HardDrives, ArrowClockwise, Trash } from '@phosphor-icons/react'
+import { Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -75,23 +76,7 @@ export function FrameNodesView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('fn.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('fn.desc'), {
@@ -100,7 +85,7 @@ export function FrameNodesView() {
             })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('fn.empty')} />
 

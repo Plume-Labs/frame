@@ -26,8 +26,9 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Bell, ArrowClockwise, BellSlash, BellRinging } from '@phosphor-icons/react'
+import { BellSlash, BellRinging } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -110,17 +111,7 @@ export function AlertsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Bell className="text-primary" />
-            {t('al.title')}
-            <Button variant="outline" size="sm" className="ml-auto font-mono gap-1.5" onClick={reloadAll} disabled={state.phase === 'loading'}>
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reloadAll} summary={data && t('al.sources')}>
         {data && (
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
@@ -134,10 +125,9 @@ export function AlertsView() {
                   {n} {s}
                 </Badge>
               ))}
-            <span className="text-[11px] text-muted-foreground font-mono">{t('al.sources')}</span>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('al.empty')} />
 

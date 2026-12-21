@@ -1,13 +1,13 @@
 import { Rack, coreListPath, createFrameClient, frameListPath } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
-import { Stack, ArrowClockwise, Cpu, CheckCircle, XCircle, HardDrives } from '@phosphor-icons/react'
+import { Stack, Cpu, CheckCircle, XCircle, HardDrives } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -24,17 +24,7 @@ export function RacksView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Stack className="text-primary" />
-            {t('racks.title')}
-            <Button variant="outline" size="sm" className="ml-auto font-mono gap-1.5" onClick={reload} disabled={state.phase === 'loading'}>
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('racks.desc'), {
@@ -45,7 +35,7 @@ export function RacksView() {
             })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('racks.empty')} />
 

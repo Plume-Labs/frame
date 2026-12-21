@@ -16,7 +16,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import {
   Dialog,
   DialogContent,
@@ -38,6 +38,7 @@ import {
 import { Trash, UserPlus } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { PageHeader } from '@/components/Primitives'
 
 const ROLE_LABEL: Record<string, MessageKey> = {
   viewer: 'acc.role.viewer',
@@ -169,9 +170,8 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between">
-        <CardTitle className="font-mono text-sm">{t('acc.title')}</CardTitle>
+    <PageHeader
+      actions={
         <Button
           className="font-mono gap-1.5"
           onClick={() => {
@@ -184,7 +184,8 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
           <UserPlus />
           {t('acc.invite')}
         </Button>
-      </CardHeader>
+      }
+    >
       <CardContent className="space-y-3">
         {error && (
           <p role="alert" className="text-xs font-mono text-destructive break-words">
@@ -492,6 +493,6 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-    </Card>
+    </PageHeader>
   )
 }

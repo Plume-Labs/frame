@@ -10,7 +10,7 @@ export type LiveState<T> =
   // staleError is set when a refresh failed after data had been read: `data` is
   // then the last good read, not the current state of the cluster, and the view
   // must say so rather than drop it or pass it off as fresh.
-  | { phase: 'ready'; data: T; staleError?: string; lastRead?: number }
+  | { phase: 'ready'; data: T; staleError?: string; lastRead?: number; live?: boolean }
 
 /**
  * What a failed fetch does to the state. Before any data was read it is a plain
@@ -28,8 +28,8 @@ export function stateAfterFailure<T>(
   return status === undefined ? { phase: 'error', message } : { phase: 'error', message, status }
 }
 
-export function stateAfterSuccess<T>(data: T, now: number = Date.now()): LiveState<T> {
-  return { phase: 'ready', data, lastRead: now }
+export function stateAfterSuccess<T>(data: T, now: number = Date.now(), live = false): LiveState<T> {
+  return { phase: 'ready', data, lastRead: now, ...(live && { live }) }
 }
 
 /**
@@ -103,8 +103,10 @@ export function useLiveResource<T>(
   // below, not this function's identity.
   const requestRef = useRef(0)
   const keepStaleRef = useRef(keepStale)
+  const liveRef = useRef(watch.length > 0)
   useLayoutEffect(() => {
     keepStaleRef.current = keepStale
+    liveRef.current = watch.length > 0
   })
 
   const load = useCallback(() => {
@@ -114,7 +116,7 @@ export function useLiveResource<T>(
     fetcherRef
       .current()
       .then((data) => {
-        if (!cancelledRef.current && mine === requestRef.current) setState(stateAfterSuccess(data))
+        if (!cancelledRef.current && mine === requestRef.current) setState(stateAfterSuccess(data, Date.now(), liveRef.current))
       })
       .catch((e: unknown) => {
         if (cancelledRef.current || mine !== requestRef.current) return
