@@ -150,12 +150,12 @@ func (v *FrameServiceCustomValidator) ValidateUpdate(
 	if newObj.DeletionTimestamp != nil {
 		return nil, nil
 	}
-	// An objects claim is found, and its binding published, by these names: moving
-	// one would look for another claim, or leave the old Secret behind.
-	if newObj.Spec.Type == objectsType {
+	// An objects claim is found, and its binding published, by these names: once the
+	// service has served, moving one would look for another claim, or leave the old Secret behind.
+	if newObj.Spec.Type == objectsType && oldObj.Status.Binding.Endpoint != "" {
 		for _, k := range []string{"claimName", "binding"} {
 			if oldObj.Spec.Parameters[k] != newObj.Spec.Parameters[k] {
-				return nil, fmt.Errorf("parameters.%s is immutable on an %s service: it is %q and cannot become %q. "+
+				return nil, fmt.Errorf("parameters.%s is immutable on an %s service that has served: it is %q and cannot become %q. "+
 					"Delete the service and create a new one", k, objectsType, oldObj.Spec.Parameters[k], newObj.Spec.Parameters[k])
 			}
 		}

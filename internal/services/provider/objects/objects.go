@@ -132,7 +132,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	case meta.IsNoMatchError(err):
 		return degraded(ReasonOperatorMissing, "the ObjectBucketClaim CRD is not installed"), nil
 	case apierrors.IsNotFound(err):
-		return p.reconcileAbsent(ctx, svc, name, adoptUID, create, params["bucketName"])
+		return p.reconcileAbsent(ctx, svc, name, adoptUID, create, params["bucketName"], params["binding"] == bindingNone)
 	case err != nil:
 		return provider.Result{}, fmt.Errorf("reading the bucket claim: %w", err)
 	}
@@ -161,8 +161,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	// A claim seen Bound has served: remember it where the claim's deletion cannot
 	// take it. The controller copies svc.Status.Binding into every status write,
 	// degraded or not, so this survives a binding that never completes.
-	if d.host != "" && svc.Status.Binding.Endpoint == "" {
-		svc.Status.Binding.Endpoint = d.hostPort()
+	// Without a host yet, the claim's name stands in until Bind publishes the real one.
+	if svc.Status.Binding.Endpoint == "" {
+		svc.Status.Binding.Endpoint = cmp.Or(d.hostPort(), name)
 	}
 	var incomplete *incompleteError
 	var forbidden *provider.SecretAccessForbidden
@@ -177,7 +178,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	return provider.Result{Ready: true, Reason: ReasonBound, Message: fmt.Sprintf("bucket claim %s bound", obc.GetName())}, nil
 }
 
-func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.FrameService, name, adoptUID string, create bool, prefix string) (provider.Result, error) {
+func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.FrameService, name, adoptUID string, create bool, prefix string, none bool) (provider.Result, error) {
 	switch {
 	case adoptUID != "":
 		return degraded(ReasonAdoptionMissing, "bucket claim %s (UID %s) does not exist: nothing created", name, adoptUID), nil
@@ -192,12 +193,18 @@ func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.Fra
 	}
 	// Rook names the claim's ConfigMap and Secret after the claim: one already
 	// there is somebody else's and would be overwritten.
+	// With binding none the manager may hold no Secret grant: the Secret is then
+	// neither read nor written, and a refused read is no reason to stop.
 	for _, obj := range []client.Object{&corev1.ConfigMap{}, &corev1.Secret{}} {
+		if _, isSecret := obj.(*corev1.Secret); isSecret && none {
+			continue
+		}
 		err := p.client.Get(ctx, client.ObjectKey{Namespace: svc.Namespace, Name: name}, obj)
 		switch {
 		case err == nil:
 			return degraded(ReasonNameTaken, "nothing created: a %T named %s already exists in the namespace and is not this claim's; "+
 				"set claimName to another name", obj, name), nil
+		case apierrors.IsForbidden(err) && none:
 		case apierrors.IsForbidden(err):
 			return degraded(provider.ReasonSecretAccessForbidden, "%s", (&provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}).Error()), nil
 		case !apierrors.IsNotFound(err):

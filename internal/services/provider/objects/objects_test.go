@@ -469,3 +469,39 @@ func TestIncompleteClaimDataDegradesWithoutValues(t *testing.T) {
 		t.Fatalf("%+v", res)
 	}
 }
+
+func TestBindingNoneCreatesWithoutReadingSecrets(t *testing.T) {
+	base := fake.NewClientBuilder().WithScheme(testScheme(t)).Build()
+	var creates int
+	c := interceptor.NewClient(base, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, k client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			if _, ok := o.(*corev1.Secret); ok {
+				return apierrors.NewForbidden(corev1.Resource("secrets"), k.Name, errors.New("no"))
+			}
+			return c.Get(ctx, k, o, opts...)
+		},
+		Create: func(ctx context.Context, c client.WithWatch, o client.Object, opts ...client.CreateOption) error {
+			creates++
+			return c.Create(ctx, o, opts...)
+		},
+	})
+	res := reconcile(t, New(c), service(map[string]string{"create": "true", "binding": "none"}, ""))
+	if res.Reason != ReasonProvisioning || creates != 1 {
+		t.Fatalf("%+v creates=%d", res, creates)
+	}
+}
+
+func TestABoundClaimWithNoConfigMapStillArmsTheGuard(t *testing.T) {
+	obc := claimedClaim()
+	p, c, w := newProvider(t, obc)
+	svc := service(map[string]string{"create": "true"}, "")
+	if res := reconcile(t, p, svc); res.Reason != ReasonDataIncomplete {
+		t.Fatalf("%+v", res)
+	}
+	if err := c.Delete(context.Background(), obc); err != nil {
+		t.Fatal(err)
+	}
+	if res := reconcile(t, p, svc); res.Reason != ReasonInstanceLost || len(w.creates) != 0 {
+		t.Fatalf("%+v %v", res, w.creates)
+	}
+}

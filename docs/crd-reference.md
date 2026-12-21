@@ -1309,7 +1309,7 @@ only things written to an existing claim; its spec is never touched.
 |---|---|---|---|
 | `adoptUID` | no | stays | UID of an existing claim to take over, compared on every pass (a restore changes it). Excludes `create`. |
 | `create` | no | stays | `true` creates the claim, for a FrameService that never served. Excludes `adoptUID`. |
-| `claimName` | no | fixed | Name of the claim, and of its ConfigMap and Secret. Default: the FrameService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
+| `claimName` | no | fixed once served | Name of the claim, and of its ConfigMap and Secret. Default: the FrameService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
 | `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the FrameService name. |
 | `binding` | no | fixed | `none` publishes no credentials Secret: the manager then reads no Secret in the namespace. |
 
@@ -1323,7 +1323,7 @@ A claim seen `Bound` counts as having served from then on, even if its binding n
 completes: its deletion degrades with `InstanceLost`, and `create` never makes another.
 A claim is never created over a ConfigMap or Secret of the same name (`ClaimNameTaken`),
 and a Bound claim whose ConfigMap or Secret lacks a key is `ClaimDataIncomplete`.
-`claimName` and `binding` cannot be changed on an existing service (the webhook refuses).
+`claimName` and `binding` can be set until the service has served (`status.binding.endpoint` set, which happens when its claim is first seen Bound); after that the webhook refuses to change them.
 If the manager stops between creating the claim and labelling it, the next pass finds an
 unclaimed claim and degrades with `ClaimNotOwned`: set `adoptUID` to its UID.
 
