@@ -45,10 +45,16 @@ const TREND_LABEL: Record<string, MessageKey> = {
   'OSD commit latency': 'cst.trend.commit',
 }
 
-function healthTone(h: string): Tone {
+function healthTone(h: string): Extract<Tone, 'accent' | 'warning' | 'destructive'> {
   if (h === 'HEALTH_OK') return 'accent'
   if (h === 'HEALTH_WARN') return 'warning'
   return 'destructive'
+}
+
+const SUMMARY: Record<ReturnType<typeof healthTone>, MessageKey> = {
+  accent: 'cst.summary.ok',
+  warning: 'cst.summary.warn',
+  destructive: 'cst.summary.err',
 }
 
 /** Alluxio stacked cache tiers (MEM -> SSD -> HDD) + cache hit-rate. Silent if absent. */
@@ -171,6 +177,14 @@ export function ClusterStorageView() {
     <div className="space-y-6">
       <PageHeader
         state={state}
+        summary={
+          c && (
+            <>
+              {t(SUMMARY[healthTone(c.health)])}
+              {c.bytesTotal > 0 && ` ${t('cst.summary.used', { pct: usedPct.toFixed(0) })}`}
+            </>
+          )
+        }
         onReload={() => {
                 reload()
                 diag.reload()
@@ -254,7 +268,8 @@ export function ClusterStorageView() {
       {c && <LiveActiveFlags />}
 
       {c && (
-        <>
+        <details className="space-y-6">
+          <summary className="cursor-pointer font-mono text-sm">{t('stg.technical')}</summary>
           <Card>
             <CardHeader>
               <CardTitle className="font-mono text-base">{t('cst.pgTitle')}</CardTitle>
@@ -291,7 +306,7 @@ export function ClusterStorageView() {
 
           <OsdTable osds={diag.osds} />
           <PoolsTable pools={diag.pools} />
-        </>
+        </details>
       )}
 
       <AlluxioTiersCard />
