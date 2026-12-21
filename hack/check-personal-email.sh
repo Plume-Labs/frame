@@ -24,7 +24,9 @@ for c in $(git rev-list "$base..$head"); do
   fi
 done
 
-if git diff "$base...$head" --unified=0 --no-color | grep -v '^+++ ' | grep '^+' | found; then
+# Own statement so a failing git diff (no merge base) fails the script.
+diff=$(git diff "$base...$head" --unified=0 --no-color)
+if printf '%s\n' "$diff" | grep -v -e '^+++ b/' -e '^+++ /dev/null' | grep '^+' | found; then
   echo "::error::The diff adds a personal email address"
   bad=1
 fi
