@@ -205,17 +205,23 @@ export function availableRelease(releases: ReleaseView[], current: string, chann
   return ok[0] ?? null
 }
 
+/** Whether the release says it is safe to return from it to `version`. */
+export function canRollBackTo(release: ReleaseView, version: string): boolean {
+  return release.rollbackSafeTo !== '' && compareVersions(version, release.rollbackSafeTo) >= 0
+}
+
 /**
- * The version a rollback would return to, or null when none is offered: the
- * last successful update must have started from a known version that the
- * running release says is safe to return to.
+ * The version a rollback would return to, or null when none is offered. Mirrors
+ * what the updater refuses (internal/updater): the last successful update must
+ * have ended on the running version, started from a release that is still
+ * verified and not withdrawn, and the running release must allow the return.
  */
 export function rollbackTarget(requests: UpdateRequestView[], releases: ReleaseView[], current: string): string | null {
   if (current === '') return null
   const last = requests.find((r) => r.phase === 'Succeeded')
   // After a rollback there is nothing further back to offer: the previous version is the one now running.
-  if (!last || last.rollback || last.fromVersion === '') return null
+  if (!last || last.rollback || last.fromVersion === '' || last.targetVersion !== current) return null
+  if (!releases.some((r) => r.version === last.fromVersion && r.verified && !r.revoked)) return null
   const running = releases.find((r) => r.version === current)
-  if (!running || running.rollbackSafeTo === '') return null
-  return compareVersions(last.fromVersion, running.rollbackSafeTo) >= 0 ? last.fromVersion : null
+  return running && canRollBackTo(running, last.fromVersion) ? last.fromVersion : null
 }
