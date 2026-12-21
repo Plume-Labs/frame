@@ -11,6 +11,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
 - `spec.type: objects` asks for one Rook `ObjectBucketClaim` on `ceph-bucket`. Like `postgres`, the
   claim is data: never owned, never deleted by Hearthrack, adopted only by `adoptUID`, created only
   with `create: "true"` and never again once it served. The binding carries the claim's own keys.
+  `claimName` names the claim when it differs from the FrameService, which the default binding Secret
+  name requires: with both defaults the instance degrades with `BindingNameClash`.
   See docs/crd-reference.md. The bucket-claim code `postgres` used moved to a shared package.
 
 ### Added — a pinned model added beside the others is downloaded slowly, before it starts

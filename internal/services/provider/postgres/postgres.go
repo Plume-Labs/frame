@@ -573,7 +573,8 @@ func (p *Provider) merge(ctx context.Context, obj *unstructured.Unstructured, bo
 
 // ensureBucket creates the claim the archive needs, if it is not there.
 func (p *Provider) ensureBucket(ctx context.Context, svc *servicesv1beta1.FrameService, name string) error {
-	return bucketclaim.Ensure(ctx, p.client, svc, name, name)
+	_, err := bucketclaim.Ensure(ctx, p.client, svc, name, name)
+	return err
 }
 
 // keepBucket marks the claim behind the archive: its storage class deletes the
@@ -581,7 +582,7 @@ func (p *Provider) ensureBucket(ctx context.Context, svc *servicesv1beta1.FrameS
 func (p *Provider) keepBucket(ctx context.Context, svc *servicesv1beta1.FrameService, name string) (provider.Result, bool, error) {
 	owner, err := bucketclaim.Keep(ctx, p.client, svc, name)
 	if err != nil {
-		return provider.Result{}, false, fmt.Errorf("reading the WAL bucket claim: %w", err)
+		return provider.Result{}, false, fmt.Errorf("WAL bucket claim %s: %w", name, err)
 	}
 	if owner != "" {
 		return degraded(ReasonNotOwned, "WAL bucket claim %s belongs to FrameService %s", name, owner), true, nil

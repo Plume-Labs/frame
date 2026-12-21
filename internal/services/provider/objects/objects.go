@@ -16,6 +16,7 @@
 package objects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +39,7 @@ const ClaimedUIDAnnotation = "services.plume-labs.io/claimed-uid"
 
 // Reasons, all of which wait for a person except Pending and Bound.
 const (
+	ReasonNameClash       = "BindingNameClash"
 	ReasonOperatorMissing = "OperatorMissing"
 	ReasonAdoptionMissing = "AdoptionTargetMissing"
 	ReasonClaimMissing    = "ClaimMissing"
@@ -73,6 +75,12 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 				Description: "true creates the claim if this FrameService never served. Without it, nothing is ever created.",
 				Enum:        []apiextensionsv1.JSON{{Raw: []byte(`"true"`)}},
 			},
+			"claimName": {
+				Type: "string",
+				Description: "Name of the ObjectBucketClaim, and of its ConfigMap and Secret. Defaults to the FrameService name, " +
+					"which the binding Secret also defaults to: name the existing claim here, or move spec.binding.secretName.",
+				Pattern: `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`,
+			},
 			"bucketName": {
 				Type:        "string",
 				Description: "generateBucketName of a claim being created: the prefix of the bucket's name. Defaults to the FrameService name. Ignored on adoption.",
@@ -105,17 +113,29 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	params := provider.Params(svc.Spec.Parameters)
 	adoptUID, create := params["adoptUID"], params["create"] == "true"
 
-	obc := bucketclaim.New(svc, svc.Name)
+	name := claimName(svc)
+	if params["binding"] != "none" {
+		secret := cmp.Or(svc.Spec.Binding.SecretName, svc.Name)
+		if name == secret {
+			return degraded(ReasonNameClash,
+				"nothing written: the claim %s and the binding Secret the controller writes share a name, and the controller would overwrite the claim's Secret: "+
+					"set claimName to the existing claim's name and/or spec.binding.secretName to another name", name), nil
+		}
+	}
+	obc := bucketclaim.New(svc, name)
 	err := p.client.Get(ctx, client.ObjectKeyFromObject(obc), obc)
 	switch {
 	case meta.IsNoMatchError(err):
 		return degraded(ReasonOperatorMissing, "the ObjectBucketClaim CRD is not installed"), nil
 	case apierrors.IsNotFound(err):
-		return p.reconcileAbsent(ctx, svc, adoptUID, create, params["bucketName"])
+		return p.reconcileAbsent(ctx, svc, name, adoptUID, create, params["bucketName"])
 	case err != nil:
 		return provider.Result{}, fmt.Errorf("reading the bucket claim: %w", err)
 	}
 
+	if other := obc.GetLabels()[bucketclaim.OwnerLabel]; other != "" && other != svc.Name {
+		return degraded(ReasonNotOwned, "the bucket claim %s belongs to FrameService %s: not taken", name, other), nil
+	}
 	claimed := obc.GetLabels()[bucketclaim.OwnerLabel] == svc.Name && obc.GetAnnotations()[ClaimedUIDAnnotation] == string(obc.GetUID())
 	if adoptUID != string(obc.GetUID()) && (adoptUID != "" || !create || !claimed) {
 		return degraded(ReasonNotOwned,
@@ -136,30 +156,35 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	return provider.Result{Ready: true, Reason: ReasonBound, Message: fmt.Sprintf("bucket claim %s bound", obc.GetName())}, nil
 }
 
-func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.FrameService, adoptUID string, create bool, prefix string) (provider.Result, error) {
+func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.FrameService, name, adoptUID string, create bool, prefix string) (provider.Result, error) {
 	switch {
 	case adoptUID != "":
-		return degraded(ReasonAdoptionMissing, "bucket claim %s (UID %s) does not exist: nothing created", svc.Name, adoptUID), nil
+		return degraded(ReasonAdoptionMissing, "bucket claim %s (UID %s) does not exist: nothing created", name, adoptUID), nil
 	case !create:
-		return degraded(ReasonClaimMissing, "bucket claim %s does not exist, and create is not set: nothing created", svc.Name), nil
+		return degraded(ReasonClaimMissing, "bucket claim %s does not exist, and create is not set: nothing created", name), nil
 	case svc.Status.Binding.Endpoint != "":
 		return degraded(ReasonInstanceLost,
-			"bucket claim %s was serving and has disappeared: not recreated, a new bucket would be empty; restore it", svc.Name), nil
+			"bucket claim %s was serving and has disappeared: not recreated, a new bucket would be empty; restore it", name), nil
 	}
 	if prefix == "" {
 		prefix = svc.Name
 	}
-	if err := bucketclaim.Ensure(ctx, p.client, svc, svc.Name, prefix); err != nil {
+	created, err := bucketclaim.Ensure(ctx, p.client, svc, name, prefix)
+	if err != nil {
 		return provider.Result{}, fmt.Errorf("creating the bucket claim: %w", err)
 	}
-	obc := bucketclaim.New(svc, svc.Name)
+	if !created {
+		// Someone made it between the read and now: it is not ours to claim.
+		return degraded(ReasonNotOwned, "a bucket claim %s appeared meanwhile: not taken; set adoptUID to take it over", name), nil
+	}
+	obc := bucketclaim.New(svc, name)
 	if err := p.client.Get(ctx, client.ObjectKeyFromObject(obc), obc); err != nil {
 		return provider.Result{}, fmt.Errorf("reading the bucket claim: %w", err)
 	}
 	if err := p.claim(ctx, obc, svc); err != nil {
 		return provider.Result{}, err
 	}
-	return degraded(ReasonProvisioning, "bucket claim %s created, waiting for it to bind", svc.Name), nil
+	return degraded(ReasonProvisioning, "bucket claim %s created, waiting for it to bind", name), nil
 }
 
 // claim marks the claim as this FrameService's. Metadata only: the spec is
@@ -178,11 +203,17 @@ func (p *Provider) claim(ctx context.Context, obc *unstructured.Unstructured, sv
 	return nil
 }
 
+// claimName is the claim's name, and its ConfigMap's and Secret's.
+func claimName(svc *servicesv1beta1.FrameService) string {
+	return cmp.Or(provider.Params(svc.Spec.Parameters)["claimName"], svc.Name)
+}
+
 // Bind publishes the keys an ObjectBucketClaim gives its consumers, so a
-// consumer's own mapping keeps working, plus endpoint: the internal URL.
+// consumer's own mapping keeps working, plus endpoint: the internal URL. It
+// refuses, publishing nothing, when a key a consumer needs is missing.
 func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
 	var cm corev1.ConfigMap
-	key := client.ObjectKey{Namespace: svc.Namespace, Name: svc.Name}
+	key := client.ObjectKey{Namespace: svc.Namespace, Name: claimName(svc)}
 	if err := p.client.Get(ctx, key, &cm); err != nil {
 		return provider.Binding{}, fmt.Errorf("reading the bucket claim's ConfigMap: %w", err)
 	}
@@ -194,8 +225,7 @@ func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) 
 	if port != "" {
 		hostPort = host + ":" + port
 	}
-	none := provider.Params(svc.Spec.Parameters)["binding"] == "none"
-	if none {
+	if provider.Params(svc.Spec.Parameters)["binding"] == "none" {
 		return provider.Binding{Endpoint: hostPort, None: true}, nil
 	}
 	var secret corev1.Secret
@@ -205,17 +235,22 @@ func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) 
 		}
 		return provider.Binding{}, fmt.Errorf("reading the bucket claim's Secret: %w", err)
 	}
+	if len(secret.Data["AWS_ACCESS_KEY_ID"]) == 0 || len(secret.Data["AWS_SECRET_ACCESS_KEY"]) == 0 {
+		return provider.Binding{}, fmt.Errorf("the Secret %s lacks AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY", key.Name)
+	}
 	scheme := "http"
 	if port == "443" {
 		scheme = "https"
 	}
 	data := map[string][]byte{
 		"BUCKET_HOST":           []byte(host),
-		"BUCKET_PORT":           []byte(port),
 		"BUCKET_NAME":           []byte(bucket),
 		"AWS_ACCESS_KEY_ID":     secret.Data["AWS_ACCESS_KEY_ID"],
 		"AWS_SECRET_ACCESS_KEY": secret.Data["AWS_SECRET_ACCESS_KEY"],
 		"endpoint":              []byte(scheme + "://" + hostPort),
+	}
+	if port != "" {
+		data["BUCKET_PORT"] = []byte(port)
 	}
 	if region := cm.Data["BUCKET_REGION"]; region != "" {
 		data["BUCKET_REGION"] = []byte(region)

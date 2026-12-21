@@ -1309,6 +1309,7 @@ only things written to an existing claim; its spec is never touched.
 |---|---|---|---|
 | `adoptUID` | no | stays | UID of an existing claim to take over, compared on every pass (a restore changes it). Excludes `create`. |
 | `create` | no | stays | `true` creates the claim, for a FrameService that never served. Excludes `adoptUID`. |
+| `claimName` | no | fixed | Name of the claim, and of its ConfigMap and Secret. Default: the FrameService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
 | `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the FrameService name. |
 | `binding` | no | fixed | `none` publishes no credentials Secret: the manager then reads no Secret in the namespace. |
 
@@ -1317,6 +1318,11 @@ An existing claim nobody adopts degrades with `ClaimNotOwned`; a missing one wit
 served before (never recreated: a new bucket would be empty). A `storageClassName`
 other than `ceph-bucket` is reported as `SpecDrift`, writing nothing. A claim not
 yet `Bound` is `ClaimNotBound`.
+
+A claim labelled for another FrameService is never adopted (`ClaimNotOwned`). The
+binding is refused, and nothing published, when the claim's ConfigMap or Secret lacks
+`BUCKET_HOST`, `BUCKET_NAME`, `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY`; an empty
+`BUCKET_PORT` is left out.
 
 The binding Secret carries the claim's own keys, `BUCKET_HOST`, `BUCKET_PORT`,
 `BUCKET_NAME`, `BUCKET_REGION` (when set), `AWS_ACCESS_KEY_ID` and

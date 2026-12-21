@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
@@ -59,6 +60,8 @@ func service(params map[string]string, endpoint string) *servicesv1beta1.FrameSe
 	for k, v := range params {
 		spec.Parameters[k] = framev1beta1.ParameterValue(v)
 	}
+	// The binding Secret is named apart, as a default one would clash with the claim's.
+	spec.Binding.SecretName = "shop-files-binding"
 	svc := &servicesv1beta1.FrameService{ObjectMeta: metav1.ObjectMeta{Name: "shop-files", Namespace: ns}, Spec: spec}
 	svc.Status.Binding.Endpoint = endpoint
 	return svc
@@ -295,5 +298,109 @@ func TestBindSaysWhichGrantIsMissing(t *testing.T) {
 	var forbidden *provider.SecretAccessForbidden
 	if !errors.As(err, &forbidden) {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestBindingNameClashWritesNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		secret string
+		params map[string]string
+		clash  bool
+	}{
+		"default secret name, default claim": {"", map[string]string{"create": "true"}, true},
+		"secretName equal to the claim":      {"shop-files", map[string]string{"create": "true"}, true},
+		"another secretName":                 {"other", map[string]string{"create": "true"}, false},
+		"another claimName":                  {"", map[string]string{"create": "true", "claimName": "legacy"}, false},
+		"binding none writes no Secret":      {"", map[string]string{"create": "true", "binding": "none"}, false},
+	} {
+		p, _, w := newProvider(t)
+		svc := service(tc.params, "")
+		svc.Spec.Binding.SecretName = tc.secret
+		res := reconcile(t, p, svc)
+		if got := res.Reason == ReasonNameClash; got != tc.clash {
+			t.Errorf("%s: %+v", name, res)
+		}
+		if tc.clash && (len(w.creates)+len(w.patches) != 0 || !strings.Contains(res.Message, "claimName")) {
+			t.Errorf("%s: wrote %v or unclear: %q", name, w.creates, res.Message)
+		}
+	}
+}
+
+func TestClaimNameIsWhatIsCreatedAndBound(t *testing.T) {
+	p, c, _ := newProvider(t)
+	svc := service(map[string]string{"create": "true", "claimName": "legacy"}, "")
+	reconcile(t, p, svc)
+	u := bucketclaim.New(svc, "legacy")
+	if err := c.Get(context.Background(), client.ObjectKeyFromObject(u), u); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBindRefusesIncompleteClaims(t *testing.T) {
+	for name, mutate := range map[string]func(cm *corev1.ConfigMap, sec *corev1.Secret){
+		"no host":       func(cm *corev1.ConfigMap, _ *corev1.Secret) { delete(cm.Data, "BUCKET_HOST") },
+		"no bucket":     func(cm *corev1.ConfigMap, _ *corev1.Secret) { cm.Data["BUCKET_NAME"] = "" },
+		"no access key": func(_ *corev1.ConfigMap, sec *corev1.Secret) { delete(sec.Data, "AWS_ACCESS_KEY_ID") },
+		"empty secret":  func(_ *corev1.ConfigMap, sec *corev1.Secret) { sec.Data["AWS_SECRET_ACCESS_KEY"] = nil },
+	} {
+		objs := bindObjects()
+		mutate(objs[0].(*corev1.ConfigMap), objs[1].(*corev1.Secret))
+		p, _, _ := newProvider(t, objs...)
+		b, err := p.Bind(context.Background(), service(nil, ""))
+		if err == nil || b.Data != nil || b.Endpoint != "" {
+			t.Errorf("%s: %+v %v", name, b, err)
+		}
+	}
+}
+
+func TestBindOmitsAnEmptyPort(t *testing.T) {
+	objs := bindObjects()
+	objs[0].(*corev1.ConfigMap).Data["BUCKET_PORT"] = ""
+	p, _, _ := newProvider(t, objs...)
+	b, err := p.Bind(context.Background(), service(nil, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := b.Data["BUCKET_PORT"]; ok || b.Endpoint != "rgw.svc" || string(b.Data["endpoint"]) != "http://rgw.svc" {
+		t.Errorf("%q %q", b.Endpoint, b.Data)
+	}
+}
+
+func TestAClaimOfAnotherServiceIsNotAdopted(t *testing.T) {
+	obc := liveClaim("Bound")
+	obc.SetLabels(map[string]string{bucketclaim.OwnerLabel: "shop-db"})
+	p, _, w := newProvider(t, obc)
+	res := reconcile(t, p, service(map[string]string{"adoptUID": uid}, ""))
+	if res.Reason != ReasonNotOwned || res.Ready || len(w.patches) != 0 {
+		t.Fatalf("%+v %v", res, w.patches)
+	}
+}
+
+func TestAClaimThatAppearedMeanwhileIsNotClaimed(t *testing.T) {
+	obc := liveClaim("Bound")
+	first := true
+	base := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(obc).Build()
+	var patched, created int
+	c := interceptor.NewClient(base, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, k client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			if first {
+				first = false
+				return apierrors.NewNotFound(schema.GroupResource{Resource: "objectbucketclaims"}, k.Name)
+			}
+			return c.Get(ctx, k, o, opts...)
+		},
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+			created++
+			return nil
+		},
+		Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+			patched++
+			return nil
+		},
+	})
+	svc := service(map[string]string{"create": "true", "claimName": "shop-files"}, "")
+	res, err := New(c).Reconcile(context.Background(), svc)
+	if err != nil || res.Reason != ReasonNotOwned || patched != 0 || created != 0 {
+		t.Fatalf("%+v %v patched=%d created=%d", res, err, patched, created)
 	}
 }
