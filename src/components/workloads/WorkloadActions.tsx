@@ -4,16 +4,7 @@ import { toast } from 'sonner'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { PodSelection } from '@/components/workloads/PodDetailPanel'
@@ -99,6 +90,10 @@ export function WorkloadActions({
   const target = Number(replicas)
   const targetValid = Number.isInteger(target) && target >= 0
 
+  const kind = controller?.kind.toLowerCase() ?? ''
+  const controllerTarget = `${pod.namespace}/${controller?.name}`
+  const bare = !controller && !pod.owner
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       {!operable && controller && (
@@ -151,106 +146,87 @@ export function WorkloadActions({
         {t('wl.act.deletePod')}
       </Button>
 
-      <AlertDialog open={pending === 'restart'} onOpenChange={(o) => !o && setPending(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('wl.act.restartTitle', { kind: controller?.kind.toLowerCase() ?? '', target: `${pod.namespace}/${controller?.name}` })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('wl.act.restartBody')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() =>
-                controller &&
-                restartable &&
-                void run(t('wl.act.restarting', { name: controller.name }), () =>
-                  frame.workloads.restart(
-                    controller.kind as 'Deployment' | 'StatefulSet',
-                    controller.namespace,
-                    controller.name,
-                  ),
-                )
-              }
-            >
-              {t('wl.act.restart')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={pending === 'restart'}
+        onClose={() => setPending(undefined)}
+        level={1}
+        title={t('wl.act.restartTitle', { kind, target: controllerTarget })}
+        effect={t('wl.act.restartBody')}
+        touched={tn('wl.act.restartTouches', controller?.desiredReplicas ?? 0, { target: controllerTarget })}
+        reversible={t('wl.act.restartReversible')}
+        confirmLabel={t('wl.act.restart')}
+        ready={!busy}
+        onConfirm={() =>
+          controller &&
+          restartable &&
+          void run(t('wl.act.restarting', { name: controller.name }), () =>
+            frame.workloads.restart(
+              controller.kind as 'Deployment' | 'StatefulSet',
+              controller.namespace,
+              controller.name,
+            ),
+          )
+        }
+      />
 
-      <AlertDialog open={pending === 'scale'} onOpenChange={(o) => !o && setPending(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('wl.act.scaleTitle', { kind: controller?.kind.toLowerCase() ?? '', target: `${pod.namespace}/${controller?.name}` })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {tn('wl.act.currently', controller?.desiredReplicas ?? 0)}{' '}
-              {target === 0 ? t('wl.act.scaleZero') : t('wl.act.scaleApplied')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <Input
-            value={replicas}
-            inputMode="numeric"
-            onChange={(e) => setReplicas(e.target.value)}
-            className="font-mono text-xs w-24"
-            aria-label={t('wl.act.replicas')}
-          />
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={!targetValid}
-              onClick={() =>
-                controller?.scalable &&
-                targetValid &&
-                void run(t('wl.act.scaledTo', { name: controller.name, n: target }), () =>
-                  frame.workloads.scale(
-                    controller.kind as 'Deployment' | 'StatefulSet',
-                    controller.namespace,
-                    controller.name,
-                    target,
-                  ),
-                )
-              }
-            >
-              {target === 0 ? t('wl.act.stop') : t('wl.act.scale')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={pending === 'scale'}
+        onClose={() => setPending(undefined)}
+        level={1}
+        title={t('wl.act.scaleTitle', { kind, target: controllerTarget })}
+        effect={target === 0 ? t('wl.act.scaleZero') : t('wl.act.scaleApplied')}
+        touched={`${controllerTarget}. ${tn('wl.act.currently', controller?.desiredReplicas ?? 0)}`}
+        reversible={tn('wl.act.scaleReversible', controller?.desiredReplicas ?? 0)}
+        confirmLabel={target === 0 ? t('wl.act.stop') : t('wl.act.scale')}
+        ready={!busy && targetValid}
+        onConfirm={() =>
+          controller?.scalable &&
+          targetValid &&
+          void run(t('wl.act.scaledTo', { name: controller.name, n: target }), () =>
+            frame.workloads.scale(
+              controller.kind as 'Deployment' | 'StatefulSet',
+              controller.namespace,
+              controller.name,
+              target,
+            ),
+          )
+        }
+      >
+        <Input
+          value={replicas}
+          inputMode="numeric"
+          onChange={(e) => setReplicas(e.target.value)}
+          className="font-mono text-xs w-24"
+          aria-label={t('wl.act.replicas')}
+        />
+      </ConfirmAction>
 
-      <AlertDialog open={pending === 'delete'} onOpenChange={(o) => !o && setPending(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {t('wl.act.deleteTitle', { target: `${pod.namespace}/${pod.name}` })}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {controller
-                ? t('wl.act.deleteOwned', { kind: controller.kind, name: controller.name })
-                : pod.owner
-                  ? t('wl.act.deleteUnresolved', { kind: pod.owner.kind, name: pod.owner.name })
-                  : t('wl.act.deleteBare')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() =>
-                void run(t('wl.act.deleted', { name: pod.name }), () =>
-                  frame.workloads.deletePod(pod.namespace, pod.name),
-                )
-              }
-            >
-              {t('common.delete')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={pending === 'delete'}
+        onClose={() => setPending(undefined)}
+        level={bare ? 2 : 1}
+        title={t('wl.act.deleteTitle', { target: `${pod.namespace}/${pod.name}` })}
+        effect={
+          controller
+            ? t('wl.act.deleteOwned', { kind: controller.kind, name: controller.name })
+            : pod.owner
+              ? t('wl.act.deleteUnresolved', { kind: pod.owner.kind, name: pod.owner.name })
+              : t('wl.act.deleteBare')
+        }
+        touched={t('confirm.touches', { what: `${pod.namespace}/${pod.name}` })}
+        reversible={
+          controller
+            ? t('wl.act.deleteReversible')
+            : pod.owner
+              ? t('wl.act.deleteUnsure')
+              : t('wl.act.deleteIrreversible')
+        }
+        confirmLabel={t('wl.act.deletePod')}
+        ready={!busy}
+        onConfirm={() =>
+          void run(t('wl.act.deleted', { name: pod.name }), () => frame.workloads.deletePod(pod.namespace, pod.name))
+        }
+      />
     </div>
   )
 }

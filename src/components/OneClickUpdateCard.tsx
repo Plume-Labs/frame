@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ArrowCircleUp, ArrowUUpLeft, CheckCircle, Warning } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { StatusBadge } from '@/components/StatusBadge'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useI18n } from '@/i18n/context'
@@ -17,6 +18,7 @@ type Channel = 'stable' | 'beta'
  * The one-click update. The console decides nothing about safety: it files a
  * FrameUpdate and shows what the in-cluster updater answers. "Force" only
  * lifts the work-in-flight check, and asks for the version typed back first.
+ * Update and rollback are both confirmed in a dialog.
  */
 export function OneClickUpdateCard({
   releases,
@@ -35,7 +37,8 @@ export function OneClickUpdateCard({
 }) {
   const { t } = useI18n()
   const [channel, setChannel] = useState<Channel>('stable')
-  const [typed, setTyped] = useState('')
+  // The version the open dialog was asked about: if it moves underneath, confirm is refused.
+  const [confirming, setConfirming] = useState<{ rollback: boolean; version: string } | null>(null)
   const [busy, setBusy] = useState(false)
 
   const current = currentVersion(requests, releases, runningImages)
@@ -45,14 +48,22 @@ export function OneClickUpdateCard({
   // A replacement of a disk in progress is a hard refusal the updater never lets force lift.
   const blocked = reasons.some((r) => r.key === 'osdReplacementsActive')
   const needsForce = reasons.length > 0
-  const confirmed = !blocked && (!needsForce || (next !== null && typed.trim() === next.version))
+  const updating = confirming && !confirming.rollback ? confirming.version : ''
+  const rollingBack = confirming?.rollback ? confirming.version : ''
+  const settled = !busy && !active && !error
+  const reasonList = (
+    <ul className="list-disc pl-6">
+      {reasons.map((r) => (
+        <li key={r.key}>{t(`updates.reason.${r.key}` as MessageKey, { count: r.count })}</li>
+      ))}
+    </ul>
+  )
 
   async function run(action: () => Promise<void>, ok: MessageKey) {
     setBusy(true)
     try {
       await action()
       toast.success(t(ok))
-      setTyped('')
       onChanged()
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e))
@@ -109,30 +120,14 @@ export function OneClickUpdateCard({
                   <Warning />
                   {t('updates.oneclick.force')}
                 </p>
-                <ul className="list-disc pl-6">
-                  {reasons.map((r) => (
-                    <li key={r.key}>{t(`updates.reason.${r.key}` as MessageKey, { count: r.count })}</li>
-                  ))}
-                </ul>
-                <label className="block text-muted-foreground" htmlFor="oneclick-confirm">
-                  {t('updates.oneclick.typeVersion', { version: next.version })}
-                </label>
-                <input
-                  id="oneclick-confirm"
-                  className="h-9 rounded-md border border-border bg-background px-3 font-mono text-sm"
-                  value={typed}
-                  onChange={(e) => setTyped(e.target.value)}
-                  placeholder={next.version}
-                  aria-label={t('updates.oneclick.typeVersion', { version: next.version })}
-                  spellCheck={false}
-                />
+                {reasonList}
               </div>
             )}
             <Button
               size="sm"
               className="font-mono gap-1.5"
-              disabled={busy || !confirmed}
-              onClick={() => run(() => frame.updates.requestUpdate(next.version, needsForce), 'updates.oneclick.requested')}
+              disabled={busy || blocked}
+              onClick={() => setConfirming({ rollback: false, version: next.version })}
             >
               <ArrowCircleUp />
               {needsForce ? t('updates.oneclick.buttonForce') : t('updates.oneclick.button')}
@@ -146,7 +141,7 @@ export function OneClickUpdateCard({
             size="sm"
             className="font-mono gap-1.5"
             disabled={busy || reasons.length > 0}
-            onClick={() => run(() => frame.updates.requestRollback(), 'updates.oneclick.rollbackRequested')}
+            onClick={() => setConfirming({ rollback: true, version: back })}
           >
             <ArrowUUpLeft />
             {t('updates.oneclick.rollback', { version: back })}
@@ -154,6 +149,46 @@ export function OneClickUpdateCard({
         )}
 
         {requests.length > 0 && <History requests={requests.slice(0, 5)} />}
+
+        <ConfirmAction
+          open={updating !== ''}
+          onClose={() => setConfirming(null)}
+          level={needsForce ? 2 : 1}
+          title={t('updates.oneclick.updateTitle', { version: updating })}
+          effect={t('updates.oneclick.effect')}
+          touched={
+            needsForce ? (
+              <>
+                {t('updates.oneclick.force')}
+                {reasonList}
+              </>
+            ) : (
+              t('updates.oneclick.touches')
+            )
+          }
+          reversible={t('updates.oneclick.updateReversible', { current: current || '?' })}
+          confirmLabel={t('updates.oneclick.confirmUpdate', { version: updating })}
+          ready={settled && !blocked && next?.version === updating}
+          proof={
+            needsForce
+              ? { expected: updating, label: t('updates.oneclick.typeVersion', { version: updating }) }
+              : undefined
+          }
+          onConfirm={() => run(() => frame.updates.requestUpdate(updating, needsForce), 'updates.oneclick.requested')}
+        />
+
+        <ConfirmAction
+          open={rollingBack !== ''}
+          onClose={() => setConfirming(null)}
+          level={1}
+          title={t('updates.oneclick.rollbackTitle', { version: rollingBack })}
+          effect={t('updates.oneclick.effect')}
+          touched={t('updates.oneclick.touches')}
+          reversible={t('updates.oneclick.rollbackReversible', { current: current || '?' })}
+          confirmLabel={t('updates.oneclick.rollback', { version: rollingBack })}
+          ready={settled && reasons.length === 0 && back === rollingBack}
+          onConfirm={() => run(() => frame.updates.requestRollback(), 'updates.oneclick.rollbackRequested')}
+        />
       </CardContent>
     </Card>
   )
