@@ -295,7 +295,7 @@ export const fr: Record<MessageKey, string> = {
   'common.refresh': 'Actualiser',
   'common.readAgo': 'lu il y a {age}',
   'live.loading': 'Lecture depuis l\'API Kubernetes…',
-  'live.stale': '{source}échec de l\'actualisation, dernière lecture réussie affichée{at} : {error}',
+  'live.stale': '{source}échec de l\'actualisation, dernière lecture réussie affichée{at}. Les modifications sont désactivées jusqu\'à une lecture réussie : {error}',
   'loadError.401.title': 'Votre session a expiré',
   'loadError.401.hint': 'Reconnectez-vous. La console lit le cluster sous votre propre identité, et elle n\'a pas été acceptée.',
   'loadError.403.title': 'Votre rôle n\'est pas autorisé à lire ceci',

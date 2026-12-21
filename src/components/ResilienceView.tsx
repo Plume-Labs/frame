@@ -5,7 +5,7 @@ import { config } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Stat, PageHeader } from '@/components/Primitives'
 import { Database, ShieldCheck, Archive, Play } from '@phosphor-icons/react'
@@ -144,7 +144,7 @@ export function ResilienceView() {
               size="sm"
               className="ml-auto font-mono gap-1.5"
               onClick={doBackup}
-              disabled={triggering}
+              disabled={triggering || isStaleRead(bkState)}
             >
               <Play className={triggering ? 'animate-spin' : ''} size={12} />
               {triggering ? t('res.backup.starting') : t('res.backup.now')}

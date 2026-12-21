@@ -24,7 +24,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Play, Pause, Scales } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
@@ -46,6 +46,7 @@ export function VolcanoPoolsView() {
     ],
   )
   const d = state.phase === 'ready' ? state.data : null
+  const stale = isStaleRead(state)
   const [closeTarget, setCloseTarget] = useState<VolcanoQueue | null>(null)
   const [weightTarget, setWeightTarget] = useState<VolcanoQueue | null>(null)
   const [weight, setWeight] = useState('1')
@@ -122,7 +123,7 @@ export function VolcanoPoolsView() {
                         variant="outline"
                         size="sm"
                         className="h-7 font-mono text-[10px] gap-1"
-                        disabled={busy === q.name}
+                        disabled={busy === q.name || stale}
                         onClick={() => setState(q, 'Open')}
                       >
                         <Play size={10} />
@@ -133,7 +134,7 @@ export function VolcanoPoolsView() {
                         variant="outline"
                         size="sm"
                         className="h-7 font-mono text-[10px] gap-1"
-                        disabled={busy === q.name}
+                        disabled={busy === q.name || stale}
                         onClick={() => setCloseTarget(q)}
                       >
                         <Pause size={10} />
@@ -144,7 +145,7 @@ export function VolcanoPoolsView() {
                       variant="outline"
                       size="sm"
                       className="h-7 font-mono text-[10px] gap-1"
-                      disabled={busy === q.name}
+                      disabled={busy === q.name || stale}
                       onClick={() => openWeightDialog(q)}
                     >
                       <Scales size={10} />
@@ -188,7 +189,7 @@ export function VolcanoPoolsView() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('vq.keepOpen')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => closeTarget && setState(closeTarget, 'Closed')}>
+            <AlertDialogAction disabled={stale} onClick={() => closeTarget && setState(closeTarget, 'Closed')}>
               {t('vq.closeQueue')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -221,7 +222,7 @@ export function VolcanoPoolsView() {
             <Button variant="outline" onClick={() => setWeightTarget(null)}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={submitWeight} disabled={busy === weightTarget?.name}>
+            <Button onClick={submitWeight} disabled={busy === weightTarget?.name || stale}>
               {t('pol.apply')}
             </Button>
           </DialogFooter>

@@ -26,7 +26,8 @@ export function HeaderStats() {
     // scheduled, usage drifts continuously and has no watch to begin with.
     30_000,
   )
-  if (state.phase !== 'ready') return null
+  // No room for a notice in the header: show nothing rather than old numbers.
+  if (state.phase !== 'ready' || state.staleError) return null
 
   const { nodes, cap } = state.data
   const ready = nodes.filter((n) => n.ready).length

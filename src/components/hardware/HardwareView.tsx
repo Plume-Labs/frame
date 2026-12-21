@@ -5,7 +5,7 @@ import { CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { LiveStates } from '@/components/LiveStates'
 import { MachineDetail } from '@/components/hardware/MachineDetail'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { createFrameClient } from '@/lib/frame-sdk'
 import { isStale, NEVER_READ_LABEL, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
@@ -126,6 +126,7 @@ export function HardwareView() {
         <MachineDetail
           key={selected.name}
           machine={selected}
+          stale={isStaleRead(state)}
           onClose={() => setSelectedName(undefined)}
         />
       )}

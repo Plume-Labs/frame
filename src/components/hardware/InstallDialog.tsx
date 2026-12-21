@@ -83,11 +83,14 @@ export function InstallDialog({
   onOpenChange,
   machines,
   onCreated,
+  stale,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
   machines: Machine[]
   onCreated: () => void
+  /** The machines or installs could not be refreshed: erasing waits. */
+  stale?: boolean
 }) {
   const { t, tm } = useI18n()
   const inventoried = useMemo(() => machines.filter((m) => m.inventory !== null), [machines])
@@ -190,7 +193,7 @@ export function InstallDialog({
     serialMatches: confirmationMatches(confirmSerial, serial),
     serialKnown: serial !== '',
   })
-  const canSubmit = blockers.length === 0 && !busy
+  const canSubmit = blockers.length === 0 && !busy && !stale
 
   async function handleCreate() {
     if (!selectedMachine || !canSubmit) return

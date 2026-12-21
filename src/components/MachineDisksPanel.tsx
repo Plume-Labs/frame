@@ -11,7 +11,7 @@ import type { Machine } from '@/lib/machines'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useNow } from '@/hooks/useNow'
 import { Warning } from '@phosphor-icons/react'
 import { PageHeader } from '@/components/Primitives'
@@ -103,6 +103,8 @@ export function MachineDisksPanel() {
       </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('mdp.noMachines')} />
+      <StaleNotice state={claimsState} />
+      <StaleNotice state={diag.read} />
 
       {selected && (
         <Card>

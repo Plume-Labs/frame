@@ -15,8 +15,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Queue, CheckCircle, Spinner, XCircle, Clock, ArrowCounterClockwise, Prohibit } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
@@ -47,6 +47,7 @@ export function FrameJobsView() {
     [frameListPath('framejobs')],
   )
   const jobs = state.phase === 'ready' ? state.data.items : []
+  const stale = isStaleRead(state)
   // sandboxJobs() lists real Pods (sandbox pods, cluster-wide by
   // selector) through k8sFetch — the same kind of read jobs.list() above
   // watches, and it predates this mechanism only because it predates the
@@ -128,6 +129,7 @@ export function FrameJobsView() {
       </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('jobs.empty')} />
+      <StaleNotice state={nsState} />
 
       {state.phase === 'ready' &&
         jobs.map((j) => {
@@ -161,7 +163,7 @@ export function FrameJobsView() {
                       variant="outline"
                       size="sm"
                       className="font-mono gap-1.5"
-                      disabled={busy === j.id}
+                      disabled={busy === j.id || stale}
                       onClick={() => doRetry(j)}
                     >
                       <ArrowCounterClockwise className={busy === j.id ? 'animate-spin' : ''} />
@@ -173,7 +175,7 @@ export function FrameJobsView() {
                       variant="outline"
                       size="sm"
                       className="font-mono gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
-                      disabled={busy === j.id}
+                      disabled={busy === j.id || stale}
                       onClick={() => setCancelTarget(j)}
                     >
                       <Prohibit />
@@ -198,6 +200,7 @@ export function FrameJobsView() {
             <AlertDialogCancel>{t('jobs.keep')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={stale}
               onClick={() => cancelTarget && doCancel(cancelTarget)}
             >
               {t('jobs.cancelJob')}

@@ -19,7 +19,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Plus, Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
@@ -30,7 +30,7 @@ const frame = createFrameClient()
 
 const SCHEDULERS: SchedulerType[] = ['volcano', 'yunikorn', 'default']
 
-function NewPolicyDialog({ onCreated }: { onCreated: () => void }) {
+function NewPolicyDialog({ onCreated, stale }: { onCreated: () => void; stale: boolean }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -65,7 +65,7 @@ function NewPolicyDialog({ onCreated }: { onCreated: () => void }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-mono gap-1.5">
+        <Button variant="outline" size="sm" className="font-mono gap-1.5" disabled={stale}>
           <Plus />
           {t('pol.new')}
         </Button>
@@ -109,7 +109,7 @@ function NewPolicyDialog({ onCreated }: { onCreated: () => void }) {
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit} disabled={!name || saving} className="font-mono">
+          <Button onClick={submit} disabled={!name || saving || stale} className="font-mono">
             {saving ? t('pol.applying') : t('pol.apply')}
           </Button>
         </DialogFooter>
@@ -126,6 +126,7 @@ export function FrameSchedulerView() {
     [frameListPath('schedulingpolicies')],
   )
   const policies = state.phase === 'ready' ? state.data.items : []
+  const stale = isStaleRead(state)
   const [deleteTarget, setDeleteTarget] = useState<SchedulingPolicy | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -145,7 +146,7 @@ export function FrameSchedulerView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader state={state} onReload={reload} actions={<NewPolicyDialog onCreated={reload} />}>
+      <PageHeader state={state} onReload={reload} actions={<NewPolicyDialog onCreated={reload} stale={stale} />}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('pol.desc'), { kind: <span className="font-mono">SchedulingPolicy</span> })}
@@ -174,7 +175,7 @@ export function FrameSchedulerView() {
                     variant="outline"
                     size="sm"
                     className="font-mono gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
-                    disabled={busy === p.name}
+                    disabled={busy === p.name || stale}
                     onClick={() => setDeleteTarget(p)}
                   >
                     <Trash />
@@ -204,6 +205,7 @@ export function FrameSchedulerView() {
             <AlertDialogCancel>{t('pol.keep')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={stale}
               onClick={() => deleteTarget && doDelete(deleteTarget)}
             >
               {t('pol.deletePolicy')}

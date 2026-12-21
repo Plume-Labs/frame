@@ -26,8 +26,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { LiveStates, StaleNotice } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates } from '@/components/LiveStates'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { HardDrives } from '@phosphor-icons/react'
 import { OperationStepper } from '@/components/OperationStepper'
 import { osdOperation } from '@/lib/operations'
@@ -66,11 +66,13 @@ function SerialApproval({
   explain,
   confirmLabel,
   onApprove,
+  stale,
 }: {
   title: string
   explain: string
   confirmLabel: string
   onApprove: (serial: string) => Promise<void>
+  stale: boolean
 }) {
   const { t } = useI18n()
   const [serial, setSerial] = useState('')
@@ -93,7 +95,7 @@ function SerialApproval({
             onChange={(e) => setSerial(e.target.value)}
           />
         </div>
-        <Button variant="destructive" disabled={!typed || busy} onClick={() => setOpen(true)}>
+        <Button variant="destructive" disabled={!typed || busy || stale} onClick={() => setOpen(true)}>
           {confirmLabel}
         </Button>
       </div>
@@ -109,6 +111,7 @@ function SerialApproval({
             <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={stale}
               onClick={async () => {
                 setBusy(true)
                 try {
@@ -131,7 +134,7 @@ function SerialApproval({
   )
 }
 
-function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
+function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolean; stale: boolean }) {
   const { t } = useI18n()
   const acts = availableActions(r)
   const [confirmCancel, setConfirmCancel] = useState(false)
@@ -171,6 +174,7 @@ function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
         )}
         {admin && acts.approvePurge && r.oldDisk && (
           <SerialApproval
+            stale={stale}
             title={t('osr.a1.title', { osd: r.osdID })}
             explain={t('osr.a1.explain', { osd: r.osdID, path: r.oldDisk.byIdPath })}
             confirmLabel={t('osr.a1.confirm', { osd: r.osdID })}
@@ -180,6 +184,7 @@ function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
         {r.newDisk && <DiskFacts title={t('osr.newDisk')} d={r.newDisk} />}
         {admin && acts.approveWipe && r.newDisk && (
           <SerialApproval
+            stale={stale}
             title={t('osr.a2.title')}
             explain={t('osr.a2.explain', { path: shownPath(r.newDisk.byIdPath) })}
             confirmLabel={t('osr.a2.confirm')}
@@ -189,12 +194,12 @@ function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
         {admin && (acts.resume || acts.cancel) && (
           <div className="flex flex-wrap gap-2">
             {acts.resume && (
-              <Button size="sm" onClick={() => run(t('osr.resumed'), () => frame.osdReplacements.resume(r))}>
+              <Button size="sm" disabled={stale} onClick={() => run(t('osr.resumed'), () => frame.osdReplacements.resume(r))}>
                 {t('osr.resume')}
               </Button>
             )}
             {acts.cancel && (
-              <Button size="sm" variant="outline" onClick={() => setConfirmCancel(true)}>
+              <Button size="sm" variant="outline" disabled={stale} onClick={() => setConfirmCancel(true)}>
                 {t('common.cancel')}
               </Button>
             )}
@@ -234,7 +239,7 @@ function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => run(t('osr.cancelSent'), () => frame.osdReplacements.cancel(r))}>
+              <AlertDialogAction disabled={stale} onClick={() => run(t('osr.cancelSent'), () => frame.osdReplacements.cancel(r))}>
                 {t('osr.cancelReplacement')}
               </AlertDialogAction>
             </AlertDialogFooter>
@@ -245,7 +250,7 @@ function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
   )
 }
 
-function NewReplacement({ busyElsewhere }: { busyElsewhere: boolean }) {
+function NewReplacement({ busyElsewhere, stale }: { busyElsewhere: boolean; stale: boolean }) {
   const { t, tm } = useI18n()
   const [osd, setOsd] = useState('')
   const [serial, setSerial] = useState('')
@@ -279,7 +284,7 @@ function NewReplacement({ busyElsewhere }: { busyElsewhere: boolean }) {
               onChange={(e) => setSerial(e.target.value)}
             />
           </div>
-          <Button disabled={error !== null} onClick={() => setOpen(true)}>
+          <Button disabled={error !== null || stale} onClick={() => setOpen(true)}>
             {t('osr.new.start')}
           </Button>
         </div>
@@ -295,6 +300,7 @@ function NewReplacement({ busyElsewhere }: { busyElsewhere: boolean }) {
             <AlertDialogFooter>
               <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
               <AlertDialogAction
+                disabled={stale}
                 onClick={async () => {
                   try {
                     await frame.osdReplacements.create(Number(osd.trim()), serial)
@@ -324,18 +330,16 @@ export function OSDReplacementView() {
     [],
     [frame.osdReplacements.watchPath()],
     30_000,
-    { keepStaleOnError: true },
   )
   const { admin } = useSession()
   const items = state.phase === 'ready' ? state.data : []
   const running = items.some((r) => !isTerminal(r.phase))
   return (
     <div className="space-y-4">
-      {admin && <NewReplacement busyElsewhere={running} />}
-      <StaleNotice state={state} />
+      {admin && <NewReplacement busyElsewhere={running} stale={isStaleRead(state)} />}
       <LiveStates state={state} emptyLabel={t('osr.none')} />
       {items.map((r) => (
-        <ReplacementCard key={`${r.namespace}/${r.name}`} r={r} admin={admin} />
+        <ReplacementCard key={`${r.namespace}/${r.name}`} r={r} admin={admin} stale={isStaleRead(state)} />
       ))}
     </div>
   )

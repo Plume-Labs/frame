@@ -77,6 +77,7 @@ export function InferenceView() {
             }
           : undefined
       }
+      trendState={trendState}
       trend={
         trend && (
           <>

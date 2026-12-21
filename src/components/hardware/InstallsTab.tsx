@@ -4,11 +4,11 @@ import { Plus, Warning } from '@phosphor-icons/react'
 import { StatusBadge, usePhaseText } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { InstallDialog } from '@/components/hardware/InstallDialog'
 import { OperationStepper } from '@/components/OperationStepper'
 import { installOperation } from '@/lib/operations'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useSession } from '@/hooks/useSession'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
@@ -65,6 +65,7 @@ export function InstallsTab() {
     30_000,
   )
   const machines = useMemo(() => (machineState.phase === 'ready' ? machineState.data : []), [machineState])
+  const stale = isStaleRead(state, machineState)
 
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -83,7 +84,7 @@ export function InstallsTab() {
         state={state}
         actions={
           canCreate && (
-            <Button size="sm" className="font-mono gap-1.5" onClick={() => setDialogOpen(true)}>
+            <Button size="sm" className="font-mono gap-1.5" disabled={stale} onClick={() => setDialogOpen(true)}>
               <Plus />
               {t('inst.new')}
             </Button>
@@ -138,12 +139,14 @@ export function InstallsTab() {
       </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('inst.empty')} />
+      <StaleNotice state={machineState} />
 
       <InstallDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         machines={machines}
         onCreated={reload}
+        stale={stale}
       />
     </div>
   )

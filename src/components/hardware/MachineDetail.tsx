@@ -39,9 +39,12 @@ import { useI18n } from '@/i18n/context'
 export function MachineDetail({
   machine,
   onClose,
+  stale: readStale,
 }: {
   machine: Machine
   onClose: () => void
+  /** The machine list could not be refreshed: power actions wait. */
+  stale?: boolean
 }) {
   const { t, tm } = useI18n()
   const now = new Date()
@@ -85,7 +88,7 @@ export function MachineDetail({
             </div>
           </div>
         )}
-        <MachineActions machine={machine} admin={admin} />
+        <MachineActions machine={machine} admin={admin} stale={readStale} />
       </CardHeader>
       <CardContent className={stale ? 'opacity-60' : undefined}>
         <Tabs defaultValue="inventory" className="gap-4">

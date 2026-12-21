@@ -62,7 +62,7 @@ interface PendingAction {
  * forever) — meaning a failed force-off looks identical to a successful one
  * unless the error has a permanent home on the panel.
  */
-export function MachineActions({ machine, admin }: { machine: Machine; admin: boolean }) {
+export function MachineActions({ machine, admin, stale }: { machine: Machine; admin: boolean; stale?: boolean }) {
   const { t, tm, tn } = useI18n()
   const [pending, setPending] = useState<PendingAction | undefined>()
   const [busy, setBusy] = useState(false)
@@ -103,7 +103,7 @@ export function MachineActions({ machine, admin }: { machine: Machine; admin: bo
   }
 
   const ledOn = machine.indicatorLED === 'Lit'
-  const disabled = !admin || busy
+  const disabled = !admin || busy || !!stale
   // A disruptive dialog whose node count is still in flight (or failed to
   // resolve) cannot be confirmed — confirming before the count is known is
   // exactly the failure this dialog exists to prevent.

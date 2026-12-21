@@ -18,14 +18,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { changed, changeWarnings, Database, DatabaseSettings, settingsProblem } from '@/lib/databases'
 import { createFrameClient } from '@/lib/frame-sdk'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
 
-function DatabaseCard({ db, onSaved }: { db: Database; onSaved: () => void }) {
+function DatabaseCard({ db, onSaved, stale }: { db: Database; onSaved: () => void; stale: boolean }) {
   const { t, tm } = useI18n()
   const [draft, setDraft] = useState<DatabaseSettings>({ instances: db.instances, volumeSize: db.volumeSize, nodes: db.nodes })
   const [confirming, setConfirming] = useState(false)
@@ -74,7 +74,7 @@ function DatabaseCard({ db, onSaved }: { db: Database; onSaved: () => void }) {
           ))}
         </div>
         {problem && <p className="text-xs text-warning">{tm(problem)}</p>}
-        <Button disabled={problem !== null || !changed(db, draft)} onClick={() => setConfirming(true)}>
+        <Button disabled={problem !== null || !changed(db, draft) || stale} onClick={() => setConfirming(true)}>
           {t('svc.apply')}
         </Button>
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono">
@@ -107,7 +107,7 @@ function DatabaseCard({ db, onSaved }: { db: Database; onSaved: () => void }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={save}>{t('svc.apply')}</AlertDialogAction>
+            <AlertDialogAction disabled={stale} onClick={save}>{t('svc.apply')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -125,7 +125,7 @@ export function DatabasesView() {
       {state.phase === 'ready' &&
         state.data.map((db) => (
           // Keyed on the saved values: a change from elsewhere replaces the form.
-          <DatabaseCard key={`${db.namespace}/${db.name}/${db.instances}/${db.volumeSize}/${db.nodes}`} db={db} onSaved={reload} />
+          <DatabaseCard key={`${db.namespace}/${db.name}/${db.instances}/${db.volumeSize}/${db.nodes}`} db={db} onSaved={reload} stale={isStaleRead(state)} />
         ))}
     </div>
   )

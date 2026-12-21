@@ -6,7 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { LiveStates } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import {
@@ -123,7 +123,7 @@ export function UpdatesView() {
         </Card>
       )}
 
-      {state.phase === 'ready' && state.data.components.length > 0 && <Body data={state.data} onChanged={() => reload()} />}
+      {state.phase === 'ready' && state.data.components.length > 0 && <Body data={state.data} onChanged={() => reload()} stale={isStaleRead(state)} />}
 
       {state.phase === 'ready' &&
         state.data.apps.map((r) => <AppSection key={r.app.namespace} reading={r} activity={state.data.activity} />)}
@@ -131,7 +131,7 @@ export function UpdatesView() {
   )
 }
 
-function Body({ data, onChanged }: { data: UpdatesData; onChanged: () => void }) {
+function Body({ data, onChanged, stale }: { data: UpdatesData; onChanged: () => void; stale: boolean }) {
   const { t } = useI18n()
   const summary = summarizeVersions(data.components)
   const reasons = disturbances(data.activity)
@@ -197,6 +197,7 @@ function Body({ data, onChanged }: { data: UpdatesData; onChanged: () => void })
         runningImages={data.components.map((c) => c.image)}
         error={data.updateError}
         onChanged={onChanged}
+        stale={stale}
       />
       <PrepareCard
         components={data.components}

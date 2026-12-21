@@ -2,7 +2,7 @@ import { NetNode, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Stat, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { WarningCircle, TrendUp } from '@phosphor-icons/react'
@@ -77,6 +77,8 @@ export function NetworkView() {
           </CardContent>
         )}
       </PageHeader>
+
+      <StaleNotice state={trendState} />
 
       {trend && (
         <Card>

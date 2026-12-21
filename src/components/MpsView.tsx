@@ -62,6 +62,7 @@ export function MpsView() {
         { label: t('mps.stat.meanUtil'), value: `${meanUtil.toFixed(0)}%` },
         { label: t('mps.stat.idle'), value: `${idleHeadroom.toFixed(0)}%` },
       ]}
+      trendState={trendState}
       trend={
         trend && (
           <>

@@ -11,9 +11,15 @@ import { WorkloadActions } from '@/components/workloads/WorkloadActions'
 
 const updates = vi.hoisted(() => ({ requestUpdate: vi.fn(async () => {}), requestRollback: vi.fn(async () => {}) }))
 const machines = vi.hoisted(() => ({ power: vi.fn(async () => {}) }))
+const workloads = vi.hoisted(() => ({
+  restart: vi.fn(async () => {}),
+  scale: vi.fn(async () => {}),
+  deletePod: vi.fn(async () => {}),
+}))
 const live = vi.hoisted(() => ({ staleError: undefined as string | undefined }))
-vi.mock('@/lib/frame-sdk', () => ({ createFrameClient: () => ({ updates, machines }), coreListPath: () => '' }))
-vi.mock('@/hooks/useLiveResource', () => ({
+vi.mock('@/lib/frame-sdk', () => ({ createFrameClient: () => ({ updates, machines, workloads }), coreListPath: () => '' }))
+vi.mock('@/hooks/useLiveResource', async (original) => ({
+  ...(await original<object>()),
   useLiveResource: () => ({
     state: {
       phase: 'ready',
@@ -191,12 +197,79 @@ describe('caller gates', () => {
   })
 
   it('does not drain on a stale node list', async () => {
-    live.staleError = 'watch lost'
     render(createElement(ClusterNodesView))
     await click(button('Drain'))
+    live.staleError = 'watch lost'
+    render(createElement(ClusterNodesView))
+    expect(button('Drain').disabled).toBe(true)
     expect(button('Drain node', dialog()).disabled).toBe(true)
     live.staleError = undefined
     render(createElement(ClusterNodesView))
     expect(button('Drain node', dialog()).disabled).toBe(false)
+  })
+})
+
+describe('an open confirmation whose data goes stale', () => {
+  // Opens the dialog on fresh data, turns it stale underneath, then recovers.
+  async function blockedWhileStale(
+    element: (stale: boolean) => ReactElement,
+    trigger: string,
+    confirmLabel: string,
+    write: () => unknown,
+    prepare: () => unknown = () => {},
+  ) {
+    render(element(false))
+    await click(button(trigger))
+    await prepare()
+    const go = () => button(confirmLabel, dialog())
+    expect(go().disabled).toBe(false)
+    render(element(true))
+    expect(button(trigger).disabled).toBe(true)
+    expect(go().disabled).toBe(true)
+    await click(go())
+    expect(write).not.toHaveBeenCalled()
+    render(element(false))
+    await click(go())
+    expect(write).toHaveBeenCalledTimes(1)
+  }
+
+  it('blocks a machine action', async () => {
+    const machine = { name: 'machine-a', nodeRef: '', inventory: { serialNumber: 'SN-1' } } as never
+    await blockedWhileStale(
+      (stale) => createElement(MachineActions, { machine, admin: true, stale }),
+      'Clear the log',
+      'Clear the event log',
+      machines.power,
+      () => type('SN-1'),
+    )
+  })
+
+  const selection = {
+    pod: { name: 'pod-a', namespace: 'default' },
+    controller: { kind: 'Deployment', name: 'app-a', namespace: 'default', desiredReplicas: 2, scalable: true },
+  } as never
+  const actions = (stale: boolean) => createElement(WorkloadActions, { selection, onChanged: () => {}, stale })
+
+  it.each([
+    ['restart', 'Restart deployment', 'Restart', workloads.restart],
+    ['scale', 'Scale', 'Scale', workloads.scale],
+    ['pod deletion', 'Delete pod', 'Delete pod', workloads.deletePod],
+  ])('blocks a workload %s', async (_name, trigger, confirmLabel, write) => {
+    await blockedWhileStale(actions, trigger, confirmLabel, write)
+  })
+
+  it('blocks an update', async () => {
+    const card = (stale: boolean) =>
+      createElement(OneClickUpdateCard, {
+        releases: [{ version: '2.0.0' } as never],
+        requests: [],
+        reasons: [],
+        runningImages: [],
+        error: '',
+        onChanged: () => {},
+        stale,
+      })
+    await blockedWhileStale(card, 'Update', 'Update to 2.0.0', updates.requestUpdate)
+    await blockedWhileStale(card, 'Roll back to 0.9.0', 'Roll back to 0.9.0', updates.requestRollback)
   })
 })

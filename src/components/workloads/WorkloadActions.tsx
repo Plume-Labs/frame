@@ -46,9 +46,11 @@ type Pending = 'restart' | 'scale' | 'delete' | undefined
 export function WorkloadActions({
   selection,
   onChanged,
+  stale,
 }: {
   selection: PodSelection
   onChanged: () => void
+  stale?: boolean
 }) {
   const { t, tn } = useI18n()
   const { pod, controller } = selection
@@ -110,7 +112,7 @@ export function WorkloadActions({
           size="sm"
           variant="outline"
           className="font-mono"
-          disabled={busy}
+          disabled={busy || stale}
           onClick={() => setPending('restart')}
         >
           {t('wl.act.restartKind', { kind: controller.kind.toLowerCase() })}
@@ -121,7 +123,7 @@ export function WorkloadActions({
           size="sm"
           variant="outline"
           className="font-mono"
-          disabled={busy}
+          disabled={busy || stale}
           onClick={() => {
             // Seeded fresh at the moment the dialog opens, not left at
             // whatever it was set to the first time this component rendered:
@@ -140,7 +142,7 @@ export function WorkloadActions({
         size="sm"
         variant="outline"
         className="font-mono text-destructive"
-        disabled={busy}
+        disabled={busy || stale}
         onClick={() => setPending('delete')}
       >
         {t('wl.act.deletePod')}
@@ -155,7 +157,7 @@ export function WorkloadActions({
         touched={tn('wl.act.restartTouches', controller?.desiredReplicas ?? 0, { target: controllerTarget })}
         reversible={t('wl.act.restartReversible')}
         confirmLabel={t('wl.act.restart')}
-        ready={!busy}
+        ready={!busy && !stale}
         onConfirm={() =>
           controller &&
           restartable &&
@@ -178,7 +180,7 @@ export function WorkloadActions({
         touched={`${controllerTarget}. ${tn('wl.act.currently', controller?.desiredReplicas ?? 0)}`}
         reversible={tn('wl.act.scaleReversible', controller?.desiredReplicas ?? 0)}
         confirmLabel={target === 0 ? t('wl.act.stop') : t('wl.act.scale')}
-        ready={!busy && targetValid}
+        ready={!busy && !stale && targetValid}
         onConfirm={() =>
           controller?.scalable &&
           targetValid &&
@@ -222,7 +224,7 @@ export function WorkloadActions({
               : t('wl.act.deleteIrreversible')
         }
         confirmLabel={t('wl.act.deletePod')}
-        ready={!busy}
+        ready={!busy && !stale}
         onConfirm={() =>
           void run(t('wl.act.deleted', { name: pod.name }), () => frame.workloads.deletePod(pod.namespace, pod.name))
         }

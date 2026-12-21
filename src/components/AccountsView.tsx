@@ -70,6 +70,8 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
   const roleLabel = (r: string) => (ROLE_LABEL[r] ? t(ROLE_LABEL[r]) : r)
   const [accounts, setAccounts] = useState<Account[]>([])
   const [error, setError] = useState<string | undefined>(undefined)
+  // The list on screen could not be re-read: no write on it until one succeeds.
+  const [stale, setStale] = useState(false)
   const [inviteOpen, setInviteOpen] = useState(false)
   const [inviteEmail, setInviteEmail] = useState('')
   const [inviteRole, setInviteRole] = useState<InvitableRole>('viewer')
@@ -104,8 +106,12 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
       .then((next) => {
         setAccounts(next)
         setError(undefined)
+        setStale(false)
       })
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err))
+        setStale(true)
+      })
   }, [])
 
   useEffect(refresh, [refresh])
@@ -173,6 +179,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
     <PageHeader
       actions={
         <Button
+          disabled={stale}
           className="font-mono gap-1.5"
           onClick={() => {
             reissuePending.current = undefined
@@ -219,7 +226,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                       aria-label={t('acc.roleFor', { email: a.email })}
                       className="bg-transparent disabled:opacity-50"
                       value={a.role}
-                      disabled={lastAdmin}
+                      disabled={lastAdmin || stale}
                       title={lastAdmin ? t('acc.onlyAdminRole') : undefined}
                       onChange={(e) => setPendingRole({ account: a, role: e.target.value })}
                     >
@@ -234,7 +241,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                       variant="outline"
                       size="sm"
                       className="font-mono"
-                      disabled={lastAdmin && a.state === 'enabled'}
+                      disabled={stale || (lastAdmin && a.state === 'enabled')}
                       title={
                         lastAdmin && a.state === 'enabled'
                           ? t('acc.onlyAdminState')
@@ -261,6 +268,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                         variant="outline"
                         size="sm"
                         className="font-mono"
+                        disabled={stale}
                         onClick={() => void handleReissue(a.email)}
                       >
                         {t('acc.newLink')}
@@ -295,6 +303,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                       size="sm"
                       aria-label={t('acc.revokeKey', { name: k.label || k.id })}
                       title={t('acc.revokeKey', { name: k.label || k.id })}
+                      disabled={stale}
                       onClick={() => setPendingRevoke({ email: keysFor, key: k })}
                     >
                       <Trash />
@@ -375,7 +384,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                   {t('acc.noAdminInvite')}
                 </p>
               </div>
-              <Button type="submit" className="w-full font-mono" disabled={!inviteEmail.trim()}>
+              <Button type="submit" className="w-full font-mono" disabled={!inviteEmail.trim() || stale}>
                 {t('acc.createInvitation')}
               </Button>
             </form>
@@ -416,6 +425,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={stale}
               onClick={() => {
                 if (!pendingRole) return
                 const { account, role } = pendingRole
@@ -440,6 +450,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={stale}
               onClick={() => {
                 if (!pendingDisable) return
                 const account = pendingDisable
@@ -466,6 +477,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={stale}
               onClick={() => {
                 if (!pendingRevoke) return
                 const { email, key } = pendingRevoke

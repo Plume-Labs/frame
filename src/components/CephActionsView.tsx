@@ -32,7 +32,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { Flag } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
@@ -60,7 +60,7 @@ function when(iso: string | null, locale?: string): string {
  * The cluster flags Hearthrack set and still holds, each with its end. Shown on
  * the Ceph screens while one is active: a forgotten noout hides failures.
  */
-export function ActiveFlagsBanner({ items, admin }: { items: CephAction[]; admin: boolean }) {
+export function ActiveFlagsBanner({ items, admin, stale }: { items: CephAction[]; admin: boolean; stale?: boolean }) {
   const { t, locale } = useI18n()
   const flags = activeFlags(items)
   if (flags.length === 0) return null
@@ -94,6 +94,7 @@ export function ActiveFlagsBanner({ items, admin }: { items: CephAction[]; admin
             <Button
               size="sm"
               variant="outline"
+              disabled={stale}
               onClick={async () => {
                 try {
                   await frame.cephActions.release(a)
@@ -120,17 +121,16 @@ export function LiveActiveFlags() {
     [],
     [frame.cephActions.watchPath()],
     60_000,
-    { keepStaleOnError: true },
   )
   return (
     <>
       <StaleNotice state={state} />
-      <ActiveFlagsBanner items={state.phase === 'ready' ? state.data : []} admin={admin} />
+      <ActiveFlagsBanner items={state.phase === 'ready' ? state.data : []} admin={admin} stale={isStaleRead(state)} />
     </>
   )
 }
 
-function NewAction() {
+function NewAction({ stale }: { stale: boolean }) {
   const { t, tm } = useI18n()
   const [action, setAction] = useState<CephActionKind>('OSDOut')
   const [osd, setOsd] = useState('')
@@ -197,7 +197,7 @@ function NewAction() {
               <Input id="act-osd" inputMode="numeric" placeholder="8" value={osd} onChange={(e) => setOsd(e.target.value)} />
             </div>
           )}
-          <Button disabled={error !== null} onClick={() => setOpen(true)}>
+          <Button disabled={error !== null || stale} onClick={() => setOpen(true)}>
             {t('cax.send')}
           </Button>
         </div>
@@ -211,6 +211,7 @@ function NewAction() {
             <AlertDialogFooter>
               <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
               <AlertDialogAction
+                disabled={stale}
                 onClick={async () => {
                   try {
                     await frame.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
@@ -255,7 +256,6 @@ export function CephActionsView() {
     [],
     [frame.cephActions.watchPath()],
     30_000,
-    { keepStaleOnError: true },
   )
   const { admin } = useSession()
   const items = state.phase === 'ready' ? state.data : []
@@ -263,15 +263,14 @@ export function CephActionsView() {
   const running = items.filter((a) => a.phase === 'Pending' && a.sentAt)
   return (
     <div className="space-y-4">
-      <ActiveFlagsBanner items={items} admin={admin} />
+      <ActiveFlagsBanner items={items} admin={admin} stale={isStaleRead(state)} />
       {admin ? (
-        <NewAction />
+        <NewAction stale={isStaleRead(state)} />
       ) : (
         <p className="text-sm text-muted-foreground">{t('cax.adminOnly')}</p>
       )}
       {pending.length > 0 && <p className="text-sm">{tn('cax.waiting', pending.length)}</p>}
       {running.length > 0 && <p className="text-sm">{tn('cax.running', running.length)}</p>}
-      <StaleNotice state={state} />
       <LiveStates state={state} emptyLabel={t('cax.none')} />
       {items.length > 0 && (
         <Card>

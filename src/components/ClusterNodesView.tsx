@@ -5,7 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmAction } from '@/components/ConfirmAction'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Stat, Meter, PageHeader } from '@/components/Primitives'
 import { Cpu, CheckCircle, XCircle, LockSimple, LockSimpleOpen, Eject } from '@phosphor-icons/react'
@@ -71,7 +71,8 @@ export function ClusterNodesView() {
   }
 
   const nodes = state.phase === 'ready' ? state.data : []
-  const fresh = state.phase === 'ready' && !state.staleError
+  const stale = isStaleRead(state)
+  const fresh = state.phase === 'ready' && !stale
   const ready = nodes.filter((n) => n.ready).length
   const totalCpu = nodes.reduce((s, n) => s + n.cpuCores, 0)
   const usedCpu = nodes.reduce((s, n) => s + (n.cpuUsedCores ?? 0), 0)
@@ -134,7 +135,7 @@ export function ClusterNodesView() {
                         variant="outline"
                         size="sm"
                         className="font-mono gap-1.5"
-                        disabled={busy === n.name}
+                        disabled={busy === n.name || stale}
                         onClick={() => setCordon(n, false)}
                       >
                         <LockSimpleOpen />
@@ -145,7 +146,7 @@ export function ClusterNodesView() {
                         variant="outline"
                         size="sm"
                         className="font-mono gap-1.5"
-                        disabled={busy === n.name}
+                        disabled={busy === n.name || stale}
                         onClick={() => setCordonTarget(n)}
                       >
                         <LockSimple />
@@ -156,7 +157,7 @@ export function ClusterNodesView() {
                       variant="outline"
                       size="sm"
                       className="font-mono gap-1.5"
-                      disabled={busy === n.name}
+                      disabled={busy === n.name || stale}
                       onClick={() => setDrainTarget(n)}
                     >
                       <Eject />

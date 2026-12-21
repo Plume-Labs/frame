@@ -13,6 +13,14 @@ export type LiveState<T> =
   | { phase: 'ready'; data: T; staleError?: string; lastRead?: number; live?: boolean }
 
 /**
+ * True when any of these reads shows data its last refresh could not confirm.
+ * A view must not offer a write on such data: disable it until a read succeeds.
+ */
+export function isStaleRead(...states: { phase: string; staleError?: string }[]): boolean {
+  return states.some((s) => s.phase === 'ready' && !!s.staleError)
+}
+
+/**
  * What a failed fetch does to the state. Before any data was read it is a plain
  * error; after, the last good data stays on screen and is marked stale, because
  * blanking a screen on one failed poll hides exactly what an operator is
@@ -21,10 +29,10 @@ export type LiveState<T> =
 export function stateAfterFailure<T>(
   prev: LiveState<T>,
   message: string,
-  keepStale: boolean,
   status?: number,
 ): LiveState<T> {
-  if (keepStale && prev.phase === 'ready') return { ...prev, staleError: message }
+  // A refused read is not an outage: what this person may no longer see goes away.
+  if (prev.phase === 'ready' && status !== 401 && status !== 403) return { ...prev, staleError: message }
   return status === undefined ? { phase: 'error', message } : { phase: 'error', message, status }
 }
 
@@ -42,6 +50,10 @@ export function stateAfterSuccess<T>(data: T, now: number = Date.now(), live = f
  * shows as finished without anyone reloading the page. Those refreshes are
  * silent: the view keeps rendering the data it has rather than flashing its
  * loading skeleton on every event.
+ *
+ * A failed refresh keeps the last good read, marked `staleError`. Every view
+ * must therefore show it (`LiveStates` or `StaleNotice`) and disable its writes
+ * (`isStaleRead`).
  *
  * Pass `pollMs` instead for a fetcher with nothing to watch — a Prometheus
  * query, a DCGM/node-exporter scrape, or anything else read through
@@ -68,12 +80,7 @@ export function useLiveResource<T>(
   deps: unknown[] = [],
   watch: string[] = [],
   pollMs?: number,
-  options: { keepStaleOnError?: boolean } = {},
 ): { state: LiveState<T>; reload: () => void } {
-  // Opt-in: a view that shows `StaleNotice` can keep its last good read through
-  // a failed refresh. A view that does not must still turn into an error, or it
-  // would pass old data off as current.
-  const keepStale = options.keepStaleOnError === true
   const [state, setState] = useState<LiveState<T>>({ phase: 'loading' })
 
   // When the caller's deps change the data on screen belongs to the old deps:
@@ -102,10 +109,8 @@ export function useLiveResource<T>(
   // resource re-read itself when the caller's `deps` change is the effect
   // below, not this function's identity.
   const requestRef = useRef(0)
-  const keepStaleRef = useRef(keepStale)
   const liveRef = useRef(watch.length > 0)
   useLayoutEffect(() => {
-    keepStaleRef.current = keepStale
     liveRef.current = watch.length > 0
   })
 
@@ -124,7 +129,7 @@ export function useLiveResource<T>(
         const status = typeof (e as { statusCode?: unknown })?.statusCode === 'number'
           ? (e as { statusCode: number }).statusCode
           : undefined
-        setState((prev) => stateAfterFailure(prev, message, keepStaleRef.current, status))
+        setState((prev) => stateAfterFailure(prev, message, status))
       })
   }, [])
 

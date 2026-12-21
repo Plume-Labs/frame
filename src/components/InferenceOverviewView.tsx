@@ -3,8 +3,8 @@ import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Stat, Meter } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
@@ -65,7 +65,8 @@ export function InferenceOverviewView() {
   return (
     <div className="space-y-6">
       <InferenceServicesPanel
-        inFlight={llamaState.state.phase === 'ready' ? llamaState.state.data?.requestsProcessing : undefined}
+        // An old count would understate what a restart interrupts; say nothing instead.
+        inFlight={llamaState.state.phase === 'ready' && !isStaleRead(llamaState.state) ? llamaState.state.data?.requestsProcessing : undefined}
       />
 
       <details className="space-y-4 border-t pt-2">
@@ -79,6 +80,8 @@ export function InferenceOverviewView() {
         <LlamaCppCard state={llamaState.state} />
         <TeiCard state={teiState.state} />
       </div>
+
+      <StaleNotice state={trendState} />
 
       {trend && (
         <Card>

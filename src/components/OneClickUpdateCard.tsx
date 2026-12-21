@@ -29,6 +29,7 @@ export function OneClickUpdateCard({
   runningImages,
   error,
   onChanged,
+  stale,
 }: {
   releases: ReleaseView[]
   requests: UpdateRequestView[]
@@ -36,6 +37,7 @@ export function OneClickUpdateCard({
   runningImages: string[]
   error: string
   onChanged: () => void
+  stale?: boolean
 }) {
   const { t } = useI18n()
   const [channel, setChannel] = useState<Channel>('stable')
@@ -128,7 +130,7 @@ export function OneClickUpdateCard({
             <Button
               size="sm"
               className="font-mono gap-1.5"
-              disabled={busy || blocked}
+              disabled={busy || blocked || stale}
               onClick={() => setConfirming({ rollback: false, version: next.version })}
             >
               <ArrowCircleUp />
@@ -142,7 +144,7 @@ export function OneClickUpdateCard({
             variant="outline"
             size="sm"
             className="font-mono gap-1.5"
-            disabled={busy || reasons.length > 0}
+            disabled={busy || reasons.length > 0 || stale}
             onClick={() => setConfirming({ rollback: true, version: back })}
           >
             <ArrowUUpLeft />
@@ -170,7 +172,7 @@ export function OneClickUpdateCard({
           }
           reversible={t('updates.oneclick.updateReversible', { current: current || '?' })}
           confirmLabel={t('updates.oneclick.confirmUpdate', { version: updating })}
-          ready={settled && !blocked && next?.version === updating}
+          ready={settled && !stale && !blocked && next?.version === updating}
           proof={
             needsForce
               ? { expected: updating, label: t('updates.oneclick.typeVersion', { version: updating }) }
@@ -188,7 +190,7 @@ export function OneClickUpdateCard({
           touched={t('updates.oneclick.touches')}
           reversible={t('updates.oneclick.rollbackReversible', { current: current || '?' })}
           confirmLabel={t('updates.oneclick.rollback', { version: rollingBack })}
-          ready={settled && reasons.length === 0 && back === rollingBack}
+          ready={settled && !stale && reasons.length === 0 && back === rollingBack}
           onConfirm={() => run(() => frame.updates.requestRollback(), 'updates.oneclick.rollbackRequested')}
         />
       </CardContent>

@@ -63,6 +63,7 @@ export function KsmView() {
             ]
           : []
       }
+      trendState={trendState}
       trend={
         trend && (
           <>
