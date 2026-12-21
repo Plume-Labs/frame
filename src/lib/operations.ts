@@ -7,7 +7,7 @@ import type { MessageKey } from '@/i18n'
 import type { UpdateRequestView } from '@/lib/frame-sdk'
 import type { Progress } from '@/lib/inference-manager'
 import { PHASE_ORDER, type Install, type InstallPhase } from '@/lib/installs'
-import { availableActions, currentStepIndex, REPLACEMENT_STEPS, type OSDReplacement } from '@/lib/osd-replacement'
+import { currentStepIndex, REPLACEMENT_STEPS, type OSDReplacement } from '@/lib/osd-replacement'
 
 export type OperationStatus = 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'stopped'
 
@@ -27,11 +27,11 @@ export interface Operation {
   status: OperationStatus
 }
 
-export type StepState = 'done' | 'current' | 'waiting' | 'paused' | 'failed' | 'stopped' | 'pending'
+export type StepState = 'done' | 'current' | 'waiting' | 'paused' | 'failed' | 'stopped' | 'skipped' | 'pending'
 
 export function stepStates({ steps, current, status }: Operation): StepState[] {
   return steps.map((s, i) => {
-    if (s.outcome) return s.outcome === 'failed' ? 'failed' : 'pending'
+    if (s.outcome) return s.outcome
     if (i < current) return 'done'
     if (i > current) return 'pending'
     return status === 'running' ? 'current' : status
@@ -62,12 +62,14 @@ const OSD_STATUS: Record<string, OperationStatus> = {
 }
 
 export function osdOperation(r: OSDReplacement): Operation {
-  const can = availableActions(r)
+  const current = Math.min(currentStepIndex(r), REPLACEMENT_STEPS.length - 1)
+  // A person's step waits, as the badge says, unless a cancel is being carried out.
+  const waiting = REPLACEMENT_STEPS[current].human && !r.cancel
   return {
     steps: REPLACEMENT_STEPS.map(({ label, human }) => ({ label, human })),
     // Succeeded points one past the end: it ended on the last step.
-    current: Math.min(currentStepIndex(r), REPLACEMENT_STEPS.length - 1),
-    status: OSD_STATUS[r.phase] ?? (can.approvePurge || can.approveWipe ? 'waiting' : 'running'),
+    current,
+    status: OSD_STATUS[r.phase] ?? (waiting ? 'waiting' : 'running'),
   }
 }
 

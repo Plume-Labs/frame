@@ -1761,6 +1761,7 @@ export const en = {
   'op.state.paused': 'Paused',
   'op.state.failed': 'Failed',
   'op.state.stopped': 'Stopped',
+  'op.state.skipped': 'Skipped',
   'op.state.pending': 'Pending',
   'op.update.pending': 'Requested',
   'op.update.verifying': 'Checking the release',

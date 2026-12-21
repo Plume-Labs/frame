@@ -1759,6 +1759,7 @@ export const fr: Record<MessageKey, string> = {
   'op.state.paused': 'En pause',
   'op.state.failed': 'Échec',
   'op.state.stopped': 'Arrêté',
+  'op.state.skipped': 'Ignoré',
   'op.state.pending': 'À venir',
   'op.update.pending': 'Demandée',
   'op.update.verifying': 'Vérification de la version',

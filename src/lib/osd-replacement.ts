@@ -159,12 +159,17 @@ export function isTerminal(phase: string): boolean {
   return TERMINAL_PHASES.includes(phase)
 }
 
-/** The step the replacement is at (a paused one: the step it paused in). */
+const stepOf = (phase: string) => REPLACEMENT_STEPS.findIndex((s) => s.phase === phase)
+
+/** The step the replacement is at (a paused one: the step it paused in; a failed or cancelled one: the last it reached). */
 export function currentStepIndex(r: OSDReplacement): number {
   if (r.phase === 'Succeeded') return REPLACEMENT_STEPS.length
-  const phase = r.phase === 'Paused' ? r.pausedPhase : r.phase
-  const i = REPLACEMENT_STEPS.findIndex((s) => s.phase === phase)
-  return i < 0 ? 0 : i
+  if (r.phase === 'Failed' || r.phase === 'Cancelled') {
+    const last = r.events.map((e) => stepOf(e.phase)).filter((i) => i >= 0).pop() ?? 0
+    // A sent purge cannot be taken back, whatever the journal still holds.
+    return Math.max(last, r.purgeRequested ? stepOf('Purging') : 0)
+  }
+  return Math.max(0, stepOf(r.phase === 'Paused' ? r.pausedPhase : r.phase))
 }
 
 /**

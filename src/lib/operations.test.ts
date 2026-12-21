@@ -42,21 +42,32 @@ describe('operations', () => {
     expect(stepStates(failed)[failed.current]).toBe('failed')
   })
 
-  it('OSD replacements: every phase is one step, only the approvals wait', () => {
-    const approvals = ['AwaitingPurgeApproval', 'AwaitingWipeApproval']
+  it('OSD replacements: every phase is one step, only a person\'s steps wait', () => {
+    const human = REPLACEMENT_STEPS.filter((s) => s.human).map((s) => s.phase)
     for (const phase of [...REPLACEMENT_STEPS.map((s) => s.phase), ...TERMINAL_PHASES, 'Paused']) {
       const r = osd({ phase, pausedPhase: 'Purging', approvalArmedGeneration: 1 })
-      check(osdOperation(r), osdOver(phase), approvals.includes(phase))
+      check(osdOperation(r), osdOver(phase), human.includes(phase))
     }
     const paused = osdOperation(osd({ phase: 'Paused', pausedPhase: 'Purging' }))
     expect(REPLACEMENT_STEPS[paused.current].phase).toBe('Purging')
     expect(stepStates(osdOperation(osd({ phase: 'Succeeded' }))).every((s) => s === 'done')).toBe(true)
-    // Not waiting on a person while no approval can be given.
-    for (const r of [
-      osd({ phase: 'AwaitingPurgeApproval' }),
-      osd({ phase: 'AwaitingPurgeApproval', approvalArmedGeneration: 1 }, { cancel: true }),
-    ]) {
-      expect(osdOperation(r).status).toBe('running')
+    // A cancel being carried out no longer waits for anyone.
+    expect(osdOperation(osd({ phase: 'AwaitingDisk' }, { cancel: true })).status).toBe('running')
+  })
+
+  it('OSD replacements: one that failed or was cancelled keeps the steps it passed', () => {
+    for (const phase of ['Failed', 'Cancelled']) {
+      for (const [i, step] of REPLACEMENT_STEPS.entries()) {
+        const events = [...REPLACEMENT_STEPS.slice(0, i + 1).map((s) => s.phase), 'Paused', phase].map((p) => ({ phase: p }))
+        const states = stepStates(osdOperation(osd({ phase, events })))
+        expect(states.slice(0, i).every((s) => s === 'done')).toBe(true)
+        expect(states[i]).toBe(phase === 'Failed' ? 'failed' : 'stopped')
+        expect(states.slice(i + 1).every((s) => s === 'pending')).toBe(true)
+        expect(REPLACEMENT_STEPS[osdOperation(osd({ phase, events })).current]).toBe(step)
+      }
+      // A sent purge is shown as reached even with no journal.
+      const purged = osdOperation(osd({ phase, purgeRequestedAt: '2026-01-01T00:00:00Z' }))
+      expect(REPLACEMENT_STEPS[purged.current].phase).toBe('Purging')
     }
   })
 
@@ -82,6 +93,6 @@ describe('operations', () => {
     expect(add.steps).toHaveLength(change.steps.length - 1)
     expect(add.steps[add.current].label).toBe(change.steps[change.current].label)
     const back = stepStates(inferenceOperation({ phase: 'rolledBack', step: 2 }, 'm', false))
-    expect(back).toEqual(['done', 'done', 'failed', 'pending', 'done'])
+    expect(back).toEqual(['done', 'done', 'failed', 'skipped', 'done'])
   })
 })

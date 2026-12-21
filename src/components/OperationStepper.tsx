@@ -1,4 +1,4 @@
-import { CheckCircle, Circle, HandPalm, PauseCircle, Spinner, WarningCircle, XCircle } from '@phosphor-icons/react'
+import { CheckCircle, Circle, HandPalm, MinusCircle, PauseCircle, Spinner, WarningCircle, XCircle } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { stepStates, type Operation, type StepState } from '@/lib/operations'
 import { cn } from '@/lib/utils'
@@ -10,6 +10,7 @@ const ICONS: Record<StepState, [typeof Circle, string]> = {
   paused: [PauseCircle, 'text-destructive'],
   failed: [XCircle, 'text-destructive'],
   stopped: [WarningCircle, 'text-muted-foreground'],
+  skipped: [MinusCircle, 'text-muted-foreground'],
   pending: [Circle, 'text-muted-foreground'],
 }
 
@@ -25,7 +26,7 @@ export function OperationStepper({ operation, className }: { operation: Operatio
           <li
             key={s.label}
             aria-current={['current', 'waiting', 'paused'].includes(states[i]) ? 'step' : undefined}
-            className={cn('flex items-center gap-1.5', states[i] === 'pending' && 'text-muted-foreground', s.human && 'font-semibold')}
+            className={cn('flex items-center gap-1.5', ['pending', 'skipped'].includes(states[i]) && 'text-muted-foreground', s.human && 'font-semibold')}
           >
             <Icon
               size={16}
