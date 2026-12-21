@@ -6,6 +6,8 @@ import { Button } from '@/components/ui/button'
 import { CardContent } from '@/components/ui/card'
 import { LiveStates } from '@/components/LiveStates'
 import { InstallDialog } from '@/components/hardware/InstallDialog'
+import { OperationStepper } from '@/components/OperationStepper'
+import { installOperation } from '@/lib/operations'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { isAdminToken } from '@/lib/auth'
 import { createFrameClient } from '@/lib/frame-sdk'
@@ -139,6 +141,7 @@ export function InstallsTab() {
                         {elapsedLabel(install.phaseSince, now)}
                       </span>
                     </div>
+                    {install.phase !== 'Ready' && <OperationStepper operation={installOperation(install)} />}
                     {stalled && (
                       <div className="flex items-center gap-1.5 text-warning">
                         <Warning className="shrink-0" size={12} />

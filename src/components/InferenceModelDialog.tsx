@@ -37,6 +37,8 @@ import {
   type Tuning,
   type Verdict,
 } from '@/lib/inference-manager'
+import { inferenceOperation } from '@/lib/operations'
+import { OperationStepper } from '@/components/OperationStepper'
 import { formatDuration } from '@/lib/inference-services'
 
 const frame = createFrameClient()
@@ -910,14 +912,6 @@ function ApplyStep({
 
   const undone = phase === 'rollingBack' || phase === 'rolledBack'
   const details = error?.text ?? progress?.message
-  const mark = (n: number): [string, string] => {
-    if ((undone || phase === 'stopped') && n === 2) return ['✕', 'text-destructive']
-    if ((undone || phase === 'stopped') && n === 3) return ['○', 'text-muted-foreground']
-    if (phase === 'done' || n < step) return ['✓', '']
-    if (n === step && phase === 'running') return ['●', 'font-semibold']
-    return ['○', 'text-muted-foreground']
-  }
-
   return (
     <>
       <Top title={name} />
@@ -925,30 +919,7 @@ function ApplyStep({
         <DialogDescription className="sr-only">{t(adding ? 'mgr.add.wait' : 'mgr.prog.wait')}</DialogDescription>
         <div aria-live="polite">
           {phase !== 'refused' && (
-            <ol className="mb-5">
-              {([0, 1, 2, 3] as const).filter((n) => n > 0 || !adding).map((n) => {
-                const [icon, tone] = mark(n)
-                return (
-                  <li key={n} className={`flex gap-3 py-2 ${tone}`}>
-                    <span
-                      aria-hidden="true"
-                      className={`w-5 text-center ${icon === '✓' ? 'text-accent' : icon === '●' ? 'animate-pulse text-primary motion-reduce:animate-none' : ''}`}
-                    >
-                      {icon}
-                    </span>
-                    {t(`mgr.prog.${n}`, { name })}
-                  </li>
-                )
-              })}
-              {undone && (
-                <li className="flex gap-3 py-2">
-                  <span aria-hidden="true" className={`w-5 text-center ${phase === 'rolledBack' ? 'text-accent' : 'text-primary'}`}>
-                    {phase === 'rolledBack' ? '✓' : '●'}
-                  </span>
-                  {t('mgr.prog.back')}
-                </li>
-              )}
-            </ol>
+            <OperationStepper operation={inferenceOperation({ phase, step }, name, adding)} className="mb-5 flex-col gap-y-4 text-base" />
           )}
           {phase === 'running' && (
             <p className="text-sm text-muted-foreground">{t(adding ? 'mgr.add.wait' : now?.status?.rollout?.lastGood ? 'mgr.prog.wait' : 'mgr.noBack')}</p>
