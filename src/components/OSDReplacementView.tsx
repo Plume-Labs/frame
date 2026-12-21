@@ -7,11 +7,8 @@ import {
   isTerminal,
   newReplacementError,
   normalizeSerial,
-  REPLACEMENT_STEPS,
-  stepStates,
   type OSDReplacement,
   type ReplacementDisk,
-  type StepState,
   shownPath,
 } from '@/lib/osd-replacement'
 import {
@@ -31,7 +28,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { CheckCircle, Circle, HardDrives, PauseCircle, Spinner, XCircle } from '@phosphor-icons/react'
+import { HardDrives } from '@phosphor-icons/react'
+import { OperationStepper } from '@/components/OperationStepper'
+import { osdOperation } from '@/lib/operations'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 
@@ -39,37 +38,6 @@ const frame = createFrameClient()
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-function StepIcon({ state }: { state: StepState }) {
-  const { t } = useI18n()
-  switch (state) {
-    case 'done':
-      return <CheckCircle size={16} weight="fill" className="text-accent" aria-label={t('osr.state.done')} />
-    case 'current':
-      return <Spinner size={16} className="text-primary animate-spin" aria-label={t('osr.state.current')} />
-    case 'paused':
-      return <PauseCircle size={16} weight="fill" className="text-destructive" aria-label={t('osr.state.paused')} />
-    case 'stopped':
-      return <XCircle size={16} weight="fill" className="text-muted-foreground" aria-label={t('osr.state.stopped')} />
-    default:
-      return <Circle size={16} className="text-muted-foreground" aria-label={t('osr.state.pending')} />
-  }
-}
-
-function Steps({ r }: { r: OSDReplacement }) {
-  const { t } = useI18n()
-  const states = stepStates(r)
-  return (
-    <ol className="grid grid-cols-2 sm:grid-cols-5 gap-x-4 gap-y-1 text-xs">
-      {REPLACEMENT_STEPS.map((s, i) => (
-        <li key={s.phase} className={`flex items-center gap-1.5 ${states[i] === 'pending' ? 'text-muted-foreground' : ''}`}>
-          <StepIcon state={states[i]} />
-          <span className={s.human ? 'font-semibold' : ''}>{t(s.label)}</span>
-        </li>
-      ))}
-    </ol>
-  )
 }
 
 /** A disk as found. The new disk's path goes through shownPath: an NVMe path can carry its serial. */
@@ -188,7 +156,7 @@ function ReplacementCard({ r, admin }: { r: OSDReplacement; admin: boolean }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <Steps r={r} />
+        <OperationStepper operation={osdOperation(r)} className="grid grid-cols-2 sm:grid-cols-5" />
         {r.message && (
           <p className={`text-sm ${r.phase === 'Paused' || r.phase === 'Failed' ? 'text-destructive' : ''}`}>{r.message}</p>
         )}
