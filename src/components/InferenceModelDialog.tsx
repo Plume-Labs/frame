@@ -69,6 +69,7 @@ export function InferenceModelDialog({
   have,
   room,
   onClose,
+  stale,
 }: {
   start: DialogStart
   instance?: InferenceInstanceCR
@@ -79,6 +80,8 @@ export function InferenceModelDialog({
   have: string[]
   room: Room
   onClose: () => void
+  /** What the dialog plans with could not be refreshed: applying waits. */
+  stale?: boolean
 }) {
   const [running] = useState(() => (instance ? runningParameters(instance) : {}))
   const [pick, setPick] = useState<Pick | undefined>(start.kind === 'model' ? { name: start.name, kind: 'chat' } : undefined)
@@ -149,6 +152,7 @@ export function InferenceModelDialog({
           />
         ) : add && pick ? (
           <AddStep
+            stale={stale}
             add={add}
             model={name}
             most={found?.maxContextK ?? LIMITS.contextK[1]}
@@ -160,6 +164,7 @@ export function InferenceModelDialog({
           />
         ) : instance && view ? (
           <SettingsStep
+            stale={stale}
             title={name}
             instance={instance}
             view={view}
@@ -488,7 +493,9 @@ function AddStep({
   onBack,
   onReplace,
   onApply,
+  stale,
 }: {
+  stale?: boolean
   add: Adding
   model: string
   most: number
@@ -595,7 +602,7 @@ function AddStep({
             <p>{t('mgr.add.unused')}</p>
           </div>
         )}
-        <Button className="min-h-11 w-full" disabled={!verdict?.fits} onClick={() => onApply(added)}>
+        <Button className="min-h-11 w-full" disabled={!verdict?.fits || stale} onClick={() => onApply(added)}>
           {t('mgr.add.launch')}
         </Button>
       </Foot>
@@ -616,7 +623,9 @@ function SettingsStep({
   room,
   onBack,
   onApply,
+  stale,
 }: {
+  stale?: boolean
   title: string
   instance: InferenceInstanceCR
   view: InferenceServiceView
@@ -783,7 +792,7 @@ function SettingsStep({
             </>
           )}
         </div>
-        <Button className="min-h-11 w-full" disabled={!verdict?.fits || nothing} onClick={() => onApply(params, others)}>
+        <Button className="min-h-11 w-full" disabled={!verdict?.fits || nothing || stale} onClick={() => onApply(params, others)}>
           {replaces ? t('mgr.replace', { name: replaces }) : t('mgr.apply')}
         </Button>
       </Foot>

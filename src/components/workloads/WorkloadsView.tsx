@@ -14,7 +14,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { LiveStates } from '@/components/LiveStates'
 import { PodDetailPanel, type PodSelection } from '@/components/workloads/PodDetailPanel'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { isAdminToken } from '@/lib/auth'
 import { createFrameClient, workloadWatchPaths } from '@/lib/frame-sdk'
 import { resolveSelection, type NamespaceNode, type WorkloadPod } from '@/lib/workloads'
@@ -264,6 +264,7 @@ export function WorkloadsView() {
           admin={admin}
           onChanged={reload}
           onClose={() => setSelection(undefined)}
+          stale={isStaleRead(state)}
         />
       )}
     </div>

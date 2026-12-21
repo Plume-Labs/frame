@@ -30,11 +30,14 @@ export function PodDetailPanel({
   admin,
   onChanged,
   onClose,
+  stale,
 }: {
   selection: PodSelection
   admin: boolean
   onChanged: () => void
   onClose: () => void
+  /** The workload tree could not be refreshed: writes wait. */
+  stale?: boolean
 }) {
   const { t, tn } = useI18n()
   const { pod } = selection
@@ -70,7 +73,7 @@ export function PodDetailPanel({
             </span>
           )}
         </div>
-        <WorkloadActions selection={selection} onChanged={onChanged} />
+        <WorkloadActions selection={selection} onChanged={onChanged} stale={stale} />
       </CardHeader>
       <CardContent>
         <Tabs defaultValue="logs" className="gap-4">
@@ -90,10 +93,10 @@ export function PodDetailPanel({
             <LogsTab pod={pod} />
           </TabsContent>
           <TabsContent value="terminal">
-            <TerminalTab pod={pod} admin={admin} />
+            <TerminalTab pod={pod} admin={admin} stale={stale} />
           </TabsContent>
           <TabsContent value="yaml">
-            <YamlTab kind="Pod" namespace={pod.namespace} name={pod.name} admin={admin} onSaved={onChanged} />
+            <YamlTab kind="Pod" namespace={pod.namespace} name={pod.name} admin={admin} onSaved={onChanged} stale={stale} />
           </TabsContent>
         </Tabs>
       </CardContent>

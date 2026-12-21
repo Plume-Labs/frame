@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Stat, Meter } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { formatTops, peakTops, summarizeTops } from '@/lib/tops'
@@ -85,6 +85,8 @@ export function GpuView() {
           </CardContent>
         )}
       </Card>
+
+      <StaleNotice state={trendState} />
 
       {trend && (
         <Card>

@@ -23,7 +23,7 @@ import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Stat } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { Tone, TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
@@ -61,37 +61,40 @@ function AlluxioTiersCard() {
   const a = state.data
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
-          <Stack className="text-primary" />
-          {t('cst.alluxio')}
-          <Badge variant="outline" className="ml-auto font-mono text-accent border-current gap-1">
-            <Lightning size={12} />
-            {t('cst.cacheHit', { pct: a.cacheHitRate.toFixed(0) })}
-          </Badge>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {a.tiers.map((tier) => {
-          const pct = tier.totalBytes ? (tier.usedBytes / tier.totalBytes) * 100 : 0
-          return (
-            <div key={tier.name} className="space-y-1">
-              <div className="text-xs text-muted-foreground uppercase tracking-wide">
-                {t('cst.tierName', { name: tier.name })}
+    <>
+      <StaleNotice state={state} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-mono text-lg flex items-center gap-2">
+            <Stack className="text-primary" />
+            {t('cst.alluxio')}
+            <Badge variant="outline" className="ml-auto font-mono text-accent border-current gap-1">
+              <Lightning size={12} />
+              {t('cst.cacheHit', { pct: a.cacheHitRate.toFixed(0) })}
+            </Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {a.tiers.map((tier) => {
+            const pct = tier.totalBytes ? (tier.usedBytes / tier.totalBytes) * 100 : 0
+            return (
+              <div key={tier.name} className="space-y-1">
+                <div className="text-xs text-muted-foreground uppercase tracking-wide">
+                  {t('cst.tierName', { name: tier.name })}
+                </div>
+                <div className="font-mono text-2xl font-bold text-foreground">
+                  {(tier.totalBytes / GiB).toFixed(1)} GiB
+                </div>
+                <Progress value={pct} className="h-1" />
+                <div className="text-[10px] text-muted-foreground font-mono">
+                  {t('cst.tierUsed', { used: (tier.usedBytes / GiB).toFixed(1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
+                </div>
               </div>
-              <div className="font-mono text-2xl font-bold text-foreground">
-                {(tier.totalBytes / GiB).toFixed(1)} GiB
-              </div>
-              <Progress value={pct} className="h-1" />
-              <div className="text-[10px] text-muted-foreground font-mono">
-                {t('cst.tierUsed', { used: (tier.usedBytes / GiB).toFixed(1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
-              </div>
-            </div>
-          )
-        })}
-      </CardContent>
-    </Card>
+            )
+          })}
+        </CardContent>
+      </Card>
+    </>
   )
 }
 
@@ -230,6 +233,10 @@ export function ClusterStorageView() {
       </Card>
 
       {c && <AttentionBanner items={diag.attention} />}
+
+      <StaleNotice state={diag.read} />
+      <StaleNotice state={storageState} />
+      <StaleNotice state={trendState} />
 
       {trend && (
         <Card>

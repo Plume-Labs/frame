@@ -25,7 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useNow } from '@/hooks/useNow'
 
 const frame = createFrameClient()
@@ -149,7 +149,7 @@ function ExpectationsCard() {
               <Button variant="outline" onClick={() => setDraft({ ...draft, links: [...draft.links, { node: '', interface: '' }] })}>
                 <Plus /> {t('net.exp.add')}
               </Button>
-              <Button onClick={save} disabled={problem !== null || JSON.stringify(draft) === savedKey}>
+              <Button onClick={save} disabled={isStaleRead(state) || problem !== null || JSON.stringify(draft) === savedKey}>
                 {t('common.save')}
               </Button>
             </div>

@@ -72,6 +72,7 @@ export function BurstBufferView() {
           tone: inverseScoreTone(usedPct, 75, 90),
         },
       ]}
+      trendState={trendState}
       trend={
         trend && (
           <>

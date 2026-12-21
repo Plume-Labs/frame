@@ -65,6 +65,7 @@ export function PtpView() {
         { label: t('ptp.stat.maxOffset'), value: usFmt(maxOff), tone: inverseScoreTone(maxOff, OFFSET_GOOD_S, OFFSET_OK_S) },
         { label: t('ptp.stat.source'), value: 'ptp_kvm PHC', size: 'sm' },
       ]}
+      trendState={trendState}
       trend={
         trend && (
           <>

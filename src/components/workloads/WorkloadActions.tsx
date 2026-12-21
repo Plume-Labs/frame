@@ -55,9 +55,11 @@ type Pending = 'restart' | 'scale' | 'delete' | undefined
 export function WorkloadActions({
   selection,
   onChanged,
+  stale,
 }: {
   selection: PodSelection
   onChanged: () => void
+  stale?: boolean
 }) {
   const { t, tn } = useI18n()
   const { pod, controller } = selection
@@ -115,7 +117,7 @@ export function WorkloadActions({
           size="sm"
           variant="outline"
           className="font-mono"
-          disabled={busy}
+          disabled={busy || stale}
           onClick={() => setPending('restart')}
         >
           {t('wl.act.restartKind', { kind: controller.kind.toLowerCase() })}
@@ -126,7 +128,7 @@ export function WorkloadActions({
           size="sm"
           variant="outline"
           className="font-mono"
-          disabled={busy}
+          disabled={busy || stale}
           onClick={() => {
             // Seeded fresh at the moment the dialog opens, not left at
             // whatever it was set to the first time this component rendered:
@@ -145,7 +147,7 @@ export function WorkloadActions({
         size="sm"
         variant="outline"
         className="font-mono text-destructive"
-        disabled={busy}
+        disabled={busy || stale}
         onClick={() => setPending('delete')}
       >
         {t('wl.act.deletePod')}
@@ -164,6 +166,7 @@ export function WorkloadActions({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={stale}
               onClick={() =>
                 controller &&
                 restartable &&
@@ -203,7 +206,7 @@ export function WorkloadActions({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
-              disabled={!targetValid}
+              disabled={!targetValid || stale}
               onClick={() =>
                 controller?.scalable &&
                 targetValid &&
@@ -240,6 +243,7 @@ export function WorkloadActions({
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={stale}
               onClick={() =>
                 void run(t('wl.act.deleted', { name: pod.name }), () =>
                   frame.workloads.deletePod(pod.namespace, pod.name),

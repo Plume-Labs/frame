@@ -4,9 +4,9 @@ import { HardDrives, Plus, Warning } from '@phosphor-icons/react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { InstallDialog } from '@/components/hardware/InstallDialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { isAdminToken } from '@/lib/auth'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
@@ -85,6 +85,7 @@ export function InstallsTab() {
     30_000,
   )
   const machines = useMemo(() => (machineState.phase === 'ready' ? machineState.data : []), [machineState])
+  const stale = isStaleRead(state, machineState)
 
   const [now, setNow] = useState(() => new Date())
   useEffect(() => {
@@ -112,6 +113,7 @@ export function InstallsTab() {
               <Button
                 size="sm"
                 className="ml-auto font-mono gap-1.5"
+                disabled={stale}
                 onClick={() => setDialogOpen(true)}
               >
                 <Plus />
@@ -170,12 +172,14 @@ export function InstallsTab() {
       </Card>
 
       <LiveStates state={state} emptyLabel={t('inst.empty')} />
+      <StaleNotice state={machineState} />
 
       <InstallDialog
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         machines={machines}
         onCreated={reload}
+        stale={stale}
       />
     </div>
   )

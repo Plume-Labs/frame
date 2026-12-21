@@ -67,9 +67,6 @@ const SOURCE_LABEL: Record<string, MessageKey> = {
   volumes: 'ov.src.volumes',
 }
 
-/** The Needs-attention sources keep their last read through a failed refresh and say so. */
-const KEEP_STALE = { keepStaleOnError: true }
-
 /** The four cluster-level series worth carrying on a landing page. */
 const TREND_QUERIES = [
   { metric: 'CPU', q: '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))', unit: '%' },
@@ -109,43 +106,39 @@ export function OverviewView() {
     [],
     [coreListPath('nodes')],
     undefined,
-    KEEP_STALE,
   )
   const alerts = useLiveResource<AlertsStatus | null>(
     () => frame.cluster.alerts(),
     [],
     [],
     30_000,
-    KEEP_STALE,
   )
   const registry = useLiveResource<RegistryAlert[]>(
     () => frame.cluster.alertRegistry(),
     [],
     [alertRegistryPath()],
     undefined,
-    KEEP_STALE,
   )
   const ceph = useLiveResource<CephStatus>(() => frame.cluster.ceph(), [], [
     crdListPath('ceph.rook.io', 'v1', 'cephclusters', cephNs),
     crdListPath('ceph.rook.io', 'v1', 'cephblockpools', cephNs),
     ...cephPodNamespaces.map((ns) => coreListPath('pods', ns)),
-  ], undefined, KEEP_STALE)
+  ])
   const backups = useLiveResource<BackupStatus | null>(() => frame.cluster.backups(), [], [
     crdListPath('velero.io', 'v1', 'backups', veleroNs),
     crdListPath('velero.io', 'v1', 'backupstoragelocations', veleroNs),
     crdListPath('velero.io', 'v1', 'schedules', veleroNs),
-  ], undefined, KEEP_STALE)
+  ])
   // Same reads, same watch paths as the Health, Links, Caches and Databases
   // tabs, so a condition flipping there flips here at the same moment.
-  const machines = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000, KEEP_STALE)
-  const caches = useLiveResource<Cache[]>(() => frame.caches.list(), [], [frame.caches.watchPath()], undefined, KEEP_STALE)
-  const databases = useLiveResource<Database[]>(() => frame.databases.list(), [], [frame.databases.watchPath()], undefined, KEEP_STALE)
+  const machines = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
+  const caches = useLiveResource<Cache[]>(() => frame.caches.list(), [], [frame.caches.watchPath()])
+  const databases = useLiveResource<Database[]>(() => frame.databases.list(), [], [frame.databases.watchPath()])
   const volumeFill = useLiveResource<Pick<VolumeLoadSnapshot, 'volUsed' | 'volCapacity'> | null>(
     () => frame.cluster.volumeFill(),
     [],
     [],
     60_000,
-    KEEP_STALE,
   )
   const inference = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
   const gpus = useLiveResource<GpuInfo[]>(() => frame.cluster.gpus(), [], [], 10_000)
@@ -318,24 +311,27 @@ function TrendCard({ state }: { state: ReturnType<typeof useLiveResource<MetricS
   const trend = state.phase === 'ready' ? state.data : null
   if (!trend) return null
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
-          <TrendUp size={16} className="text-primary" /> {t('ov.cluster', { hours: WINDOW_HOURS })}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        {trend.map((series) => (
-          <TrendRow
-            key={series.metric}
-            series={series}
-            label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
-            windowHours={WINDOW_HOURS}
-            tone={inverseScoreTone(series.current, 75, 90)}
-          />
-        ))}
-      </CardContent>
-    </Card>
+    <>
+      <StaleNotice state={state} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-mono text-base flex items-center gap-2">
+            <TrendUp size={16} className="text-primary" /> {t('ov.cluster', { hours: WINDOW_HOURS })}
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {trend.map((series) => (
+            <TrendRow
+              key={series.metric}
+              series={series}
+              label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
+              windowHours={WINDOW_HOURS}
+              tone={inverseScoreTone(series.current, 75, 90)}
+            />
+          ))}
+        </CardContent>
+      </Card>
+    </>
   )
 }
 
@@ -350,31 +346,34 @@ function ComputeCard({ state }: { state: ReturnType<typeof useLiveResource<GpuIn
   if (gpus.length === 0) return null
   const tops = summarizeTops(gpus)
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
-          <Lightning size={16} className="text-primary" /> {t('nav.group.compute')}
-          <button
-            type="button"
-            onClick={() => navigate('gpu')}
-            className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
-          >
-            {t('ov.open')}
-          </button>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <StatGrid count={3}>
-          <Stat label={t('ov.compute.peak')} value={tops.known ? formatTops(tops.peak) : '—'} tone="accent" size="md" />
-          <Stat label={t('ov.compute.used')} value={tops.known ? formatTops(tops.used) : '—'} size="md" />
-          <Stat label={t('ov.compute.gpus')} value={`${gpus.length}`} size="md" />
-        </StatGrid>
-        <p className="text-[11px] font-mono text-muted-foreground">
-          {t('ov.compute.note')}
-          {tops.unknown > 0 && ` ${tn('ov.compute.unknown', tops.unknown)}`}
-        </p>
-      </CardContent>
-    </Card>
+    <>
+      <StaleNotice state={state} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-mono text-base flex items-center gap-2">
+            <Lightning size={16} className="text-primary" /> {t('nav.group.compute')}
+            <button
+              type="button"
+              onClick={() => navigate('gpu')}
+              className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
+            >
+              {t('ov.open')}
+            </button>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <StatGrid count={3}>
+            <Stat label={t('ov.compute.peak')} value={tops.known ? formatTops(tops.peak) : '—'} tone="accent" size="md" />
+            <Stat label={t('ov.compute.used')} value={tops.known ? formatTops(tops.used) : '—'} size="md" />
+            <Stat label={t('ov.compute.gpus')} value={`${gpus.length}`} size="md" />
+          </StatGrid>
+          <p className="text-[11px] font-mono text-muted-foreground">
+            {t('ov.compute.note')}
+            {tops.unknown > 0 && ` ${tn('ov.compute.unknown', tops.unknown)}`}
+          </p>
+        </CardContent>
+      </Card>
+    </>
   )
 }
 
@@ -383,43 +382,46 @@ function ServingCard({ state }: { state: ReturnType<typeof useLiveResource<Infer
   const { navigate } = useNavigation()
   const inf = state.phase === 'ready' ? state.data : null
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
-          <Lightning size={16} className="text-primary" /> {t('ov.serving')}
-          <button
-            type="button"
-            onClick={() => navigate('inference')}
-            className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
-          >
-            {t('ov.open')}
-          </button>
-        </CardTitle>
-      </CardHeader>
-      <CardContent>
-        {inf ? (
-          <StatGrid count={4}>
-            <Stat label={t('ov.serving.decode')} value={formatRate(inf.predictedTokensPerSec)} tone="accent" size="md" />
-            <Stat label={t('ov.serving.kv')} value={`${inf.kvUsePct.toFixed(0)}%`} size="md" />
-            <Stat label={t('ov.serving.processing')} value={`${inf.requestsProcessing}`} size="md" />
-            <Stat
-              label={t('ov.serving.deferred')}
-              value={`${inf.requestsDeferred}`}
-              size="md"
-              tone={inf.requestsDeferred > 0 ? 'warning' : 'foreground'}
-            />
-          </StatGrid>
-        ) : (
-          <p className="text-sm text-muted-foreground font-mono">
-            {state.phase === 'loading'
-              ? t('ov.reading')
-              : state.phase === 'error'
-                ? t('ov.serving.error')
-                : t('ov.serving.none')}
-          </p>
-        )}
-      </CardContent>
-    </Card>
+    <>
+      <StaleNotice state={state} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-mono text-base flex items-center gap-2">
+            <Lightning size={16} className="text-primary" /> {t('ov.serving')}
+            <button
+              type="button"
+              onClick={() => navigate('inference')}
+              className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
+            >
+              {t('ov.open')}
+            </button>
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {inf ? (
+            <StatGrid count={4}>
+              <Stat label={t('ov.serving.decode')} value={formatRate(inf.predictedTokensPerSec)} tone="accent" size="md" />
+              <Stat label={t('ov.serving.kv')} value={`${inf.kvUsePct.toFixed(0)}%`} size="md" />
+              <Stat label={t('ov.serving.processing')} value={`${inf.requestsProcessing}`} size="md" />
+              <Stat
+                label={t('ov.serving.deferred')}
+                value={`${inf.requestsDeferred}`}
+                size="md"
+                tone={inf.requestsDeferred > 0 ? 'warning' : 'foreground'}
+              />
+            </StatGrid>
+          ) : (
+            <p className="text-sm text-muted-foreground font-mono">
+              {state.phase === 'loading'
+                ? t('ov.reading')
+                : state.phase === 'error'
+                  ? t('ov.serving.error')
+                  : t('ov.serving.none')}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    </>
   )
 }
 
@@ -435,48 +437,51 @@ function PostureCard({
   const p = state.phase === 'ready' ? state.data : null
   const bk = backups.phase === 'ready' ? backups.data : null
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
-          <Detective size={16} className="text-primary" /> {t('ov.posture')}
-          <button
-            type="button"
-            onClick={() => navigate('security')}
-            className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
-          >
-            {t('ov.open')}
-          </button>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {p ? (
-          <StatGrid count={4}>
-            <Stat
-              label={t('ov.posture.critical')}
-              value={p.vulns.critical}
-              size="md"
-              tone={p.vulns.critical > 0 ? 'destructive' : 'accent'}
-            />
-            <Stat label={t('ov.posture.high')} value={p.vulns.high} size="md" tone={p.vulns.high > 0 ? 'warning' : 'accent'} />
-            <Stat label={t('ov.posture.images')} value={p.vulns.images} size="md" />
-            <Stat label={t('ov.posture.misconfigs')} value={p.misconfigs.critical + p.misconfigs.high} size="md" />
-          </StatGrid>
-        ) : (
-          <p className="text-sm text-muted-foreground font-mono">
-            {state.phase === 'loading'
-              ? t('ov.reading')
-              : state.phase === 'error'
-                ? t('ov.posture.error')
-                : t('ov.posture.none')}
-          </p>
-        )}
-        {bk?.lastSuccess && (
-          <div className="text-[11px] font-mono text-muted-foreground">
-            {t('ov.posture.lastBackup', { age: formatAge(new Date(bk.lastSuccess).getTime()) })}
-            {bk.schedule ? ` · ${t('ov.posture.schedule', { schedule: bk.schedule })}` : ` · ${t('ov.posture.noSchedule')}`}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+    <>
+      <StaleNotice state={state} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="font-mono text-base flex items-center gap-2">
+            <Detective size={16} className="text-primary" /> {t('ov.posture')}
+            <button
+              type="button"
+              onClick={() => navigate('security')}
+              className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
+            >
+              {t('ov.open')}
+            </button>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {p ? (
+            <StatGrid count={4}>
+              <Stat
+                label={t('ov.posture.critical')}
+                value={p.vulns.critical}
+                size="md"
+                tone={p.vulns.critical > 0 ? 'destructive' : 'accent'}
+              />
+              <Stat label={t('ov.posture.high')} value={p.vulns.high} size="md" tone={p.vulns.high > 0 ? 'warning' : 'accent'} />
+              <Stat label={t('ov.posture.images')} value={p.vulns.images} size="md" />
+              <Stat label={t('ov.posture.misconfigs')} value={p.misconfigs.critical + p.misconfigs.high} size="md" />
+            </StatGrid>
+          ) : (
+            <p className="text-sm text-muted-foreground font-mono">
+              {state.phase === 'loading'
+                ? t('ov.reading')
+                : state.phase === 'error'
+                  ? t('ov.posture.error')
+                  : t('ov.posture.none')}
+            </p>
+          )}
+          {bk?.lastSuccess && (
+            <div className="text-[11px] font-mono text-muted-foreground">
+              {t('ov.posture.lastBackup', { age: formatAge(new Date(bk.lastSuccess).getTime()) })}
+              {bk.schedule ? ` · ${t('ov.posture.schedule', { schedule: bk.schedule })}` : ` · ${t('ov.posture.noSchedule')}`}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </>
   )
 }

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { ShieldCheck, ArrowClockwise, PencilSimple } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
@@ -27,10 +27,12 @@ function EditQuotaDialog({
   serviceClass,
   quota,
   onSaved,
+  stale,
 }: {
   serviceClass: ServiceClass
   quota?: ResourceQuota
   onSaved: () => void
+  stale: boolean
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -61,7 +63,7 @@ function EditQuotaDialog({
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-mono gap-1.5 w-full">
+        <Button variant="outline" size="sm" className="font-mono gap-1.5 w-full" disabled={stale}>
           <PencilSimple />
           {t('sc.edit')}
         </Button>
@@ -86,7 +88,7 @@ function EditQuotaDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit} disabled={saving} className="font-mono">
+          <Button onClick={submit} disabled={saving || stale} className="font-mono">
             {saving ? t('common.saving') : t('common.save')}
           </Button>
         </DialogFooter>
@@ -164,7 +166,7 @@ export function ServiceClassesView() {
                     </>
                   )}
                   <div className="pt-2">
-                    <EditQuotaDialog serviceClass={c.serviceClass} quota={quota} onSaved={reload} />
+                    <EditQuotaDialog serviceClass={c.serviceClass} quota={quota} onSaved={reload} stale={isStaleRead(state)} />
                   </div>
                 </CardContent>
               </Card>

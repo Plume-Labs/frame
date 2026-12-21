@@ -16,7 +16,7 @@ import {
 } from '@/lib/volume-load'
 import { useStorageDiagnostic } from '@/components/storage/useStorageDiagnostic'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { TONE_TEXT } from '@/lib/thresholds'
@@ -65,6 +65,9 @@ export function StorageLoadView() {
 
   return (
     <div className="space-y-6">
+      <StaleNotice state={state} />
+      <StaleNotice state={diag.read} />
+      <StaleNotice state={storageState} />
       {raw.unreadable.length > 0 && (
         <Card className="border-warning">
           <CardContent className="pt-6 text-xs font-mono text-warning">

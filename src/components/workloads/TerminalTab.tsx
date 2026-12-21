@@ -46,7 +46,7 @@ const SHELL = ['/bin/sh', '-c', 'exec bash -l 2>/dev/null || exec sh -l']
  * Everything that could be silently wrong lives in `@/lib/exec-protocol`,
  * which is.
  */
-export function TerminalTab({ pod, admin }: { pod: WorkloadPod; admin: boolean }) {
+export function TerminalTab({ pod, admin, stale }: { pod: WorkloadPod; admin: boolean; stale?: boolean }) {
   const { t } = useI18n()
   // The socket outlives a render: its callbacks read the current language
   // through a ref, so switching language does not tear the session down.
@@ -172,6 +172,8 @@ export function TerminalTab({ pod, admin }: { pod: WorkloadPod; admin: boolean }
           size="sm"
           variant={open ? 'outline' : 'default'}
           className="font-mono"
+          // Closing a session stays possible whatever the list says.
+          disabled={stale && !open}
           onClick={() => {
             setError(undefined)
             setOpen((v) => !v)

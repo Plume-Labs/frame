@@ -3,7 +3,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Stat } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { Network, ArrowClockwise, WarningCircle, TrendUp } from '@phosphor-icons/react'
@@ -94,6 +94,8 @@ export function NetworkView() {
           </CardContent>
         )}
       </Card>
+
+      <StaleNotice state={trendState} />
 
       {trend && (
         <Card>

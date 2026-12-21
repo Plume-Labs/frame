@@ -261,7 +261,7 @@ export const en = {
   'invite.enrol': 'Enrol a passkey',
   'common.refresh': 'Refresh',
   'live.loading': 'Reading from the Kubernetes API…',
-  'live.stale': '{source}refresh failed, showing the last successful read{at}: {error}',
+  'live.stale': '{source}refresh failed, showing the last successful read{at}. Changes are disabled until a read succeeds: {error}',
   'loadError.401.title': 'Your session has expired',
   'loadError.401.hint': 'Sign in again. The console reads the cluster under your own identity, and it was not accepted.',
   'loadError.403.title': 'Your role is not allowed to read this',

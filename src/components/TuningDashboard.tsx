@@ -2,7 +2,7 @@ import { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { LiveState } from '@/hooks/useLiveResource'
 import { Stat, StatGrid } from '@/components/Primitives'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
@@ -56,6 +56,8 @@ export interface TuningDashboardProps<T> {
    * which is the difference between a number and a reading.
    */
   trend?: ReactNode
+  /** Its read, so a chart kept through a failed refresh says so. */
+  trendState?: LiveState<unknown>
 
   entitiesTitle: string
   entities: T[]
@@ -102,6 +104,7 @@ export function TuningDashboard<T>({
   configTitle,
   config,
   trend,
+  trendState,
   state,
   onReload,
   emptyLabel,
@@ -154,6 +157,8 @@ export function TuningDashboard<T>({
               )}
             </div>
           )}
+
+          {trendState && <StaleNotice state={trendState} />}
 
           {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
 

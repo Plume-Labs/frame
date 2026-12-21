@@ -16,7 +16,8 @@ import { Button } from '@/components/ui/button'
 import { InferenceModelDialog, type DialogStart } from '@/components/InferenceModelDialog'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { StaleNotice } from '@/components/LiveStates'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { isAdminToken } from '@/lib/auth'
@@ -100,6 +101,11 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
 
+  // What the cards act on, then what the model dialog also plans with.
+  const stale = isStaleRead(state, instanceState)
+  const dialogStale = stale || isStaleRead(catalogState, nodeState)
+  const reads = [state, instanceState, catalogState, nodeState, gpuState, taskState]
+
   const shown = state.data.filter((v) => v.state || v.added || v.other)
   const hidden = state.data.filter((v) => !v.state && !v.added && !v.other)
   // The machine of the card, or of the chat model when it has none.
@@ -140,6 +146,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
 
   return (
     <div className="space-y-5">
+      <StaleNotice state={reads.find((r) => isStaleRead(r)) ?? state} />
       <p className="text-muted-foreground">
         {[nodeName, gpus[0] && t('mgr.card', { name: gpus[0].model })].filter(Boolean).join(', ')}
       </p>
@@ -175,6 +182,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
               admin={admin}
               onOpen={(kind) => setDialog({ view: v, start: { kind } })}
               onChanged={reload}
+              stale={stale}
             />
           ))}
         </div>
@@ -202,7 +210,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
                 <Button
                   variant="secondary"
                   className="h-auto min-h-11 whitespace-normal [overflow-wrap:anywhere]"
-                  disabled={!chat}
+                  disabled={!chat || dialogStale}
                   onClick={() => chat && setDialog({ view: chat, start: { kind: 'model', name } })}
                 >
                   {chat ? t('mgr.putInPlace', { name: nameOf(chat) }) : t('mgr.launch')}
@@ -216,7 +224,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
       <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3">
         <Button
           className="min-h-11 w-full"
-          disabled={!admin}
+          disabled={!admin || dialogStale}
           onClick={() => setDialog({ view: chat, start: { kind: 'add' } })}
         >
           {t('mgr.add')}
@@ -237,6 +245,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
           }}
           catalog={catalog}
           have={stock}
+          stale={dialogStale}
           room={dialog.view && !dialog.view.added ? roomFor(dialog.view) : {}}
           onClose={() => {
             setDialog(undefined)
@@ -310,6 +319,7 @@ function ServiceCard({
   admin,
   onOpen,
   onChanged,
+  stale,
 }: {
   view: InferenceServiceView
   instance?: InferenceInstanceCR
@@ -319,6 +329,7 @@ function ServiceCard({
   tasks: TaskRecord[]
   inFlight?: number
   onChanged: () => void
+  stale: boolean
 }) {
   const { t, tm, locale } = useI18n()
   const { def, namespace, deployment, state: s } = view
@@ -387,7 +398,7 @@ function ServiceCard({
         key={o.kind}
         variant="outline"
         className={`min-h-11 ${o.kind === 'stop' ? 'text-destructive' : ''}`}
-        disabled={!o.enabled || busy}
+        disabled={!o.enabled || busy || stale}
         title={o.why && tm(o.why)}
         onClick={() => open(o.kind)}
       >
@@ -463,11 +474,11 @@ function ServiceCard({
       <div className="flex flex-wrap gap-2.5">
         {deployment && def.engine === 'llamacpp' && view.engine !== 'strata' && !view.other && (
           <>
-            <Button variant="secondary" className="min-h-11" disabled={!canTune} onClick={() => onOpen('tune')}>
+            <Button variant="secondary" className="min-h-11" disabled={!canTune || stale} onClick={() => onOpen('tune')}>
               {t('mgr.tune')}
             </Button>
             {def.role === 'chat' && (
-              <Button variant="outline" className="min-h-11" disabled={!canTune} onClick={() => onOpen('search')}>
+              <Button variant="outline" className="min-h-11" disabled={!canTune || stale} onClick={() => onOpen('search')}>
                 {t('mgr.change')}
               </Button>
             )}
@@ -476,11 +487,11 @@ function ServiceCard({
         {added && admin && (
           <>
             {stopped && ro?.pending && (
-              <Button variant="outline" className="min-h-11" disabled={busy} onClick={() => void act(frame.inference.patch(added, { acceptChanges: ro.pending!.code }))}>
+              <Button variant="outline" className="min-h-11" disabled={busy || stale} onClick={() => void act(frame.inference.patch(added, { acceptChanges: ro.pending!.code }))}>
                 {t('mgr.added.retry')}
               </Button>
             )}
-            <Button variant="outline" className="min-h-11 text-destructive" disabled={busy} onClick={() => setDeleting(true)}>
+            <Button variant="outline" className="min-h-11 text-destructive" disabled={busy || stale} onClick={() => setDeleting(true)}>
               {t('mgr.added.delete')}
             </Button>
           </>
@@ -523,7 +534,7 @@ function ServiceCard({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-              <AlertDialogAction onClick={() => void act(frame.inference.remove(added))}>{t('mgr.added.delete')}</AlertDialogAction>
+              <AlertDialogAction disabled={stale} onClick={() => void act(frame.inference.remove(added))}>{t('mgr.added.delete')}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
@@ -571,7 +582,7 @@ function ServiceCard({
             <AlertDialogFooter>
               <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
               <AlertDialogAction
-                disabled={!canConfirm(confirmation, typed, reason)}
+                disabled={stale || !canConfirm(confirmation, typed, reason)}
                 onClick={() => canConfirm(confirmation, typed, reason) && void run(pending)}
               >
                 {tm(confirmation.confirmLabel)}

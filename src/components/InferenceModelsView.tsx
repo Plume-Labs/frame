@@ -17,7 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { createFrameClient } from '@/lib/frame-sdk'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
@@ -74,7 +74,7 @@ async function attempt(t: Translate, name: string, done: string, run: () => Prom
   }
 }
 
-function ModelCard({ model, onSaved }: { model: InferenceModel; onSaved: () => void }) {
+function ModelCard({ model, onSaved, stale }: { model: InferenceModel; onSaved: () => void; stale: boolean }) {
   const { t, tm } = useI18n()
   const { name, ...saved } = model
   const [draft, setDraft] = useState<ModelSettings>(saved)
@@ -93,10 +93,10 @@ function ModelCard({ model, onSaved }: { model: InferenceModel; onSaved: () => v
         <SettingsForm id={name} draft={draft} onChange={setDraft} />
         {problem && <p className="text-xs text-warning">{tm(problem)}</p>}
         <div className="flex gap-2">
-          <Button disabled={problem !== null || !changed(model, draft)} onClick={() => setConfirm('save')}>
+          <Button disabled={problem !== null || !changed(model, draft) || stale} onClick={() => setConfirm('save')}>
             {t('infm.apply')}
           </Button>
-          <Button variant="outline" onClick={() => setConfirm('delete')}>
+          <Button variant="outline" disabled={stale} onClick={() => setConfirm('delete')}>
             {t('infm.delete')}
           </Button>
         </div>
@@ -114,6 +114,7 @@ function ModelCard({ model, onSaved }: { model: InferenceModel; onSaved: () => v
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
+              disabled={stale}
               onClick={() => {
                 const action = confirm
                 setConfirm(null)
@@ -131,7 +132,7 @@ function ModelCard({ model, onSaved }: { model: InferenceModel; onSaved: () => v
   )
 }
 
-function NewModelCard({ onSaved }: { onSaved: () => void }) {
+function NewModelCard({ onSaved, stale }: { onSaved: () => void; stale: boolean }) {
   const { t, tm } = useI18n()
   const [name, setName] = useState('')
   const [draft, setDraft] = useState<ModelSettings>(EMPTY_SETTINGS)
@@ -150,7 +151,7 @@ function NewModelCard({ onSaved }: { onSaved: () => void }) {
         <SettingsForm id="new-model" draft={draft} onChange={setDraft} />
         {problem && <p className="text-xs text-warning">{tm(problem)}</p>}
         <Button
-          disabled={!name || problem !== null}
+          disabled={!name || problem !== null || stale}
           onClick={() =>
             void attempt(t, name, t('infm.added'), () => frame.inferenceModels.create(name, draft), () => {
               setName('')
@@ -176,9 +177,9 @@ export function InferenceModelsView() {
       {state.phase === 'ready' &&
         state.data.map((m) => (
           // Keyed on the saved values: a change from elsewhere replaces the form.
-          <ModelCard key={JSON.stringify(m)} model={m} onSaved={reload} />
+          <ModelCard key={JSON.stringify(m)} model={m} onSaved={reload} stale={isStaleRead(state)} />
         ))}
-      <NewModelCard onSaved={reload} />
+      <NewModelCard onSaved={reload} stale={isStaleRead(state)} />
     </div>
   )
 }

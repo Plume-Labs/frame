@@ -14,7 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Stat, Meter } from '@/components/Primitives'
 import { Cpu, ArrowClockwise, CheckCircle, XCircle, LockSimple, LockSimpleOpen, Eject } from '@phosphor-icons/react'
@@ -80,6 +80,7 @@ export function ClusterNodesView() {
   }
 
   const nodes = state.phase === 'ready' ? state.data : []
+  const stale = isStaleRead(state)
   const ready = nodes.filter((n) => n.ready).length
   const totalCpu = nodes.reduce((s, n) => s + n.cpuCores, 0)
   const usedCpu = nodes.reduce((s, n) => s + (n.cpuUsedCores ?? 0), 0)
@@ -158,7 +159,7 @@ export function ClusterNodesView() {
                         variant="outline"
                         size="sm"
                         className="font-mono gap-1.5"
-                        disabled={busy === n.name}
+                        disabled={busy === n.name || stale}
                         onClick={() => setCordon(n, false)}
                       >
                         <LockSimpleOpen />
@@ -169,7 +170,7 @@ export function ClusterNodesView() {
                         variant="outline"
                         size="sm"
                         className="font-mono gap-1.5"
-                        disabled={busy === n.name}
+                        disabled={busy === n.name || stale}
                         onClick={() => setCordonTarget(n)}
                       >
                         <LockSimple />
@@ -180,7 +181,7 @@ export function ClusterNodesView() {
                       variant="outline"
                       size="sm"
                       className="font-mono gap-1.5"
-                      disabled={busy === n.name}
+                      disabled={busy === n.name || stale}
                       onClick={() => setDrainTarget(n)}
                     >
                       <Eject />
@@ -223,7 +224,7 @@ export function ClusterNodesView() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('cn.keepSchedulable')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => cordonTarget && setCordon(cordonTarget, true)}>
+            <AlertDialogAction disabled={stale} onClick={() => cordonTarget && setCordon(cordonTarget, true)}>
               {t('cn.cordonNode')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -240,7 +241,7 @@ export function ClusterNodesView() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => drainTarget && drain(drainTarget)}>
+            <AlertDialogAction disabled={stale} onClick={() => drainTarget && drain(drainTarget)}>
               {t('cn.drainNode')}
             </AlertDialogAction>
           </AlertDialogFooter>

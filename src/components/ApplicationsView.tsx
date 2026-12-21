@@ -13,7 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { StaleNotice } from '@/components/LiveStates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -122,6 +123,8 @@ export function ApplicationsView() {
         </Card>
       )}
 
+      <StaleNotice state={state} />
+
       {state.phase === 'ready' && state.data.length === 0 && (
         <Card>
           <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
@@ -132,13 +135,13 @@ export function ApplicationsView() {
 
       {state.phase === 'ready' &&
         state.data.map((app) => (
-          <ApplicationCard key={`${app.namespace}/${app.name}`} app={app} onChanged={reload} />
+          <ApplicationCard key={`${app.namespace}/${app.name}`} app={app} onChanged={reload} stale={isStaleRead(state)} />
         ))}
     </div>
   )
 }
 
-function ApplicationCard({ app, onChanged }: { app: Application; onChanged: () => void }) {
+function ApplicationCard({ app, onChanged, stale }: { app: Application; onChanged: () => void; stale: boolean }) {
   const { t, tn } = useI18n()
   const pct = app.desiredReplicas > 0 ? (app.readyReplicas / app.desiredReplicas) * 100 : 0
   const [restartTarget, setRestartTarget] = useState<AppComponent | null>(null)
@@ -256,7 +259,7 @@ function ApplicationCard({ app, onChanged }: { app: Application; onChanged: () =
                     variant="outline"
                     size="sm"
                     className="h-6 w-6 p-0"
-                    disabled={busy === c.name}
+                    disabled={busy === c.name || stale}
                     onClick={() => doScale(c, -1)}
                   >
                     <Minus size={10} />
@@ -266,7 +269,7 @@ function ApplicationCard({ app, onChanged }: { app: Application; onChanged: () =
                     variant="outline"
                     size="sm"
                     className="h-6 w-6 p-0"
-                    disabled={busy === c.name}
+                    disabled={busy === c.name || stale}
                     onClick={() => doScale(c, 1)}
                   >
                     <Plus size={10} />
@@ -285,7 +288,7 @@ function ApplicationCard({ app, onChanged }: { app: Application; onChanged: () =
                   variant="outline"
                   size="sm"
                   className="h-6 font-mono text-[10px] gap-1"
-                  disabled={busy === c.name}
+                  disabled={busy === c.name || stale}
                   onClick={() => setRestartTarget(c)}
                 >
                   <ArrowsClockwise className={busy === c.name ? 'animate-spin' : ''} size={10} />
@@ -348,7 +351,7 @@ function ApplicationCard({ app, onChanged }: { app: Application; onChanged: () =
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => restartTarget && doRestart(restartTarget)}>
+            <AlertDialogAction disabled={stale} onClick={() => restartTarget && doRestart(restartTarget)}>
               {t('apps.restart')}
             </AlertDialogAction>
           </AlertDialogFooter>

@@ -70,7 +70,6 @@ function Harness({
   pollMs,
   deps,
   onReload,
-  keepStaleOnError,
 }: {
   onState: (s: LiveState<number>) => void
   fetcher: () => Promise<number>
@@ -78,9 +77,8 @@ function Harness({
   pollMs?: number
   deps?: unknown[]
   onReload?: (reload: () => void) => void
-  keepStaleOnError?: boolean
 }) {
-  const { state, reload } = useLiveResource<number>(fetcher, deps ?? [], watch ?? [], pollMs, { keepStaleOnError })
+  const { state, reload } = useLiveResource<number>(fetcher, deps ?? [], watch ?? [], pollMs)
   onState(state)
   useEffect(() => {
     onReload?.(reload)
@@ -172,7 +170,7 @@ describe('useLiveResource', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps the last good data and marks it stale when a refresh fails, if the view opts in', async () => {
+  it('keeps the last good data and marks it stale when a refresh fails', async () => {
     let fail = false
     const fetcher = vi.fn(async () => {
       if (fail) throw new Error('503')
@@ -181,7 +179,7 @@ describe('useLiveResource', () => {
     const history: LiveState<number>[] = []
     await step(() =>
       root.render(
-        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000, keepStaleOnError: true }),
+        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 }),
       ),
     )
     expect(last(history)).toMatchObject({ phase: 'ready', data: 7 })
@@ -197,18 +195,18 @@ describe('useLiveResource', () => {
     expect((recovered as { staleError?: string }).staleError).toBeUndefined()
   })
 
-  it('still turns into an error on a failed refresh when the view does not opt in', async () => {
-    let fail = false
-    const fetcher = vi.fn(async () => {
-      if (fail) throw new Error('503')
-      return 7
-    })
+  it('is an error when the first read fails, with nothing to keep', async () => {
     const history: LiveState<number>[] = []
     await step(() =>
-      root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 })),
+      root.render(
+        createElement(Harness, {
+          onState: (s) => history.push(s),
+          fetcher: async (): Promise<number> => {
+            throw new Error('503')
+          },
+        }),
+      ),
     )
-    fail = true
-    await step(() => pollCallbacks[0]())
     expect(last(history)).toEqual({ phase: 'error', message: '503' })
   })
 
@@ -223,7 +221,7 @@ describe('useLiveResource', () => {
     const history: LiveState<number>[] = []
     await step(() =>
       root.render(
-        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000, keepStaleOnError: true }),
+        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 }),
       ),
     )
     await step(() => pending[0].resolve(1)) // initial read

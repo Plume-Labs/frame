@@ -67,12 +67,14 @@ export function YamlTab({
   name,
   admin,
   onSaved,
+  stale,
 }: {
   kind: EditableKind
   namespace: string
   name: string
   admin: boolean
   onSaved: () => void
+  stale?: boolean
 }) {
   const { t, tm } = useI18n()
   const [text, setText] = useState('')
@@ -162,7 +164,7 @@ export function YamlTab({
         <Button
           size="sm"
           className="font-mono"
-          disabled={busy || !writable}
+          disabled={busy || !writable || stale}
           onClick={() => setConfirming(true)}
         >
           {t('wl.yaml.apply')}
@@ -196,7 +198,7 @@ export function YamlTab({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void save()}>{t('wl.yaml.apply')}</AlertDialogAction>
+            <AlertDialogAction disabled={stale} onClick={() => void save()}>{t('wl.yaml.apply')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>

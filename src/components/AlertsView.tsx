@@ -24,8 +24,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Bell, ArrowClockwise, BellSlash, BellRinging } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 
@@ -140,6 +140,9 @@ export function AlertsView() {
       </Card>
 
       <LiveStates state={state} emptyLabel={t('al.empty')} />
+      <StaleNotice state={silenceState} />
+      <StaleNotice state={registryState} />
+      <StaleNotice state={subsState} />
 
       {data && data.alerts.length > 0 && (
         <Card>
@@ -155,6 +158,7 @@ export function AlertsView() {
                   variant="outline"
                   size="sm"
                   className="h-6 font-mono text-[10px] gap-1"
+                  disabled={isStaleRead(state)}
                   onClick={() => setSilenceTarget(a)}
                 >
                   <BellSlash size={10} />
@@ -268,7 +272,7 @@ export function AlertsView() {
                   variant="outline"
                   size="sm"
                   className="h-6 font-mono text-[10px] gap-1"
-                  disabled={expiring === s.id}
+                  disabled={expiring === s.id || isStaleRead(silenceState)}
                   onClick={() => expire(s)}
                 >
                   <BellRinging size={10} />
@@ -305,7 +309,7 @@ export function AlertsView() {
           </div>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={doSilence} disabled={busy}>
+            <AlertDialogAction onClick={doSilence} disabled={busy || isStaleRead(state)}>
               {busy ? t('al.silencing') : t('al.silence')}
             </AlertDialogAction>
           </AlertDialogFooter>

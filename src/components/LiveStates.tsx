@@ -1,12 +1,14 @@
 import { Card, CardContent } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Warning } from '@phosphor-icons/react'
 import { LiveState } from '@/hooks/useLiveResource'
 import { describeLoadError } from '@/lib/load-error'
 import { useI18n } from '@/i18n/context'
 
 /**
- * Renders the loading / error / empty chrome for a live cluster view. Returns
- * null once data is ready and non-empty, so the caller renders its own content.
+ * Renders the loading / error / stale / empty chrome for a live cluster view.
+ * Once data is ready and non-empty only the (silent unless stale) notice is
+ * left, and the caller renders its own content.
  */
 export function LiveStates<T>({
   state,
@@ -18,9 +20,12 @@ export function LiveStates<T>({
   const { t } = useI18n()
   if (state.phase === 'loading') {
     return (
-      <Card>
-        <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
-          {t('live.loading')}
+      <Card role="status" aria-busy="true">
+        <CardContent className="py-6 space-y-3">
+          <span className="sr-only">{t('live.loading')}</span>
+          <Skeleton className="h-4 w-1/3" />
+          <Skeleton className="h-16 w-full" />
+          <Skeleton className="h-4 w-2/3" />
         </CardContent>
       </Card>
     )
@@ -40,17 +45,18 @@ export function LiveStates<T>({
     )
   }
 
-  if (Array.isArray(state.data) && state.data.length === 0) {
-    return (
-      <Card>
-        <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
-          {emptyLabel}
-        </CardContent>
-      </Card>
-    )
-  }
-
-  return null
+  return (
+    <>
+      <StaleNotice state={state} />
+      {Array.isArray(state.data) && state.data.length === 0 && (
+        <Card>
+          <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
+            {emptyLabel}
+          </CardContent>
+        </Card>
+      )}
+    </>
+  )
 }
 
 /**
@@ -68,8 +74,9 @@ export function StaleNotice({
 }) {
   const { t, locale } = useI18n()
   const stale = state.phase === 'ready' && state.staleError ? state : null
+  // Out of flow while empty, so a parent's `space-y` leaves no gap.
   return (
-    <div role="status" aria-live="polite">
+    <div role="status" aria-live="polite" className="empty:absolute">
       {stale && (
         <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs font-mono">
           <Warning size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />

@@ -14,7 +14,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { HardDrives, ArrowClockwise, Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
@@ -56,6 +56,7 @@ export function FrameNodesView() {
   const [busy, setBusy] = useState<string | null>(null)
 
   const nodes = state.phase === 'ready' ? state.data.items : []
+  const stale = isStaleRead(state)
 
   async function remove(node: FrameNode) {
     setBusy(node.id)
@@ -134,7 +135,7 @@ export function FrameNodesView() {
                     variant="outline"
                     size="sm"
                     className="font-mono gap-1.5"
-                    disabled={busy === n.id}
+                    disabled={busy === n.id || stale}
                     onClick={() => setDeleteTarget(n)}
                   >
                     <Trash />
@@ -162,7 +163,7 @@ export function FrameNodesView() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => deleteTarget && remove(deleteTarget)}>
+            <AlertDialogAction disabled={stale} onClick={() => deleteTarget && remove(deleteTarget)}>
               {t('fn.deleteResource')}
             </AlertDialogAction>
           </AlertDialogFooter>

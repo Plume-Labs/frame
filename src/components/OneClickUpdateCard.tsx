@@ -25,6 +25,7 @@ export function OneClickUpdateCard({
   runningImages,
   error,
   onChanged,
+  stale,
 }: {
   releases: ReleaseView[]
   requests: UpdateRequestView[]
@@ -32,6 +33,7 @@ export function OneClickUpdateCard({
   runningImages: string[]
   error: string
   onChanged: () => void
+  stale?: boolean
 }) {
   const { t } = useI18n()
   const [channel, setChannel] = useState<Channel>('stable')
@@ -131,7 +133,7 @@ export function OneClickUpdateCard({
             <Button
               size="sm"
               className="font-mono gap-1.5"
-              disabled={busy || !confirmed}
+              disabled={busy || !confirmed || stale}
               onClick={() => run(() => frame.updates.requestUpdate(next.version, needsForce), 'updates.oneclick.requested')}
             >
               <ArrowCircleUp />
@@ -145,7 +147,7 @@ export function OneClickUpdateCard({
             variant="outline"
             size="sm"
             className="font-mono gap-1.5"
-            disabled={busy || reasons.length > 0}
+            disabled={busy || reasons.length > 0 || stale}
             onClick={() => run(() => frame.updates.requestRollback(), 'updates.oneclick.rollbackRequested')}
           >
             <ArrowUUpLeft />
