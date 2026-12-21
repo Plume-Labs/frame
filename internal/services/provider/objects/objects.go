@@ -35,11 +35,15 @@ import (
 
 // ClaimedUIDAnnotation is the UID the claim was made on: a claim restored from
 // a backup brings the label back under a new UID.
+const bindingNone = "none"
+
 const ClaimedUIDAnnotation = "services.plume-labs.io/claimed-uid"
 
 // Reasons, all of which wait for a person except Pending and Bound.
 const (
 	ReasonNameClash       = "BindingNameClash"
+	ReasonNameTaken       = "ClaimNameTaken"
+	ReasonDataIncomplete  = "ClaimDataIncomplete"
 	ReasonOperatorMissing = "OperatorMissing"
 	ReasonAdoptionMissing = "AdoptionTargetMissing"
 	ReasonClaimMissing    = "ClaimMissing"
@@ -79,7 +83,7 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 				Type: "string",
 				Description: "Name of the ObjectBucketClaim, and of its ConfigMap and Secret. Defaults to the FrameService name, " +
 					"which the binding Secret also defaults to: name the existing claim here, or move spec.binding.secretName.",
-				Pattern: `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`,
+				Pattern: `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`, // at most 63: the schema subset has no MaxLength
 			},
 			"bucketName": {
 				Type:        "string",
@@ -114,7 +118,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	adoptUID, create := params["adoptUID"], params["create"] == "true"
 
 	name := claimName(svc)
-	if params["binding"] != "none" {
+	if params["binding"] != bindingNone {
 		secret := cmp.Or(svc.Spec.Binding.SecretName, svc.Name)
 		if name == secret {
 			return degraded(ReasonNameClash,
@@ -153,6 +157,23 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	if phase, _, _ := unstructured.NestedString(obc.Object, "status", "phase"); phase != "Bound" {
 		return degraded(ReasonNotBound, "the bucket claim %s is %q, not Bound yet", obc.GetName(), phase), nil
 	}
+	d, err := p.read(ctx, svc, params["binding"] != bindingNone)
+	// A claim seen Bound has served: remember it where the claim's deletion cannot
+	// take it. The controller copies svc.Status.Binding into every status write,
+	// degraded or not, so this survives a binding that never completes.
+	if d.host != "" && svc.Status.Binding.Endpoint == "" {
+		svc.Status.Binding.Endpoint = d.hostPort()
+	}
+	var incomplete *incompleteError
+	var forbidden *provider.SecretAccessForbidden
+	switch {
+	case errors.As(err, &incomplete):
+		return degraded(ReasonDataIncomplete, "the bucket claim %s is Bound but %s", obc.GetName(), incomplete.what), nil
+	case errors.As(err, &forbidden):
+		// Bind reports it, with the grant that is missing.
+	case err != nil:
+		return provider.Result{}, err
+	}
 	return provider.Result{Ready: true, Reason: ReasonBound, Message: fmt.Sprintf("bucket claim %s bound", obc.GetName())}, nil
 }
 
@@ -168,6 +189,20 @@ func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.Fra
 	}
 	if prefix == "" {
 		prefix = svc.Name
+	}
+	// Rook names the claim's ConfigMap and Secret after the claim: one already
+	// there is somebody else's and would be overwritten.
+	for _, obj := range []client.Object{&corev1.ConfigMap{}, &corev1.Secret{}} {
+		err := p.client.Get(ctx, client.ObjectKey{Namespace: svc.Namespace, Name: name}, obj)
+		switch {
+		case err == nil:
+			return degraded(ReasonNameTaken, "nothing created: a %T named %s already exists in the namespace and is not this claim's; "+
+				"set claimName to another name", obj, name), nil
+		case apierrors.IsForbidden(err):
+			return degraded(provider.ReasonSecretAccessForbidden, "%s", (&provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}).Error()), nil
+		case !apierrors.IsNotFound(err):
+			return provider.Result{}, fmt.Errorf("checking that the name %s is free: %w", name, err)
+		}
 	}
 	created, err := bucketclaim.Ensure(ctx, p.client, svc, name, prefix)
 	if err != nil {
@@ -203,6 +238,61 @@ func (p *Provider) claim(ctx context.Context, obc *unstructured.Unstructured, sv
 	return nil
 }
 
+// claimData is what the claim's ConfigMap and Secret hold.
+type claimData struct {
+	host, port, bucket, region string
+	accessKey, secretKey       []byte
+}
+
+func (d claimData) hostPort() string {
+	if d.port == "" {
+		return d.host
+	}
+	return d.host + ":" + d.port
+}
+
+// incompleteError names what is missing; it carries no value.
+type incompleteError struct{ what string }
+
+func (e *incompleteError) Error() string { return e.what }
+
+// read gets the claim's data, as far as it goes: a partial answer comes back
+// with its error. Both Bind and Reconcile use it, so they cannot disagree on
+// what a usable claim is.
+func (p *Provider) read(ctx context.Context, svc *servicesv1beta1.FrameService, withSecret bool) (claimData, error) {
+	var d claimData
+	var cm corev1.ConfigMap
+	key := client.ObjectKey{Namespace: svc.Namespace, Name: claimName(svc)}
+	if err := p.client.Get(ctx, key, &cm); err != nil {
+		if apierrors.IsNotFound(err) {
+			return d, &incompleteError{"its ConfigMap does not exist"}
+		}
+		return d, fmt.Errorf("reading the bucket claim's ConfigMap: %w", err)
+	}
+	d.host, d.port, d.bucket, d.region = cm.Data["BUCKET_HOST"], cm.Data["BUCKET_PORT"], cm.Data["BUCKET_NAME"], cm.Data["BUCKET_REGION"]
+	if d.host == "" || d.bucket == "" {
+		return d, &incompleteError{"its ConfigMap lacks BUCKET_HOST or BUCKET_NAME"}
+	}
+	if !withSecret {
+		return d, nil
+	}
+	var secret corev1.Secret
+	if err := p.client.Get(ctx, key, &secret); err != nil {
+		switch {
+		case apierrors.IsForbidden(err):
+			return d, &provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}
+		case apierrors.IsNotFound(err):
+			return d, &incompleteError{"its Secret does not exist"}
+		}
+		return d, fmt.Errorf("reading the bucket claim's Secret: %w", err)
+	}
+	d.accessKey, d.secretKey = secret.Data["AWS_ACCESS_KEY_ID"], secret.Data["AWS_SECRET_ACCESS_KEY"]
+	if len(d.accessKey) == 0 || len(d.secretKey) == 0 {
+		return d, &incompleteError{"its Secret lacks AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY"}
+	}
+	return d, nil
+}
+
 // claimName is the claim's name, and its ConfigMap's and Secret's.
 func claimName(svc *servicesv1beta1.FrameService) string {
 	return cmp.Or(provider.Params(svc.Spec.Parameters)["claimName"], svc.Name)
@@ -212,50 +302,32 @@ func claimName(svc *servicesv1beta1.FrameService) string {
 // consumer's own mapping keeps working, plus endpoint: the internal URL. It
 // refuses, publishing nothing, when a key a consumer needs is missing.
 func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
-	var cm corev1.ConfigMap
-	key := client.ObjectKey{Namespace: svc.Namespace, Name: claimName(svc)}
-	if err := p.client.Get(ctx, key, &cm); err != nil {
-		return provider.Binding{}, fmt.Errorf("reading the bucket claim's ConfigMap: %w", err)
+	none := provider.Params(svc.Spec.Parameters)["binding"] == bindingNone
+	d, err := p.read(ctx, svc, !none)
+	if err != nil {
+		return provider.Binding{}, err
 	}
-	host, port, bucket := cm.Data["BUCKET_HOST"], cm.Data["BUCKET_PORT"], cm.Data["BUCKET_NAME"]
-	if host == "" || bucket == "" {
-		return provider.Binding{}, fmt.Errorf("ConfigMap %s lacks BUCKET_HOST or BUCKET_NAME", key.Name)
-	}
-	hostPort := host
-	if port != "" {
-		hostPort = host + ":" + port
-	}
-	if provider.Params(svc.Spec.Parameters)["binding"] == "none" {
-		return provider.Binding{Endpoint: hostPort, None: true}, nil
-	}
-	var secret corev1.Secret
-	if err := p.client.Get(ctx, key, &secret); err != nil {
-		if apierrors.IsForbidden(err) {
-			return provider.Binding{}, &provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}
-		}
-		return provider.Binding{}, fmt.Errorf("reading the bucket claim's Secret: %w", err)
-	}
-	if len(secret.Data["AWS_ACCESS_KEY_ID"]) == 0 || len(secret.Data["AWS_SECRET_ACCESS_KEY"]) == 0 {
-		return provider.Binding{}, fmt.Errorf("the Secret %s lacks AWS_ACCESS_KEY_ID or AWS_SECRET_ACCESS_KEY", key.Name)
+	if none {
+		return provider.Binding{Endpoint: d.hostPort(), None: true}, nil
 	}
 	scheme := "http"
-	if port == "443" {
+	if d.port == "443" {
 		scheme = "https"
 	}
 	data := map[string][]byte{
-		"BUCKET_HOST":           []byte(host),
-		"BUCKET_NAME":           []byte(bucket),
-		"AWS_ACCESS_KEY_ID":     secret.Data["AWS_ACCESS_KEY_ID"],
-		"AWS_SECRET_ACCESS_KEY": secret.Data["AWS_SECRET_ACCESS_KEY"],
-		"endpoint":              []byte(scheme + "://" + hostPort),
+		"BUCKET_HOST":           []byte(d.host),
+		"BUCKET_NAME":           []byte(d.bucket),
+		"AWS_ACCESS_KEY_ID":     d.accessKey,
+		"AWS_SECRET_ACCESS_KEY": d.secretKey,
+		"endpoint":              []byte(scheme + "://" + d.hostPort()),
 	}
-	if port != "" {
-		data["BUCKET_PORT"] = []byte(port)
+	if d.port != "" {
+		data["BUCKET_PORT"] = []byte(d.port)
 	}
-	if region := cm.Data["BUCKET_REGION"]; region != "" {
-		data["BUCKET_REGION"] = []byte(region)
+	if d.region != "" {
+		data["BUCKET_REGION"] = []byte(d.region)
 	}
-	return provider.Binding{Endpoint: hostPort, Data: data}, nil
+	return provider.Binding{Endpoint: d.hostPort(), Data: data}, nil
 }
 
 var _ provider.Provisioner = (*Provider)(nil)

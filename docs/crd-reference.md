@@ -1299,7 +1299,7 @@ the operator's Secret themselves. Other Ready reasons: `Provisioning`,
 ### The `objects` provider (`internal/services/provider/objects/`)
 
 One S3 bucket, asked for through a Rook `ObjectBucketClaim` on the `ceph-bucket`
-StorageClass, named like the FrameService. The object store itself stays outside
+StorageClass, named `claimName` (default: the FrameService name). The object store itself stays outside
 Hearthrack. The rules are the `postgres` provider's: the claim is data, so it
 carries no owner reference, is not in `status.provisioned`, and the manager has
 no `delete` verb on it. Its label and `helm.sh/resource-policy: keep` are the
@@ -1318,6 +1318,14 @@ An existing claim nobody adopts degrades with `ClaimNotOwned`; a missing one wit
 served before (never recreated: a new bucket would be empty). A `storageClassName`
 other than `ceph-bucket` is reported as `SpecDrift`, writing nothing. A claim not
 yet `Bound` is `ClaimNotBound`.
+
+A claim seen `Bound` counts as having served from then on, even if its binding never
+completes: its deletion degrades with `InstanceLost`, and `create` never makes another.
+A claim is never created over a ConfigMap or Secret of the same name (`ClaimNameTaken`),
+and a Bound claim whose ConfigMap or Secret lacks a key is `ClaimDataIncomplete`.
+`claimName` and `binding` cannot be changed on an existing service (the webhook refuses).
+If the manager stops between creating the claim and labelling it, the next pass finds an
+unclaimed claim and degrades with `ClaimNotOwned`: set `adoptUID` to its UID.
 
 A claim labelled for another FrameService is never adopted (`ClaimNotOwned`). The
 binding is refused, and nothing published, when the claim's ConfigMap or Secret lacks

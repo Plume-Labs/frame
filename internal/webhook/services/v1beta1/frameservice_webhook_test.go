@@ -292,6 +292,17 @@ var _ = Describe("FrameService Webhook", func() {
 		Expect(err.Error()).To(ContainSubstring("immutable"))
 	})
 
+	It("refuses to rename the claim or change the binding of an objects service", func() {
+		for _, key := range []string{"claimName", "binding"} {
+			oldObj.Spec = servicesv1beta1.FrameServiceSpec{Type: "objects", Parameters: map[string]framev1beta1.ParameterValue{"claimName": "a", "binding": "none"}}
+			obj.Spec = *oldObj.Spec.DeepCopy()
+			obj.Spec.Parameters[key] = "b"
+			_, err := validator.ValidateUpdate(ctx, oldObj, obj)
+			Expect(err).To(HaveOccurred())
+			Expect(err.Error()).To(ContainSubstring("immutable"))
+		}
+	})
+
 	It("allows deletion", func() {
 		obj.Spec = valid()
 		Expect(validator.ValidateDelete(ctx, obj)).Error().NotTo(HaveOccurred())

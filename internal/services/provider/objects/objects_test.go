@@ -195,7 +195,7 @@ func TestAForeignClaimIsRefused(t *testing.T) {
 }
 
 func TestAdoptionWritesOnlyMetadata(t *testing.T) {
-	p, c, w := newProvider(t, liveClaim("Bound"))
+	p, c, w := newProvider(t, append(bindObjects(), liveClaim("Bound"))...)
 	svc := service(map[string]string{"adoptUID": uid}, "")
 	if res := reconcile(t, p, svc); !res.Ready {
 		t.Fatalf("%+v", res)
@@ -402,5 +402,70 @@ func TestAClaimThatAppearedMeanwhileIsNotClaimed(t *testing.T) {
 	res, err := New(c).Reconcile(context.Background(), svc)
 	if err != nil || res.Reason != ReasonNotOwned || patched != 0 || created != 0 {
 		t.Fatalf("%+v %v patched=%d created=%d", res, err, patched, created)
+	}
+}
+
+func claimedClaim() *unstructured.Unstructured {
+	obc := liveClaim("Bound")
+	obc.SetLabels(map[string]string{bucketclaim.OwnerLabel: "shop-files"})
+	obc.SetAnnotations(map[string]string{ClaimedUIDAnnotation: uid, bucketclaim.KeepAnnotation: bucketclaim.KeepValue})
+	return obc
+}
+
+// A claim seen Bound has served, even when its binding never completes: the
+// Secret is unreadable here, so status.binding.endpoint would never be written.
+func TestABoundClaimWithADegradedBindingStillArmsTheGuard(t *testing.T) {
+	obc := claimedClaim()
+	cm := bindObjects()[0]
+	var creates int
+	base := fake.NewClientBuilder().WithScheme(testScheme(t)).WithObjects(obc, cm).Build()
+	c := interceptor.NewClient(base, interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, k client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+			if _, ok := o.(*corev1.Secret); ok {
+				return apierrors.NewForbidden(corev1.Resource("secrets"), k.Name, errors.New("no"))
+			}
+			return c.Get(ctx, k, o, opts...)
+		},
+		Create: func(context.Context, client.WithWatch, client.Object, ...client.CreateOption) error {
+			creates++
+			return nil
+		},
+	})
+	p := New(c)
+	svc := service(map[string]string{"create": "true"}, "")
+	if res := reconcile(t, p, svc); !res.Ready {
+		t.Fatalf("%+v", res)
+	}
+	if svc.Status.Binding.Endpoint == "" {
+		t.Fatal("the guard is not armed")
+	}
+	if err := c.Delete(context.Background(), obc); err != nil {
+		t.Fatal(err)
+	}
+	if res := reconcile(t, p, svc); res.Reason != ReasonInstanceLost || creates != 0 {
+		t.Fatalf("%+v creates=%d", res, creates)
+	}
+}
+
+func TestANameHeldByAConfigMapOrSecretIsNotClaimed(t *testing.T) {
+	for name, obj := range map[string]client.Object{
+		"secret":    &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "shop-files"}},
+		"configmap": &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "shop-files"}},
+	} {
+		p, _, w := newProvider(t, obj)
+		res := reconcile(t, p, service(map[string]string{"create": "true"}, ""))
+		if res.Reason != ReasonNameTaken || len(w.creates) != 0 {
+			t.Errorf("%s: %+v %v", name, res, w.creates)
+		}
+	}
+}
+
+func TestIncompleteClaimDataDegradesWithoutValues(t *testing.T) {
+	objs := bindObjects()
+	delete(objs[1].(*corev1.Secret).Data, "AWS_SECRET_ACCESS_KEY")
+	p, _, _ := newProvider(t, append(objs, claimedClaim())...)
+	res := reconcile(t, p, service(map[string]string{"create": "true"}, ""))
+	if res.Ready || res.Reason != ReasonDataIncomplete || strings.Contains(res.Message, "sk") {
+		t.Fatalf("%+v", res)
 	}
 }

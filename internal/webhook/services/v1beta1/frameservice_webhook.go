@@ -51,6 +51,9 @@ import (
 // being refused here.
 const inferenceAPIKeySecretSuffix = "-inference-key"
 
+// objectsType is the type of the objects provider.
+const objectsType = "objects"
+
 // inferenceType is the type of the inference provider.
 const inferenceType = "inference"
 
@@ -146,6 +149,16 @@ func (v *FrameServiceCustomValidator) ValidateUpdate(
 	// object nobody is resizing.
 	if newObj.DeletionTimestamp != nil {
 		return nil, nil
+	}
+	// An objects claim is found, and its binding published, by these names: moving
+	// one would look for another claim, or leave the old Secret behind.
+	if newObj.Spec.Type == objectsType {
+		for _, k := range []string{"claimName", "binding"} {
+			if oldObj.Spec.Parameters[k] != newObj.Spec.Parameters[k] {
+				return nil, fmt.Errorf("parameters.%s is immutable on an %s service: it is %q and cannot become %q. "+
+					"Delete the service and create a new one", k, objectsType, oldObj.Spec.Parameters[k], newObj.Spec.Parameters[k])
+			}
+		}
 	}
 	if newObj.Spec.Type == inferenceType && !equality.Semantic.DeepEqual(oldObj.Spec, newObj.Spec) {
 		if err := v.Authorize(ctx); err != nil {
