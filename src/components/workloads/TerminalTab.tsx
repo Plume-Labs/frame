@@ -152,7 +152,7 @@ export function TerminalTab({ pod, admin }: { pod: WorkloadPod; admin: boolean }
 
   return (
     <div className="space-y-3">
-      <p className="font-mono text-[10px] text-amber-600">
+      <p className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
         {t('wl.term.experimental')}
       </p>
       <div className="flex flex-wrap items-center gap-3">
