@@ -28,7 +28,6 @@ package postgres
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -44,12 +43,12 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
 	"github.com/Plume-Labs/frame/internal/scheduling"
 	"github.com/Plume-Labs/frame/internal/services/provider"
+	"github.com/Plume-Labs/frame/internal/services/provider/bucketclaim"
 )
 
 // The operator's CR is written as unstructured: this reads a handful of fields
@@ -58,32 +57,30 @@ import (
 // cluster-wide informer and the grant stays get, create, patch.
 //
 // +kubebuilder:rbac:groups=acid.zalan.do,resources=postgresqls,verbs=get;create;patch
-// +kubebuilder:rbac:groups=objectbucket.io,resources=objectbucketclaims,verbs=get;create;patch
+// objectbucketclaims: get, create, patch, granted by the bucketclaim package's marker.
 // persistentvolumeclaims: get, granted by the FrameService controller's marker.
 
 var (
 	clusterGVK = schema.GroupVersionKind{Group: "acid.zalan.do", Version: "v1", Kind: "postgresql"}
-	bucketGVK  = schema.GroupVersionKind{Group: "objectbucket.io", Version: "v1alpha1", Kind: "ObjectBucketClaim"}
 )
 
 const (
 	// OwnerLabel marks a cluster as this FrameService's. It is set on creation
 	// or adoption, and only there.
-	OwnerLabel = "services.plume-labs.io/frameservice"
+	OwnerLabel = bucketclaim.OwnerLabel
 	// ClaimedUIDAnnotation is the UID the claim was made on. A CR restored from
 	// a backup brings the label back under a new UID: the two together, not the
 	// label, are what says this object was claimed.
 	ClaimedUIDAnnotation = "services.plume-labs.io/claimed-uid"
 	// keepAnnotation keeps the object through a Helm prune or uninstall, for a
 	// CR some chart rendered before Frame took it over.
-	keepAnnotation = "helm.sh/resource-policy"
-	keepValue      = "keep"
+	keepAnnotation = bucketclaim.KeepAnnotation
+	keepValue      = bucketclaim.KeepValue
 
 	defaultVersion       = "18"
 	defaultRetentionDays = "14"
 	// region is required by the S3 SDK and ignored by Ceph RGW.
 	walRegion        = "us-east-1"
-	bucketClass      = "ceph-bucket"
 	clusterNameLabel = "cluster-name"
 	hostnameLabel    = "kubernetes.io/hostname"
 	port             = 5432
@@ -571,51 +568,25 @@ func (p *Provider) claim(ctx context.Context, cr *unstructured.Unstructured, svc
 }
 
 func (p *Provider) merge(ctx context.Context, obj *unstructured.Unstructured, body map[string]any) error {
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-	return p.client.Patch(ctx, obj, client.RawPatch(types.MergePatchType, raw))
+	return bucketclaim.Merge(ctx, p.client, obj, body)
 }
 
 // ensureBucket creates the claim the archive needs, if it is not there.
 func (p *Provider) ensureBucket(ctx context.Context, svc *servicesv1beta1.FrameService, name string) error {
-	obc := &unstructured.Unstructured{}
-	obc.SetGroupVersionKind(bucketGVK)
-	obc.SetName(name)
-	obc.SetNamespace(svc.Namespace)
-	err := p.client.Get(ctx, client.ObjectKeyFromObject(obc), obc)
-	if err == nil || !apierrors.IsNotFound(err) {
-		return err
-	}
-	obc.SetLabels(map[string]string{OwnerLabel: svc.Name})
-	obc.SetAnnotations(map[string]string{keepAnnotation: keepValue})
-	obc.Object["spec"] = map[string]any{"generateBucketName": name, "storageClassName": bucketClass}
-	return p.client.Create(ctx, obc)
+	return bucketclaim.Ensure(ctx, p.client, svc, name, name)
 }
 
 // keepBucket marks the claim behind the archive: its storage class deletes the
 // bucket with the claim. One claimed by another FrameService is not taken.
 func (p *Provider) keepBucket(ctx context.Context, svc *servicesv1beta1.FrameService, name string) (provider.Result, bool, error) {
-	obc := &unstructured.Unstructured{}
-	obc.SetGroupVersionKind(bucketGVK)
-	obc.SetName(name)
-	obc.SetNamespace(svc.Namespace)
-	if err := p.client.Get(ctx, client.ObjectKeyFromObject(obc), obc); err != nil {
+	owner, err := bucketclaim.Keep(ctx, p.client, svc, name)
+	if err != nil {
 		return provider.Result{}, false, fmt.Errorf("reading the WAL bucket claim: %w", err)
 	}
-	owner := obc.GetLabels()[OwnerLabel]
-	if owner != "" && owner != svc.Name {
+	if owner != "" {
 		return degraded(ReasonNotOwned, "WAL bucket claim %s belongs to FrameService %s", name, owner), true, nil
 	}
-	if obc.GetAnnotations()[keepAnnotation] == keepValue && owner == svc.Name {
-		return provider.Result{}, false, nil
-	}
-	err := p.merge(ctx, obc, map[string]any{"metadata": map[string]any{
-		"labels":      map[string]any{OwnerLabel: svc.Name},
-		"annotations": map[string]any{keepAnnotation: keepValue},
-	}})
-	return provider.Result{}, false, err
+	return provider.Result{}, false, nil
 }
 
 // Bind hands consumers the address and the owner's credentials, read from the

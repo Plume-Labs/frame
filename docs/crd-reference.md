@@ -1296,6 +1296,35 @@ the operator's Secret themselves. Other Ready reasons: `Provisioning`,
 
 ---
 
+### The `objects` provider (`internal/services/provider/objects/`)
+
+One S3 bucket, asked for through a Rook `ObjectBucketClaim` on the `ceph-bucket`
+StorageClass, named like the FrameService. The object store itself stays outside
+Hearthrack. The rules are the `postgres` provider's: the claim is data, so it
+carries no owner reference, is not in `status.provisioned`, and the manager has
+no `delete` verb on it. Its label and `helm.sh/resource-policy: keep` are the
+only things written to an existing claim; its spec is never touched.
+
+| Parameter | Required | After creation | Meaning |
+|---|---|---|---|
+| `adoptUID` | no | stays | UID of an existing claim to take over, compared on every pass (a restore changes it). Excludes `create`. |
+| `create` | no | stays | `true` creates the claim, for a FrameService that never served. Excludes `adoptUID`. |
+| `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the FrameService name. |
+| `binding` | no | fixed | `none` publishes no credentials Secret: the manager then reads no Secret in the namespace. |
+
+An existing claim nobody adopts degrades with `ClaimNotOwned`; a missing one with
+`ClaimMissing`, `AdoptionTargetMissing`, or `InstanceLost` if the FrameService
+served before (never recreated: a new bucket would be empty). A `storageClassName`
+other than `ceph-bucket` is reported as `SpecDrift`, writing nothing. A claim not
+yet `Bound` is `ClaimNotBound`.
+
+The binding Secret carries the claim's own keys, `BUCKET_HOST`, `BUCKET_PORT`,
+`BUCKET_NAME`, `BUCKET_REGION` (when set), `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`, plus `endpoint`, the internal URL (`https` only when the
+port is 443). `status.binding.endpoint` is `host:port`.
+
+---
+
 ### The `cache` provider (`internal/services/provider/cache/`)
 
 One [Valkey](https://valkey.io) server, run by Hearthrack as a single-replica

@@ -22,6 +22,7 @@ import (
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
 	"github.com/Plume-Labs/frame/internal/services/provider"
+	"github.com/Plume-Labs/frame/internal/services/provider/bucketclaim"
 )
 
 const (
@@ -35,7 +36,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	if err := corev1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	for _, gvk := range []schema.GroupVersionKind{clusterGVK, bucketGVK} {
+	for _, gvk := range []schema.GroupVersionKind{clusterGVK, bucketclaim.GVK} {
 		s.AddKnownTypeWithName(gvk, &unstructured.Unstructured{})
 		list := gvk
 		list.Kind += "List"
@@ -78,7 +79,7 @@ func liveCluster() *unstructured.Unstructured {
 
 func liveBucket() *unstructured.Unstructured {
 	u := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{"generateBucketName": "shop-wal"}}}
-	u.SetGroupVersionKind(bucketGVK)
+	u.SetGroupVersionKind(bucketclaim.GVK)
 	u.SetName("shop-wal")
 	u.SetNamespace(ns)
 	return u

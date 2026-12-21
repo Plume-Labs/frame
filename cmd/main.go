@@ -60,6 +60,7 @@ import (
 	"github.com/Plume-Labs/frame/internal/services/provider"
 	"github.com/Plume-Labs/frame/internal/services/provider/cache"
 	"github.com/Plume-Labs/frame/internal/services/provider/inference"
+	"github.com/Plume-Labs/frame/internal/services/provider/objects"
 	"github.com/Plume-Labs/frame/internal/services/provider/postgres"
 	webhookcorev1 "github.com/Plume-Labs/frame/internal/webhook/core/v1"
 	webhookv1beta1 "github.com/Plume-Labs/frame/internal/webhook/frame/v1beta1"
@@ -525,6 +526,7 @@ func main() {
 		inferenceProvider,
 		postgres.New(mgr.GetClient()),
 		cache.New(mgr.GetClient(), mgr.GetAPIReader()),
+		objects.New(mgr.GetClient()),
 	)
 
 	// Before the first reconcile, so an instance never meets an empty catalog.
