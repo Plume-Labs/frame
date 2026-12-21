@@ -52,6 +52,7 @@ export interface OSDReplacement {
   newDisk: ReplacementDisk | null
   pgs: string
   purgeRequested: boolean
+  purged: boolean
   /** The step waiting for an approval has cleared any earlier one: an approval typed now counts. */
   approvalArmed: boolean
   events: ReplacementEvent[]
@@ -80,6 +81,7 @@ export interface FrameOSDReplacementCR {
     newDisk?: RawDisk
     pgs?: string
     purgeRequestedAt?: string
+    purgedAt?: string
     approvalArmedGeneration?: number
     events?: { at?: string; phase?: string; message?: string }[]
   }
@@ -134,6 +136,7 @@ export function crToReplacement(cr: FrameOSDReplacementCR): OSDReplacement {
     newDisk: toDisk(s.newDisk),
     pgs: s.pgs ?? '',
     purgeRequested: !!s.purgeRequestedAt,
+    purged: !!s.purgedAt,
     approvalArmed: (s.approvalArmedGeneration ?? 0) > 0,
     events: (s.events ?? []).map((e) => ({ at: e.at ?? '', phase: e.phase ?? '', message: e.message ?? '' })),
   }
@@ -167,6 +170,8 @@ export function currentStepIndex(r: OSDReplacement): number {
   if (r.phase === 'Failed' || r.phase === 'Cancelled') {
     const last = r.events.map((e) => stepOf(e.phase)).filter((i) => i >= 0).pop() ?? 0
     // A sent purge cannot be taken back, whatever the journal still holds.
+    // A finished one is done even if the replacement stopped while still in Purging.
+    if (r.purged) return Math.max(last, stepOf('Purging') + 1)
     return Math.max(last, r.purgeRequested ? stepOf('Purging') : 0)
   }
   return Math.max(0, stepOf(r.phase === 'Paused' ? r.pausedPhase : r.phase))

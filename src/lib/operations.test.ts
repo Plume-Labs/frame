@@ -96,3 +96,10 @@ describe('operations', () => {
     expect(back).toEqual(['done', 'done', 'failed', 'skipped', 'done'])
   })
 })
+
+describe('a replacement stopped after its purge finished', () => {
+  it('shows the purge as done, not stopped', () => {
+    const r = osd({ phase: 'Cancelled', purgeRequestedAt: 'x', purgedAt: 'y', events: [{ phase: 'Purging' }, { phase: 'Cancelled' }] })
+    expect(stepStates(osdOperation(r))[3]).toBe('done')
+  })
+})
