@@ -17,10 +17,11 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Queue, ArrowClockwise, CheckCircle, Spinner, XCircle, Clock, ArrowCounterClockwise, Prohibit } from '@phosphor-icons/react'
+import { Queue, CheckCircle, Spinner, XCircle, Clock, ArrowCounterClockwise, Prohibit } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -118,29 +119,13 @@ export function FrameJobsView() {
           </CardContent>
         </Card>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Queue className="text-primary" />
-            {t('jobs.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('jobs.desc'), { kind: <span className="font-mono">FrameJob</span> })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('jobs.empty')} />
 

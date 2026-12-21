@@ -1,11 +1,10 @@
 import { NodePlacement, coreListPath, createFrameClient } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { HardDrives, ArrowClockwise } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -24,29 +23,13 @@ export function WorkloadPlacementView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('place.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {t('place.desc', { count: totalPods })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('place.empty')} />
 

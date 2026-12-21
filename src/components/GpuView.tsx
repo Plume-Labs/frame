@@ -1,14 +1,13 @@
 import { GpuInfo, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Stat, Meter } from '@/components/Primitives'
+import { Stat, Meter, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { formatTops, peakTops, summarizeTops } from '@/lib/tops'
 import { inverseScoreTone, TONE_TEXT } from '@/lib/thresholds'
-import { Speedometer, ArrowClockwise, Thermometer, Lightning, TrendUp } from '@phosphor-icons/react'
+import { Thermometer, Lightning, TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -57,17 +56,7 @@ export function GpuView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Speedometer className="text-primary" />
-            {t('gpu.title')}
-            <Button variant="outline" size="sm" className="ml-auto font-mono gap-1.5" onClick={reload} disabled={state.phase === 'loading'}>
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
             <Stat label={t('gpu.stat.gpus')} value={`${gpus.length}`} tone="accent" />
@@ -84,7 +73,7 @@ export function GpuView() {
             {tops.unknown > 0 && ` ${tn('gpu.topsUnknown', tops.unknown)}`}
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       {trend && (
         <Card>

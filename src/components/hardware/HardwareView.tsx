@@ -1,9 +1,7 @@
 import { useMemo, useState } from 'react'
-import { ArrowClockwise, HardDrives } from '@phosphor-icons/react'
 
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { LiveStates } from '@/components/LiveStates'
 import { MachineDetail } from '@/components/hardware/MachineDetail'
@@ -11,6 +9,7 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { createFrameClient } from '@/lib/frame-sdk'
 import { isStale, NEVER_READ_LABEL, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -82,23 +81,7 @@ export function HardwareView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('hw.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="space-y-3">
             <Input
@@ -135,7 +118,7 @@ export function HardwareView() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('hw.empty')} />
 

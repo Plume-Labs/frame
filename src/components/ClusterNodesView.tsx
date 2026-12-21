@@ -16,8 +16,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Stat, Meter } from '@/components/Primitives'
-import { Cpu, ArrowClockwise, CheckCircle, XCircle, LockSimple, LockSimpleOpen, Eject } from '@phosphor-icons/react'
+import { Stat, Meter, PageHeader } from '@/components/Primitives'
+import { Cpu, CheckCircle, XCircle, LockSimple, LockSimpleOpen, Eject } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
@@ -88,23 +88,7 @@ export function ClusterNodesView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Cpu className="text-primary" />
-            {t('cn.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <Stat label={t('cn.nodesReady')} value={`${ready} / ${nodes.length}`} tone="accent" />
@@ -119,7 +103,7 @@ export function ClusterNodesView() {
             <Stat label={t('cn.kubelet')} value={nodes[0]?.kubeletVersion ?? '—'} size="sm" />
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('cn.empty')} />
 

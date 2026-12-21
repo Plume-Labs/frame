@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { HardDrives, Plus, Warning } from '@phosphor-icons/react'
+import { Plus, Warning } from '@phosphor-icons/react'
 
 import { StatusBadge, usePhaseText } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { LiveStates } from '@/components/LiveStates'
 import { InstallDialog } from '@/components/hardware/InstallDialog'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -17,6 +17,7 @@ import {
 } from '@/lib/installs'
 import type { Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -76,23 +77,17 @@ export function InstallsTab() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('inst.title')}
-            {canCreate && (
-              <Button
-                size="sm"
-                className="ml-auto font-mono gap-1.5"
-                onClick={() => setDialogOpen(true)}
-              >
-                <Plus />
-                {t('inst.new')}
-              </Button>
-            )}
-          </CardTitle>
-        </CardHeader>
+      <PageHeader
+        state={state}
+        actions={
+          canCreate && (
+            <Button size="sm" className="font-mono gap-1.5" onClick={() => setDialogOpen(true)}>
+              <Plus />
+              {t('inst.new')}
+            </Button>
+          )
+        }
+      >
         {state.phase === 'ready' && installs.length > 0 && (
           <CardContent className="space-y-2">
             <div className="border rounded-md divide-y">
@@ -137,7 +132,7 @@ export function InstallsTab() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('inst.empty')} />
 

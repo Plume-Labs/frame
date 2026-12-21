@@ -1,14 +1,11 @@
 import { useMemo, useState } from 'react'
 import {
-  ArrowClockwise,
   CaretDown,
   CaretRight,
-  TreeStructure,
 } from '@phosphor-icons/react'
 
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -20,6 +17,7 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { createFrameClient, workloadWatchPaths } from '@/lib/frame-sdk'
 import { resolveSelection, type NamespaceNode, type WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -139,23 +137,7 @@ export function WorkloadsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <TreeStructure className="text-primary" />
-            {t('wl.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-4">
@@ -238,7 +220,7 @@ export function WorkloadsView() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('wl.empty')} />
 

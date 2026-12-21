@@ -32,10 +32,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Gear, FloppyDisk, ArrowCounterClockwise, Warning } from '@phosphor-icons/react'
+import { FloppyDisk, ArrowCounterClockwise, Warning } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { INFERENCE_SERVICES } from '@/lib/inference-services'
+import { PageHeader } from '@/components/Primitives'
 
 type IntegrationKey = keyof FrameConfig['integrations']
 
@@ -114,28 +115,25 @@ export function SettingsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Gear className="text-primary" />
-            {t('settings.title')}
-            <div className="ml-auto flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                className="font-mono gap-1.5"
-                onClick={() => setResetOpen(true)}
-              >
-                <ArrowCounterClockwise />
-                {t('common.defaults')}
-              </Button>
-              <Button size="sm" className="font-mono gap-1.5" onClick={save} disabled={!dirty || saving || updatesInvalid}>
-                <FloppyDisk />
-                {saving ? t('common.saving') : t('common.save')}
-              </Button>
-            </div>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader
+        actions={
+          <>
+            <Button
+              variant="outline"
+              size="sm"
+              className="font-mono gap-1.5"
+              onClick={() => setResetOpen(true)}
+            >
+              <ArrowCounterClockwise />
+              {t('common.defaults')}
+            </Button>
+            <Button size="sm" className="font-mono gap-1.5" onClick={save} disabled={!dirty || saving || updatesInvalid}>
+              <FloppyDisk />
+              {saving ? t('common.saving') : t('common.save')}
+            </Button>
+          </>
+        }
+      >
         <CardContent className="space-y-3">
           <p className="text-sm text-muted-foreground">
             {t('settings.intro.before')}{' '}
@@ -170,7 +168,7 @@ export function SettingsView() {
             )}
           </div>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <Card>
         <CardHeader>
