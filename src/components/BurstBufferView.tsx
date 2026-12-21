@@ -4,7 +4,6 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone } from '@/lib/thresholds'
-import { HardDrive } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
@@ -56,8 +55,6 @@ export function BurstBufferView() {
 
   return (
     <TuningDashboard
-      title={t('burst.title')}
-      icon={<HardDrive className="text-primary" />}
       state={state}
       onReload={reload}
       emptyLabel={t('burst.empty')}

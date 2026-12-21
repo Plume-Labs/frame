@@ -1,14 +1,11 @@
 import { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { LiveStates } from '@/components/LiveStates'
 import { LiveState } from '@/hooks/useLiveResource'
-import { Stat, StatGrid } from '@/components/Primitives'
+import { PageHeader, Stat, StatGrid } from '@/components/Primitives'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
-import { useI18n } from '@/i18n/context'
-import { ArrowClockwise } from '@phosphor-icons/react'
 
 /**
  * Shared shell for the tuning dashboards (KV-Cache, MPS, PTP Sync, Burst
@@ -33,10 +30,7 @@ export interface StatTile {
 }
 
 export interface TuningDashboardProps<T> {
-  /** Summary card heading, e.g. "KSM — Kernel Same-Page Merging". */
-  title: string
-  icon: ReactNode
-  /** Optional right-aligned badge on the summary card (backend, strategy…). */
+  /** Optional badge on the summary card (backend, strategy…). */
   badge?: ReactNode
   stats: StatTile[]
   /** Full-width bar under the stat grid, with a caption row beneath it. */
@@ -87,8 +81,6 @@ const COLUMN_CLASS: Record<2 | 3 | 4, string> = {
 }
 
 export function TuningDashboard<T>({
-  title,
-  icon,
   badge,
   stats,
   progress,
@@ -106,30 +98,10 @@ export function TuningDashboard<T>({
   onReload,
   emptyLabel,
 }: TuningDashboardProps<T>) {
-  const { t } = useI18n()
   return (
     <div className="space-y-6">
       {/* ── Summary ─────────────────────────────────────────────────────── */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            {icon}
-            {title}
-            {badge && <span className="ml-auto">{badge}</span>}
-            {onReload && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn('font-mono gap-1.5', badge ? '' : 'ml-auto')}
-                onClick={onReload}
-                disabled={state?.phase === 'loading'}
-              >
-                <ArrowClockwise className={state?.phase === 'loading' ? 'animate-spin' : ''} />
-                {t('common.refresh')}
-              </Button>
-            )}
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={onReload} actions={badge}>
         <CardContent className="space-y-4">
           <StatGrid count={stats.length}>
             {stats.map((stat) => (
@@ -159,7 +131,7 @@ export function TuningDashboard<T>({
 
           {note}
         </CardContent>
-      </Card>
+      </PageHeader>
 
       {state && emptyLabel && <LiveStates state={state} emptyLabel={emptyLabel} />}
 

@@ -1,12 +1,12 @@
 import { PostureStatus, SecurityStatus, TetragonActivity, createFrameClient, crdListPath } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { ShieldWarning, ArrowClockwise, Warning, Package, Wrench, Network } from '@phosphor-icons/react'
+import { Warning, Package, Wrench, Network } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -64,27 +64,14 @@ export function SecurityView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ShieldWarning className="text-primary" />
-            {t('sec.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={() => {
+      <PageHeader
+        state={state}
+        onReload={() => {
                 reload()
                 reloadPosture()
                 reloadTetra()
               }}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      >
         {sec && (
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
@@ -100,7 +87,7 @@ export function SecurityView() {
               ))}
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('sec.empty')} />
 
