@@ -152,7 +152,9 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const NAV: NavGroup[] = [
+// Exported for the test that keeps it and the route registry in step.
+// eslint-disable-next-line react-refresh/only-export-components
+export const NAV: NavGroup[] = [
   {
     label: 'nav.group.start',
     items: [

@@ -31,7 +31,8 @@ export function parseRoute(
   const parse = (h: string) => ROUTE.exec(h)
   let match = parse(hash)
   if (!match) return undefined
-  const target = aliases[match[2] ? `${match[1]}/${match[2]}` : match[1]]
+  const from = match[2] ? `${match[1]}/${match[2]}` : match[1]
+  const target = Object.prototype.hasOwnProperty.call(aliases, from) ? aliases[from] : undefined
   if (target) match = parse(`#/${target}`)
   if (!match || !isScreen(match[1])) return undefined
   return match[2] ? { screen: match[1], tab: match[2] } : { screen: match[1] }
