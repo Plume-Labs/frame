@@ -66,6 +66,7 @@ export function SecurityView() {
     <div className="space-y-6">
       <PageHeader
         state={state}
+        summary={sec && t('sec.source')}
         onReload={() => {
                 reload()
                 reloadPosture()

@@ -126,7 +126,8 @@ export function PageHeader({
 }) {
   const { t } = useI18n()
   const loading = state?.phase === 'loading'
-  const lastRead = state?.phase === 'ready' ? state.lastRead : undefined
+  // A watched read is current until the next change, so its age would mislead.
+  const lastRead = state?.phase === 'ready' && !state.live ? state.lastRead : undefined
   const hasRow = Boolean(summary || lastRead || actions || onReload)
   if (!hasRow && !children) return null
   return (

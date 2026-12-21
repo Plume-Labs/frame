@@ -1,6 +1,8 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { PageHeader } from '@/components/Primitives'
+import { TuningDashboard } from '@/components/TuningDashboard'
+import { stateAfterSuccess } from '@/hooks/useLiveResource'
 import { translate, translatePlural } from '@/i18n'
 import { I18nContext } from '@/i18n/context'
 
@@ -35,6 +37,18 @@ describe('PageHeader', () => {
     expect(text).toContain(translate('fr', 'common.refresh'))
     expect(text).toContain('lu il y a')
     expect(text).not.toMatch(/Refresh|\bread\b|\bago\b/)
+  })
+
+  it('gives no age to a reading kept current by a watch', () => {
+    const state = stateAfterSuccess(null, Date.now(), true)
+    expect(inFrench(<PageHeader state={state} onReload={() => {}} />)).not.toContain('lu il y a')
+  })
+
+  it('draws no card body for a dashboard with nothing to put in it', () => {
+    const html = inFrench(
+      <TuningDashboard stats={[]} onReload={() => {}} entitiesTitle="" entities={[]} entityKey={() => ''} renderEntity={() => null} />,
+    )
+    expect(html).not.toContain('data-slot="card-content"')
   })
 
   it('dates nothing it has not read', () => {

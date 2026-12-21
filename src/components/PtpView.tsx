@@ -55,6 +55,7 @@ export function PtpView() {
   return (
     <TuningDashboard
       state={state}
+      summary={nodes.length > 0 && t('ptp.source')}
       onReload={reload}
       emptyLabel={t('ptp.empty')}
       stats={[

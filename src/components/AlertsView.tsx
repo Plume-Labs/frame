@@ -111,7 +111,7 @@ export function AlertsView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader state={state} onReload={reloadAll}>
+      <PageHeader state={state} onReload={reloadAll} summary={data && t('al.sources')}>
         {data && (
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
@@ -125,7 +125,6 @@ export function AlertsView() {
                   {n} {s}
                 </Badge>
               ))}
-            <span className="text-[11px] text-muted-foreground font-mono">{t('al.sources')}</span>
           </CardContent>
         )}
       </PageHeader>

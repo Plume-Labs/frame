@@ -32,6 +32,8 @@ export interface StatTile {
 export interface TuningDashboardProps<T> {
   /** Optional badge on the summary card (backend, strategy…). */
   badge?: ReactNode
+  /** One sentence in the header, e.g. where the readings come from. */
+  summary?: ReactNode
   stats: StatTile[]
   /** Full-width bar under the stat grid, with a caption row beneath it. */
   progress?: {
@@ -82,6 +84,7 @@ const COLUMN_CLASS: Record<2 | 3 | 4, string> = {
 
 export function TuningDashboard<T>({
   badge,
+  summary,
   stats,
   progress,
   note,
@@ -101,36 +104,40 @@ export function TuningDashboard<T>({
   return (
     <div className="space-y-6">
       {/* ── Summary ─────────────────────────────────────────────────────── */}
-      <PageHeader state={state} onReload={onReload} actions={badge}>
-        <CardContent className="space-y-4">
-          <StatGrid count={stats.length}>
-            {stats.map((stat) => (
-              <Stat
-                key={stat.label}
-                label={stat.label}
-                value={stat.value}
-                tone={stat.tone}
-                size={stat.size === 'sm' ? 'sm' : 'lg'}
-              />
-            ))}
-          </StatGrid>
+      <PageHeader state={state} onReload={onReload} actions={badge} summary={summary}>
+        {(stats.length > 0 || progress || trend || note) && (
+          <CardContent className="space-y-4">
+            {stats.length > 0 && (
+              <StatGrid count={stats.length}>
+                {stats.map((stat) => (
+                  <Stat
+                    key={stat.label}
+                    label={stat.label}
+                    value={stat.value}
+                    tone={stat.tone}
+                    size={stat.size === 'sm' ? 'sm' : 'lg'}
+                  />
+                ))}
+              </StatGrid>
+            )}
 
-          {progress && (
-            <div className="space-y-1">
-              <Progress value={progress.value} className="h-3" />
-              {(progress.captionLeft || progress.captionRight) && (
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{progress.captionLeft}</span>
-                  <span>{progress.captionRight}</span>
-                </div>
-              )}
-            </div>
-          )}
+            {progress && (
+              <div className="space-y-1">
+                <Progress value={progress.value} className="h-3" />
+                {(progress.captionLeft || progress.captionRight) && (
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>{progress.captionLeft}</span>
+                    <span>{progress.captionRight}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
-          {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
+            {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
 
-          {note}
-        </CardContent>
+            {note}
+          </CardContent>
+        )}
       </PageHeader>
 
       {state && emptyLabel && <LiveStates state={state} emptyLabel={emptyLabel} />}
