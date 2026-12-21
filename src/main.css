@@ -7,14 +7,12 @@
   ---break---
 */
 @custom-variant dark (&:is(.dark *));
-/* Variantes média : en v4 un écran « raw » de tailwind.config.js finit dans les
+/* Variantes média : en v4 un écran « raw » d'une config JS finit dans les
    points de rupture de .container (@media (width >= (pointer: coarse))), que
    lightningcss refuse depuis tailwindcss 4.3. */
 @custom-variant coarse (@media (pointer: coarse));
 @custom-variant fine (@media (pointer: fine));
 @custom-variant pwa (@media (display-mode: standalone));
-
-@config '../tailwind.config.js';
 
 /*
   The default border color has changed to `currentColor` in Tailwind CSS v4,
@@ -60,11 +58,6 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
