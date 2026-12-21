@@ -3,6 +3,7 @@ import { NavigationContext } from '@/hooks/useNavigation'
 import { HearthrackMark, HearthrackWordmark } from '@/components/HearthrackMark'
 import { currentSession, ensureToken, identityFromToken, isAdminToken, logout, onSessionLost, type Session } from '@/lib/auth'
 import { inviteTokenFromLocation } from '@/lib/accounts'
+import { isScreen, type ScreenId, type TabId } from '@/lib/nav'
 import { formatRoute, parseRoute } from '@/lib/route'
 import { loadConfig } from '@/lib/frame-config'
 
@@ -131,58 +132,13 @@ import {
  * makes the nav table and `renderTab` check each other: a typo in NAV fails to
  * assign, and a panel with no `case` trips the exhaustiveness guard.
  */
-type TabId =
-  | 'overview'
-  | 'workloads'
-  | 'applications'
-  | 'jobs'
-  | 'lineage'
-  | 'scheduler'
-  | 'service-classes'
-  | 'elastic-pools'
-  | 'nodes'
-  | 'provisioned-nodes'
-  | 'racks'
-  | 'hardware'
-  | 'installs'
-  | 'gpu'
-  | 'storage'
-  | 'storage-entries'
-  | 'storage-load'
-  | 'storage-osd-replacement'
-  | 'storage-ceph-actions'
-  | 'disks'
-  | 'databases'
-  | 'caches'
-  | 'storage-health'
-  | 'network'
-  | 'network-links'
-  | 'network-bottlenecks'
-  | 'data-locality'
-  | 'inference'
-  | 'inference-models'
-  | 'kv-cache'
-  | 'mps'
-  | 'ptp'
-  | 'burst-buffer'
-  | 'ksm'
-  | 'capacity'
-  | 'resilience'
-  | 'security'
-  | 'alerts'
-  | 'events'
-  | 'tasks'
-  | 'accounts'
-  | 'updates'
-  | 'settings'
-
 interface NavTab {
   id: TabId
   label: MessageKey
 }
 
 interface NavItem {
-  id: string
+  id: ScreenId
   label: MessageKey
   icon: ReactNode
   /** Shown under the page title; explains what the screen is for. */
@@ -196,7 +152,9 @@ interface NavGroup {
   items: NavItem[]
 }
 
-const NAV: NavGroup[] = [
+// Exported for the test that keeps it and the route registry in step.
+// eslint-disable-next-line react-refresh/only-export-components
+export const NAV: NavGroup[] = [
   {
     label: 'nav.group.start',
     items: [
@@ -417,13 +375,13 @@ const NAV: NavGroup[] = [
   },
 ]
 
-const NAV_INDEX: Record<string, NavItem> = Object.fromEntries(
+const NAV_INDEX = Object.fromEntries(
   NAV.flatMap((group) => group.items).map((item) => [item.id, item]),
-)
+) as Record<ScreenId, NavItem>
 
 /** URL for a screen/tab: unknown screen → overview, invalid or first tab → no tab segment. */
 function canonicalRoute(screen: string, tab?: string): string {
-  const known = NAV_INDEX[screen]
+  const known = isScreen(screen) ? NAV_INDEX[screen] : undefined
   if (!known) return formatRoute('overview')
   const valid = known.tabs.some((t) => t.id === tab) && tab !== known.tabs[0]?.id
   return formatRoute(screen, valid ? tab : undefined)
@@ -512,13 +470,13 @@ function App() {
   // The location is kept in the URL fragment (`#/nodes/fleet`), so a reload, a
   // pasted link and the back button land where the user was. Read once here,
   // before sign-in, so a deep link survives the login screen.
-  const [initialRoute] = useState(() => parseRoute(globalThis.location.hash, (id) => id in NAV_INDEX))
-  const [screen, setScreen] = useState(initialRoute?.screen ?? 'overview')
+  const [initialRoute] = useState(() => parseRoute(globalThis.location.hash, isScreen))
+  const [screen, setScreen] = useState<string>(initialRoute?.screen ?? 'overview')
   // The selected tab of the active screen. Set by a navigation that targets a
   // tab ("3 nodes not ready" lands on Nodes › Fleet) and by the strip itself.
   const [pendingTab, setPendingTab] = useState<string | undefined>(initialRoute?.tab)
 
-  const navigate = useCallback((next: string, tab?: string) => {
+  const navigate = useCallback((next: ScreenId, tab?: TabId) => {
     setScreen(next)
     setPendingTab(tab)
   }, [])
@@ -544,13 +502,13 @@ function App() {
   // URL → state: back, forward, or an edited fragment.
   useEffect(() => {
     const onHashChange = () => {
-      const route = parseRoute(globalThis.location.hash, (id) => id in NAV_INDEX)
+      const route = parseRoute(globalThis.location.hash, isScreen)
       if (!route) return
       // Canonicalise a hand-edited fragment (`#/nodes/bogus`, `#/nodes/nodes`)
       // in place, so back never lands on an entry that rewrites itself.
       const canonical = canonicalRoute(route.screen, route.tab)
       if (globalThis.location.hash !== canonical) globalThis.history.replaceState(null, '', canonical)
-      const fixed = parseRoute(canonical, (id) => id in NAV_INDEX)
+      const fixed = parseRoute(canonical, isScreen)
       setScreen(fixed?.screen ?? 'overview')
       setPendingTab(fixed?.tab)
     }
@@ -639,7 +597,7 @@ function App() {
 
   // A deep link to Accounts by a non-admin falls back to Overview rather than
   // a blank screen (the authorization itself is server-side).
-  const active = (screen === 'accounts' && !admin ? undefined : NAV_INDEX[screen]) ?? NAV_INDEX['overview']
+  const active = (screen === 'accounts' && !admin ? undefined : (isScreen(screen) ? NAV_INDEX[screen] : undefined)) ?? NAV_INDEX['overview']
 
   // Only the active tab of the active screen is mounted. Radix keeps inactive
   // TabsContent unmounted, so this holds at both levels.

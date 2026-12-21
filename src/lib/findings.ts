@@ -8,6 +8,7 @@ import type { RegistryAlert } from './alert-registry'
 import type { Cache } from './caches'
 import type { Database } from './databases'
 import type { Machine } from './machines'
+import type { ScreenId, TabId } from './nav'
 import { NETWORK_CHECKS, STORAGE_CHECKS } from './storage-health'
 import { Tone, formatAge } from './thresholds'
 import type { VolumeFillFinding } from './volume-load'
@@ -27,8 +28,8 @@ export interface Finding {
   /** Raw text (an alert's own name, a node list) or a Message for the UI to render. */
   label: string | Message
   detail: string | Message
-  screen: string
-  tab?: string
+  screen: ScreenId
+  tab?: TabId
 }
 
 /** A backup this old means the schedule has probably stopped running. */
@@ -196,7 +197,7 @@ const DESTRUCTIVE_CHECKS = new Set(['StorageDegraded', 'ScrubErrors', 'NetworkDe
  */
 function machineChecks(machines: Pick<Machine, 'name' | 'storageConditions'>[]): Finding[] {
   const out: Finding[] = []
-  const groups = [
+  const groups: { checks: typeof STORAGE_CHECKS; screen: ScreenId; tab: TabId }[] = [
     { checks: STORAGE_CHECKS, screen: 'storage', tab: 'storage-health' },
     { checks: NETWORK_CHECKS, screen: 'network', tab: 'network-links' },
   ]
@@ -226,7 +227,7 @@ function machineChecks(machines: Pick<Machine, 'name' | 'storageConditions'>[]):
  */
 function serviceFindings(
   kind: MessageKey,
-  screen: string,
+  screen: 'caches' | 'databases',
   services: Pick<Cache, 'name' | 'namespace' | 'ready' | 'reason' | 'message'>[],
 ): Finding[] {
   return services

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import type { ScreenId, TabId } from '@/lib/nav'
 
 /**
  * Which screen is showing, and how to change it.
@@ -15,7 +16,7 @@ import { createContext, useContext } from 'react'
 export interface Navigation {
   screen: string
   /** `tab` selects a tab within the target screen, when it has them. */
-  navigate: (screen: string, tab?: string) => void
+  navigate: (screen: ScreenId, tab?: TabId) => void
   /** The selected tab of the active screen (set by `navigate` or the tab strip). */
   pendingTab?: string
 }
