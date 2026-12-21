@@ -2,16 +2,7 @@ import { useState } from 'react'
 import { Warning } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { Button } from '@/components/ui/button'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
@@ -28,6 +19,16 @@ import type { MessageKey } from '@/i18n'
 const frame = createFrameClient()
 
 type NodeCarries = 'loading' | 'error' | number
+
+const REVERSIBLE: Record<PowerAction, MessageKey> = {
+  On: 'hw.act.onReversible',
+  GracefulShutdown: 'hw.act.offReversible',
+  ForceOff: 'hw.act.offReversible',
+  ForceRestart: 'hw.act.restartReversible',
+  IndicatorLedOn: 'hw.act.ledReversible',
+  IndicatorLedOff: 'hw.act.ledReversible',
+  ClearSEL: 'hw.act.clearReversible',
+}
 
 interface PendingAction {
   action: PowerAction
@@ -108,6 +109,14 @@ export function MachineActions({ machine, admin }: { machine: Machine; admin: bo
   // exactly the failure this dialog exists to prevent.
   const confirmDisabled =
     disabled || (pending !== undefined && (pending.nodeCarries === 'loading' || pending.nodeCarries === 'error'))
+  const level =
+    pending?.action === 'ClearSEL'
+      ? 3
+      : pending?.action === 'ForceOff' || pending?.action === 'ForceRestart'
+        ? 2
+        : 1
+  // The serial when the BMC gave one; the name otherwise, so the log can still be cleared.
+  const proof = machine.inventory?.serialNumber || machine.name
 
   return (
     <div className="space-y-3">
@@ -194,60 +203,47 @@ export function MachineActions({ machine, admin }: { machine: Machine; admin: bo
         </Button>
       </div>
 
-      <AlertDialog open={pending !== undefined} onOpenChange={(o) => !o && setPending(undefined)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle className="font-mono">
-              {pending ? t(pending.label) : ''}: {machine.name}
-            </AlertDialogTitle>
-            <AlertDialogDescription className="font-mono text-xs space-y-1">
-              {pending?.action === 'ClearSEL' && (
-                <p>{t('hw.act.clearDesc')}</p>
-              )}
-              {(pending?.action === 'IndicatorLedOn' || pending?.action === 'IndicatorLedOff') && (
-                <p>{t('hw.act.ledDesc')}</p>
-              )}
-              {pending?.action === 'On' && <p>{t('hw.act.onDesc')}</p>}
-              {pending?.action === 'GracefulShutdown' && (
-                <p>{t('hw.act.gracefulDesc', { alt: t('hw.act.forceOff') })}</p>
-              )}
-              {pending?.action === 'ForceOff' && (
-                <p>{t('hw.act.forceOffDesc')}</p>
-              )}
-              {pending?.action === 'ForceRestart' && (
-                <p>{t('hw.act.forceRestartDesc')}</p>
-              )}
-              {pending && DISRUPTIVE_POWER_ACTIONS.has(pending.action) && (
-                <p>
-                  {machine.nodeRef ? (
-                    pending.nodeCarries === 'loading' ? (
-                      t('hw.act.checking', { node: machine.nodeRef })
-                    ) : pending.nodeCarries === 'error' ? (
-                      t('hw.act.checkFailed', { node: machine.nodeRef })
-                    ) : (
-                      richText(t('hw.act.carries'), {
-                        node: <strong>{machine.nodeRef}</strong>,
-                        pods: <strong>{tn('hw.act.pods', Number(pending.nodeCarries))}</strong>,
-                      })
-                    )
-                  ) : (
-                    t('hw.act.noNode')
-                  )}
-                </p>
-              )}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={confirmDisabled}
-              onClick={() => pending && void run(pending.action, pending.label)}
-            >
-              {t('common.confirm')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={pending !== undefined}
+        onClose={() => setPending(undefined)}
+        level={level}
+        title={`${pending ? t(pending.label) : ''}: ${machine.name}`}
+        effect={
+          <>
+            {pending?.action === 'ClearSEL' && t('hw.act.clearDesc')}
+            {(pending?.action === 'IndicatorLedOn' || pending?.action === 'IndicatorLedOff') && t('hw.act.ledDesc')}
+            {pending?.action === 'On' && t('hw.act.onDesc')}
+            {pending?.action === 'GracefulShutdown' && t('hw.act.gracefulDesc', { alt: t('hw.act.forceOff') })}
+            {pending?.action === 'ForceOff' && t('hw.act.forceOffDesc')}
+            {pending?.action === 'ForceRestart' && t('hw.act.forceRestartDesc')}
+          </>
+        }
+        touched={
+          pending && DISRUPTIVE_POWER_ACTIONS.has(pending.action) ? (
+            machine.nodeRef ? (
+              pending.nodeCarries === 'loading' ? (
+                t('hw.act.checking', { node: machine.nodeRef })
+              ) : pending.nodeCarries === 'error' ? (
+                t('hw.act.checkFailed', { node: machine.nodeRef })
+              ) : (
+                richText(t('hw.act.carries'), {
+                  node: <strong>{machine.nodeRef}</strong>,
+                  pods: <strong>{tn('hw.act.pods', Number(pending.nodeCarries))}</strong>,
+                })
+              )
+            ) : (
+              t('hw.act.noNode')
+            )
+          ) : (
+            t('confirm.touches', { what: machine.name })
+          )
+        }
+        reversible={pending ? t(REVERSIBLE[pending.action]) : ''}
+        confirmLabel={pending ? t(pending.label) : ''}
+        ready={!confirmDisabled}
+        proof={level === 3 ? { expected: proof, label: t('confirm.typeProof', { value: proof }) } : undefined}
+        onConfirm={() => pending && void run(pending.action, pending.label)}
+      />
     </div>
   )
 }

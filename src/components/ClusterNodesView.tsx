@@ -4,16 +4,7 @@ import { ClusterNodeInfo, coreListPath, createFrameClient } from '@/lib/frame-sd
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { Stat, Meter, PageHeader } from '@/components/Primitives'
@@ -80,6 +71,7 @@ export function ClusterNodesView() {
   }
 
   const nodes = state.phase === 'ready' ? state.data : []
+  const fresh = state.phase === 'ready' && !state.staleError
   const ready = nodes.filter((n) => n.ready).length
   const totalCpu = nodes.reduce((s, n) => s + n.cpuCores, 0)
   const usedCpu = nodes.reduce((s, n) => s + (n.cpuUsedCores ?? 0), 0)
@@ -197,39 +189,31 @@ export function ClusterNodesView() {
           )
         })}
 
-      <AlertDialog open={!!cordonTarget} onOpenChange={(open) => !open && setCordonTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('cn.cordonTitle', { name: cordonTarget?.name ?? '' })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('cn.cordonDesc')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('cn.keepSchedulable')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => cordonTarget && setCordon(cordonTarget, true)}>
-              {t('cn.cordonNode')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={!!cordonTarget}
+        onClose={() => setCordonTarget(null)}
+        level={1}
+        title={t('cn.cordonTitle', { name: cordonTarget?.name ?? '' })}
+        effect={t('cn.cordonDesc')}
+        touched={t('confirm.touches', { what: cordonTarget?.name ?? '' })}
+        reversible={t('cn.cordonReversible')}
+        confirmLabel={t('cn.cordonNode')}
+        ready={fresh}
+        onConfirm={() => cordonTarget && setCordon(cordonTarget, true)}
+      />
 
-      <AlertDialog open={!!drainTarget} onOpenChange={(open) => !open && setDrainTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('cn.drainTitle', { name: drainTarget?.name ?? '' })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('cn.drainDesc')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => drainTarget && drain(drainTarget)}>
-              {t('cn.drainNode')}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={!!drainTarget}
+        onClose={() => setDrainTarget(null)}
+        level={1}
+        title={t('cn.drainTitle', { name: drainTarget?.name ?? '' })}
+        effect={t('cn.drainDesc')}
+        touched={t('confirm.touches', { what: drainTarget?.name ?? '' })}
+        reversible={t('cn.drainReversible')}
+        confirmLabel={t('cn.drainNode')}
+        ready={fresh}
+        onConfirm={() => drainTarget && drain(drainTarget)}
+      />
     </div>
   )
 }
