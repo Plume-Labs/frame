@@ -233,4 +233,20 @@ describe('useLiveResource', () => {
     expect(final).toMatchObject({ phase: 'ready', data: 2 })
     expect((final as { staleError?: string }).staleError).toBeUndefined()
   })
+
+  it('marks a watched read live, and a polled one not', async () => {
+    const history: LiveState<number>[] = []
+    const fetcher = async () => 1
+    await step(() =>
+      root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, watch: ['/api/v1/nodes'] })),
+    )
+    expect(last(history)).toMatchObject({ phase: 'ready', live: true })
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    await step(() =>
+      root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 })),
+    )
+    expect(last(history)).not.toHaveProperty('live')
+  })
 })
