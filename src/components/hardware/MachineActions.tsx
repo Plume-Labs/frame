@@ -205,7 +205,7 @@ export function MachineActions({ machine, admin }: { machine: Machine; admin: bo
 
       <ConfirmAction
         open={pending !== undefined}
-        onCancel={() => setPending(undefined)}
+        onClose={() => setPending(undefined)}
         level={level}
         title={`${pending ? t(pending.label) : ''}: ${machine.name}`}
         effect={

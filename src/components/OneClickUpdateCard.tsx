@@ -152,7 +152,7 @@ export function OneClickUpdateCard({
 
         <ConfirmAction
           open={updating !== ''}
-          onCancel={() => setConfirming(null)}
+          onClose={() => setConfirming(null)}
           level={needsForce ? 2 : 1}
           title={t('updates.oneclick.updateTitle', { version: updating })}
           effect={t('updates.oneclick.effect')}
@@ -179,7 +179,7 @@ export function OneClickUpdateCard({
 
         <ConfirmAction
           open={rollingBack !== ''}
-          onCancel={() => setConfirming(null)}
+          onClose={() => setConfirming(null)}
           level={1}
           title={t('updates.oneclick.rollbackTitle', { version: rollingBack })}
           effect={t('updates.oneclick.effect')}

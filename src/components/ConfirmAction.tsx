@@ -41,11 +41,11 @@ interface ConfirmProps {
 
 export function ConfirmAction({
   open,
-  onCancel,
+  onClose,
   ...props
-}: ConfirmProps & { open: boolean; onCancel: () => void }) {
+}: ConfirmProps & { open: boolean; onClose: () => void }) {
   return (
-    <AlertDialog open={open} onOpenChange={(o) => !o && onCancel()}>
+    <AlertDialog open={open} onOpenChange={(o) => !o && onClose()}>
       <AlertDialogContent>
         {/* Mounted only while open, so a typed proof or a tick never carries over. */}
         <Body {...props} />

@@ -148,7 +148,7 @@ export function WorkloadActions({
 
       <ConfirmAction
         open={pending === 'restart'}
-        onCancel={() => setPending(undefined)}
+        onClose={() => setPending(undefined)}
         level={1}
         title={t('wl.act.restartTitle', { kind, target: controllerTarget })}
         effect={t('wl.act.restartBody')}
@@ -171,7 +171,7 @@ export function WorkloadActions({
 
       <ConfirmAction
         open={pending === 'scale'}
-        onCancel={() => setPending(undefined)}
+        onClose={() => setPending(undefined)}
         level={1}
         title={t('wl.act.scaleTitle', { kind, target: controllerTarget })}
         effect={target === 0 ? t('wl.act.scaleZero') : t('wl.act.scaleApplied')}
@@ -203,7 +203,7 @@ export function WorkloadActions({
 
       <ConfirmAction
         open={pending === 'delete'}
-        onCancel={() => setPending(undefined)}
+        onClose={() => setPending(undefined)}
         level={bare ? 2 : 1}
         title={t('wl.act.deleteTitle', { target: `${pod.namespace}/${pod.name}` })}
         effect={

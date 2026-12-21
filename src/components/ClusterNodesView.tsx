@@ -207,7 +207,7 @@ export function ClusterNodesView() {
 
       <ConfirmAction
         open={!!cordonTarget}
-        onCancel={() => setCordonTarget(null)}
+        onClose={() => setCordonTarget(null)}
         level={1}
         title={t('cn.cordonTitle', { name: cordonTarget?.name ?? '' })}
         effect={t('cn.cordonDesc')}
@@ -220,7 +220,7 @@ export function ClusterNodesView() {
 
       <ConfirmAction
         open={!!drainTarget}
-        onCancel={() => setDrainTarget(null)}
+        onClose={() => setDrainTarget(null)}
         level={1}
         title={t('cn.drainTitle', { name: drainTarget?.name ?? '' })}
         effect={t('cn.drainDesc')}
