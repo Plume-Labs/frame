@@ -30,6 +30,7 @@ vi.mock('@/hooks/useLiveResource', async (original) => ({
   }),
 }))
 vi.mock('@/lib/updates', () => ({
+  canRollBackTo: () => true,
   activeRequest: () => undefined,
   availableRelease: () => ({ version: '2.0.0', notes: '' }),
   currentVersion: () => '1.0.0',
@@ -140,6 +141,15 @@ describe('OneClickUpdateCard confirmations', () => {
       error: '',
       onChanged: () => {},
     })
+
+  it('says why a rollback is disabled, whenever it is', () => {
+    render(card())
+    expect(button('Roll back to 0.9.0').disabled).toBe(false)
+    expect(document.body.textContent).not.toContain('Rollback unavailable')
+    render(card([{ key: 'runningJobs', count: 1 }]))
+    expect(button('Roll back to 0.9.0').disabled).toBe(true)
+    expect(document.body.textContent).toContain('Rollback unavailable')
+  })
 
   it('writes nothing on the trigger nor on cancel', async () => {
     render(card())

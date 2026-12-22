@@ -175,7 +175,7 @@ describe('activeRequest', () => {
 
 describe('rollbackTarget', () => {
   const releases = [rel('1.0.0'), rel('1.1.0', { rollbackSafeTo: '1.0.0' }), rel('1.2.0')]
-  const up = req({ fromVersion: '1.0.0' })
+  const up = req({ fromVersion: '1.0.0', targetVersion: '1.1.0' })
   it('offers the version before the last update when the running release allows it', () => {
     expect(rollbackTarget([up], releases, '1.1.0')).toBe('1.0.0')
   })
@@ -185,6 +185,12 @@ describe('rollbackTarget', () => {
   })
   it('offers nothing right after a rollback', () => {
     expect(rollbackTarget([req({ rollback: true, fromVersion: '1.1.0' }), up], releases, '1.0.0')).toBeNull()
+  })
+  it('offers nothing the updater would refuse: another end version, or an unusable target release', () => {
+    expect(rollbackTarget([req({ fromVersion: '1.0.0', targetVersion: '1.2.0' })], releases, '1.1.0')).toBeNull()
+    for (const bad of [{ verified: false }, { revoked: true }]) {
+      expect(rollbackTarget([up], [rel('1.0.0', bad), releases[1]], '1.1.0')).toBeNull()
+    }
   })
   it('offers nothing without a known version or a previous one', () => {
     expect(rollbackTarget([up], releases, '')).toBeNull()
