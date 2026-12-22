@@ -88,7 +88,13 @@ function Body({
       {children}
       {proof ? (
         <label className="block space-y-1 text-xs">
-          <span>{proof.label}</span>
+          <span>
+            {/* The value to type is monospace, so that 0/O and 1/l can be told apart. */}
+            {proof.expected
+              ? proof.label.split(proof.expected).flatMap((part, i) =>
+                  i ? [<span key={i} className="font-mono">{proof.expected}</span>, part] : [part])
+              : proof.label}
+          </span>
           <Input
             value={typed}
             onChange={(e) => setTyped(e.target.value)}

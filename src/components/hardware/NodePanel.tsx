@@ -49,7 +49,7 @@ export function NodePanel({
     <Card>
       <CardHeader className="space-y-3">
         <CardTitle className="text-lg flex flex-wrap items-center gap-2">
-          <span className="truncate">{node.name}</span>
+          <span className="truncate font-mono">{node.name}</span>
           <NodeBadges node={node} />
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose} aria-label={t('common.close')}>
             <X />

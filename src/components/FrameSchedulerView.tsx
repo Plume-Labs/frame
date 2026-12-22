@@ -149,7 +149,7 @@ export function FrameSchedulerView() {
       <PageHeader state={state} onReload={reload} actions={<NewPolicyDialog onCreated={reload} stale={stale} />}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            {richText(t('pol.desc'), { kind: <span>SchedulingPolicy</span> })}
+            {richText(t('pol.desc'), { kind: <span className="font-mono">SchedulingPolicy</span> })}
           </p>
         </CardContent>
       </PageHeader>

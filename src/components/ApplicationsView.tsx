@@ -287,7 +287,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
         <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>
-              {logsFor?.name} {pod ? <span className="text-muted-foreground">· {pod.name}</span> : null}
+              {logsFor?.name} {pod ? <span className="text-muted-foreground">· <span className="font-mono">{pod.name}</span></span> : null}
             </DialogTitle>
             <DialogDescription>
               {t('apps.logsDesc')}

@@ -257,6 +257,7 @@ function NewReplacement({ busyElsewhere, stale }: { busyElsewhere: boolean; stal
             <Label htmlFor="new-serial" className="text-xs">{t('osr.new.serialLabel')}</Label>
             <Input
               id="new-serial"
+              className="font-mono"
               autoComplete="off"
               spellCheck={false}
               value={serial}
