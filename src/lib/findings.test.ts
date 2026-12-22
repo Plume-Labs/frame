@@ -409,6 +409,23 @@ describe('operations: to do or in progress, never both', () => {
     expect(both({ models: [model('False', 'RollingBack')] })).toEqual([0, 1])
   })
 
+  it('leaves alone a model handed back, and follows one that restarts', () => {
+    expect(both({ models: [model('False', 'Paused')] })).toEqual([0, 0])
+    expect(both({ models: [model('False', 'RolloutInProgress')] })).toEqual([0, 1])
+  })
+
+  it('makes critical vulnerabilities urgent, and only those', () => {
+    const posture = (critical: number) => ({
+      vulns: { critical, high: 3, medium: 0, low: 0, images: 1 },
+      topImages: [{ image: 'img:1', critical, high: 3 }],
+      misconfigs: { critical: 0, high: 0, medium: 0, low: 0, resources: 0 },
+      topChecks: [],
+    })
+    expect(collectFindings({ posture: posture(2) }, NOW)).toMatchObject([{ tone: 'destructive', screen: 'security' }])
+    expect(collectFindings({ posture: posture(0) }, NOW)).toEqual([])
+    expect(both({ posture: posture(1) } as Parameters<typeof collectOperations>[0])).toEqual([1, 0])
+  })
+
   it('follows an update in flight and offers no other one meanwhile', () => {
     const reading = { releases: [release('1.0.0'), release('1.1.0')], images: ['img:1.0.0'] }
     expect(both({ updates: { ...reading, requests: [request('Applying')] } })).toEqual([0, 1])

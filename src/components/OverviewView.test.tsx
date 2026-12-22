@@ -40,6 +40,25 @@ describe('OverviewView', () => {
     act(() => root.unmount())
   })
 
+  it('does not say all is well over a source that is not there', async () => {
+    // Every list answers empty, so no Alertmanager pod is serving.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 })))
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    await act(async () => {
+      root.render(
+        <NavigationContext.Provider value={{ screen: 'overview', navigate: () => {} }}>
+          <OverviewView />
+        </NavigationContext.Provider>,
+      )
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    })
+    const verdict = container.querySelector('[role="status"]')?.textContent ?? ''
+    expect(verdict).toContain(translate('en', 'ov.src.alerts'))
+    expect(verdict).not.toContain(translate('en', 'ov.verdict.ok'))
+    act(() => root.unmount())
+  })
+
   it('keeps the error of a stale source, marked, and drops it once the read is refused', async () => {
     let status = 200
     const nodes = { items: [{ metadata: { name: 'node-a' }, status: { conditions: [{ type: 'Ready', status: 'False' }] } }] }

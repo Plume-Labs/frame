@@ -6,6 +6,7 @@ import {
   FrameAPIError,
   InferenceStatus,
   MetricSeries,
+  PostureStatus,
   RegistryAlert,
   TaskRecord,
   UPDATE_WATCH_PATHS,
@@ -87,6 +88,7 @@ const SOURCE_LABEL: Record<string, MessageKey> = {
   updates: 'ov.src.updates',
   flags: 'ov.src.flags',
   tasks: 'ov.src.tasks',
+  posture: 'ov.src.posture',
 }
 
 /** The sources "En cours" is built from: its empty state depends on having read them. */
@@ -109,6 +111,12 @@ async function readUpdates(): Promise<UpdateReading> {
     frame.updates.running(),
   ])
   return { releases, requests, images: running.map((c) => c.image) }
+}
+
+/** Zero reports means the CVEs were not read: none scanned yet, or that half of the read failed. */
+async function readPosture(): Promise<PostureStatus | null> {
+  const posture = await frame.cluster.posture()
+  return posture?.vulns.images ? posture : null
 }
 
 /** The four cluster-level series worth carrying on a landing page. */
@@ -195,6 +203,9 @@ export function OverviewView() {
   const flags = useLiveResource<CephAction[] | null>(
     () => ifInstalled(frame.cephActions.list()), [], [frame.cephActions.watchPath()], 60_000)
   const tasks = useLiveResource<TaskRecord[] | null>(() => ifInstalled(frame.tasks.list(100)), [], [], 30_000)
+  const posture = useLiveResource<PostureStatus | null>(readPosture, [], [
+    crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports'),
+  ])
   const inference = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
   const trendState = useLiveResource<MetricSeries[] | null>(
     () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
@@ -207,7 +218,7 @@ export function OverviewView() {
 
   const sources = {
     nodes, alerts, registry, ceph, backups, machines, caches, databases, volumes: volumeFill,
-    installs, replacements, models, updates, flags, tasks,
+    installs, replacements, models, updates, flags, tasks, posture,
   }
   const loading = Object.values(sources).some((r) => r.state.phase === 'loading')
 
@@ -233,6 +244,7 @@ export function OverviewView() {
       updates: read(updates.state),
       flags: read(flags.state),
       tasks: read(tasks.state),
+      posture: read(posture.state),
     }
   }
   // Stale data still lists its findings; what only it says is marked, and is not an operation under way.
@@ -257,14 +269,14 @@ export function OverviewView() {
       <PageHeader
         state={loading ? { phase: 'loading' } : { phase: 'ready', data: null }}
         onReload={reloadAll}
-        summary={<Verdict findings={findings} unreadNote={unreadNote} />}
-      >
-        {unread.unavailable.length > 0 && (
-          <CardContent className="text-xs text-muted-foreground">
-            {t('ov.notMonitored', { list: names(unread.unavailable) })}
-          </CardContent>
-        )}
-      </PageHeader>
+        summary={
+          <Verdict
+            findings={findings}
+            unreadNote={unreadNote}
+            unmonitored={unread.unavailable.length > 0 ? t('ov.notMonitored', { list: names(unread.unavailable) }) : ''}
+          />
+        }
+      />
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <Card>
@@ -308,8 +320,8 @@ export function OverviewView() {
   )
 }
 
-/** The one sentence: a bad day or not, and never "all well" over an unread source. */
-function Verdict({ findings, unreadNote }: { findings: Finding[]; unreadNote: string }) {
+/** The one sentence: a bad day or not, and never "all well" over an unread or unmonitored source. */
+function Verdict({ findings, unreadNote, unmonitored }: { findings: Finding[]; unreadNote: string; unmonitored: string }) {
   const { t, tn } = useI18n()
   const attention = findings.filter((f) => f.tone !== 'primary')
   const urgent = attention.filter((f) => f.tone === 'destructive').length
@@ -322,10 +334,15 @@ function Verdict({ findings, unreadNote }: { findings: Finding[]; unreadNote: st
             tn('ov.verdict.attention', attention.length),
             urgent > 0 ? tn('ov.verdict.urgent', urgent) : '',
             unreadNote ? t('ov.incomplete', { note: unreadNote }) : '',
+            unmonitored,
           ].filter(Boolean).join(' '),
         ] as const)
-      : unreadNote
-        ? ([CircleDashed, 'muted', t('ov.cannotSay', { note: unreadNote })] as const)
+      : unreadNote || unmonitored
+        ? ([
+          CircleDashed,
+          'muted',
+          [unreadNote ? t('ov.cannotSay', { note: unreadNote }) : '', unmonitored].filter(Boolean).join(' '),
+        ] as const)
         : ([CheckCircle, 'accent', t('ov.verdict.ok')] as const)
   return (
     <div role="status" className="flex items-start gap-2 font-mono">

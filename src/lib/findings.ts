@@ -3,6 +3,7 @@ import {
   BackupStatus,
   CephStatus,
   ClusterNodeInfo,
+  PostureStatus,
   ReleaseView,
   TaskRecord,
   UpdateRequestView,
@@ -96,6 +97,7 @@ export function collectFindings(
     updates?: UpdateReading | null
     flags?: CephAction[] | null
     tasks?: TaskRecord[] | null
+    posture?: PostureStatus | null
   },
   now: number = Date.now(),
 ): Finding[] {
@@ -216,6 +218,18 @@ export function collectFindings(
     }
   }
 
+  const critical = input.posture?.vulns.critical ?? 0
+  if (critical > 0) {
+    findings.push({
+      key: 'vulns-critical',
+      tone: 'destructive',
+      label: { key: 'find.criticalVulns', params: { count: critical } },
+      detail: input.posture?.topImages[0]?.image ?? '',
+      screen: 'security',
+      tab: 'security',
+    })
+  }
+
   for (const m of machineChecks(input.machines ?? [])) findings.push(m)
   for (const f of serviceFindings('find.kind.cache', 'caches', input.caches ?? [])) findings.push(f)
   for (const f of serviceFindings('find.kind.database', 'databases', input.databases ?? [])) findings.push(f)
@@ -298,9 +312,9 @@ function replacementFindings(items: OSDReplacement[]): Finding[] {
   })
 }
 
-/** Where a model server stands, or null when a person stopped it: that is not a fault. */
+/** Where a model server stands, or null when a person stopped it or took it back: that is not a fault. */
 function modelProgress(i: InferenceInstanceCR) {
-  if (readyOf(i)?.reason === 'Stopped' && !i.status?.rollout?.failed) return null
+  if (['Stopped', 'Paused'].includes(readyOf(i)?.reason ?? '') && !i.status?.rollout?.failed) return null
   return progressOf(i, i.metadata.generation ?? 0)
 }
 

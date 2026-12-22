@@ -977,7 +977,20 @@ describe('FrameTask reads', () => {
 
     await createFrameClient().tasks.list()
 
-    expect(urls).toEqual([`${FRAMETASKS_PATH}?limit=200`])
+    expect(urls).toEqual([`${FRAMETASKS_PATH}?limit=500`])
+  })
+
+  it('returns the newest tasks, however late their page comes by name', async () => {
+    vi.stubGlobal('window', globalThis)
+    const task = (name: string, startedAt: string) => ({ metadata: { name }, spec: { target: { resource: 'nodes', name } }, status: { startedAt } })
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
+      const second = String(url).includes('continue=more')
+      return new Response(JSON.stringify(second
+        ? { items: [task('b', '2026-02-01T00:00:00Z')] }
+        : { items: [task('a', '2026-01-01T00:00:00Z')], metadata: { continue: 'more' } }))
+    }))
+
+    expect((await createFrameClient().tasks.list(1)).map((t) => t.name)).toEqual(['b'])
   })
 })
 

@@ -371,6 +371,8 @@ export function progressOf(i: InferenceInstanceCR, generation: number): Progress
   }
   if (ready.status === 'True') return { phase: 'done', step: 3 }
   if (ro?.trying) return { phase: 'running', step: ready.reason === 'Trying' ? 2 : 1 }
+  // A restart: the pods are on their way, nothing is tried and nothing is refused.
+  if (ready.reason === 'RolloutInProgress') return { phase: 'running', step: 1 }
   // That one gives the approval code, which is the console's to handle.
   return { phase: 'refused', step: 0, message: ready.reason === 'TemplateDiffers' ? undefined : ready.message }
 }

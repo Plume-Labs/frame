@@ -4831,10 +4831,20 @@ export class FrameClient {
   /** Who did what through the UI proxy, and how each write ended. */
   tasks = {
     list: async (limit = 200): Promise<TaskRecord[]> => {
-      const res = await k8sFetch<{ items: FrameTaskCR[] }>(`${taskListPath()}?limit=${limit}`)
-      return res.items
+      // The apiserver pages by name, not by age: read every page, then keep the newest.
+      const items: FrameTaskCR[] = []
+      let next = ''
+      do {
+        const res = await k8sFetch<{ items: FrameTaskCR[]; metadata?: { continue?: string } }>(
+          `${taskListPath()}?limit=500${next && `&continue=${encodeURIComponent(next)}`}`,
+        )
+        items.push(...res.items)
+        next = res.metadata?.continue ?? ''
+      } while (next)
+      return items
         .map(crToTask)
         .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
+        .slice(0, limit)
     },
   }
 }
