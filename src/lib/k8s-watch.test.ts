@@ -213,3 +213,35 @@ describe('pollInterval', () => {
     stop()
   })
 })
+
+describe('pollInterval with pauseHidden', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reads nothing while hidden, and once on return if a tick was missed', () => {
+    vi.useFakeTimers()
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    vi.stubGlobal('document', doc)
+    const show = (state: string) => {
+      doc.visibilityState = state
+      doc.dispatchEvent(new Event('visibilitychange'))
+    }
+    const onChange = vi.fn()
+    const stop = pollInterval(5_000, onChange, true)
+
+    show('hidden')
+    show('visible')
+    expect(onChange).not.toHaveBeenCalled()
+
+    show('hidden')
+    vi.advanceTimersByTime(20_000)
+    expect(onChange).not.toHaveBeenCalled()
+    show('visible')
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    show('hidden')
+    vi.advanceTimersByTime(5_000)
+    stop()
+    show('visible')
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+})
