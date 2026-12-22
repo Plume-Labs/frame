@@ -18,7 +18,7 @@ import { formatRate } from '@/lib/inference-rates'
 import { formatTops, summarizeTops } from '@/lib/tops'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isBusy, useLiveResource } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
 import { Stat, StatGrid, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
@@ -151,9 +151,7 @@ export function OverviewView() {
     30_000,
   )
 
-  const loading = [nodes, alerts, ceph, backups, inference, posture].some(
-    (r) => r.state.phase === 'loading',
-  )
+  const loading = [nodes, alerts, ceph, backups, inference, posture].some((r) => isBusy(r.state))
 
   function reloadAll() {
     ;[nodes, alerts, registry, ceph, backups, inference, posture, gpus, trendState].forEach((r) => r.reload())

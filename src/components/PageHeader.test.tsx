@@ -24,6 +24,11 @@ const inFrench = (node: React.ReactNode) =>
 const button = (html: string) => html.match(/<button[^>]*>/)![0]
 
 describe('PageHeader', () => {
+  it('keeps the refresh button disabled during a manual reload', () => {
+    const state = { phase: 'ready' as const, data: null, refreshing: true }
+    expect(inFrench(<PageHeader state={state} onReload={() => {}} />)).toContain('disabled=""')
+  })
+
   it('disables the refresh button while loading, and only then', () => {
     const loading = inFrench(<PageHeader state={{ phase: 'loading' }} onReload={() => {}} />)
     const ready = inFrench(<PageHeader state={{ phase: 'ready', data: null }} onReload={() => {}} />)

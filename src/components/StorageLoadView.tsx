@@ -15,7 +15,7 @@ import {
   type VolumeRow,
 } from '@/lib/volume-load'
 import { useStorageDiagnostic } from '@/components/storage/useStorageDiagnostic'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isBusy, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -119,9 +119,9 @@ export function StorageLoadView() {
                 reload()
                 diag.reload()
               }}
-              disabled={state.phase === 'loading'}
+              disabled={isBusy(state)}
             >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
+              <ArrowClockwise className={isBusy(state) ? 'animate-spin' : ''} />
               {t('common.refresh')}
             </Button>
           </CardTitle>

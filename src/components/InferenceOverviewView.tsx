@@ -3,7 +3,7 @@ import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { isBusy, isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Stat, Meter } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
@@ -54,7 +54,7 @@ export function InferenceOverviewView() {
   )
   const trend = trendState.phase === 'ready' ? trendState.data : null
 
-  const loading = gpuState.state.phase === 'loading' || llamaState.state.phase === 'loading' || teiState.state.phase === 'loading'
+  const loading = [gpuState, llamaState, teiState].some((r) => isBusy(r.state))
 
   function reloadAll() {
     gpuState.reload()
