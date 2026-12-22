@@ -1,20 +1,36 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ClusterNodeInfo, coreListPath, createFrameClient } from '@/lib/frame-sdk'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
-import { Stat, Meter, PageHeader } from '@/components/Primitives'
-import { Cpu, CheckCircle, XCircle, LockSimple, LockSimpleOpen, Eject } from '@phosphor-icons/react'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
+import { Stat, PageHeader } from '@/components/Primitives'
+import { StatusBadge } from '@/components/StatusBadge'
+import { OperationStepper } from '@/components/OperationStepper'
+import { MachineDetail } from '@/components/hardware/MachineDetail'
+import { NodeBadges, NodePanel } from '@/components/hardware/NodePanel'
+import { joinFleet, type FleetRow } from '@/lib/fleet'
+import { installOperation } from '@/lib/operations'
+import type { Install } from '@/lib/installs'
+import { isStale, NEVER_READ_LABEL, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
 
+/**
+ * The Machines screen: one list of physical machines and cluster nodes, joined
+ * on `machine.nodeRef`, and the sheet of the selected one. A source that could
+ * not be read contributes no rows and no claim about what is absent from it.
+ *
+ * The BMC replays cached sensor readings, so `machine.sensors` is null unless
+ * the machine is on with POST finished (see `src/lib/machines.ts`); and the
+ * freshness in a row is `lastProbeAt`, never the sensors' own age.
+ */
 export function ClusterNodesView() {
-  const { t } = useI18n()
+  const { t, tm, tn } = useI18n()
   const { state, reload } = useLiveResource<ClusterNodeInfo[]>(
     () => frame.cluster.nodes(),
     [],
@@ -29,6 +45,22 @@ export function ClusterNodesView() {
     // one thing that moves on its own.
     30_000,
   )
+  // The poll also re-renders the "last probe" ages, which would otherwise freeze
+  // when a controller stops writing and no watch event arrives.
+  const machinesRead = useLiveResource<Machine[]>(
+    () => frame.machines.list(),
+    [],
+    [frame.machines.watchPath()],
+    30_000,
+  )
+  const installsRead = useLiveResource<Install[]>(
+    () => frame.installs.list(),
+    [],
+    [frame.installs.watchPath()],
+    30_000,
+  )
+  const [query, setQuery] = useState('')
+  const [selection, setSelection] = useState<{ machine?: string; node?: string }>()
   const [cordonTarget, setCordonTarget] = useState<ClusterNodeInfo | null>(null)
   const [drainTarget, setDrainTarget] = useState<ClusterNodeInfo | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -71,18 +103,73 @@ export function ClusterNodesView() {
   }
 
   const nodes = state.phase === 'ready' ? state.data : []
+  const machines = machinesRead.state.phase === 'ready' ? machinesRead.state.data : []
+  const installs = installsRead.state.phase === 'ready' ? installsRead.state.data : []
   const stale = isStaleRead(state)
   const fresh = state.phase === 'ready' && !stale
+  const nodesKnown = state.phase === 'ready'
+  const machinesKnown = machinesRead.state.phase === 'ready'
   const ready = nodes.filter((n) => n.ready).length
+  const notReady = nodes.filter((n) => !n.ready).map((n) => n.name)
   const totalCpu = nodes.reduce((s, n) => s + n.cpuCores, 0)
   const usedCpu = nodes.reduce((s, n) => s + (n.cpuUsedCores ?? 0), 0)
   const totalMem = nodes.reduce((s, n) => s + n.memGiB, 0)
   const usedMem = nodes.reduce((s, n) => s + (n.memUsedGiB ?? 0), 0)
 
+  const rows = joinFleet(machines, nodes, installs)
+  const withoutNode = rows.filter((r) => r.machine && !r.node).length
+  const q = query.trim().toLowerCase()
+  const visible = rows.filter(
+    (r) =>
+      !q ||
+      [r.name, r.machine?.name, r.machine?.inventory?.model].some((v) => v?.toLowerCase().includes(q)),
+  )
+  // Names, not the row object, so a refresh never leaves the sheet on old data.
+  // A vanished machine closes the sheet: another one may share its node.
+  // A node chosen before its machines were read never turns into one of several of them.
+  const onNode = rows.filter((r) => selection?.node && r.node?.name === selection.node)
+  const selected = selection?.machine
+    ? rows.find((r) => r.machine?.name === selection.machine)
+    : onNode.length === 1
+      ? onNode[0]
+      : undefined
+  const sheet = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement>(null)
+  const select = (r: FleetRow, row: HTMLElement) => {
+    opener.current = row
+    setSelection({ machine: r.machine?.name, node: r.node?.name })
+    sheet.current?.focus()
+  }
+  const close = () => {
+    setSelection(undefined)
+    opener.current?.focus()
+  }
+  const now = new Date()
+  const percent = (used: number | undefined, total: number) =>
+    used === undefined || !total ? '—' : `${((used / total) * 100).toFixed(0)}%`
+  const reloadAll = () => {
+    reload()
+    machinesRead.reload()
+    installsRead.reload()
+  }
+
   return (
     <div className="space-y-6">
-      <PageHeader state={state} onReload={reload}>
-        {state.phase === 'ready' && (
+      <PageHeader
+        state={state}
+        onReload={reloadAll}
+        summary={
+          nodesKnown &&
+          [
+            t('fl.ready', { ready, total: nodes.length }),
+            notReady.length > 0 && t('fl.notReady', { names: notReady.join(', ') }),
+            machinesKnown && withoutNode > 0 && tn('fl.withoutNode', withoutNode),
+          ]
+            .filter(Boolean)
+            .join(' ')
+        }
+      >
+        {nodesKnown && (
           <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             <Stat label={t('cn.nodesReady')} value={`${ready} / ${nodes.length}`} tone="accent" />
             <Stat
@@ -98,97 +185,106 @@ export function ClusterNodesView() {
         )}
       </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('cn.empty')} />
+      {state.phase === 'ready' ? <StaleNotice state={state} /> : <LiveStates state={state} emptyLabel="" />}
+      {machinesRead.state.phase === 'ready' ? (
+        <StaleNotice state={machinesRead.state} />
+      ) : (
+        <LiveStates state={machinesRead.state} emptyLabel="" />
+      )}
+      {installsRead.state.phase === 'error' && <LiveStates state={installsRead.state} emptyLabel="" />}
+      <StaleNotice state={installsRead.state} />
 
-      {state.phase === 'ready' &&
-        nodes.map((n) => {
-          const cpuPct = n.cpuCores ? ((n.cpuUsedCores ?? 0) / n.cpuCores) * 100 : 0
-          const memPct = n.memGiB ? ((n.memUsedGiB ?? 0) / n.memGiB) * 100 : 0
-          return (
-            <Card key={n.name}>
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <Cpu className="text-primary shrink-0" size={20} weight="duotone" />
-                    <div className="min-w-0">
-                      <CardTitle className="font-mono text-lg truncate">{n.name}</CardTitle>
-                      <p className="text-xs text-muted-foreground font-mono">
-                        {n.roles.join(', ')} · {n.kubeletVersion} · {n.os}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {n.unschedulable && (
-                      <Badge variant="outline" className="font-mono text-warning border-current">
-                        {t('cn.cordonedBadge')}
-                      </Badge>
-                    )}
-                    <Badge
-                      variant="outline"
-                      className={`font-mono ${n.ready ? 'text-accent' : 'text-destructive'} border-current`}
-                    >
-                      {n.ready ? <CheckCircle className="mr-1" size={12} /> : <XCircle className="mr-1" size={12} />}
-                      {n.ready ? t('cn.ready') : t('cn.notReady')}
+      {nodesKnown && machinesKnown && rows.length === 0 && (
+        <p className="py-10 text-center font-mono text-sm text-muted-foreground">{t('fl.empty')}</p>
+      )}
+
+      {rows.length > 0 && (
+        // shortcut: under lg the sheet stacks below the list; a slide-over when the list gets long.
+        <div className="grid gap-4 lg:grid-cols-12 items-start">
+          <div className="lg:col-span-5 space-y-3">
+            <Input
+              placeholder={t('hw.filter')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="max-w-xs font-mono text-xs"
+            />
+            <div className="border rounded-md divide-y">
+              {visible.map((r) => (
+                <button
+                  key={r.machine ? `machine/${r.machine.name}` : `node/${r.name}`}
+                  type="button"
+                  aria-pressed={r === selected}
+                  onClick={(e) => select(r, e.currentTarget)}
+                  className={`w-full flex flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 font-mono text-xs ${
+                    r === selected ? 'bg-muted/50' : ''
+                  }`}
+                >
+                  <span className="flex-1 min-w-24 truncate">{r.name}</span>
+                  {r.node && r.machine && r.machine.name !== r.name && (
+                    <span className="truncate">{r.machine.name}</span>
+                  )}
+                  {r.machine && (
+                    <span className="text-muted-foreground truncate">
+                      {r.machine.inventory?.model ?? tm(NEVER_READ_LABEL)}
+                    </span>
+                  )}
+                  {r.node && <NodeBadges node={r.node} />}
+                  {r.machine && !r.node && nodesKnown && (
+                    <Badge variant="outline" className="font-mono">
+                      {t('fl.noNodeBadge')}
                     </Badge>
-                    {n.unschedulable ? (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="font-mono gap-1.5"
-                        disabled={busy === n.name || stale}
-                        onClick={() => setCordon(n, false)}
-                      >
-                        <LockSimpleOpen />
-                        {t('cn.uncordon')}
-                      </Button>
-                    ) : (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="font-mono gap-1.5"
-                        disabled={busy === n.name || stale}
-                        onClick={() => setCordonTarget(n)}
-                      >
-                        <LockSimple />
-                        {t('cn.cordon')}
-                      </Button>
-                    )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="font-mono gap-1.5"
-                      disabled={busy === n.name || stale}
-                      onClick={() => setDrainTarget(n)}
-                    >
-                      <Eject />
-                      {t('cn.drain')}
-                    </Button>
-                  </div>
-                </div>
-              </CardHeader>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <Meter
-                  label={t('cn.cpu')}
-                  pct={cpuPct}
-                  detail={
-                    n.cpuUsedCores !== undefined
-                      ? t('cn.coresOf', { used: n.cpuUsedCores.toFixed(2), total: n.cpuCores })
-                      : t('cn.coresNoMetrics', { total: n.cpuCores })
-                  }
-                />
-                <Meter
-                  label={t('cn.memory')}
-                  pct={memPct}
-                  detail={
-                    n.memUsedGiB !== undefined
-                      ? `${n.memUsedGiB.toFixed(1)} / ${n.memGiB.toFixed(0)} GiB`
-                      : t('cn.gibNoMetrics', { total: n.memGiB.toFixed(0) })
-                  }
-                />
-              </CardContent>
-            </Card>
-          )
-        })}
+                  )}
+                  {r.install && <StatusBadge domain="install" phase={r.install.phase} />}
+                  {r.node && (
+                    <span className="text-muted-foreground">
+                      {t('cn.cpu')} {percent(r.node.cpuUsedCores, r.node.cpuCores)} · {t('cn.memory')}{' '}
+                      {percent(r.node.memUsedGiB, r.node.memGiB)}
+                    </span>
+                  )}
+                  {r.machine && (
+                    <span className={isStale(r.machine.lastProbeAt, now) ? 'text-warning' : 'text-muted-foreground'}>
+                      {r.machine.powerState || t('hw.unknown')} · {tm(stalenessLabel(r.machine.lastProbeAt, now))}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div ref={sheet} tabIndex={-1} className="lg:col-span-7 space-y-4">
+            {!selected && <p className="text-sm text-muted-foreground">{t('fl.select')}</p>}
+            {selected?.node && (
+              <NodePanel
+                node={selected.node}
+                disabled={busy === selected.node.name || stale}
+                onCordon={() => setCordonTarget(selected.node!)}
+                onUncordon={() => setCordon(selected.node!, false)}
+                onDrain={() => setDrainTarget(selected.node!)}
+                onClose={close}
+              />
+            )}
+            {selected && !selected.machine && machinesKnown && (
+              <p className="text-sm text-muted-foreground">{t('fl.noMachine')}</p>
+            )}
+            {selected?.machine && !selected.node && nodesKnown && (
+              <p className="text-sm text-muted-foreground">
+                {selected.machine.nodeRef
+                  ? t('fl.nodeMissing', { node: selected.machine.nodeRef })
+                  : t('fl.noNode')}
+              </p>
+            )}
+            {selected?.install && <OperationStepper operation={installOperation(selected.install)} />}
+            {selected?.machine && (
+              <MachineDetail
+                key={selected.machine.name}
+                machine={selected.machine}
+                stale={isStaleRead(machinesRead.state)}
+                onClose={close}
+              />
+            )}
+          </div>
+        </div>
+      )}
 
       <ConfirmAction
         open={!!cordonTarget}

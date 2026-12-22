@@ -10,14 +10,21 @@ export type LiveState<T> =
   // staleError is set when a refresh failed after data had been read: `data` is
   // then the last good read, not the current state of the cluster, and the view
   // must say so rather than drop it or pass it off as fresh.
-  | { phase: 'ready'; data: T; staleError?: string; lastRead?: number; live?: boolean }
+  // refreshing is set while a manual reload reads; `data` is still the previous read.
+  | { phase: 'ready'; data: T; staleError?: string; lastRead?: number; live?: boolean; refreshing?: boolean }
 
 /**
- * True when any of these reads shows data its last refresh could not confirm.
+ * True when any of these reads shows data its last refresh could not confirm,
+ * or that a manual reload is re-reading (it may predate the write just made).
  * A view must not offer a write on such data: disable it until a read succeeds.
  */
-export function isStaleRead(...states: { phase: string; staleError?: string }[]): boolean {
-  return states.some((s) => s.phase === 'ready' && !!s.staleError)
+export function isStaleRead(...states: { phase: string; staleError?: string; refreshing?: boolean }[]): boolean {
+  return states.some((s) => s.phase === 'ready' && (!!s.staleError || !!s.refreshing))
+}
+
+/** A read the person is waiting on: the first one, or a manual reload. */
+export function isBusy(state: { phase: string; refreshing?: boolean }): boolean {
+  return state.phase === 'loading' || !!state.refreshing
 }
 
 /**
@@ -32,7 +39,7 @@ export function stateAfterFailure<T>(
   status?: number,
 ): LiveState<T> {
   // A refused read is not an outage: what this person may no longer see goes away.
-  if (prev.phase === 'ready' && status !== 401 && status !== 403) return { ...prev, staleError: message }
+  if (prev.phase === 'ready' && status !== 401 && status !== 403) return { ...prev, staleError: message, refreshing: undefined }
   return status === undefined ? { phase: 'error', message } : { phase: 'error', message, status }
 }
 
@@ -134,16 +141,12 @@ export function useLiveResource<T>(
       })
   }, [])
 
-  // A silent refresh keeps what is on screen; a manual one shows loading.
-  const run = useCallback(
-    (silent: boolean) => {
-      if (!silent) setState({ phase: 'loading' })
-      load()
-    },
-    [load],
-  )
-
-  const reload = useCallback(() => run(false), [run])
+  // A manual reload keeps the data on screen too, marked `refreshing`. With
+  // nothing to keep (the first read failed) it shows loading again.
+  const reload = useCallback(() => {
+    setState((prev) => (prev.phase === 'ready' ? { ...prev, refreshing: true } : { phase: 'loading' }))
+    load()
+  }, [load])
 
   useEffect(() => {
     cancelledRef.current = false
@@ -161,13 +164,13 @@ export function useLiveResource<T>(
 
   useEffect(() => {
     if (!watchKey) return
-    return watchPaths(watchKey.split('|'), () => run(true))
-  }, [watchKey, run])
+    return watchPaths(watchKey.split('|'), load)
+  }, [watchKey, load])
 
   useEffect(() => {
     if (!pollMs) return
-    return pollInterval(pollMs, () => run(true), pauseHidden)
-  }, [pollMs, run, pauseHidden])
+    return pollInterval(pollMs, load, pauseHidden)
+  }, [pollMs, load, pauseHidden])
 
   return { state, reload }
 }

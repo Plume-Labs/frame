@@ -20,7 +20,7 @@ import {
 } from '@/lib/ceph-pools'
 import { buildDiskRows, ioIndex, mdArrays, type DiskIo, type MdArray } from '@/lib/disk-inventory'
 import { attentionItems, undeclaredOsdDiskItems, unreadableDiagnosticItems, type AttentionItem } from '@/lib/storage-attention'
-import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { useLiveResource } from '@/hooks/useLiveResource'
 import { useNow } from '@/hooks/useNow'
 
 const frame = createFrameClient()
@@ -90,7 +90,7 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
       ...machines.flatMap((m) => undeclaredOsdDiskItems(m.name, buildDiskRows(m, osds, io, cephDevices))),
     ]
     return {
-      read: isStaleRead(state) ? state : mState,
+      read: state.phase === 'ready' && state.staleError ? state : mState,
       loading: state.phase === 'loading',
       error: state.phase === 'error' ? state.message : null,
       promAvailable,

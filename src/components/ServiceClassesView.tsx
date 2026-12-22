@@ -42,6 +42,16 @@ function EditQuotaDialog({
   const [maxMemory, setMaxMemory] = useState(quota?.maxMemory ?? '')
   const [maxGPUs, setMaxGPUs] = useState(String(quota?.maxGPUs ?? 0))
 
+  // Seeded on each opening: the card outlives a reload, so the quota may have moved.
+  function onOpenChange(next: boolean) {
+    if (next) {
+      setMaxCPU(quota?.maxCPU ?? '')
+      setMaxMemory(quota?.maxMemory ?? '')
+      setMaxGPUs(String(quota?.maxGPUs ?? 0))
+    }
+    setOpen(next)
+  }
+
   async function submit() {
     setSaving(true)
     try {
@@ -62,7 +72,7 @@ function EditQuotaDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="font-mono gap-1.5 w-full" disabled={stale}>
           <PencilSimple />

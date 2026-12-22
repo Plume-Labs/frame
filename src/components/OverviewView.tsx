@@ -6,7 +6,7 @@ import {
 import { formatRate } from '@/lib/inference-rates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { findingsInput, useFindingSources } from '@/hooks/useFindingSources'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isBusy, useLiveResource } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
 import { useNow } from '@/hooks/useNow'
 import { Stat, StatGrid, PageHeader } from '@/components/Primitives'
@@ -106,7 +106,7 @@ export function OverviewView() {
   // Ticks so an install or a rollout that stops moving turns into a finding without a write to watch.
   const now = useNow(30_000)
 
-  const loading = Object.values(sources).some((r) => r.state.phase === 'loading')
+  const loading = Object.values(sources).some((r) => isBusy(r.state))
 
   function reloadAll() {
     ;[...Object.values(sources), inference, trendState].forEach((r) => r.reload())
