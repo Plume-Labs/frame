@@ -19,6 +19,7 @@ vi.mock('@/lib/frame-config', () => ({
 }))
 vi.mock('@/hooks/useLiveResource', () => ({
   isStaleRead: () => false,
+  isBusy: () => false,
   useLiveResource: () => ({ state: { phase: 'ready', data: live.data }, reload: () => {} }),
 }))
 

@@ -2,7 +2,7 @@ import { ReactNode } from 'react'
 import { Card, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { LiveState } from '@/hooks/useLiveResource'
+import { isBusy, LiveState } from '@/hooks/useLiveResource'
 import { useNow } from '@/hooks/useNow'
 import { useI18n } from '@/i18n/context'
 import { Tone, TONE_TEXT, formatAge } from '@/lib/thresholds'
@@ -125,7 +125,7 @@ export function PageHeader({
   children?: ReactNode
 }) {
   const { t } = useI18n()
-  const loading = state?.phase === 'loading'
+  const loading = !!state && isBusy(state)
   // A watched read is current until the next change, so its age would mislead.
   const lastRead = state?.phase === 'ready' && !state.live ? state.lastRead : undefined
   const hasRow = Boolean(summary || lastRead || actions || onReload)

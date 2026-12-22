@@ -183,7 +183,7 @@ describe('pollInterval', () => {
     // either: starting a poll must not itself produce an extra refresh on top
     // of the initial fetch a screen already did on mount. This is a distinct
     // property from "a refresh does not flash the loading skeleton" — that
-    // one lives in useLiveResource's `run(true)` path and is covered in
+    // one lives in useLiveResource's silent load path and is covered in
     // useLiveResource.test.ts, not here.
     expect(onChange).not.toHaveBeenCalled()
   })

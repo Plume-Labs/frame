@@ -4,7 +4,7 @@ import { act, createElement, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import type { LiveState } from './useLiveResource'
-import { useLiveResource } from './useLiveResource'
+import { isBusy, isStaleRead, useLiveResource } from './useLiveResource'
 
 // React's act() only does its extra flushing/checks when it knows it is
 // running in a test environment.
@@ -116,32 +116,43 @@ describe('useLiveResource', () => {
     // The property this hook exists to guarantee: once the first load has
     // landed, neither refresh path may show 'loading' again — the view keeps
     // rendering what it has instead of flashing its skeleton. A future
-    // refactor that swapped either path's `run(true)` for `run(false)` would
+    // refactor that swapped either path's `load` for `reload` would
     // fail this silently without a test pinning it down.
     const firstReady = history.findIndex((s) => s.phase === 'ready')
     expect(history.slice(firstReady + 1).some((s) => s.phase === 'loading')).toBe(false)
   })
 
-  it('a manual reload does show loading — proving the assertion above is not vacuous', async () => {
-    let n = 0
-    const fetcher = vi.fn(async () => n++)
+  it('a manual reload keeps the data, unfit for writes until the read answers', async () => {
+    let failure: unknown
+    const fetcher = vi.fn(async () => {
+      if (failure) throw failure
+      return 7
+    })
     const history: LiveState<number>[] = []
     const reloads: Array<() => void> = []
-
     await step(() =>
       root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, onReload: (r) => reloads.push(r) })),
     )
-    expect(last(history)).toMatchObject({ phase: 'ready', data: 0 })
 
     act(() => last(reloads)())
-    // Synchronously after a manual reload, the state has already flipped to
-    // loading — this is the behaviour a watch/poll-triggered refresh must not
-    // have. If it started showing up in the history above, that test would
-    // now be exercising something real.
-    expect(last(history)).toEqual({ phase: 'loading' })
-
+    expect(last(history)).toMatchObject({ phase: 'ready', data: 7, refreshing: true })
+    expect(isStaleRead(last(history))).toBe(true)
     await step(() => {})
-    expect(last(history)).toMatchObject({ phase: 'ready', data: 1 })
+    expect(isBusy(last(history))).toBe(false)
+    expect(isStaleRead(last(history))).toBe(false)
+
+    failure = new Error('503')
+    await step(() => last(reloads)())
+    expect(last(history)).toMatchObject({ phase: 'ready', data: 7, staleError: '503' })
+    expect(isBusy(last(history))).toBe(false)
+
+    failure = Object.assign(new Error('forbidden'), { statusCode: 403 })
+    await step(() => last(reloads)())
+    expect(last(history)).toEqual({ phase: 'error', message: 'forbidden', status: 403 })
+
+    // Nothing to keep: retrying from an error shows loading.
+    act(() => last(reloads)())
+    expect(last(history)).toEqual({ phase: 'loading' })
   })
 
   it('shows loading in the render that changes deps, then reads again', async () => {

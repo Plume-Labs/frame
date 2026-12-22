@@ -145,7 +145,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
 
   return (
     <div className="space-y-5">
-      <StaleNotice state={reads.find((r) => isStaleRead(r)) ?? state} />
+      <StaleNotice state={reads.find((r) => r.phase === 'ready' && r.staleError) ?? state} />
       <p className="text-muted-foreground">
         {[nodeName, gpus[0] && t('mgr.card', { name: gpus[0].model })].filter(Boolean).join(', ')}
       </p>
