@@ -3,6 +3,7 @@
 
 import type { LinkTraffic, Machine } from './machines'
 import { agentFreshness } from './disk-inventory'
+import { fixed } from '@/i18n'
 
 export interface BottleneckRow {
   node: string
@@ -39,8 +40,8 @@ export function rankLinks(machines: Machine[], now: number): BottleneckRow[] {
 
 export function rateLabel(bytesPerSecond: number): string {
   const bits = bytesPerSecond * 8
-  if (bits >= 1e9) return `${(bits / 1e9).toFixed(1)} Gb/s`
-  if (bits >= 1e6) return `${(bits / 1e6).toFixed(1)} Mb/s`
+  if (bits >= 1e9) return `${fixed(bits / 1e9, 1)} Gb/s`
+  if (bits >= 1e6) return `${fixed(bits / 1e6, 1)} Mb/s`
   return `${Math.round(bits / 1e3)} kb/s`
 }
 

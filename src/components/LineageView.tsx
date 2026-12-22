@@ -7,13 +7,14 @@ import { LiveStates } from '@/components/LiveStates'
 import { ArrowRight } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
 const phaseTone = (p: string) =>
   p === 'Succeeded' ? 'text-accent' : p === 'Running' ? 'text-primary' : p === 'Failed' || p === 'Error' ? 'text-destructive' : 'text-warning'
 
-const dur = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`)
+const dur = (ms: number) => (ms >= 1000 ? `${fixed(ms / 1000, 1)}s` : `${ms}ms`)
 
 export function LineageView() {
   const { t, tn } = useI18n()

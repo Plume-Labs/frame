@@ -6,6 +6,7 @@ import { LiveState } from '@/hooks/useLiveResource'
 import { PageHeader, Stat, StatGrid } from '@/components/Primitives'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
+import { fixed } from '@/i18n'
 
 /**
  * Shared shell for the tuning dashboards (KV-Cache, MPS, PTP Sync, Burst
@@ -257,7 +258,7 @@ export function TileMeter({
       <div className="flex justify-between text-xs">
         <span className="text-muted-foreground">{label}</span>
         <span className={cn('font-mono font-bold', TONE_TEXT[tone])}>
-          {display ?? `${value.toFixed(0)}%`}
+          {display ?? `${fixed(value, 0)}%`}
         </span>
       </div>
       <Progress value={Math.max(0, Math.min(100, value))} className="h-1" />

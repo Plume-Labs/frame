@@ -28,6 +28,7 @@ import { Stat, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { Tone, TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
 import { Stack, Lightning, TrendUp } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -76,7 +77,7 @@ function AlluxioTiersCard() {
             {t('cst.alluxio')}
             <Badge variant="outline" className="ml-auto font-mono text-accent border-current gap-1">
               <Lightning size={12} />
-              {t('cst.cacheHit', { pct: a.cacheHitRate.toFixed(0) })}
+              {t('cst.cacheHit', { pct: fixed(a.cacheHitRate, 0) })}
             </Badge>
           </CardTitle>
         </CardHeader>
@@ -89,11 +90,11 @@ function AlluxioTiersCard() {
                   {t('cst.tierName', { name: tier.name })}
                 </div>
                 <div className="font-mono text-2xl font-bold text-foreground">
-                  {(tier.totalBytes / GiB).toFixed(1)} GiB
+                  {fixed(tier.totalBytes / GiB, 1)} GiB
                 </div>
                 <Progress value={pct} className="h-1" />
                 <div className="text-[10px] text-muted-foreground font-mono">
-                  {t('cst.tierUsed', { used: (tier.usedBytes / GiB).toFixed(1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
+                  {t('cst.tierUsed', { used: fixed(tier.usedBytes / GiB, 1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
                 </div>
               </div>
             )
@@ -182,7 +183,7 @@ export function ClusterStorageView() {
           c && (
             <>
               {t(SUMMARY[healthTone(c.health)])}
-              {c.bytesTotal > 0 && ` ${t('cst.summary.used', { pct: usedPct.toFixed(0) })}`}
+              {c.bytesTotal > 0 && ` ${t('cst.summary.used', { pct: fixed(usedPct, 0) })}`}
             </>
           )
         }
@@ -253,7 +254,7 @@ export function ClusterStorageView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(1)}
+                format={(v) => fixed(v, 1)}
                 tone={
                   series.metric === 'Raw used'
                     ? inverseScoreTone(series.current, USED_GOOD_PCT, USED_OK_PCT)
@@ -286,7 +287,7 @@ export function ClusterStorageView() {
                   <div>
                     {t('cst.objects', {
                       degraded: diag.objects.degraded ?? '—',
-                      pct: diag.objects.degradedPct !== null ? ` (${diag.objects.degradedPct.toFixed(1)} %)` : '',
+                      pct: diag.objects.degradedPct !== null ? ` (${fixed(diag.objects.degradedPct, 1)} %)` : '',
                       misplaced: diag.objects.misplaced ?? '—',
                       recovery: formatIec(diag.objects.recoveryBytesPerSec),
                     })}

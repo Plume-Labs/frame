@@ -5,6 +5,7 @@ import { formatIec } from '@/lib/storage'
 import { useI18n } from '@/i18n/context'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Cube } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 export function CapacityByClass({ classes }: { classes: ClassCapacity[] }) {
   const { t } = useI18n()
@@ -79,7 +80,7 @@ export function PoolsTable({ pools }: { pools: PoolRow[] }) {
                     {p.trouble ? text(p.troubleDetail) : text(pgLine(p.pgs))}
                   </td>
                   <td className="pr-3 text-right">{formatIec(p.storedBytes)}</td>
-                  <td className="pr-3 text-right">{p.percentUsed === null ? '—' : `${p.percentUsed.toFixed(2)} %`}</td>
+                  <td className="pr-3 text-right">{p.percentUsed === null ? '—' : `${fixed(p.percentUsed, 2)} %`}</td>
                   <td className="text-right">{formatIec(p.maxAvailBytes)}</td>
                 </tr>
               ))}

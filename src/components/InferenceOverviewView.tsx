@@ -11,6 +11,7 @@ import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { Lightning, ArrowClockwise, Database, Gauge, Speedometer, Thermometer, TrendUp } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -92,7 +93,7 @@ export function InferenceOverviewView() {
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {trend.map((series) => (
-              <TrendRow key={series.metric} series={series} label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined} windowHours={WINDOW_HOURS} format={(v) => v.toFixed(1)} />
+              <TrendRow key={series.metric} series={series} label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined} windowHours={WINDOW_HOURS} format={(v) => fixed(v, 1)} />
             ))}
           </CardContent>
         </Card>
@@ -122,10 +123,10 @@ function GpuCard({ state }: { state: ReturnType<typeof useLiveResource<GpuInfo[]
             <div className="flex flex-wrap gap-2">
               <Badge variant="outline" className="font-mono text-[10px]">{gpu.model} #{gpu.index}</Badge>
               <Badge variant="outline" className="font-mono text-[10px] gap-1"><Thermometer size={11} />{gpu.tempC}°C</Badge>
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{gpu.powerW.toFixed(0)}W</Badge>
+              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{fixed(gpu.powerW, 0)}W</Badge>
             </div>
             <Meter label={t('ovi.utilisation')} pct={gpu.utilPct} detail={`${gpu.utilPct}%`} />
-            <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${(gpu.memUsedMB / 1024).toFixed(1)} / ${(gpu.memTotalMB / 1024).toFixed(1)} GiB`} />
+            <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${fixed(gpu.memUsedMB / 1024, 1)} / ${fixed(gpu.memTotalMB / 1024, 1)} GiB`} />
           </>
         )}
       </CardContent>
@@ -193,7 +194,7 @@ function TeiCard({ state }: { state: ReturnType<typeof useLiveResource<TeiStatus
             <Meter label={t('ovi.success')} pct={successPct} detail={`${tei.successCount} / ${tei.requestCount}`} />
             <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
               <Stat label={t('ovi.queue')} value={`${tei.queueSize}`} />
-              <Stat label={t('ovi.avgInference')} value={`${tei.avgInferenceMs.toFixed(1)} ms`} />
+              <Stat label={t('ovi.avgInference')} value={`${fixed(tei.avgInferenceMs, 1)} ms`} />
             </div>
           </>
         )}

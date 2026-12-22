@@ -10,6 +10,7 @@ import { inverseScoreTone, TONE_TEXT } from '@/lib/thresholds'
 import { Thermometer, Lightning, TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -63,7 +64,7 @@ export function GpuView() {
             <Stat label={t('gpu.stat.peak')} value={tops.known ? formatTops(tops.peak) : '—'} />
             <Stat label={t('gpu.stat.inUse')} value={tops.known ? formatTops(tops.used) : '—'} />
             <Stat label={t('gpu.stat.avgUtil')} value={`${gpus.length ? Math.round(gpus.reduce((s, g) => s + g.utilPct, 0) / gpus.length) : 0}%`} />
-            <Stat label={t('gpu.stat.power')} value={`${gpus.reduce((s, g) => s + g.powerW, 0).toFixed(0)} W`} />
+            <Stat label={t('gpu.stat.power')} value={`${fixed(gpus.reduce((s, g) => s + g.powerW, 0), 0)} W`} />
             <Stat label={t('gpu.stat.model')} value={gpus[0]?.model ?? '—'} size="sm" />
           </CardContent>
         )}
@@ -119,7 +120,7 @@ export function GpuView() {
                       <Thermometer size={11} />
                       {g.tempC}°C
                     </Badge>
-                    <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{g.powerW.toFixed(0)}W</Badge>
+                    <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{fixed(g.powerW, 0)}W</Badge>
                     <Badge variant="outline" className="font-mono text-[10px]" title={t('gpu.peakTitle')}>
                       {formatTops(peakTops(g.model))}
                     </Badge>
@@ -128,7 +129,7 @@ export function GpuView() {
               </CardHeader>
               <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Meter label={t('gpu.meter.util')} pct={g.utilPct} detail={`${g.utilPct}%`} />
-                <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${(g.memUsedMB / 1024).toFixed(1)} / ${(g.memTotalMB / 1024).toFixed(1)} GiB`} />
+                <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${fixed(g.memUsedMB / 1024, 1)} / ${fixed(g.memTotalMB / 1024, 1)} GiB`} />
                 <div className="grid grid-cols-2 gap-2 text-[10px] text-muted-foreground font-mono sm:col-span-2">
                   <div><span className="text-foreground font-bold">{g.encUtil}%</span> {t('gpu.encoder')}</div>
                   <div><span className="text-foreground font-bold">{g.decUtil}%</span> {t('gpu.decoder')}</div>

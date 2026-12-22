@@ -68,15 +68,22 @@ export function MachineDisksPanel() {
 
   return (
     <div className="space-y-6">
-      <PageHeader state={state} onReload={reload}>
-        {state.phase === 'ready' && (
-          <CardContent className="space-y-3">
+      <PageHeader
+        state={state}
+        onReload={reload}
+        summary={
+          state.phase === 'ready' && (
             <Input
               placeholder={t('mdp.filter')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="max-w-xs font-mono text-xs"
+              className="w-64 max-w-full font-mono text-xs"
             />
+          )
+        }
+      >
+        {state.phase === 'ready' && (
+          <CardContent>
             <div className="border rounded-md divide-y">
               {visible.map((m) => (
                 <button
@@ -206,7 +213,8 @@ export function MachineDisksPanel() {
             <p className="text-muted-foreground">
               {t('mdp.vmNodesHint')}
             </p>
-            <table className="w-full">
+            <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap">
               <thead className="text-muted-foreground text-left">
                 <tr>
                   <th className="pr-3">{t('osd.col.node')}</th>
@@ -228,6 +236,7 @@ export function MachineDisksPanel() {
                 ))}
               </tbody>
             </table>
+            </div>
           </CardContent>
         </Card>
       )}

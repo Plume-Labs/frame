@@ -1,3 +1,5 @@
+import { fixed } from '@/i18n'
+
 /**
  * Compute capacity in TOPS (tera-operations per second) for the GPUs DCGM reports.
  *
@@ -60,5 +62,5 @@ export function summarizeTops(gpus: ReadonlyArray<{ model: string; utilPct: numb
 /** "130 TOPS", "1.2 POPS" is not a thing people read: stay in TOPS and keep one decimal under 100. */
 export function formatTops(tops: number | null): string {
   if (tops === null) return '—'
-  return `${tops >= 100 ? Math.round(tops) : Number(tops.toFixed(1))} TOPS`
+  return `${tops >= 100 ? Math.round(tops) : fixed(tops, Number.isInteger(Math.round(tops * 10) / 10) ? 0 : 1)} TOPS`
 }

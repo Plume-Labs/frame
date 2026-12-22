@@ -10,6 +10,7 @@ import { TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -61,7 +62,7 @@ export function CapacityView() {
                 <div className="flex items-center justify-between">
                   <CardTitle className="font-mono text-lg">{RESOURCE_LABEL[r.name] ? t(RESOURCE_LABEL[r.name]) : r.name}</CardTitle>
                   <Badge variant="outline" className={`font-mono ${tone(reqPct)} border-current`}>
-                    {t('cap.reserved', { pct: reqPct.toFixed(0) })}
+                    {t('cap.reserved', { pct: fixed(reqPct, 0) })}
                   </Badge>
                 </div>
               </CardHeader>
@@ -69,17 +70,17 @@ export function CapacityView() {
                 <Bar
                   label={t('cap.used')}
                   value={usedPct}
-                  detail={`${r.used.toFixed(1)} / ${r.allocatable.toFixed(1)} ${r.unit}`}
+                  detail={`${fixed(r.used, 1)} / ${fixed(r.allocatable, 1)} ${r.unit}`}
                 />
                 <Bar
                   label={t('cap.requested')}
                   value={reqPct}
-                  detail={`${r.requested.toFixed(1)} / ${r.allocatable.toFixed(1)} ${r.unit}`}
+                  detail={`${fixed(r.requested, 1)} / ${fixed(r.allocatable, 1)} ${r.unit}`}
                 />
                 <div className="text-xs text-muted-foreground font-mono">
                   {t('cap.headroom', {
-                    unreserved: `${(r.allocatable - r.requested).toFixed(1)} ${r.unit}`,
-                    unused: `${(r.allocatable - r.used).toFixed(1)} ${r.unit}`,
+                    unreserved: `${fixed(r.allocatable - r.requested, 1)} ${r.unit}`,
+                    unused: `${fixed(r.allocatable - r.used, 1)} ${r.unit}`,
                   })}
                 </div>
               </CardContent>
@@ -118,7 +119,7 @@ function ForecastCard() {
               caption={
                 s.projectedFullDays == null
                   ? t('cap.caption.flat', { hours: fc.windowHours })
-                  : t('cap.caption.days', { hours: fc.windowHours, days: s.projectedFullDays.toFixed(1) })
+                  : t('cap.caption.days', { hours: fc.windowHours, days: fixed(s.projectedFullDays, 1) })
               }
             />
           ))}
@@ -132,7 +133,7 @@ function Bar({ label, value, detail }: { label: string; value: number; detail: s
     <div className="space-y-1">
       <div className="flex justify-between text-xs font-mono">
         <span className="text-muted-foreground">{label}</span>
-        <span className={tone(value)}>{value.toFixed(0)}%</span>
+        <span className={tone(value)}>{fixed(value, 0)}%</span>
       </div>
       <Progress value={Math.min(100, value)} className="h-2" />
       <div className="text-[10px] text-muted-foreground font-mono">{detail}</div>

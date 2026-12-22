@@ -6,6 +6,7 @@ import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { HardDrives } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const STATE_CLASS: Record<OsdRow['state'], string> = {
   'up-in': 'text-accent',
@@ -44,7 +45,7 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
         </CardTitle>
       </CardHeader>
       <CardContent className="overflow-x-auto">
-        <table className="w-full text-xs font-mono">
+        <table className="w-full whitespace-nowrap text-xs font-mono">
           <thead className="text-muted-foreground text-left">
             <tr>
               <th className="py-1 pr-3">OSD</th>
@@ -74,7 +75,7 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
                   <td className={`pr-3 ${STATE_CLASS[o.state]}`}>{t(OSD_STATE_LABEL[o.state])}</td>
                   <td className={`pr-3 text-right ${o.pgs === 0 ? 'text-warning' : ''}`}>{o.pgs ?? '—'}</td>
                   <td className="pr-3 text-right">{formatIec(o.bytesTotal)}</td>
-                  <td className="pr-3 text-right">{o.usePct === null ? '—' : `${o.usePct.toFixed(1)} %`}</td>
+                  <td className="pr-3 text-right">{o.usePct === null ? '—' : `${fixed(o.usePct, 1)} %`}</td>
                   <td className="pr-3 text-right">
                     {ms(o.applyMs)}/{ms(o.commitMs)}
                   </td>
@@ -85,14 +86,14 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
                   <td
                     className={`pr-3 text-right ${o.crushWeight === null ? 'text-muted-foreground' : o.crushWeight === 0 ? 'text-warning' : ''}`}
                   >
-                    {o.crushWeight === null ? '—' : o.crushWeight.toFixed(2)}
+                    {o.crushWeight === null ? '—' : fixed(o.crushWeight, 2)}
                   </td>
                   <td className="pr-3 truncate max-w-[22rem]">{tm(osdDiskLabel(o))}</td>
-                  <td className={o.state === 'unstable' ? 'text-warning' : ''}>{tm(podCell(o))}</td>
+                  <td className={`min-w-44 whitespace-normal ${o.state === 'unstable' ? 'text-warning' : ''}`}>{tm(podCell(o))}</td>
                 </tr>
                 {open === o.id && (
                   <tr className="bg-secondary/30">
-                    <td colSpan={12} className="p-3 space-y-1">
+                    <td colSpan={12} className="whitespace-normal p-3 space-y-1">
                       <div>
                         {t('osd.detail.line', {
                           up: String(o.up ?? '?'),

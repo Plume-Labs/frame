@@ -134,7 +134,7 @@ export function SecurityView() {
                     <div key={img.image} className="flex items-center gap-2 text-[11px] font-mono">
                       <span className="flex-1 truncate">{img.image}</span>
                       {img.critical > 0 && <Badge variant="outline" className="border-current text-destructive text-[10px]">{t('sec.crit', { n: img.critical })}</Badge>}
-                      {img.high > 0 && <Badge variant="outline" className="border-current text-warning text-[10px]">{t('sec.highN', { n: img.high })}</Badge>}
+                      {img.high > 0 && <Badge variant="outline" className="border-current text-warning text-[10px]">{tn('sec.highN', img.high)}</Badge>}
                     </div>
                   ))
                 )}

@@ -1,4 +1,5 @@
 import { ClusterNode, NodeStatus, NodeMetrics, SystemEvent, EventSeverity, ClusterStats, NetworkInfo, StorageInfo, HardwareInfo, DeviceType, ServiceClass, GPUMetrics } from './types'
+import { fixed } from '@/i18n'
 
 const NODE_NAMES = [
   'alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta',
@@ -386,11 +387,11 @@ export function formatUptime(ms: number): string {
 }
 
 export function formatBytes(gb: number): string {
-  if (gb >= 1024) return `${(gb / 1024).toFixed(1)} TB`
-  return `${gb.toFixed(1)} GB`
+  if (gb >= 1024) return `${fixed(gb / 1024, 1)} TB`
+  return `${fixed(gb, 1)} GB`
 }
 
 export function formatBandwidth(mbps: number): string {
-  if (mbps >= 1000) return `${(mbps / 1000).toFixed(2)} Gbps`
-  return `${mbps.toFixed(0)} Mbps`
+  if (mbps >= 1000) return `${fixed(mbps / 1000, 2)} Gbps`
+  return `${fixed(mbps, 0)} Mbps`
 }

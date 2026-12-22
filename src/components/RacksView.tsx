@@ -8,6 +8,7 @@ import { Stack, Cpu, CheckCircle, XCircle, HardDrives } from '@phosphor-icons/re
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -49,7 +50,7 @@ export function RacksView() {
                   <div>
                     <CardTitle className="font-mono text-lg">{r.name}</CardTitle>
                     <p className="text-xs text-muted-foreground font-mono">
-                      {tn('racks.nodes', r.nodes.length)} · {r.totalCpu.toFixed(0)} vCPU · {r.totalMem.toFixed(0)} GiB · {tn('racks.pods', r.totalPods)}
+                      {tn('racks.nodes', r.nodes.length)} · {fixed(r.totalCpu, 0)} vCPU · {fixed(r.totalMem, 0)} GiB · {tn('racks.pods', r.totalPods)}
                     </p>
                   </div>
                 </div>
@@ -68,7 +69,7 @@ export function RacksView() {
                     // scheduling latency is the dominant cost. Flagging anything
                     // over 1× made the normal case look like a problem.
                     <span className={TONE_TEXT[inverseScoreTone(r.totalCpu / r.physical.pcpu, 2, 4)]}>
-                      {t('racks.oversub', { used: r.totalCpu.toFixed(0), pcpu: r.physical.pcpu, ratio: (r.totalCpu / r.physical.pcpu).toFixed(1) })}
+                      {t('racks.oversub', { used: fixed(r.totalCpu, 0), pcpu: r.physical.pcpu, ratio: fixed(r.totalCpu / r.physical.pcpu, 1) })}
                     </span>
                   )}
                 </div>
@@ -87,7 +88,7 @@ export function RacksView() {
                   <div className="text-[10px] text-muted-foreground font-mono">{n.role}</div>
                   <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
                     <div><div className="text-foreground font-bold">{n.cpuCores}</div>vCPU</div>
-                    <div><div className="text-foreground font-bold">{n.memGiB.toFixed(0)}</div>GiB</div>
+                    <div><div className="text-foreground font-bold">{fixed(n.memGiB, 0)}</div>GiB</div>
                     <div><div className="text-foreground font-bold">{n.pods}</div>{t('racks.podsUnit')}</div>
                   </div>
                 </div>

@@ -34,7 +34,7 @@ export function OperationsTray({ sources: all }: { sources: ReturnType<typeof us
   const complete = unread.loading.length + unread.failed.length + unread.stale.length === 0
   const label = complete
     ? tn('shell.ops.running', entries.length)
-    : t('shell.ops.partial', { count: entries.length })
+    : tn('shell.ops.partial', entries.length)
   const failed = [...unread.loading, ...unread.failed] as (keyof typeof SOURCE_LABEL)[]
 
   return (

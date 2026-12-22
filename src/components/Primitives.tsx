@@ -8,6 +8,7 @@ import { useI18n } from '@/i18n/context'
 import { Tone, TONE_TEXT, formatAge } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
 import { ArrowClockwise } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 /**
  * The three blocks every screen draws and each one had redefined: a labelled
@@ -85,7 +86,7 @@ export function Meter({
     <div className="space-y-1">
       <div className="flex justify-between text-xs font-mono">
         <span className="text-muted-foreground">{label}</span>
-        <span className={tone ? TONE_TEXT[tone] : 'text-foreground'}>{detail ?? `${pct.toFixed(0)}%`}</span>
+        <span className={tone ? TONE_TEXT[tone] : 'text-foreground'}>{detail ?? `${fixed(pct, 0)}%`}</span>
       </div>
       <Progress value={Math.max(0, Math.min(100, pct))} className="h-2" />
     </div>
