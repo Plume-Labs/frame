@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import type { ClusterNodeInfo } from '@/lib/frame-sdk'
 import { useI18n } from '@/i18n/context'
+import { fixed } from '@/i18n'
 
 export function NodeBadges({ node }: { node: ClusterNodeInfo }) {
   const { t } = useI18n()
@@ -81,7 +82,7 @@ export function NodePanel({
           pct={cpuPct}
           detail={
             node.cpuUsedCores !== undefined
-              ? t('cn.coresOf', { used: node.cpuUsedCores.toFixed(2), total: node.cpuCores })
+              ? t('cn.coresOf', { used: fixed(node.cpuUsedCores, 2), total: node.cpuCores })
               : t('cn.coresNoMetrics', { total: node.cpuCores })
           }
         />
@@ -90,8 +91,8 @@ export function NodePanel({
           pct={memPct}
           detail={
             node.memUsedGiB !== undefined
-              ? `${node.memUsedGiB.toFixed(1)} / ${node.memGiB.toFixed(0)} GiB`
-              : t('cn.gibNoMetrics', { total: node.memGiB.toFixed(0) })
+              ? `${fixed(node.memUsedGiB, 1)} / ${fixed(node.memGiB, 0)} GiB`
+              : t('cn.gibNoMetrics', { total: fixed(node.memGiB, 0) })
           }
         />
       </CardContent>

@@ -719,7 +719,7 @@ function App() {
         onValueChange={setPendingTab}
         className="gap-4"
       >
-        <TabsList className="flex-wrap h-auto">
+        <TabsList className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-fit sm:flex-wrap">
           {active.tabs.map((tab) => (
             <TabsTrigger key={tab.id} value={tab.id} className="font-mono text-xs">
               {t(tab.label)}

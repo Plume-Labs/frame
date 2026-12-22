@@ -20,6 +20,7 @@ import { Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -131,7 +132,7 @@ export function FrameNodesView() {
             </CardHeader>
             <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
               <Field label={t('fn.cpu')} value={n.cpu ? t('fn.cores', { n: n.cpu }) : '—'} />
-              <Field label={t('fn.memory')} value={n.memory ? `${n.memory.toFixed(0)} GiB` : '—'} />
+              <Field label={t('fn.memory')} value={n.memory ? `${fixed(n.memory, 0)} GiB` : '—'} />
               <Field label={t('fn.gpus')} value={n.gpuCount ? `${n.gpuCount} × ${n.gpuModel}` : t('fn.none')} />
               <Field label={t('fn.rackLabel')} value={n.rackId || '—'} />
             </CardContent>

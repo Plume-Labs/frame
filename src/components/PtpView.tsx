@@ -6,10 +6,11 @@ import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone, scoreTone } from '@/lib/thresholds'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
-const usFmt = (s: number) => `${(s * 1e6).toFixed(2)} µs`
+const usFmt = (s: number) => `${fixed(s * 1e6, 2)} µs`
 
 const WINDOW_HOURS = 3
 
@@ -73,7 +74,7 @@ export function PtpView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(2)}
+                format={(v) => fixed(v, 2)}
               />
             ))}
           </>
@@ -100,7 +101,7 @@ export function PtpView() {
               {t('ptp.offset')}
             </div>
             <div>
-              <div className="text-foreground font-bold">{n.freqPpm.toFixed(1)}</div>
+              <div className="text-foreground font-bold">{fixed(n.freqPpm, 1)}</div>
               {t('ptp.ppmAdj')}
             </div>
             <div>

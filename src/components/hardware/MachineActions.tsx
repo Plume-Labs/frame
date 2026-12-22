@@ -6,6 +6,7 @@ import { ConfirmAction } from '@/components/ConfirmAction'
 import { Button } from '@/components/ui/button'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
+  canOfferPowerOn,
   countPodsOnNode,
   DISRUPTIVE_POWER_ACTIONS,
   stalenessLabel,
@@ -62,7 +63,18 @@ interface PendingAction {
  * forever) — meaning a failed force-off looks identical to a successful one
  * unless the error has a permanent home on the panel.
  */
-export function MachineActions({ machine, admin, stale }: { machine: Machine; admin: boolean; stale?: boolean }) {
+export function MachineActions({
+  machine,
+  admin,
+  stale,
+  installRunning,
+}: {
+  machine: Machine
+  admin: boolean
+  stale?: boolean
+  /** Actions stay available (a stuck install may need them); the dialog says what they can interrupt. */
+  installRunning?: boolean
+}) {
   const { t, tm, tn } = useI18n()
   const [pending, setPending] = useState<PendingAction | undefined>()
   const [busy, setBusy] = useState(false)
@@ -142,15 +154,17 @@ export function MachineActions({ machine, admin, stale }: { machine: Machine; ad
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          className="font-mono"
-          disabled={disabled}
-          onClick={() => openDialog('On', 'hw.act.on')}
-        >
-          {t('hw.act.on')}
-        </Button>
+        {canOfferPowerOn(machine, !!stale, new Date()) && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="font-mono"
+            disabled={disabled}
+            onClick={() => openDialog('On', 'hw.act.on')}
+          >
+            {t('hw.act.on')}
+          </Button>
+        )}
         <Button
           size="sm"
           variant="outline"
@@ -207,7 +221,7 @@ export function MachineActions({ machine, admin, stale }: { machine: Machine; ad
         open={pending !== undefined}
         onClose={() => setPending(undefined)}
         level={level}
-        title={`${pending ? t(pending.label) : ''}: ${machine.name}`}
+        title={t('hw.act.title', { label: pending ? t(pending.label) : '', name: machine.name })}
         effect={
           <>
             {pending?.action === 'ClearSEL' && t('hw.act.clearDesc')}
@@ -216,6 +230,9 @@ export function MachineActions({ machine, admin, stale }: { machine: Machine; ad
             {pending?.action === 'GracefulShutdown' && t('hw.act.gracefulDesc', { alt: t('hw.act.forceOff') })}
             {pending?.action === 'ForceOff' && t('hw.act.forceOffDesc')}
             {pending?.action === 'ForceRestart' && t('hw.act.forceRestartDesc')}
+            {installRunning && pending && (pending.action === 'On' || DISRUPTIVE_POWER_ACTIONS.has(pending.action)) && (
+              <span className="mt-2 block font-medium text-warning">{t('hw.act.installRunning')}</span>
+            )}
           </>
         }
         touched={

@@ -520,7 +520,7 @@ export function confirmationFor(
         { key: 'inf.confirm.restartEffect', params: { annotation: RESTARTED_AT } },
         { key: def.gpu ? 'inf.confirm.restartGpu' : 'inf.confirm.restartPlain' },
       ]
-      if (ctx.inFlight) effect.push({ key: 'inf.confirm.inFlight', params: { n: ctx.inFlight } })
+      if (ctx.inFlight) effect.push({ key: 'inf.confirm.inFlight', params: { count: ctx.inFlight } })
       return {
         title: { key: 'inf.confirm.restartTitle', params: { service, ref } },
         effect,

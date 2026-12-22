@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { TONE_TEXT } from '@/lib/thresholds'
 import { ArrowClockwise, HardDrives, WarningCircle } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -99,7 +100,7 @@ export function StorageLoadView() {
               ))}
               {fillAlerts.map((r) => (
                 <li key={`fill-${r.key}`} className={r.fill === 'critical' ? 'text-destructive' : 'text-warning'}>
-                  {t('vol.fillAlert', { key: r.key, pct: r.usePct!.toFixed(1), used: formatIec(r.usedBytes), size: formatIec(r.sizeBytes) })}
+                  {t('vol.fillAlert', { key: r.key, pct: fixed(r.usePct!, 1), used: formatIec(r.usedBytes), size: formatIec(r.sizeBytes) })}
                 </li>
               ))}
             </ul>
@@ -193,7 +194,7 @@ function VolumeLine({ row: r, open, onToggle }: { row: VolumeRow; open: boolean;
             <span className="text-muted-foreground">? / {formatIec(r.sizeBytes)}</span>
           ) : (
             <>
-              {formatIec(r.usedBytes)} / {formatIec(r.sizeBytes)} ({r.usePct.toFixed(1)} %)
+              {formatIec(r.usedBytes)} / {formatIec(r.sizeBytes)} ({fixed(r.usePct, 1)} %)
             </>
           )}
         </td>
