@@ -85,7 +85,7 @@ refused with 410 (it still holds a credential), and removing its last key is
 refused with 409. Short of editing the FrameUser's status by hand, going back
 to `log` is the way out.
 
-**Every route in this table is invisible to the Tasks screen.** A `FrameTask`
+**Every route in this table is invisible to the Operations screen.** A `FrameTask`
 is written by `frame-uiproxy` for each mutating request it forwards
 (`internal/uiproxy/recorder.go`); the console calls these routes directly, so
 the proxy never sees them and no `FrameTask` is created. That covers
@@ -286,7 +286,7 @@ kubectl delete framejob llm-finetune-v4 -n acme-prod
 
 ## Operating a workload from the console
 
-The Workloads screen talks to ordinary Kubernetes endpoints through
+The Applications → All workloads screen talks to ordinary Kubernetes endpoints through
 `frame-uiproxy`, like everything else. Nothing here is a Hearthrack API.
 
 | What | Request |

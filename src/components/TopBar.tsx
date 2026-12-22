@@ -2,22 +2,21 @@ import { OperationsTray } from '@/components/OperationsTray'
 import { StatusPill } from '@/components/StatusPill'
 import { UserMenu } from '@/components/UserMenu'
 import { SidebarTrigger } from '@/components/ui/sidebar'
-import { useFindingSources } from '@/hooks/useFindingSources'
+import type { useFindingSources } from '@/hooks/useFindingSources'
 
 /** The header of every screen: its title, the cluster's state, what is running, who you are. */
 export function TopBar({
   title,
   description,
-  onPasskeys,
+  sources,
   onSignOut,
 }: {
   title: string
   description: string
-  onPasskeys: () => void
+  /** Read once in the shell: the pill, the tray and the side menu say the same thing. */
+  sources: ReturnType<typeof useFindingSources>
   onSignOut: () => void
 }) {
-  // One read for both: the pill and the tray say the same thing, and nothing is fetched twice.
-  const sources = useFindingSources(true)
   return (
     <header className="sticky top-0 z-10 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
       <div className="flex items-center gap-2 sm:gap-3 px-4 sm:px-6 py-3">
@@ -28,7 +27,7 @@ export function TopBar({
         </div>
         <StatusPill sources={sources} />
         <OperationsTray sources={sources} />
-        <UserMenu onPasskeys={onPasskeys} onSignOut={onSignOut} />
+        <UserMenu onSignOut={onSignOut} />
       </div>
     </header>
   )

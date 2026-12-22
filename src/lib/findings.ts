@@ -110,7 +110,7 @@ export function collectFindings(
       tone: a.severity === 'critical' ? 'destructive' : 'warning',
       label: a.name,
       detail: a.summary || `${a.namespace} · ${a.severity}`,
-      screen: 'security',
+      screen: 'alerts',
       tab: 'alerts',
     })
   }
@@ -128,7 +128,7 @@ export function collectFindings(
       tone: a.severity === 'critical' ? 'destructive' : 'warning',
       label: a.alertName,
       detail: { key: 'find.registryOnly', params: { where: a.namespace ? `${a.namespace} · ` : '', severity: a.severity } },
-      screen: 'security',
+      screen: 'alerts',
       tab: 'alerts',
     })
   }
@@ -177,7 +177,7 @@ export function collectFindings(
       tone: v.severity === 'critical' ? 'destructive' : 'warning',
       label: { key: 'find.volumeFull', params: { pct: v.usePct.toFixed(1) } },
       detail: v.key,
-      screen: 'storage',
+      screen: 'volumes',
       tab: 'storage-load',
     })
   }
@@ -190,7 +190,7 @@ export function collectFindings(
         tone: 'destructive',
         label: { key: 'find.backupStorage' },
         detail: { key: 'find.backupStorageDetail' },
-        screen: 'capacity',
+        screen: 'backups',
         tab: 'resilience',
       })
     } else if (!bk.lastSuccess) {
@@ -201,7 +201,7 @@ export function collectFindings(
         tone: 'warning',
         label: { key: 'find.backupNone' },
         detail: bk.schedule ? { key: 'find.backupNeverCompleted', params: { schedule: bk.schedule } } : { key: 'find.backupNoSchedule' },
-        screen: 'capacity',
+        screen: 'backups',
         tab: 'resilience',
       })
     } else {
@@ -212,7 +212,7 @@ export function collectFindings(
           tone: 'warning',
           label: { key: 'find.backupStale' },
           detail: { key: 'find.ago', params: { age: formatAge(last, now) } },
-          screen: 'capacity',
+          screen: 'backups',
           tab: 'resilience',
         })
       }
@@ -248,7 +248,7 @@ export function collectFindings(
       tone: 'warning',
       label: { key: 'find.cephFlag', params: { flag: a.flag } },
       detail: { key: 'find.cephFlagDetail' },
-      screen: 'storage',
+      screen: 'maintenance',
       tab: 'storage-ceph-actions',
     })
   }
@@ -292,7 +292,7 @@ function installFindings(installs: Install[], now: Date): Finding[] {
       tone: failed ? 'destructive' : 'warning',
       label: { key: failed ? 'find.installFailed' : 'find.installStalled', params: { host: i.hostname } },
       detail: i.message || { key: `inst.phase.${i.phase}` },
-      screen: 'hardware',
+      screen: 'installs',
       tab: 'installs',
     }]
   })
@@ -307,7 +307,7 @@ function replacementFindings(items: OSDReplacement[]): Finding[] {
       tone: op.status === 'failed' ? 'destructive' : 'warning',
       label: { key: `find.osd.${op.status}`, params: { osd: r.osdID } },
       detail: op.status === 'waiting' ? { key: op.steps[op.current].label } : r.message,
-      screen: 'storage',
+      screen: 'disks',
       tab: 'storage-osd-replacement',
     }]
   })
@@ -409,7 +409,7 @@ export function collectOperations(input: {
       title: { key: 'ov.op.install', params: { host: i.hostname } },
       operation: installOperation(i),
       badge: { domain: 'install', phase: i.phase },
-      screen: 'hardware',
+      screen: 'installs',
       tab: 'installs',
     })
   }
@@ -421,7 +421,7 @@ export function collectOperations(input: {
       title: { key: 'ov.op.osd', params: { osd: r.osdID } },
       operation,
       badge: { domain: 'osdReplacement', phase: r.phase },
-      screen: 'storage',
+      screen: 'disks',
       tab: 'storage-osd-replacement',
     })
   }

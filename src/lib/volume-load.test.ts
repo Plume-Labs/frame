@@ -319,7 +319,7 @@ describe('fill', () => {
     expect(f.map((v) => [v.key, v.severity])).toEqual([['monitoring/prometheus-data', 'critical']])
     const findings = collectFindings({ volumes: f })
     expect(findings).toContainEqual(
-      expect.objectContaining({ key: 'volume-fill-monitoring/prometheus-data', tone: 'destructive', screen: 'storage', tab: 'storage-load' }),
+      expect.objectContaining({ key: 'volume-fill-monitoring/prometheus-data', tone: 'destructive', screen: 'volumes', tab: 'storage-load' }),
     )
   })
 

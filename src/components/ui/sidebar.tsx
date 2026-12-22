@@ -725,3 +725,6 @@ export {
   SidebarSeparator,
   SidebarTrigger,
 }
+// The side menu needs the rail/phone state to open the right way.
+// eslint-disable-next-line react-refresh/only-export-components
+export { useSidebar }

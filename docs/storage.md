@@ -363,7 +363,7 @@ The node agent reads md, ZFS and LVM into `status.storage.local`, and the BMC
 reports endurance in `status.inventory.drives`. On each pass the FrameMachine
 controller turns that into four conditions and, for each thing wrong, a
 FrameAlert. The relay then delivers it to subscriptions like any Alertmanager
-alert; the console's Storage → Health tab shows it per machine and per mirror.
+alert; the console's Storage → Health → Per machine tab shows it per machine and per mirror.
 
 | Condition and alert | Severity | True when |
 |---|---|---|
@@ -397,7 +397,7 @@ Deleting the machine resolves its alerts, even if the manager was down at the
 time.
 
 To close the alert of a device removed on purpose, an admin uses "Removed on
-purpose" in Storage → Health, after a confirmation. That writes
+purpose" in Storage → Health → Per machine, after a confirmation. That writes
 `spec.alertRelease` on the FrameMachine, the admin-only patch that carries power
 actions, and leaves a FrameTask. The controller acts on it once, sends subscribers
 a real resolution, and records the outcome in `status.lastAlertRelease`. It closes
@@ -457,7 +457,7 @@ reaches each machine at its next pass.
 `StorageHealthPolicy.spec.scrub` has Hearthrack start the ZFS scrubs, one node at a
 time, instead of the distribution's cron. The result lands where T-1 already
 judges it: the pool's scan line and `ScrubErrors` on the node's FrameMachine,
-and the Storage → Health tab.
+and the Storage → Health → Per machine tab.
 
 ```yaml
 apiVersion: frame.plume-labs.io/v1beta1

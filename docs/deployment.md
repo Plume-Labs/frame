@@ -538,7 +538,7 @@ refuses to grant directly. This is documented in full in the file itself
 
 **This gap was weighed and accepted on 2026-09-10.** The two ways to close it
 were moving restart and scale to the admin tier — which costs an operator the
-daily operation the Workloads screen exists for — and a validating webhook that
+daily operation the Applications → All workloads screen exists for — and a validating webhook that
 refuses any patch touching more than the `restartedAt` annotation or the replica
 count, which is a project of its own. Neither was judged worth its price against
 a tier held only by people the cluster's administrator invited deliberately, and
@@ -555,7 +555,7 @@ grant that RBAC cannot express.
 
 **Reads are not bounded.** The console shows any workload's YAML anywhere the
 tree shows the workload, and writes only where the policy is enforced. The
-Workloads screen's YAML tab renders everywhere and disables its Save button
+Applications → All workloads screen's YAML tab renders everywhere and disables its Save button
 outside the enforced namespaces, saying why.
 
 **Logs start at operator, not viewer.** A viewer sees state; a log is the most
@@ -704,7 +704,7 @@ RoleBinding into exactly the namespaces listed there and nowhere else
 (`deploy/kubernetes/base/rbac-workload-operator.yaml`). Reads are not bounded
 at all: **the console can show any workload's YAML anywhere the tree shows the
 workload, and can write only where this policy is enforced.** That is why the
-Workloads screen's YAML tab appears on an infrastructure pod but its Save
+Applications → All workloads screen's YAML tab appears on an infrastructure pod but its Save
 button is disabled, and why Restart and Scale do not appear there at all.
 
 So removing a namespace from that manifest is not only a Pod Security change:
@@ -923,8 +923,8 @@ fine — there is no chicken-and-egg.
 
    Then reload. `currentSession()` mints a bearer token from the cookie and
    the console opens as an admin. **The very next thing to do is enrol a
-   passkey**, via the "Passkeys" entry in the sidebar footer
-   (`src/components/PasskeysDialog.tsx`). The account bootstrap creates has
+   passkey**, via System → Accounts and access → Passkeys, also reached from the user menu
+   (`src/components/PasskeysPanel.tsx`). The account bootstrap creates has
    `passwordAuth: disabled` and no credential of any kind
    (`internal/authd/server_bootstrap.go`); a passkey is the only credential it
    can ever acquire, and it can only be enrolled from inside that 12-hour
@@ -959,7 +959,7 @@ will only complete a passkey ceremony when the page's origin matches
 `RP_ORIGIN` and its domain matches or is a suffix of `RP_ID`. This matters
 more than an unresolved placeholder normally would, because passkeys are
 wired into the UI now (`src/components/LoginView.tsx`'s "Sign in with a
-passkey", `src/components/PasskeysDialog.tsx`'s enrolment dialog) and step 5
+passkey", `src/components/PasskeysPanel.tsx`'s enrolment form) and step 5
 above depends on one: the bootstrapped admin's *only* credential is a
 passkey enrolled in the 12-hour window after bootstrap, and that enrolment
 ceremony is exactly where a wrong `RP_ID` bites. It does not fail loudly,
@@ -1006,7 +1006,7 @@ is bound to the domain it was created for, not to the account.
    checks `spec.state` before it will mint or re-mint anything for that
    account (see [crd-reference.md](crd-reference.md), "FrameUser").
 
-**None of the writes in steps 1-3 appear on the Tasks screen.** Invitation,
+**None of the writes in steps 1-3 appear on the Operations screen (Activity → Operations).** Invitation,
 acceptance, enrolment, revocation and the original bootstrap all go to
 `authd` directly, by `fetch` from the browser to `/auth/*`. They never pass
 through `frame-uiproxy`, and it is the proxy — not the apiserver, and not
@@ -1017,7 +1017,7 @@ console can do, leave no `FrameTask` at all.
 
 They are not unrecorded: `authd` logs each of them, so
 `kubectl -n cluster-control logs deploy/cluster-control-auth` is where that
-trail lives. But the Tasks screen advertises itself as "every write made
+trail lives. But the Operations screen advertises itself as "every write made
 through the UI", and for these five routes it is not — a reader who takes
 that promise literally will look at an empty Tasks list and conclude the
 invitation never happened. Role and state changes from the Accounts table
@@ -1032,11 +1032,9 @@ change rather than a documentation fix.
 > **The check that has never once been run end to end.** Invite a viewer.
 > Accept it in a separate browser profile and enrol a key — per step 3
 > above, that ends the enrolment session, not a signed-in one. Sign in as
-> the viewer with the new key. While signed in, open the passkeys dialog and
-> use the revoke confirmation — it is the first place in this codebase that
-> opens a confirmation dialog on top of an already-open dialog
-> (`src/components/PasskeysDialog.tsx`), nothing else in the repo does that,
-> and a `.tsx` component cannot be exercised by the test suites available
+> the viewer with the new key. While signed in, open System → Accounts and
+> access → Passkeys (`src/components/PasskeysPanel.tsx`) and use the revoke
+> confirmation: a `.tsx` component cannot be exercised by the test suites available
 > here, so it needs a human's eyes once. Expect a **409**, not a deletion:
 > the viewer holds exactly one key at this point, and `RemoveCredential`
 > refuses to strip a passkey-only account of its last credential
@@ -1280,7 +1278,7 @@ be perfectly healthy").
 1. Register the machine, as above.
 2. Watch `Reachable` go `True` with reason `Probed`:
    `kubectl get framemachine ml350-g9 -w`.
-3. Read the model and serial number on the Hardware screen's Inventory tab,
+3. Read the model and serial number on the Machines list's Inventory tab,
    and compare them against the sticker on the chassis.
 4. Compare a temperature reading on the Sensors tab against the same sensor
    in the iLO's own web UI. Do this only once the machine is powered on and
@@ -1297,7 +1295,7 @@ be perfectly healthy").
    real one on this hardware powers off promptly or needs a forced cut is
    itself unverified.
 8. Confirm a `FrameTask` exists naming you (your `FrameUser` email) and the
-   action, on the Tasks screen.
+   action, on the Operations screen.
 9. Power the machine back on from the console.
 10. Confirm the Event log tab gained an entry for the power-on.
 11. Unplug the BMC's management network cable and confirm the screen greys
@@ -1643,7 +1641,7 @@ resolvers go on the top interface (`vlan<id>`, else `bond0`); the ports carry
 none. An install whose machine lacks a declared MAC stops in an early-command,
 before any disk is touched. Without `bond` and `vlan`, nothing changes: the
 installer takes the address on the cabled `en*` port and the installed system
-pins it by MAC. After the first boot, Network → Links (from
+pins it by MAC. After the first boot, System → Advanced → Network → Links (from
 `FrameMachine.status.network`) shows the bond, its LACP partner and the VLAN.
 Bond members are `optional`: one uncabled port does not hold boot on
 `systemd-networkd-wait-online`; the bond itself stays required.

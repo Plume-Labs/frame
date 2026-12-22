@@ -43,7 +43,7 @@ An alert for a link absent from the node ends when the policy stops naming it, s
 a typo in a name can be corrected. `speedMbps` applies to a physical port: on a
 bond it does nothing, name the bond's ports. If the policy itself cannot be read,
 links go `Unknown` and storage goes on. An alert held open has its "Removed on
-purpose" in Storage → Health, for an admin, like the storage ones. An alert
+purpose" in Storage → Health → Per machine, for an admin, like the storage ones. An alert
 raised on a named link whose driver then stays at `unknown` needs it to close.
 
 A member that left a bond altogether is in no list, so only `members` in the
@@ -76,10 +76,10 @@ The manager publishes `frame_link_utilization_percent`,
 machine and interface, updated at each pass over the machine, about a minute, and
 dropped once the report is ten minutes old. A machine whose BMC is silent is passed
 over less often, 30 minutes at most, and keeps its last figures until then. Prometheus needs
-`metrics.serviceMonitor.enabled` to see them. Network → Bottlenecks ranks the links by their 15-minute peak,
+`metrics.serviceMonitor.enabled` to see them. System → Advanced → Network → Bottlenecks ranks the links by their 15-minute peak,
 and lists the pods sending and receiving the most from Prometheus' cAdvisor
 counters (`container_network_*_bytes_total`). Pods on the host network are left
 out, since cAdvisor gives them the node's interfaces. Nothing here limits anything.
 
-Expectations are edited in Network → Links, through `frame-uiproxy`, and reach each
+Expectations are edited in System → Advanced → Network → Links, through `frame-uiproxy`, and reach each
 machine at its next pass.

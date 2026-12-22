@@ -53,7 +53,7 @@ export function InstallsTab() {
   const installs = useMemo(() => (state.phase === 'ready' ? state.data : []), [state])
 
   // The dialog's machine picker needs its own read of FrameMachine — this
-  // tab and HardwareView are mounted independently (App.tsx's Tabs renders
+  // tab and the machine list are mounted independently (App.tsx's Tabs renders
   // every tab's content, not just the active one), so there is no shared
   // parent to fetch it once and pass down. `k8sFetch`'s in-flight dedup
   // (frame-sdk.ts) makes two screens reading the same list concurrently
