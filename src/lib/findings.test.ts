@@ -403,15 +403,20 @@ describe('operations: not over is in progress, waiting or stuck is to do as well
     expect(both({ installs: [install({ phase: 'Failed', phaseSince: old }), install({ name: 'j', phase: 'Ready' })] })).toEqual([0, 0])
   })
 
-  it('reports a restart that outlasts the stall limit, and only then', () => {
-    const restart = (minutes: number) => {
-      const m = model('False', 'RolloutInProgress')
-      m.status!.conditions![0].lastTransitionTime = new Date(NOW - minutes * 60_000).toISOString()
+  it('reports a trial that outlasts the stall limit, timed from its own start', () => {
+    const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+    // Not ready for a day: only the trial's age counts.
+    const at = (rollout?: object) => {
+      const m = model('False', 'RolloutInProgress', rollout)
+      m.status!.conditions![0].lastTransitionTime = ago(24 * 60)
       return m
     }
-    expect(both({ models: [restart(5)] })).toEqual([0, 1])
-    expect(both({ models: [restart(31)] })).toEqual([1, 1])
-    expect(collectFindings({ models: [restart(31)] }, NOW)[0].tone).toBe('warning')
+    const trial = (minutes: number) => at({ trying: { settings: 'x', since: ago(minutes) } })
+    expect(both({ models: [trial(5)] })).toEqual([0, 1])
+    expect(both({ models: [trial(31)] })).toEqual([1, 1])
+    expect(collectFindings({ models: [trial(31)] }, NOW)[0].tone).toBe('warning')
+    // A restart with nothing on trial has no start to time.
+    expect(both({ models: [at()] })).toEqual([0, 1])
   })
 
   it('does not call a model a person stopped a fault', () => {

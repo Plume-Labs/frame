@@ -31,9 +31,11 @@ const frame = createFrameClient()
 // tab, and no watch but nodes (each watch holds a connection, and pod events
 // would re-read without end).
 const SLOW_MS = 60_000
+// Cluster-wide report lists and the task history: too heavy to re-read every minute.
+const HEAVY_SLOW_MS = 600_000
 
 /** A 404 is a CRD this install does not have: nothing to read, not a failed read. */
-export async function ifInstalled<T>(read: Promise<T>): Promise<T | null> {
+async function ifInstalled<T>(read: Promise<T>): Promise<T | null> {
   try {
     return await read
   } catch (e) {
@@ -53,7 +55,8 @@ async function readUpdates(): Promise<UpdateReading> {
 
 /** Zero reports means the CVEs were not read: none scanned yet, or that half of the read failed. */
 async function readPosture(): Promise<PostureStatus | null> {
-  const posture = await frame.cluster.posture()
+  // No finding comes from the misconfigurations: the Security screen reads those.
+  const posture = await frame.cluster.posture({ configAudit: false })
   return posture?.vulns.images ? posture : null
 }
 
@@ -69,7 +72,7 @@ export function useFindingSources(slow = false) {
     config().integrations.cephMon.namespace,
   ])]
   const watch = (paths: string[]) => (slow ? [] : paths)
-  const every = (ms?: number) => (slow ? SLOW_MS : ms)
+  const every = (ms?: number, slowMs = SLOW_MS) => (slow ? slowMs : ms)
 
   // A mix, call by call: some read real objects (watch), some read a proxied
   // metric with nothing to watch (poll). Nodes is the one watch `slow` keeps.
@@ -112,9 +115,9 @@ export function useFindingSources(slow = false) {
   const flags = useLiveResource<CephAction[] | null>(
     () => ifInstalled(frame.cephActions.list()), [], watch([frame.cephActions.watchPath()]), every(60_000), slow)
   const tasks = useLiveResource<TaskRecord[] | null>(
-    () => ifInstalled(frame.tasks.list(100)), [], [], every(30_000), slow)
+    () => ifInstalled(frame.tasks.list(100)), [], [], every(30_000, HEAVY_SLOW_MS), slow)
   const posture = useLiveResource<PostureStatus | null>(
-    readPosture, [], watch([crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports')]), every(), slow)
+    readPosture, [], watch([crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports')]), every(undefined, HEAVY_SLOW_MS), slow)
 
   return {
     nodes, alerts, registry, ceph, backups, machines, caches, databases, volumes,

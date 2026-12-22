@@ -1869,3 +1869,21 @@ describe('retryJobSpec', () => {
     expect(retryJobSpec({ ...base } as never, 'j-2')).toBeNull()
   })
 })
+
+describe('posture', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const answer = (status: number) =>
+  {
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status })))
+  }
+
+  it('is null only when trivy is not installed: any other error is a failed read', async () => {
+    answer(404)
+    expect(await createFrameClient().cluster.posture()).toBeNull()
+    for (const status of [403, 500]) {
+      answer(status)
+      await expect(createFrameClient().cluster.posture()).rejects.toMatchObject({ statusCode: status })
+    }
+  })
+})

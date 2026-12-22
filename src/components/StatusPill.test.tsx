@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StatusPill } from '@/components/StatusPill'
+import { useFindingSources } from '@/hooks/useFindingSources'
 import { NavigationContext } from '@/hooks/useNavigation'
 import { translate, translatePlural } from '@/i18n'
 import { I18nContext } from '@/i18n/context'
@@ -11,6 +12,8 @@ import { I18nContext } from '@/i18n/context'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 afterEach(() => vi.unstubAllGlobals())
+
+const Pill = () => <StatusPill sources={useFindingSources(true)} />
 
 describe('StatusPill', () => {
   it('reads what only the Overview used to: a failed update is not ok', async () => {
@@ -29,7 +32,7 @@ describe('StatusPill', () => {
       await act(async () => {
         root.render(
           <NavigationContext.Provider value={{ screen: 'overview', navigate: () => {} }}>
-            <StatusPill />
+            <Pill />
           </NavigationContext.Provider>,
         )
         await new Promise((resolve) => setTimeout(resolve, 50))
@@ -55,7 +58,7 @@ describe('StatusPill', () => {
         }}
       >
         <NavigationContext.Provider value={{ screen: 'overview', navigate: () => {} }}>
-          <StatusPill />
+          <Pill />
         </NavigationContext.Provider>
       </I18nContext.Provider>,
     )

@@ -1,6 +1,6 @@
 import { useId } from 'react'
 import { CheckCircle, CircleDashed, Warning, WarningOctagon } from '@phosphor-icons/react'
-import { findingsInput, useFindingSources } from '@/hooks/useFindingSources'
+import { findingsInput, type useFindingSources } from '@/hooks/useFindingSources'
 import { useNavigation } from '@/hooks/useNavigation'
 import { useNow } from '@/hooks/useNow'
 import { useI18n } from '@/i18n/context'
@@ -17,11 +17,10 @@ const LOOK: Record<PillStatus, [typeof CheckCircle, string]> = {
 }
 
 /** "Is anything wrong?", judged as the Overview judges it; opens the Overview. */
-export function StatusPill() {
+export function StatusPill({ sources }: { sources: ReturnType<typeof useFindingSources> }) {
   const { t, tn } = useI18n()
   const { navigate } = useNavigation()
   const detailId = useId()
-  const sources = useFindingSources(true)
   const now = useNow(60_000)
   // 'primary' is information (an update is there), not something wrong.
   const findings = collectFindings(findingsInput(sources, held), now).filter((f) => f.tone !== 'primary')

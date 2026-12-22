@@ -319,14 +319,17 @@ function modelProgress(i: InferenceInstanceCR) {
   return progressOf(i, i.metadata.generation ?? 0)
 }
 
-/** A restart that has not finished by then is not finishing by itself. */
+/** A change still on trial by then is worth a look. */
 const ROLLOUT_STALL_MS = 30 * 60_000
 
 function modelFindings(models: InferenceInstanceCR[], now: number): Finding[] {
   return models.flatMap((i): Finding[] => {
     const p = modelProgress(i)
     const ready = readyOf(i)
-    if (p?.phase === 'running' && ready?.reason === 'RolloutInProgress' && now - Date.parse(ready.lastTransitionTime ?? '') > ROLLOUT_STALL_MS) {
+    // Timed from the trial's own start: Ready.lastTransitionTime does not move when only the reason does.
+    // shortcut: a restart with unchanged settings has no trial, so never warns; it stays under "In progress".
+    const since = Date.parse(i.status?.rollout?.trying?.since ?? '')
+    if (p?.phase === 'running' && ready?.reason === 'RolloutInProgress' && now - since > ROLLOUT_STALL_MS) {
       const ref = `${i.metadata.namespace}/${i.metadata.name}`
       return [{
         key: `model-${ref}`,

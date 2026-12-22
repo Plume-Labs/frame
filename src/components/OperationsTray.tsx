@@ -4,17 +4,10 @@ import { OperationStepper } from '@/components/OperationStepper'
 import { StaleNotice } from '@/components/LiveStates'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
-import { ifInstalled } from '@/hooks/useFindingSources'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { findingsInput, type useFindingSources } from '@/hooks/useFindingSources'
 import { useNavigation } from '@/hooks/useNavigation'
 import { useI18n } from '@/i18n/context'
-import { collectOperations, held, unreadSources } from '@/lib/findings'
-import { createFrameClient } from '@/lib/frame-sdk'
-
-const frame = createFrameClient()
-
-// On every screen, so a slow poll and no watch (see StatusPill).
-const POLL_MS = 60_000
+import { collectOperations, fresh, unreadSources } from '@/lib/findings'
 
 const SOURCE_LABEL = {
   installs: 'shell.src.installs',
@@ -24,23 +17,18 @@ const SOURCE_LABEL = {
 } as const
 
 /** The long operations in progress, whichever screen started them. */
-export function OperationsTray() {
+export function OperationsTray({ sources: all }: { sources: ReturnType<typeof useFindingSources> }) {
   const { t, tm, tn } = useI18n()
   const { navigate } = useNavigation()
   const [open, setOpen] = useState(false)
-  const installs = useLiveResource(() => ifInstalled(frame.installs.list()), [], [], POLL_MS, true).state
-  const replacements = useLiveResource(() => ifInstalled(frame.osdReplacements.list()), [], [], POLL_MS, true).state
-  const models = useLiveResource(() => ifInstalled(frame.inference.instances()), [], [], POLL_MS, true).state
-  const updates = useLiveResource(() => ifInstalled(frame.updates.requests()), [], [], POLL_MS, true).state
-  const sources = { installs, replacements, models, updates }
-
-  const requests = held(updates)
-  const entries = collectOperations({
-    installs: held(installs),
-    replacements: held(replacements),
-    models: held(models),
-    updates: requests && { requests },
-  })
+  const sources = {
+    installs: all.installs.state,
+    replacements: all.replacements.state,
+    models: all.models.state,
+    updates: all.updates.state,
+  }
+  // As the Overview's "In progress": a stale read is not an operation under way.
+  const entries = collectOperations(findingsInput(all, fresh))
   const unread = unreadSources(sources)
   // A count over sources nobody has read is not "nothing running".
   const complete = unread.loading.length + unread.failed.length + unread.stale.length === 0
