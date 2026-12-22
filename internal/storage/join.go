@@ -23,19 +23,31 @@ package storage
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 )
 
 // Join returns every disagreement between what the BMC lists and what the
-// node's kernel reports, matched on serial number and nothing else.
+// node's kernel reports, matched on serial number.
+//
+// An empty BMC list is not a disagreement: a BMC that lists no drive at all
+// (none read yet, or no controller it can see) says nothing about the
+// node's disks, so it yields no divergence rather than one os-only per disk.
 //
 // An unidentified disk — one whose serial is empty on either side — is
-// never matched, not even against another unidentified disk. Two empty
-// strings are equal in Go, so a plain map join reports agreement between
-// two disks that were never identified at all; each comes back as its own
-// divergence instead.
+// never matched by serial, not even against another unidentified disk. Two
+// empty strings are equal in Go, so a plain map join reports agreement
+// between two disks that were never identified at all. The one exception is
+// suppression only: a BMC drive with no serial and a node disk the BMC does
+// not list are taken for the same disk when they share a model and a size,
+// and each is the only such candidate on its side. That pair then reports
+// no divergence. It asserts no identity — Join returns divergences and
+// nothing else, and no caller picks a disk from them.
+//
+// Sizes agree within sizeTolerance: both sides truncate to decimal GB from
+// differently rounded figures, so 1199 against 1200 is one disk.
 //
 // The result is sorted by serial then reason, so a status field does not
 // churn on map iteration order.
@@ -49,11 +61,18 @@ import (
 // node cannot see), then mismatch, then os-only; within each, serial order.
 // Every Detail is clipped to the CRD's 256 characters.
 func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []framev1beta1.DiskDivergence {
+	if len(bmc) == 0 {
+		return nil
+	}
 	byBMC := make(map[string]framev1beta1.DriveInfo, len(bmc))
 	var out []framev1beta1.DiskDivergence
+	paired := pairUnidentified(bmc, observed)
 
-	for _, d := range bmc {
+	for i, d := range bmc {
 		if d.SerialNumber == "" {
+			if _, ok := paired[i]; ok {
+				continue
+			}
 			out = append(out, framev1beta1.DiskDivergence{
 				Reason: "bmc-only",
 				Detail: fmt.Sprintf("bay %s reports no serial number, so it cannot be matched", d.Location),
@@ -63,8 +82,12 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 		byBMC[d.SerialNumber] = d
 	}
 
+	pairedOS := make(map[int]bool, len(paired))
+	for _, j := range paired {
+		pairedOS[j] = true
+	}
 	seen := make(map[string]bool, len(observed))
-	for _, o := range observed {
+	for j, o := range observed {
 		if o.SerialNumber == "" {
 			out = append(out, framev1beta1.DiskDivergence{
 				Reason: "os-only",
@@ -75,6 +98,9 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 		seen[o.SerialNumber] = true
 
 		b, ok := byBMC[o.SerialNumber]
+		if !ok && pairedOS[j] {
+			continue
+		}
 		if !ok {
 			out = append(out, framev1beta1.DiskDivergence{
 				SerialNumber: o.SerialNumber,
@@ -83,7 +109,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 			})
 			continue
 		}
-		if b.SizeGB != o.SizeGB {
+		if !sizesAgree(b.SizeGB, o.SizeGB) {
 			out = append(out, framev1beta1.DiskDivergence{
 				SerialNumber: o.SerialNumber,
 				Reason:       "mismatch",
@@ -130,6 +156,60 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 		return kept[i].Reason < kept[j].Reason
 	})
 	return kept
+}
+
+// pairUnidentified maps the index of a serial-less BMC drive to the index of
+// the one node disk it stands for: a disk with a serial the BMC does not
+// list, the same model (case and surrounding space aside) and a size within
+// tolerance. A pair is kept only when each is the other's sole candidate —
+// two identical disks on either side are never guessed between. A blank
+// model or a zero size matches nothing.
+func pairUnidentified(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) map[int]int {
+	listed := make(map[string]bool, len(bmc))
+	for _, d := range bmc {
+		if d.SerialNumber != "" {
+			listed[d.SerialNumber] = true
+		}
+	}
+	same := func(b framev1beta1.DriveInfo, o framev1beta1.ObservedDisk) bool {
+		bm, om := strings.TrimSpace(b.Model), strings.TrimSpace(o.Model)
+		return b.SerialNumber == "" && bm != "" && strings.EqualFold(bm, om) &&
+			b.SizeGB > 0 && o.SizeGB > 0 && sizesAgree(b.SizeGB, o.SizeGB) &&
+			o.SerialNumber != "" && !listed[o.SerialNumber]
+	}
+	pairs := map[int]int{}
+	for i, b := range bmc {
+		match, n := -1, 0
+		for j, o := range observed {
+			if same(b, o) {
+				match, n = j, n+1
+			}
+		}
+		if n != 1 {
+			continue
+		}
+		back := 0
+		for _, b2 := range bmc {
+			if same(b2, observed[match]) {
+				back++
+			}
+		}
+		if back == 1 {
+			pairs[i] = match
+		}
+	}
+	return pairs
+}
+
+// sizesAgree tolerates the rounding between the BMC's figure and the
+// kernel's: 1 GB, or 1% of the larger, whichever is more. A GB/GiB
+// confusion (about 7%) or a different disk size stays a mismatch.
+func sizesAgree(a, b int32) bool {
+	diff, larger := int64(a)-int64(b), max(int64(a), int64(b))
+	if diff < 0 {
+		diff = -diff
+	}
+	return diff <= max(1, larger/100)
 }
 
 // MaxDivergences mirrors the MaxItems marker on MachineStorage.Divergences.

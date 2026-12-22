@@ -251,6 +251,23 @@ empty serial on the other side — because two empty strings compare equal in
 Go, and that equality is exactly how a disk would get identified, and
 potentially claimed, with no real confirmation behind it.
 
+Three cases are not reported as divergences, because they are not
+disagreements:
+
+- The BMC lists no drive at all. It says nothing about the node's disks, so
+  there is no divergence rather than one `os-only` per disk.
+- A BMC drive with no serial, and the one node disk the BMC does not list
+  that has the same model and size, each being the other's only candidate.
+  Both divergences are dropped; with two identical candidates on either
+  side, both stay. This only silences the divergence: it names no disk, and
+  claims and OSD replacement still select disks from `observed[]` by exact
+  serial.
+- Sizes within 1 GB or 1% of each other: both sources truncate to decimal
+  GB from differently rounded figures.
+
+Disks outside the BMC's controller (NVMe, onboard SATA) still show as
+`os-only`.
+
 This example comes from a field log outside this repository, not from a
 live run of this code against that machine. **Guard 1 below exists
 precisely because that log is not a substitute for reading the serial off
