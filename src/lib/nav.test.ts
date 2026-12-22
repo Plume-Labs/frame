@@ -50,8 +50,8 @@ const BEFORE_SEVEN: Record<string, readonly string[]> = {
   updates: ['updates'],
   settings: ['settings'],
 }
-/** The one panel that was merged rather than moved: Hardware showed the Nodes list. */
-const MERGED: Record<string, string> = { hardware: 'nodes' }
+/** Panels merged rather than moved: Hardware showed the Nodes list; Goulots went into the Network overview. */
+const MERGED: Record<string, string> = { hardware: 'nodes', 'network-bottlenecks': 'network' }
 
 /** The panel a parsed route opens for an admin. */
 function panelOf(hash: string): string | undefined {

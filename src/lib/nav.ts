@@ -39,7 +39,7 @@ export const SCREENS = {
   security: ['security'],
   settings: ['settings'],
   // Réseau
-  network: ['network', 'network-links', 'network-bottlenecks'],
+  network: ['network', 'network-interfaces', 'network-links'],
   // Avancé
   scheduling: ['scheduler', 'service-classes', 'elastic-pools'],
   'node-tuning': ['mps', 'ptp', 'ksm'],
@@ -134,6 +134,8 @@ export const LEGACY_ROUTES: Readonly<Record<string, string>> = {
   'capacity/resilience': 'backups',
   'security/alerts': 'alerts',
   'security/events': 'events',
+  // Its links and pods are the overview's « Points lourds » now.
+  'network/network-bottlenecks': 'network',
 }
 
 /** Panels only an admin may open. A panel, not an entry: Comptes et accès also holds everyone's passkeys. */

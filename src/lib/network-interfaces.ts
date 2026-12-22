@@ -1,81 +1,102 @@
-// The Network screen's interfaces, found in each node's node-exporter metrics
-// rather than taken from a fixed list of names (no node has to be called
-// eth0). Pure.
+// The Network screen's figures, found in each node's node-exporter metrics and
+// in Prometheus rather than taken from a fixed list of names (no node has to
+// be called eth0). Pure: the SDK reads, this file judges.
 
 import type { Machine } from './machines'
+import type { PromSample } from './ceph-diagnostic'
 
+/** A bond, a physical port, or a device the cluster's network adds (overlay, pod bridge). */
 export type IfaceKind = 'bond' | 'physical' | 'virtual'
 
-/** One interface's counters since the node booted (node-exporter netdev). */
+/** One interface as node-exporter reports it. A null is a series it did not give: unknown, never zero or down. */
 export interface NetIface {
   device: string
   kind: IfaceKind
-  rxBytes: number
-  txBytes: number
-  rxPackets: number
-  txPackets: number
-  rxErrs: number
-  txErrs: number
-  rxDrop: number
-  txDrop: number
+  /** From the kernel's operstate: true up, false down, null when it says neither (an overlay often reports "unknown"). */
+  up: boolean | null
+  speedMbps: number | null
+  /** The bond this port is in, when node-exporter labels it so. */
+  master: string | null
+  /** Members node-exporter's bonding collector counts (bonds only). */
+  bondMembers: number | null
+  /** Counters since the node booted. */
+  rxBytes: number | null
+  txBytes: number | null
+  rxErrs: number | null
+  txErrs: number | null
+  rxDrop: number | null
+  txDrop: number | null
 }
 
-/**
- * Pod plumbing and overlays the CNI creates: listed only when Settings names
- * them. shortcut: a name pattern, not the kernel's device type; extend it when
- * a CNI's devices show up as physical.
- */
-const VIRTUAL = /^(lo|veth.*|cali.*|cni.*|flannel.*|cilium.*|lxc.*|vxlan.*|tunl.*|kube-.*|docker.*|br-.*|virbr.*|tap.*|[a-f0-9]{15})$/
+/** One device per pod or per tunnel endpoint: the pod's traffic, already counted on the node. Never listed. */
+const PER_POD = /^(lo|veth.*|cali.*|lxc.*|tap.*|[a-f0-9]{15})$/
 
-const SERIES = /^(node_network_(?:receive|transmit)_(?:bytes|packets|errs|drop)_total|node_bonding_slaves)\{([^}]*)\}\s+(\S+)/gm
+/**
+ * Devices the CNI or a container runtime creates for the whole node. shortcut:
+ * a name pattern, not the kernel's device type; extend it when a CNI's devices
+ * show up as physical.
+ */
+const VIRTUAL = /^(cni.*|flannel.*|cilium.*|vxlan.*|tunl.*|kube-.*|docker.*|br-.*|virbr.*|weave.*|genev.*|wg.*)$/
+
+const SERIES = /^(node_network_[a-z_]+|node_bonding_slaves)\{([^}]*)\}\s+(\S+)/gm
 const LABEL = /(\w+)="((?:[^"\\]|\\.)*)"/g
 
-const FIELD: Record<string, keyof Omit<NetIface, 'device' | 'kind'>> = {
+const COUNTER: Record<string, 'rxBytes' | 'txBytes' | 'rxErrs' | 'txErrs' | 'rxDrop' | 'txDrop'> = {
   node_network_receive_bytes_total: 'rxBytes',
   node_network_transmit_bytes_total: 'txBytes',
-  node_network_receive_packets_total: 'rxPackets',
-  node_network_transmit_packets_total: 'txPackets',
   node_network_receive_errs_total: 'rxErrs',
   node_network_transmit_errs_total: 'txErrs',
   node_network_receive_drop_total: 'rxDrop',
   node_network_transmit_drop_total: 'txDrop',
 }
 
-/**
- * Every interface in one node's node-exporter text: bonds and physical ports
- * always, a virtual device only when `wanted` names it.
- */
-export function parseInterfaces(text: string, wanted: readonly string[] = []): NetIface[] {
+const OPER_UP: Record<string, boolean> = { up: true, down: false, lowerlayerdown: false, notpresent: false }
+
+/** Every interface in one node's node-exporter text, per-pod devices left out. */
+export function parseInterfaces(text: string): NetIface[] {
   const byDevice = new Map<string, NetIface>()
-  const bonds = new Set<string>()
+  const bonds = new Map<string, number>()
   for (const m of text.matchAll(SERIES)) {
     const labels = Object.fromEntries([...m[2].matchAll(LABEL)].map((l) => [l[1], l[2]]))
+    const v = Number(m[3])
     if (m[1] === 'node_bonding_slaves') {
-      if (labels.master) bonds.add(labels.master)
+      if (labels.master) bonds.set(labels.master, v)
       continue
     }
     const device = labels.device
-    if (!device) continue
-    const i = byDevice.get(device) ?? {
+    if (!device || PER_POD.test(device)) continue
+    const i: NetIface = byDevice.get(device) ?? {
       device,
       kind: 'physical',
-      rxBytes: 0,
-      txBytes: 0,
-      rxPackets: 0,
-      txPackets: 0,
-      rxErrs: 0,
-      txErrs: 0,
-      rxDrop: 0,
-      txDrop: 0,
+      up: null,
+      speedMbps: null,
+      master: null,
+      bondMembers: null,
+      rxBytes: null,
+      txBytes: null,
+      rxErrs: null,
+      txErrs: null,
+      rxDrop: null,
+      txDrop: null,
     }
-    const v = Number(m[3])
-    i[FIELD[m[1]]] = Number.isFinite(v) ? v : 0
+    if (COUNTER[m[1]] && Number.isFinite(v)) i[COUNTER[m[1]]] = v
+    if (m[1] === 'node_network_info') {
+      i.up = OPER_UP[labels.operstate] ?? null
+      if (labels.master) i.master = labels.master
+    }
+    // Only a 1 is an answer: 0 is also what an overlay reporting "unknown" gives.
+    if (m[1] === 'node_network_up' && v === 1) i.up = true
+    // node-exporter gives bytes per second; the kernel's -1 (no link) is no speed, not a slow one.
+    if (m[1] === 'node_network_speed_bytes' && v > 0) i.speedMbps = (v * 8) / 1e6
     byDevice.set(device, i)
   }
   const order: Record<IfaceKind, number> = { bond: 0, physical: 1, virtual: 2 }
   return [...byDevice.values()]
-    .map((i) => ({ ...i, kind: (bonds.has(i.device) ? 'bond' : VIRTUAL.test(i.device) ? 'virtual' : 'physical') as IfaceKind }))
-    .filter((i) => i.kind !== 'virtual' || wanted.includes(i.device))
+    .map((i) => ({
+      ...i,
+      kind: (bonds.has(i.device) ? 'bond' : VIRTUAL.test(i.device) ? 'virtual' : 'physical') as IfaceKind,
+      bondMembers: bonds.get(i.device) ?? null,
+    }))
     .sort((a, b) => order[a.kind] - order[b.kind] || a.device.localeCompare(b.device))
 }
 
@@ -85,17 +106,18 @@ export function missingWanted(ifaces: readonly NetIface[], wanted: readonly stri
 }
 
 /**
- * Port → bond, from the node's agent (FrameMachine status): node-exporter
- * counts a bond's members but does not name them. Null when the agent has not
- * reported this node's links.
+ * Port → bond. node-exporter's own label first, then the node's agent
+ * (FrameMachine status). Null when neither names any member.
  */
-export function bondMembership(machine: Machine | undefined): Map<string, string> | null {
-  const n = machine?.network
-  if (!n || n.error || (!n.interfaces && !n.bonds)) return null
+export function bondMembership(ifaces: readonly NetIface[], machine: Machine | undefined): Map<string, string> | null {
   const out = new Map<string, string>()
-  for (const i of n.interfaces ?? []) if (i.master) out.set(i.name, i.master)
-  for (const b of n.bonds ?? []) for (const m of b.members ?? []) out.set(m.name, b.name)
-  return out
+  for (const i of ifaces) if (i.master) out.set(i.device, i.master)
+  const n = machine?.network
+  if (n && !n.error) {
+    for (const i of n.interfaces ?? []) if (i.master && !out.has(i.name)) out.set(i.name, i.master)
+    for (const b of n.bonds ?? []) for (const m of b.members ?? []) if (!out.has(m.name)) out.set(m.name, b.name)
+  }
+  return out.size ? out : null
 }
 
 /**
@@ -108,7 +130,6 @@ export function countedInterfaces(
   ifaces: readonly NetIface[],
   members: Map<string, string> | null,
 ): { devices: string[]; partial: boolean } {
-  // Known only when every bond has named members: an agent that reports no bond leaves its ports unplaced.
   const named = new Set(members?.values() ?? [])
   const unknown = ifaces.some((i) => i.kind === 'bond' && !named.has(i.device))
   const devices = ifaces
@@ -117,10 +138,206 @@ export function countedInterfaces(
   return { devices, partial: unknown && ifaces.some((i) => i.kind === 'physical') }
 }
 
-/** A PromQL regex (inside a double-quoted string) matching exactly these device names. */
-export function deviceMatcher(devices: readonly string[]): string {
-  return [...new Set(devices)]
-    .map((d) => d.replace(/[.*+?^${}()|[\]\\]/g, '\\\\$&'))
-    .sort()
-    .join('|')
+// ── Prometheus ────────────────────────────────────────────────────────────
+
+const ifaceRate = (metric: string, window: string) =>
+  `rate(${metric}{device!~"${PER_POD.source.slice(2, -2)}"}[${window}]) * on(instance) group_left(nodename) node_uname_info`
+
+/**
+ * Per-interface series over a window. Each point is the highest 5-minute rate
+ * inside its step, so a wide step does not skip a peak.
+ */
+export function trafficQueries(step: number): Record<'rx' | 'tx' | 'errs' | 'drops', string> {
+  const peak = (metric: string) => `max_over_time((${ifaceRate(metric, '5m')})[${step}s:1m])`
+  return {
+    rx: peak('node_network_receive_bytes_total'),
+    tx: peak('node_network_transmit_bytes_total'),
+    errs: `60 * (${ifaceRate('node_network_receive_errs_total', '5m')} + ${ifaceRate('node_network_transmit_errs_total', '5m')})`,
+    drops: `60 * (${ifaceRate('node_network_receive_drop_total', '5m')} + ${ifaceRate('node_network_transmit_drop_total', '5m')})`,
+  }
+}
+
+/** The step of a traffic read over `hours`: about sixty points whatever the window. */
+export function trafficStep(hours: number): number {
+  return Math.max(60, Math.round((hours * 3600) / 60))
+}
+
+/** Averages over the whole period: each interface (for a bond's balance) and each pod. */
+export function averageQueries(hours: number): Record<'ifRx' | 'ifTx' | 'podRx' | 'podTx', string> {
+  const w = `${hours}h`
+  // A host-network pod gone since is not in today's pod specs: kube_pod_info still knows it over the window.
+  const pod = (metric: string) =>
+    `sum by (namespace, pod, node) (rate(${metric}[${w}])) unless on (namespace, pod) last_over_time(kube_pod_info{host_network="true"}[${w}])`
+  return {
+    ifRx: ifaceRate('node_network_receive_bytes_total', w),
+    ifTx: ifaceRate('node_network_transmit_bytes_total', w),
+    podRx: pod('container_network_receive_bytes_total'),
+    podTx: pod('container_network_transmit_bytes_total'),
+  }
+}
+
+export interface RangeSample {
+  labels: Record<string, string>
+  points: Array<[number, number]>
+}
+
+/** One interface's series, by `node/device`. A metric whose query failed is absent. */
+export interface IfaceSeries {
+  rx?: Array<[number, number]>
+  tx?: Array<[number, number]>
+  errs?: Array<[number, number]>
+  drops?: Array<[number, number]>
+}
+
+export const key = (node: string, device: string) => `${node}/${device}`
+
+export function bySeries(res: Partial<Record<keyof IfaceSeries, RangeSample[]>>): Map<string, IfaceSeries> {
+  const out = new Map<string, IfaceSeries>()
+  for (const field of ['rx', 'tx', 'errs', 'drops'] as const) {
+    for (const s of res[field] ?? []) {
+      const k = key(s.labels.nodename ?? '', s.labels.device ?? '')
+      out.set(k, { ...out.get(k), [field]: s.points.filter(([, v]) => Number.isFinite(v)) })
+    }
+  }
+  return out
+}
+
+export const last = (points: Array<[number, number]> | undefined): number | null =>
+  points?.length ? points[points.length - 1][1] : null
+
+/** Point-by-point sum of several series, over the timestamps they share. */
+export function sumSeries(series: Array<Array<[number, number]> | undefined>): Array<[number, number]> {
+  const present = series.filter((s): s is Array<[number, number]> => !!s?.length)
+  if (!present.length) return []
+  const maps = present.map((s) => new Map(s))
+  return present[0].filter(([t]) => maps.every((m) => m.has(t))).map(([t]) => [t, maps.reduce((s, m) => s + m.get(t)!, 0)])
+}
+
+export interface LinkPeak {
+  node: string
+  device: string
+  kind: IfaceKind
+  /** Of the link's speed, in its busier direction. */
+  percent: number
+  at: number
+  /** Busier direction at that moment, bytes per second. */
+  bytesPerSecond: number
+}
+
+/**
+ * The busiest links by their peak share of link speed. A link with no speed
+ * has no share and is left out rather than ranked as idle.
+ */
+export function heaviestLinks(
+  nodes: ReadonlyArray<{ node: string; ifaces: readonly NetIface[] }>,
+  series: Map<string, IfaceSeries>,
+): LinkPeak[] {
+  const out: LinkPeak[] = []
+  for (const n of nodes) {
+    for (const i of n.ifaces) {
+      if (i.kind === 'virtual' || !i.speedMbps) continue
+      const s = series.get(key(n.node, i.device))
+      const tx = new Map(s?.tx ?? [])
+      let best: LinkPeak | null = null
+      for (const [t, rx] of s?.rx ?? []) {
+        const busier = Math.max(rx, tx.get(t) ?? 0)
+        const percent = (busier * 8 * 100) / (i.speedMbps * 1e6)
+        if (!best || percent > best.percent) best = { node: n.node, device: i.device, kind: i.kind, percent, at: t, bytesPerSecond: busier }
+      }
+      if (best) out.push(best)
+    }
+  }
+  return out.sort((a, b) => b.percent - a.percent)
+}
+
+export interface BondBalance {
+  node: string
+  bond: string
+  members: number
+  /** The member carrying the most, and its share of what the members carried. */
+  top: string
+  share: number
+}
+
+/**
+ * How evenly each load-sharing bond spreads its traffic over the period, for
+ * bonds whose members are known and carried anything. `modes` is the agent's
+ * bond mode: an active-backup bond puts everything on one port by design, and
+ * a bond whose mode is unknown is not judged. `uneven` when one member carries
+ * at least halfway between its even share and everything (a choice of this
+ * screen, not a policy): 75 % of two, 62.5 % of four.
+ */
+export function bondBalance(
+  nodes: ReadonlyArray<{ node: string; members: Map<string, string> | null; modes: Map<string, string> }>,
+  avg: Map<string, number>,
+): Array<BondBalance & { uneven: boolean }> {
+  const out: Array<BondBalance & { uneven: boolean }> = []
+  for (const n of nodes) {
+    const byBond = new Map<string, Array<[string, number]>>()
+    for (const [port, bond] of n.members ?? []) {
+      const v = avg.get(key(n.node, port))
+      if (v === undefined) continue
+      byBond.set(bond, [...(byBond.get(bond) ?? []), [port, v]])
+    }
+    for (const [bond, ports] of byBond) {
+      const mode = n.modes.get(bond)
+      if (!mode || mode === 'active-backup' || mode === 'broadcast') continue
+      const total = ports.reduce((s, [, v]) => s + v, 0)
+      if (ports.length < 2 || total <= 0) continue
+      const [top, v] = ports.reduce((a, b) => (b[1] > a[1] ? b : a))
+      const share = v / total
+      const even = 1 / ports.length
+      out.push({ node: n.node, bond, members: ports.length, top, share, uneven: share >= even + (1 - even) / 2 })
+    }
+  }
+  return out.sort((a, b) => b.share - a.share)
+}
+
+/** Bond → mode, as the node's agent reads it. */
+export function bondModes(machine: Machine | undefined): Map<string, string> {
+  return new Map((machine?.network?.bonds ?? []).filter((b) => b.mode).map((b) => [b.name, b.mode!]))
+}
+
+/** rx + tx averages per `node/device`. */
+export function interfaceAverages(rx: PromSample[] | undefined, tx: PromSample[] | undefined): Map<string, number> {
+  const out = new Map<string, number>()
+  for (const s of [...(rx ?? []), ...(tx ?? [])]) {
+    if (!Number.isFinite(s.value)) continue
+    const k = key(s.labels.nodename ?? '', s.labels.device ?? '')
+    out.set(k, (out.get(k) ?? 0) + s.value)
+  }
+  return out
+}
+
+export interface PodLoad {
+  namespace: string
+  pod: string
+  node: string
+  rxBytesPerSecond: number
+  txBytesPerSecond: number
+}
+
+/**
+ * Pods by what they received and sent, host-network pods left out: their
+ * counters are the whole node's. Null when either query failed.
+ */
+export function podLoads(
+  rx: PromSample[] | undefined,
+  tx: PromSample[] | undefined,
+  hostNetwork: ReadonlySet<string>,
+): PodLoad[] | null {
+  if (!rx || !tx) return null
+  const out = new Map<string, PodLoad>()
+  const add = (s: PromSample, field: 'rxBytesPerSecond' | 'txBytesPerSecond') => {
+    const { namespace = '', pod = '', node = '' } = s.labels
+    if (!pod || hostNetwork.has(`${namespace}/${pod}`) || !Number.isFinite(s.value)) return
+    const k = `${namespace}/${pod}`
+    const cur = out.get(k) ?? { namespace, pod, node, rxBytesPerSecond: 0, txBytesPerSecond: 0 }
+    cur[field] += s.value
+    out.set(k, cur)
+  }
+  for (const s of rx) add(s, 'rxBytesPerSecond')
+  for (const s of tx) add(s, 'txBytesPerSecond')
+  const total = (p: PodLoad) => p.rxBytesPerSecond + p.txBytesPerSecond
+  return [...out.values()].filter((p) => total(p) > 0).sort((a, b) => total(b) - total(a))
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { LinkTraffic, Machine } from './machines'
-import { percentLabel, POD_TRAFFIC_QUERIES, rankLinks, rateLabel, toPodTraffic } from './network-bottlenecks'
+import { percentLabel, rankLinks, rateLabel } from './network-bottlenecks'
 
 const traffic = (peak: number | undefined, bytes = 0): LinkTraffic => ({
   historySeconds: 900,
@@ -60,22 +60,5 @@ describe('labels', () => {
   it('tells an unknown percentage from zero', () => {
     expect(percentLabel(undefined)).toBe('—')
     expect(percentLabel(0)).toBe('0 %')
-  })
-})
-
-describe('pod traffic', () => {
-  it('leaves host-network pods out of both directions', () => {
-    for (const q of Object.values(POD_TRAFFIC_QUERIES)) expect(q).toContain('last_over_time(kube_pod_info{host_network="true"}[5m])')
-  })
-
-  it('sorts, and drops what Prometheus could not count', () => {
-    const pods = toPodTraffic([
-      { labels: { namespace: 'a', pod: 'small' }, value: 1 },
-      { labels: { namespace: 'a', pod: 'big' }, value: 9 },
-      { labels: { namespace: 'a', pod: 'nan' }, value: NaN },
-    ])
-    expect(pods?.map((p) => p.pod)).toEqual(['big', 'small'])
-    expect(toPodTraffic(undefined)).toBeNull()
-    expect(toPodTraffic([])).toEqual([])
   })
 })

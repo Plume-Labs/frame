@@ -127,9 +127,9 @@ export interface FrameConfig {
   }
   network: {
     /**
-     * Virtual interfaces (overlay, pod bridge…) the Network screen lists as
-     * well. Bonds and physical ports are found on each node and always listed;
-     * empty lists only those.
+     * Cluster network interfaces (overlay, pod bridge…) the Network screen
+     * lists; empty lists every one found. Bonds and physical ports are found
+     * on each node and always listed.
      */
     devices: string[]
   }

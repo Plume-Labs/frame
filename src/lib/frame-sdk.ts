@@ -85,8 +85,20 @@ import {
 import type { ClaimCounts as StorageClaimCounts, StorageCapacity } from './storage'
 import type { CephPlacement } from './ceph-placement'
 import { DECODE_RATE_QUERY, PROMPT_RATE_QUERY, rateFromSamples } from './inference-rates'
-import { POD_TRAFFIC_QUERIES, toPodTraffic, type PodTraffic } from './network-bottlenecks'
-import { missingWanted, parseInterfaces, type NetIface } from './network-interfaces'
+import {
+  averageQueries,
+  bySeries,
+  interfaceAverages,
+  missingWanted,
+  parseInterfaces,
+  podLoads,
+  trafficQueries,
+  trafficStep,
+  type IfaceSeries,
+  type NetIface,
+  type PodLoad,
+  type RangeSample,
+} from './network-interfaces'
 import {
   VOLUME_LOAD_QUERIES,
   toAttachmentInfo,
@@ -1830,10 +1842,69 @@ class ClusterClient {
     return promAnswered(out)
   }
 
-  /** The pods moving the most, from cAdvisor's counters. Null when Prometheus does not answer. */
-  async podTraffic(): Promise<{ tx: PodTraffic[] | null; rx: PodTraffic[] | null } | null> {
-    const res = await this.promInstant(POD_TRAFFIC_QUERIES)
-    return res && { tx: toPodTraffic(res.tx), rx: toPodTraffic(res.rx) }
+  /**
+   * Range PromQL, several labelled series per query, by key. Same contract as
+   * `promInstant`: null when Prometheus is not there or answered nothing, a
+   * failed query's key absent.
+   */
+  async promRange<K extends string>(
+    queries: Record<K, string>,
+    hours: number,
+    step: number,
+  ): Promise<Partial<Record<K, RangeSample[]>> | null> {
+    const prom = config().integrations.prometheus
+    const pods = await k8sFetch<ListResponse<{ metadata: { name: string } }>>(integrationPods(prom))
+    const name = servingPod(pods.items)?.metadata.name
+    if (!name) return null
+    const base = integrationProxy(prom, name, '/api/v1/query_range')
+    const end = Math.floor(Date.now() / 1000)
+    const start = end - hours * 3600
+    const out: Partial<Record<K, RangeSample[]>> = {}
+    await Promise.all(
+      (Object.entries(queries) as Array<[K, string]>).map(async ([key, q]) => {
+        try {
+          const res = await proxyFetch(`${base}?query=${encodeURIComponent(q)}&start=${start}&end=${end}&step=${step}`)
+          if (!res.ok) return
+          const json = (await res.json()) as {
+            data?: { result?: Array<{ metric?: Record<string, string>; values?: Array<[number, string]> }> }
+          }
+          out[key] = (json.data?.result ?? []).map((r) => ({
+            labels: r.metric ?? {},
+            points: (r.values ?? []).map(([t, v]) => [t * 1000, Number(v)] as [number, number]),
+          }))
+        } catch {
+          // Left absent: unknown, never zero.
+        }
+      }),
+    )
+    return promAnswered(out)
+  }
+
+  /** Each interface's traffic over the last `hours`, by `node/device`. Null when Prometheus does not answer. */
+  async networkTraffic(hours: number): Promise<Map<string, IfaceSeries> | null> {
+    const step = trafficStep(hours)
+    const res = await this.promRange(trafficQueries(step), hours, step)
+    return res && bySeries(res)
+  }
+
+  /**
+   * Averages over the last `hours`: each interface (rx + tx), and each pod.
+   * Host-network pods are read from the pod specs and left out; `pods` is
+   * null when either that list or the pod queries could not be read.
+   */
+  async networkAverages(hours: number): Promise<{ ifaces: Map<string, number>; pods: PodLoad[] | null } | null> {
+    const [res, hostNet] = await Promise.all([
+      this.promInstant(averageQueries(hours)),
+      k8sFetch<ListResponse<{ metadata: { name: string; namespace?: string } }>>(
+        `/api/v1/pods?fieldSelector=${encodeURIComponent('spec.hostNetwork=true')}`,
+      ).catch(() => null),
+    ])
+    if (!res) return null
+    const hostNetwork = hostNet && new Set(hostNet.items.map((p) => `${p.metadata.namespace ?? ''}/${p.metadata.name}`))
+    return {
+      ifaces: interfaceAverages(res.ifRx, res.ifTx),
+      pods: hostNetwork ? podLoads(res.podRx, res.podTx, hostNetwork) : null,
+    }
   }
 
   /**
@@ -2048,8 +2119,8 @@ class ClusterClient {
   }
 
   /**
-   * Each node's interfaces, found in its node-exporter metrics: bonds and
-   * physical ports always, virtual devices when Settings names them.
+   * Each node's interfaces, found in its node-exporter metrics: bonds,
+   * physical ports and the devices the cluster's network adds.
    */
   async network(): Promise<NetNode[]> {
     const wanted = config().network.devices
@@ -2060,7 +2131,7 @@ class ClusterClient {
     if (!reads.some((r) => r.text)) throw new FrameAPIError(502, 'node-exporter: no pod answered on /metrics')
     return reads
       .map(({ node, text }) => {
-        const ifaces = parseInterfaces(text, wanted)
+        const ifaces = parseInterfaces(text)
         return { node, ifaces, missing: missingWanted(ifaces, wanted), unread: !text }
       })
       .sort((a, b) => a.node.localeCompare(b.node))
