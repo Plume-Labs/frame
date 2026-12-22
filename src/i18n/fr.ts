@@ -1703,6 +1703,8 @@ export const fr: Record<MessageKey, string> = {
   'mdp.divergencesTitle': 'Divergences',
   'mdp.noDivergenceDetail': 'Aucune divergence entre les deux sources.',
   'mdp.nothingToCompare': 'Rien à comparer pour l’instant.',
+  'mdp.noBmcDisk': 'rien à comparer',
+  'mdp.noBmcDiskDetail': 'Rien à comparer : le BMC ne liste aucun disque.',
   'mdp.claims': 'Réservations de disques',
   'mdp.vmNodes': 'Nœuds sans machine déclarée',
   'mdp.vmNodesHint': 'Ni BMC ni publication d’agent derrière ces nœuds : leurs disques d’OSD sont listés d’après Ceph seul.',

@@ -22,6 +22,7 @@ package storage
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -43,7 +44,8 @@ import (
 // suppression only: a BMC drive with no serial and a node disk the BMC does
 // not list are taken for the same disk when they share a model and a size,
 // and each is the only such candidate on its side. That pair then reports
-// no divergence. It asserts no identity — Join returns divergences and
+// no divergence. A BMC drive reporting an unhealthy state is never
+// suppressed. It asserts no identity — Join returns divergences and
 // nothing else, and no caller picks a disk from them.
 //
 // Sizes agree within sizeTolerance: both sides truncate to decimal GB from
@@ -163,7 +165,8 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 // list, the same model (case and surrounding space aside) and a size within
 // tolerance. A pair is kept only when each is the other's sole candidate —
 // two identical disks on either side are never guessed between. A blank
-// model or a zero size matches nothing.
+// model or a zero size matches nothing. An unhealthy BMC drive still counts
+// as a rival candidate but is never paired itself.
 func pairUnidentified(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) map[int]int {
 	listed := make(map[string]bool, len(bmc))
 	for _, d := range bmc {
@@ -194,11 +197,19 @@ func pairUnidentified(bmc []framev1beta1.DriveInfo, observed []framev1beta1.Obse
 				back++
 			}
 		}
-		if back == 1 {
+		if back == 1 && healthy(b) {
 			pairs[i] = match
 		}
 	}
 	return pairs
+}
+
+// healthy is Health OK with no status reason but "None". An unreported
+// health is not OK.
+func healthy(d framev1beta1.DriveInfo) bool {
+	return strings.EqualFold(d.Health, "OK") && !slices.ContainsFunc(d.StatusReasons, func(r string) bool {
+		return r != "" && r != "None"
+	})
 }
 
 // sizesAgree tolerates the rounding between the BMC's figure and the

@@ -243,7 +243,8 @@ The other two reasons:
 - `mismatch` — both sources agree the disk exists, but disagree about it
   (today: reported size).
 
-**The join key is the serial number, and only the serial number.** A
+**The join key is the serial number.** The one exception, listed below,
+only silences a divergence and never identifies a disk. A
 Redfish drive name and a `/dev/disk/by-id` path are two different
 namespaces; matching on either would match nothing meaningful. A disk with
 an empty serial on either side is never matched — not even against another
@@ -259,14 +260,17 @@ disagreements:
 - A BMC drive with no serial, and the one node disk the BMC does not list
   that has the same model and size, each being the other's only candidate.
   Both divergences are dropped; with two identical candidates on either
-  side, both stay. This only silences the divergence: it names no disk, and
+  side, both stay. A BMC drive whose health is not `OK` (or not reported), or
+  that carries a status reason other than `None`, is never silenced this way.
+  This only silences the divergence: it names no disk, and
   claims and OSD replacement still select disks from `observed[]` by exact
   serial.
 - Sizes within 1 GB or 1% of each other: both sources truncate to decimal
   GB from differently rounded figures.
 
-Disks outside the BMC's controller (NVMe, onboard SATA) still show as
-`os-only`.
+Disks outside the BMC's controller (NVMe, onboard SATA) show as `os-only`
+once the BMC lists at least one drive, unless the model-and-size exception
+above pairs one of them.
 
 This example comes from a field log outside this repository, not from a
 live run of this code against that machine. **Guard 1 below exists

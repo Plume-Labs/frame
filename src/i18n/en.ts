@@ -1705,6 +1705,8 @@ export const en = {
   'mdp.divergencesTitle': 'Divergences',
   'mdp.noDivergenceDetail': 'No divergence between the two sources.',
   'mdp.nothingToCompare': 'Nothing to compare yet.',
+  'mdp.noBmcDisk': 'nothing to compare',
+  'mdp.noBmcDiskDetail': 'Nothing to compare: the BMC lists no disk.',
   'mdp.claims': 'Disk claims',
   'mdp.vmNodes': 'Nodes without a declared machine',
   'mdp.vmNodesHint': 'No BMC and no agent publication behind these nodes: their OSD disks are listed from Ceph alone.',

@@ -275,3 +275,28 @@ func TestJoinPairsTheLastSerialLessDriveAmongIdenticalDisks(t *testing.T) {
 		t.Fatalf("got %+v, want the serial-less drive paired with the one unlisted disk", got)
 	}
 }
+
+// The pairing silences a divergence, so it must never silence a drive the
+// BMC calls unhealthy, nor let its healthy twin be picked in its place.
+func TestJoinNeverSuppressesAnUnhealthyDrive(t *testing.T) {
+	drive := func(health string, why ...string) framev1beta1.DriveInfo {
+		d := modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)
+		d.Health, d.StatusReasons = health, why
+		return d
+	}
+	observed := []framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)}
+	for name, b := range map[string][]framev1beta1.DriveInfo{
+		"warning":                  {drive("Warning")},
+		"critical":                 {drive("Critical")},
+		"health not reported":      {drive("")},
+		"OK with a failure reason": {drive("OK", "PredictiveFailure")},
+		"unhealthy twin":           {drive("OK"), drive("Critical")},
+	} {
+		if r := reasons(Join(b, observed)); r["bmc-only"] != len(b) || r["os-only"] != 1 {
+			t.Errorf("%s: got %v, want every disk still divergent", name, r)
+		}
+	}
+	if got := Join([]framev1beta1.DriveInfo{drive("OK", "None")}, observed); len(got) != 0 {
+		t.Errorf(`got %+v, want reason "None" to count as healthy`, got)
+	}
+}
