@@ -46,7 +46,7 @@ export function Stat({
         {icon}
         {label}
       </div>
-      <div className={cn('font-mono font-bold', SIZE_CLASS[size], TONE_TEXT[tone])}>{value}</div>
+      <div className={cn('tabular-nums font-bold', SIZE_CLASS[size], TONE_TEXT[tone])}>{value}</div>
     </div>
   )
 }
@@ -84,7 +84,7 @@ export function Meter({
 }) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs font-mono">
+      <div className="flex justify-between text-xs tabular-nums">
         <span className="text-muted-foreground">{label}</span>
         <span className={tone ? TONE_TEXT[tone] : 'text-foreground'}>{detail ?? `${fixed(pct, 0)}%`}</span>
       </div>
@@ -98,7 +98,7 @@ function ReadAgo({ at }: { at: number }) {
   const { t } = useI18n()
   const now = useNow()
   return (
-    <span className="font-mono text-xs text-muted-foreground">
+    <span className="text-xs text-muted-foreground">
       {t('common.readAgo', { age: formatAge(at, Math.max(at, now)) })}
     </span>
   )
@@ -141,7 +141,7 @@ export function PageHeader({
               {lastRead && <ReadAgo at={lastRead} />}
               {actions}
               {onReload && (
-                <Button variant="outline" size="sm" className="font-mono gap-1.5" onClick={onReload} disabled={loading}>
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={onReload} disabled={loading}>
                   <ArrowClockwise className={loading ? 'animate-spin' : ''} />
                   {t('common.refresh')}
                 </Button>

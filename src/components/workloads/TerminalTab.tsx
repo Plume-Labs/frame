@@ -144,7 +144,7 @@ export function TerminalTab({ pod, admin, stale }: { pod: WorkloadPod; admin: bo
 
   if (!admin) {
     return (
-      <p className="font-mono text-xs text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {t('wl.term.adminOnly')}
       </p>
     )
@@ -152,7 +152,7 @@ export function TerminalTab({ pod, admin, stale }: { pod: WorkloadPod; admin: bo
 
   return (
     <div className="space-y-3">
-      <p className="font-mono text-[10px] text-amber-600 dark:text-amber-400">
+      <p className="text-xs text-amber-600 dark:text-amber-400">
         {t('wl.term.experimental')}
       </p>
       <div className="flex flex-wrap items-center gap-3">
@@ -171,7 +171,6 @@ export function TerminalTab({ pod, admin, stale }: { pod: WorkloadPod; admin: bo
         <Button
           size="sm"
           variant={open ? 'outline' : 'default'}
-          className="font-mono"
           // Closing a session stays possible whatever the list says.
           disabled={stale && !open}
           onClick={() => {
@@ -185,11 +184,11 @@ export function TerminalTab({ pod, admin, stale }: { pod: WorkloadPod; admin: bo
 
       {/* Said where the person opening the session can read it, before they
           open it — not in a document nobody opens. */}
-      <p className="font-mono text-[10px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {richText(t('wl.term.recorded'), { not: <strong>{t('wl.term.notWord')}</strong> })}
       </p>
 
-      {error && <p className="font-mono text-xs text-destructive">{error}</p>}
+      {error && <p className="text-xs text-destructive">{error}</p>}
 
       <div ref={host} className="h-96 border rounded-md bg-black p-2" />
     </div>

@@ -152,7 +152,7 @@ export function TuningDashboard<T>({
       {entities.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg">{entitiesTitle}</CardTitle>
+            <CardTitle className="text-lg">{entitiesTitle}</CardTitle>
           </CardHeader>
           <CardContent>
             <div className={entityLayout === 'stack' ? 'space-y-3' : COLUMN_CLASS[entityColumns]}>
@@ -168,10 +168,10 @@ export function TuningDashboard<T>({
       {config && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg">{configTitle}</CardTitle>
+            <CardTitle className="text-lg">{configTitle}</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="text-[11px] font-mono bg-secondary/40 rounded-lg p-4 overflow-x-auto text-muted-foreground leading-relaxed">
+            <pre className="text-xs font-mono bg-secondary/40 rounded-lg p-4 overflow-x-auto text-muted-foreground leading-relaxed">
               {config}
             </pre>
           </CardContent>
@@ -214,7 +214,7 @@ export function EntityTile({
   )
 }
 
-/** The `grid-cols-3 text-[10px]` micro-stat triplet under most entity tiles. */
+/** The `grid-cols-3 text-xs` micro-stat triplet under most entity tiles. */
 export function MicroStats({
   items,
 }: {
@@ -223,13 +223,13 @@ export function MicroStats({
   return (
     <div
       className={cn(
-        'grid gap-2 text-[10px] text-muted-foreground',
+        'grid gap-2 text-xs text-muted-foreground',
         items.length === 4 ? 'grid-cols-4' : items.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
       )}
     >
       {items.map((item) => (
         <div key={item.label}>
-          <span className={cn('font-mono font-bold', TONE_TEXT[item.tone ?? 'foreground'])}>
+          <span className={cn('font-bold', TONE_TEXT[item.tone ?? 'foreground'])}>
             {item.value}
           </span>
           <div>{item.label}</div>
@@ -257,7 +257,7 @@ export function TileMeter({
     <div className="space-y-1">
       <div className="flex justify-between text-xs">
         <span className="text-muted-foreground">{label}</span>
-        <span className={cn('font-mono font-bold', TONE_TEXT[tone])}>
+        <span className={cn('font-bold', TONE_TEXT[tone])}>
           {display ?? `${fixed(value, 0)}%`}
         </span>
       </div>

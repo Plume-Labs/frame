@@ -11,7 +11,7 @@ export function CapacityByClass({ classes }: { classes: ClassCapacity[] }) {
   const { t } = useI18n()
   if (classes.length === 0) return null
   return (
-    <table className="w-full text-xs font-mono">
+    <table className="w-full text-xs">
       <thead className="text-muted-foreground text-left">
         <tr>
           <th className="py-1 pr-3">{t('pool.col.class')}</th>
@@ -24,8 +24,8 @@ export function CapacityByClass({ classes }: { classes: ClassCapacity[] }) {
         {classes.map((c) => (
           <tr key={c.deviceClass} className="border-t border-border">
             <td className="py-1 pr-3 font-bold">{c.deviceClass}</td>
-            <td className="pr-3">{c.osds.map((i) => `osd.${i}`).join(', ') || '—'}</td>
-            <td className="pr-3">{c.hosts.join(', ') || '—'}</td>
+            <td className="font-mono pr-3">{c.osds.map((i) => `osd.${i}`).join(', ') || '—'}</td>
+            <td className="font-mono pr-3">{c.hosts.join(', ') || '—'}</td>
             <td className="pr-3 text-right">
               {formatIec(c.usedBytes)} / {formatIec(c.totalBytes)}
             </td>
@@ -42,15 +42,15 @@ export function PoolsTable({ pools }: { pools: PoolRow[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
+        <CardTitle className="text-lg flex items-center gap-2">
           <Cube className="text-primary" /> {t('pool.title', { count: pools.length })}
         </CardTitle>
       </CardHeader>
       <CardContent className="overflow-x-auto">
         {pools.length === 0 ? (
-          <p className="text-sm text-muted-foreground font-mono">{t('pool.empty')}</p>
+          <p className="text-sm text-muted-foreground">{t('pool.empty')}</p>
         ) : (
-          <table className="w-full text-xs font-mono">
+          <table className="w-full text-xs">
             <thead className="text-muted-foreground text-left">
               <tr>
                 <th className="py-1 pr-3">{t('pool.col.pool')}</th>
@@ -67,7 +67,7 @@ export function PoolsTable({ pools }: { pools: PoolRow[] }) {
             <tbody>
               {pools.map((p) => (
                 <tr key={p.id} className="border-t border-border">
-                  <td className="py-1 pr-3 font-bold">{p.name}</td>
+                  <td className="font-mono py-1 pr-3 font-bold">{p.name}</td>
                   <td className="pr-3">{p.application || '—'}</td>
                   <td className="pr-3">
                     {p.size !== null ? p.size : p.erasure ? `EC ${p.erasure}` : '—'}/{p.minSize ?? '?'}
@@ -87,7 +87,7 @@ export function PoolsTable({ pools }: { pools: PoolRow[] }) {
             </tbody>
           </table>
         )}
-        <p className="mt-2 text-[10px] text-muted-foreground font-mono">
+        <p className="mt-2 text-xs text-muted-foreground">
           {t('pool.footnote')}
         </p>
       </CardContent>

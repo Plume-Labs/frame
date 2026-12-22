@@ -110,6 +110,12 @@ describe('ConfirmAction', () => {
     expect(button('Go').disabled).toBe(true)
   })
 
+  it('sets the value to type in monospace', () => {
+    confirm({ level: 3, proof: { expected: 'SN-1', label: 'Type SN-1 to confirm' } })
+    expect(dialog().querySelector('.font-mono:not(input)')!.textContent).toBe('SN-1')
+    expect(dialog().querySelector('label')!.textContent).toBe('Type SN-1 to confirm')
+  })
+
   it('asks level 2 for a tick when there is nothing to type', async () => {
     confirm({ level: 2 })
     expect(button('Go').disabled).toBe(true)

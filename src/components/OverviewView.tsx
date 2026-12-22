@@ -146,14 +146,14 @@ export function OverviewView() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <Bell size={16} className="text-primary" /> {t('ov.todo')}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {findings.map((f) => <FindingRow key={f.key} finding={f} outdated={!confirmedKeys.has(f.key)} />)}
             {findings.length === 0 && (
-              <p className="text-sm font-mono text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {unreadNote ? t('ov.incomplete', { note: unreadNote }) : t('ov.todo.none')}
               </p>
             )}
@@ -161,17 +161,17 @@ export function OverviewView() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <CircleNotch size={16} className="text-primary" /> {t('ov.ongoing')}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
             {operations.map((o) => <OngoingRow key={o.key} item={o} />)}
             {operationsNote ? (
-              <p className="text-sm font-mono text-muted-foreground">{t('ov.incomplete', { note: operationsNote })}</p>
+              <p className="text-sm text-muted-foreground">{t('ov.incomplete', { note: operationsNote })}</p>
             ) : (
               operations.length === 0 && (
-                <p className="text-sm font-mono text-muted-foreground">{t('ov.ongoing.none')}</p>
+                <p className="text-sm text-muted-foreground">{t('ov.ongoing.none')}</p>
               )
             )}
           </CardContent>
@@ -210,7 +210,7 @@ function Verdict({ findings, unreadNote, unmonitored }: { findings: Finding[]; u
         ] as const)
         : ([CheckCircle, 'accent', t('ov.verdict.ok')] as const)
   return (
-    <div role="status" className="flex items-start gap-2 font-mono">
+    <div role="status" className="flex items-start gap-2">
       <VerdictIcon size={18} aria-hidden="true" className={cn('mt-0.5 shrink-0', TONE_TEXT[tone])} />
       <span>{text}</span>
     </div>
@@ -237,14 +237,14 @@ function FindingRow({ finding, outdated }: { finding: Finding; outdated: boolean
       className="w-full flex items-start gap-3 p-3 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/60 transition-colors text-left"
     >
       <ToneIcon size={16} aria-hidden="true" className={cn('mt-0.5 shrink-0', TONE_TEXT[finding.tone])} />
-      <span className="min-w-0 flex-1 font-mono">
+      <span className="min-w-0 flex-1">
         <span className="block text-xs font-bold">
           <span className={TONE_TEXT[finding.tone]}>{t(word)}</span> · {text(finding.label)}
           {outdated && <span className="font-normal text-muted-foreground"> · {t('ov.outdated')}</span>}
         </span>
         <span className="block text-xs text-muted-foreground truncate">{text(finding.detail)}</span>
       </span>
-      <span className="text-xs font-mono text-muted-foreground shrink-0">{t('ov.open')}</span>
+      <span className="text-xs text-muted-foreground shrink-0">{t('ov.open')}</span>
     </button>
   )
 }
@@ -260,7 +260,7 @@ function OngoingRow({ item }: { item: Ongoing }) {
       onClick={() => navigate(item.screen, item.tab)}
       className="w-full flex items-start gap-3 p-3 rounded-lg border border-border bg-secondary/30 hover:bg-secondary/60 transition-colors text-left"
     >
-      <span className="min-w-0 flex-1 font-mono">
+      <span className="min-w-0 flex-1">
         <span className="block text-xs font-bold">{tm(item.title)}</span>
         <span className="block text-xs text-muted-foreground">
           {t('ov.op.step', { n: current + 1, total: steps.length, step: t(steps[current].label, steps[current].vars) })}
@@ -280,7 +280,7 @@ function TrendCard({ state }: { state: ReturnType<typeof useLiveResource<MetricS
       <StaleNotice state={state} />
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-base flex items-center gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
             <TrendUp size={16} className="text-primary" /> {t('ov.cluster', { hours: WINDOW_HOURS })}
           </CardTitle>
         </CardHeader>
@@ -309,12 +309,12 @@ function ServingCard({ state }: { state: ReturnType<typeof useLiveResource<Infer
       <StaleNotice state={state} />
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-base flex items-center gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
             <Lightning size={16} className="text-primary" /> {t('ov.serving')}
             <button
               type="button"
               onClick={() => navigate('inference')}
-              className="ml-auto text-[10px] font-mono text-muted-foreground hover:text-foreground"
+              className="ml-auto text-xs text-muted-foreground hover:text-foreground"
             >
               {t('ov.open')}
             </button>
@@ -334,7 +334,7 @@ function ServingCard({ state }: { state: ReturnType<typeof useLiveResource<Infer
               />
             </StatGrid>
           ) : (
-            <p className="text-sm text-muted-foreground font-mono">
+            <p className="text-sm text-muted-foreground">
               {state.phase === 'loading'
                 ? t('ov.reading')
                 : state.phase === 'error'

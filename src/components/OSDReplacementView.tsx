@@ -131,7 +131,7 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
           <span className="font-mono">osd.{r.osdID}</span>
           {r.host && <span className="text-muted-foreground text-sm">{t('osr.on', { host: r.host })}</span>}
           <StatusBadge domain="osdReplacement" phase={r.phase} />
-          {r.pgs && <span className="text-xs text-muted-foreground font-mono">{t('osr.pgs', { pgs: r.pgs })}</span>}
+          {r.pgs && <span className="text-xs text-muted-foreground">{t('osr.pgs', { pgs: r.pgs })}</span>}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">

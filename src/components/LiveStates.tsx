@@ -13,9 +13,12 @@ import { useI18n } from '@/i18n/context'
 export function LiveStates<T>({
   state,
   emptyLabel,
+  technical,
 }: {
   state: LiveState<T>
   emptyLabel: string
+  /** The resource kind behind an empty state, folded away: an identifier, never translated. */
+  technical?: string
 }) {
   const { t } = useI18n()
   if (state.phase === 'loading') {
@@ -37,7 +40,7 @@ export function LiveStates<T>({
       <Card className="border-destructive/40" role="alert">
         <CardContent className="py-8 space-y-3 text-center">
           <Warning className="mx-auto text-destructive" size={28} />
-          <div className="font-mono text-sm text-foreground">{t(copy.title)}</div>
+          <div className="text-sm text-foreground">{t(copy.title)}</div>
           <div className="text-xs text-muted-foreground max-w-md mx-auto">{state.message}</div>
           <div className="text-xs text-muted-foreground max-w-md mx-auto">{t(copy.hint, copy.params)}</div>
         </CardContent>
@@ -50,8 +53,14 @@ export function LiveStates<T>({
       <StaleNotice state={state} />
       {Array.isArray(state.data) && state.data.length === 0 && (
         <Card>
-          <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
             {emptyLabel}
+            {technical && (
+              <details className="mt-2 text-xs">
+                <summary className="cursor-pointer">{t('stg.technical')}</summary>
+                <span className="font-mono">{technical}</span>
+              </details>
+            )}
           </CardContent>
         </Card>
       )}
@@ -78,7 +87,7 @@ export function StaleNotice({
   return (
     <div role="status" aria-live="polite" className="empty:absolute">
       {stale && (
-        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs font-mono">
+        <div className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
           <Warning size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-warning" />
           <span>
             {t('live.stale', {

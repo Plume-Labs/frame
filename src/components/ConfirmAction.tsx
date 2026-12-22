@@ -76,9 +76,9 @@ function Body({
   return (
     <>
       <AlertDialogHeader>
-        <AlertDialogTitle className="font-mono">{title}</AlertDialogTitle>
+        <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription asChild>
-          <div className="font-mono text-xs space-y-2">
+          <div className="text-xs space-y-2">
             <div>{effect}</div>
             <div>{touched}</div>
             <div className="font-medium text-foreground">{reversible}</div>
@@ -87,8 +87,14 @@ function Body({
       </AlertDialogHeader>
       {children}
       {proof ? (
-        <label className="block space-y-1 font-mono text-xs">
-          <span>{proof.label}</span>
+        <label className="block space-y-1 text-xs">
+          <span>
+            {/* The value to type is monospace, so that 0/O and 1/l can be told apart. */}
+            {proof.expected
+              ? proof.label.split(proof.expected).flatMap((part, i) =>
+                  i ? [<span key={i} className="font-mono">{proof.expected}</span>, part] : [part])
+              : proof.label}
+          </span>
           <Input
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
@@ -99,7 +105,7 @@ function Body({
         </label>
       ) : (
         level === 2 && (
-          <label className="flex items-center gap-2 font-mono text-xs">
+          <label className="flex items-center gap-2 text-xs">
             <input type="checkbox" checked={ticked} onChange={(e) => setTicked(e.target.checked)} />
             {t('confirm.acknowledge')}
           </label>

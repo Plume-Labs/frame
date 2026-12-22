@@ -16,13 +16,13 @@ function LinksCard({ machines }: { machines: Machine[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg">{t('bneck.linksTitle')}</CardTitle>
+        <CardTitle className="text-lg">{t('bneck.linksTitle')}</CardTitle>
       </CardHeader>
       <CardContent className="overflow-x-auto">
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('bneck.noRates')}</p>
         ) : (
-          <table className="w-full text-xs font-mono">
+          <table className="w-full text-xs">
             <thead className="text-left text-muted-foreground">
               <tr>
                 <th className="pr-4 py-1">{t('bneck.col.link')}</th>
@@ -87,7 +87,7 @@ function PodsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg">{t('bneck.podsTitle')}</CardTitle>
+        <CardTitle className="text-lg">{t('bneck.podsTitle')}</CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
         <LiveStates state={state} emptyLabel="" />
@@ -114,7 +114,7 @@ export function NetworkBottlenecksView() {
   const { state } = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
   return (
     <div className="space-y-6">
-      <LiveStates state={state} emptyLabel={t('bneck.noMachines')} />
+      <LiveStates state={state} emptyLabel={t('bneck.noMachines')} technical="FrameMachine" />
       {state.phase === 'ready' && <LinksCard machines={state.data} />}
       <PodsCard />
     </div>

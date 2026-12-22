@@ -54,11 +54,11 @@ function DatabaseCard({ db, onSaved, stale }: { db: Database; onSaved: () => voi
         <CardTitle className="font-mono text-base flex items-center gap-2">
           <DatabaseIcon className="text-primary" />
           {db.namespace}/{db.name}
-          <Badge variant="outline" className={`ml-auto font-mono text-[10px] border-current ${db.ready ? 'text-accent' : 'text-warning'}`}>
+          <Badge variant="outline" className={`ml-auto text-xs border-current ${db.ready ? 'text-accent' : 'text-warning'}`}>
             {db.reason}
           </Badge>
         </CardTitle>
-        {!db.ready && db.message && <p className="text-xs font-mono text-warning">{db.message}</p>}
+        {!db.ready && db.message && <p className="text-xs text-warning">{db.message}</p>}
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -77,11 +77,11 @@ function DatabaseCard({ db, onSaved, stale }: { db: Database; onSaved: () => voi
         <Button disabled={problem !== null || !changed(db, draft) || stale} onClick={() => setConfirming(true)}>
           {t('svc.apply')}
         </Button>
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
           {db.endpoint && (
             <div className="flex gap-2">
               <dt className="text-muted-foreground">{t('svc.endpoint')}</dt>
-              <dd>{db.endpoint}</dd>
+              <dd className="font-mono">{db.endpoint}</dd>
             </div>
           )}
           {db.fixed.map((f) => (
@@ -121,7 +121,7 @@ export function DatabasesView() {
   const { state, reload } = useLiveResource<Database[]>(() => frame.databases.list(), [], [frame.databases.watchPath()])
   return (
     <div className="space-y-4">
-      <LiveStates state={state} emptyLabel={t('db.empty')} />
+      <LiveStates state={state} emptyLabel={t('db.empty')} technical="FrameService (type: postgres)" />
       {state.phase === 'ready' &&
         state.data.map((db) => (
           // Keyed on the saved values: a change from elsewhere replaces the form.

@@ -84,7 +84,7 @@ export function NetworkView() {
       {trend && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <TrendUp size={16} className="text-primary" /> {t('net.trendTitle', { hours: WINDOW_HOURS })}
             </CardTitle>
           </CardHeader>
@@ -127,13 +127,13 @@ export function NetworkView() {
                         </span>
                       </span>
                       {bad > 0 && (
-                        <Badge variant="outline" className="text-[10px] font-mono text-warning border-warning/40 gap-1">
+                        <Badge variant="outline" className="text-xs text-warning border-warning/40 gap-1">
                           <WarningCircle size={11} />
                           {t('net.errDrop', { count: bad })}
                         </Badge>
                       )}
                     </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px] text-muted-foreground font-mono">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-muted-foreground">
                       <Micro v={fmt(i.rxBytes)} l={t('net.rxBytes')} tone="accent" />
                       <Micro v={fmt(i.txBytes)} l={t('net.txBytes')} tone="primary" />
                       <Micro v={pkts(i.rxPackets)} l={t('net.rxPkts')} />
@@ -146,7 +146,7 @@ export function NetworkView() {
           </Card>
         ))}
 
-      <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
+      <Badge variant="outline" className="text-xs text-muted-foreground">
         {t('net.footer')}
       </Badge>
     </div>

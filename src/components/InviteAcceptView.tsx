@@ -99,7 +99,7 @@ export function InviteAcceptView({
     <div className="min-h-screen flex items-center justify-center bg-background p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
+          <CardTitle className="text-xl flex items-center gap-2">
             <Cpu className="text-primary" weight="bold" />
             HEARTHRACK
           </CardTitle>
@@ -115,7 +115,7 @@ export function InviteAcceptView({
               <p className="text-sm">
                 {t('invite.done')}
               </p>
-              <Button className="w-full font-mono" onClick={leave}>
+              <Button className="w-full" onClick={leave}>
                 {t('invite.goToSignIn')}
               </Button>
             </>
@@ -133,11 +133,11 @@ export function InviteAcceptView({
                 />
               </div>
               {error && (
-                <p role="alert" className="text-xs font-mono text-destructive break-words">
+                <p role="alert" className="text-xs text-destructive break-words">
                   {error}
                 </p>
               )}
-              <Button className="w-full font-mono gap-1.5" disabled={busy} onClick={() => void handleAccept()}>
+              <Button className="w-full gap-1.5" disabled={busy} onClick={() => void handleAccept()}>
                 <Fingerprint />
                 {busy ? t('passkeys.waiting') : t('invite.enrol')}
               </Button>
@@ -149,7 +149,7 @@ export function InviteAcceptView({
                 // retry rather than instead of it, since some failures (a
                 // dropped connection, a cancelled ceremony that got treated
                 // as an error) genuinely are worth trying again first.
-                <Button variant="outline" className="w-full font-mono" onClick={leave}>
+                <Button variant="outline" className="w-full" onClick={leave}>
                   {t('invite.goToSignIn')}
                 </Button>
               )}

@@ -110,7 +110,7 @@ export function VolcanoPoolsView() {
                     <CardTitle className="font-mono text-lg">{q.name}</CardTitle>
                     <Badge
                       variant="outline"
-                      className={`font-mono text-[10px] border-current ${
+                      className={`text-xs border-current ${
                         q.state === 'Closed' ? 'text-warning' : 'text-accent'
                       }`}
                     >
@@ -122,7 +122,7 @@ export function VolcanoPoolsView() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 font-mono text-[10px] gap-1"
+                        className="h-7 text-xs gap-1"
                         disabled={busy === q.name || stale}
                         onClick={() => setState(q, 'Open')}
                       >
@@ -133,7 +133,7 @@ export function VolcanoPoolsView() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 font-mono text-[10px] gap-1"
+                        className="h-7 text-xs gap-1"
                         disabled={busy === q.name || stale}
                         onClick={() => setCloseTarget(q)}
                       >
@@ -144,7 +144,7 @@ export function VolcanoPoolsView() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-7 font-mono text-[10px] gap-1"
+                      className="h-7 text-xs gap-1"
                       disabled={busy === q.name || stale}
                       onClick={() => openWeightDialog(q)}
                     >
@@ -153,7 +153,7 @@ export function VolcanoPoolsView() {
                     </Button>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-2 text-xs font-mono">
+                <CardContent className="space-y-2 text-xs">
                   <Row label={t('vq.weight')} value={`${q.weight}`} />
                   <Row label={t('vq.capability')} value={`${q.cpuCapability} CPU · ${q.memCapability}`} />
                   <Row label={t('vq.reclaimable')} value={q.reclaimable ? t('common.yes') : t('common.no')} />
@@ -199,13 +199,13 @@ export function VolcanoPoolsView() {
       <Dialog open={!!weightTarget} onOpenChange={(open) => !open && setWeightTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="font-mono">{t('vq.weightTitle', { name: weightTarget?.name ?? '' })}</DialogTitle>
+            <DialogTitle>{t('vq.weightTitle', { name: weightTarget?.name ?? '' })}</DialogTitle>
             <DialogDescription>
               {t('vq.weightDesc')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label htmlFor="queue-weight" className="text-xs font-mono">
+            <Label htmlFor="queue-weight" className="text-xs">
               {t('vq.weight')}
             </Label>
             <Input
@@ -215,7 +215,6 @@ export function VolcanoPoolsView() {
               step={1}
               value={weight}
               onChange={(e) => setWeight(e.target.value)}
-              className="font-mono"
             />
           </div>
           <DialogFooter>
@@ -236,7 +235,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">{label}</span>
-      <Badge variant="outline" className="font-mono text-[10px]">
+      <Badge variant="outline" className="text-xs">
         {value}
       </Badge>
     </div>

@@ -49,11 +49,11 @@ export function PodDetailPanel({
           <span className="truncate">
             {pod.namespace}/{pod.name}
           </span>
-          <Badge variant="outline" className="font-mono text-[10px]">
+          <Badge variant="outline" className="text-xs">
             {pod.phase}
           </Badge>
           {pod.restarts > 0 && (
-            <Badge variant="outline" className="font-mono text-[10px] border-current text-destructive">
+            <Badge variant="outline" className="text-xs border-current text-destructive">
               {tn('wl.restarts', pod.restarts)}
             </Badge>
           )}
@@ -61,7 +61,7 @@ export function PodDetailPanel({
             <X />
           </Button>
         </CardTitle>
-        <div className="font-mono text-[10px] text-muted-foreground flex flex-wrap gap-x-4">
+        <div className="text-xs text-muted-foreground flex flex-wrap gap-x-4">
           <span>{t('wl.node', { v: pod.nodeName || '—' })}</span>
           <span>{t('wl.containers', { v: pod.containers.join(', ') || '—' })}</span>
           <span>
@@ -78,14 +78,14 @@ export function PodDetailPanel({
       <CardContent>
         <Tabs defaultValue="logs" className="gap-4">
           <TabsList>
-            <TabsTrigger value="logs" className="font-mono text-xs">
+            <TabsTrigger value="logs" className="text-xs">
               {t('wl.tab.logs')}
             </TabsTrigger>
-            <TabsTrigger value="terminal" className="font-mono text-xs">
+            <TabsTrigger value="terminal" className="text-xs">
               {t('wl.tab.terminal')}
-              <span className="text-[9px] uppercase tracking-wider text-muted-foreground">{t('wl.experimental')}</span>
+              <span className="text-xs uppercase tracking-wider text-muted-foreground">{t('wl.experimental')}</span>
             </TabsTrigger>
-            <TabsTrigger value="yaml" className="font-mono text-xs">
+            <TabsTrigger value="yaml" className="text-xs">
               YAML
             </TabsTrigger>
           </TabsList>

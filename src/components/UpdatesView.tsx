@@ -120,7 +120,7 @@ export function UpdatesView() {
 
       {state.phase === 'ready' && state.data.components.length === 0 && (
         <Card>
-          <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
             {t('updates.empty', { ns })}
           </CardContent>
         </Card>
@@ -203,7 +203,7 @@ function Manual({ data }: { data: UpdatesData }) {
 function ComponentsTable({ components }: { components: RunningComponent[] }) {
   const { t } = useI18n()
   return (
-    <table className="w-full text-sm font-mono">
+    <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-muted-foreground">
           <th className="py-1 pr-4">{t('updates.col.name')}</th>
@@ -217,8 +217,8 @@ function ComponentsTable({ components }: { components: RunningComponent[] }) {
           const img = parseImage(c.image)
           return (
             <tr key={`${c.kind}/${c.name}`} className="border-t border-border">
-              <td className="py-1 pr-4">{c.name}</td>
-              <td className="py-1 pr-4 break-all">{img.repository}</td>
+              <td className="font-mono py-1 pr-4">{c.name}</td>
+              <td className="font-mono py-1 pr-4 break-all">{img.repository}</td>
               <td className="py-1 pr-4">
                 <Badge variant="outline">{img.version || t('updates.untagged')}</Badge>
               </td>
@@ -332,7 +332,7 @@ function PrepareCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base">
+        <CardTitle className="text-base">
           {name ? t('updates.prepare.titleFor', { name }) : t('updates.prepare.title')}
         </CardTitle>
       </CardHeader>
@@ -347,7 +347,7 @@ function PrepareCard({
             aria-label={allowVersionRef ? t('updates.prepare.targetRef') : t('updates.prepare.target')}
             spellCheck={false}
           />
-          <Button size="sm" className="font-mono" onClick={prepare} disabled={!valid || !prepareCommands}>
+          <Button size="sm" onClick={prepare} disabled={!valid || !prepareCommands}>
             {t('updates.prepare.button')}
           </Button>
           {gitopsUrl && (
@@ -364,7 +364,7 @@ function PrepareCard({
         {text && (
           <div className="space-y-2">
             <pre className="overflow-x-auto rounded-md border border-border bg-muted p-3 text-xs">{text}</pre>
-            <Button variant="outline" size="sm" className="gap-1.5 font-mono" onClick={copy}>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={copy}>
               <Copy />
               {t('updates.prepare.copy')}
             </Button>

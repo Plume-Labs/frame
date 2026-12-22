@@ -66,7 +66,7 @@ function ThresholdsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
+        <CardTitle className="text-lg flex items-center gap-2">
           <Heartbeat className="text-primary" />
           {t('hlt.thresholds')}
         </CardTitle>
@@ -149,13 +149,13 @@ function MachineHealthCard({ machine, alerts, admin, stale }: { machine: Machine
         <CardTitle className="font-mono text-base">{machine.nodeRef || machine.name}</CardTitle>
         <div className="flex flex-wrap gap-2">
           {checkVerdicts(machine).map((v) => (
-            <Badge key={v.type} variant="outline" className={`font-mono text-[10px] border-current ${TONE_TEXT[v.tone]}`}>
+            <Badge key={v.type} variant="outline" className={`text-xs border-current ${TONE_TEXT[v.tone]}`}>
               {t(v.label)}: {VERDICT_WORD[v.word] ? t(VERDICT_WORD[v.word]) : v.word}
             </Badge>
           ))}
         </div>
       </CardHeader>
-      <CardContent className="space-y-2 text-xs font-mono">
+      <CardContent className="space-y-2 text-xs">
         {rows.length === 0 && <p className="text-muted-foreground">{t('hlt.noRows')}</p>}
         {rows.map((r) => (
           <div key={r.key} className="flex flex-wrap gap-x-4 rounded-md border border-border p-2">
@@ -192,7 +192,7 @@ export function StorageHealthView() {
   return (
     <div className="space-y-6">
       <ThresholdsCard />
-      <LiveStates state={state} emptyLabel={t('hlt.noMachines')} />
+      <LiveStates state={state} emptyLabel={t('hlt.noMachines')} technical="FrameMachine" />
       <StaleNotice state={alertState} />
       {state.phase === 'ready' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

@@ -89,13 +89,13 @@ export function PtpView() {
           badge={
             <Badge
               variant="outline"
-              className={`text-[10px] font-mono ${n.synced ? 'text-accent' : 'text-destructive'}`}
+              className={`text-xs ${n.synced ? 'text-accent' : 'text-destructive'}`}
             >
               {n.synced ? t('ptp.synced') : t('ptp.unsynced')}
             </Badge>
           }
         >
-          <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
+          <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
             <div>
               <div className="text-foreground font-bold">{usFmt(n.offsetSeconds)}</div>
               {t('ptp.offset')}

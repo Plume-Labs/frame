@@ -40,7 +40,7 @@ export function OperationsTray({ sources: all }: { sources: ReturnType<typeof us
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="ghost" size="sm" className="gap-1.5 font-mono text-xs" aria-label={label} title={label}>
+        <Button variant="ghost" size="sm" className="gap-1.5 text-xs" aria-label={label} title={label}>
           <ArrowsClockwise size={16} aria-hidden="true" />
           <span aria-hidden="true">
             {entries.length}

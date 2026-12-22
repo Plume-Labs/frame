@@ -104,10 +104,10 @@ export function InferenceView() {
             <Badge variant="outline" className="font-mono">
               {inf.node}
             </Badge>
-            <Badge variant="outline" className="font-mono">
+            <Badge variant="outline">
               {t('inf.slots', { n: inf.slots })}
             </Badge>
-            <Badge variant="outline" className="font-mono">
+            <Badge variant="outline">
               {t('inf.ctx', { n: inf.nCtx })}
             </Badge>
           </div>
@@ -118,7 +118,7 @@ export function InferenceView() {
       entityKey={() => 'totals'}
       entityColumns={2}
       renderEntity={(i) => (
-        <div className="grid grid-cols-2 gap-4 text-xs font-mono">
+        <div className="grid grid-cols-2 gap-4 text-xs">
           <div>
             <div className="text-muted-foreground">{t('inf.promptTokens')}</div>
             <div className="text-foreground font-bold">{i.promptTokensTotal.toLocaleString()}</div>

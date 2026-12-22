@@ -69,7 +69,7 @@ export function GpuView() {
           </CardContent>
         )}
         {state.phase === 'ready' && gpus.length > 0 && (
-          <CardContent className="pt-0 text-[11px] font-mono text-muted-foreground">
+          <CardContent className="pt-0 text-xs text-muted-foreground">
             {t('gpu.topsNote')}
             {tops.unknown > 0 && ` ${tn('gpu.topsUnknown', tops.unknown)}`}
           </CardContent>
@@ -81,7 +81,7 @@ export function GpuView() {
       {trend && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <TrendUp size={16} className="text-primary" /> {t('gpu.trendTitle', { hours: WINDOW_HOURS })}
             </CardTitle>
           </CardHeader>
@@ -109,19 +109,19 @@ export function GpuView() {
               <CardHeader>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <CardTitle className="font-mono text-lg">{g.model} #{g.index}</CardTitle>
+                    <CardTitle className="text-lg">{g.model} #{g.index}</CardTitle>
                     <p className="text-xs text-muted-foreground font-mono">{g.node}</p>
                   </div>
                   <div className="flex gap-2">
                     <Badge
                       variant="outline"
-                      className={`font-mono text-[10px] gap-1 ${TONE_TEXT[inverseScoreTone(g.tempC, TEMP_GOOD_C, TEMP_OK_C)]}`}
+                      className={`text-xs gap-1 ${TONE_TEXT[inverseScoreTone(g.tempC, TEMP_GOOD_C, TEMP_OK_C)]}`}
                     >
                       <Thermometer size={11} />
                       {g.tempC}°C
                     </Badge>
-                    <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{fixed(g.powerW, 0)}W</Badge>
-                    <Badge variant="outline" className="font-mono text-[10px]" title={t('gpu.peakTitle')}>
+                    <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{fixed(g.powerW, 0)}W</Badge>
+                    <Badge variant="outline" className="text-xs" title={t('gpu.peakTitle')}>
                       {formatTops(peakTops(g.model))}
                     </Badge>
                   </div>
@@ -130,7 +130,7 @@ export function GpuView() {
               <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <Meter label={t('gpu.meter.util')} pct={g.utilPct} detail={`${g.utilPct}%`} />
                 <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${fixed(g.memUsedMB / 1024, 1)} / ${fixed(g.memTotalMB / 1024, 1)} GiB`} />
-                <div className="grid grid-cols-2 gap-2 text-[10px] text-muted-foreground font-mono sm:col-span-2">
+                <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:col-span-2">
                   <div><span className="text-foreground font-bold">{g.encUtil}%</span> {t('gpu.encoder')}</div>
                   <div><span className="text-foreground font-bold">{g.decUtil}%</span> {t('gpu.decoder')}</div>
                 </div>

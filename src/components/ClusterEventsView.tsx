@@ -32,15 +32,15 @@ export function ClusterEventsView() {
                   >
                     <Badge
                       variant="outline"
-                      className={`shrink-0 text-[10px] font-mono ${
+                      className={`shrink-0 text-xs ${
                         e.type === 'Warning' ? 'text-warning border-warning/40' : 'text-muted-foreground'
                       }`}
                     >
                       {e.reason}
                     </Badge>
                     <div className="min-w-0 flex-1">
-                      <div className="text-xs font-mono text-foreground break-words">{e.message}</div>
-                      <div className="text-[10px] text-muted-foreground font-mono mt-0.5">
+                      <div className="text-xs text-foreground break-words">{e.message}</div>
+                      <div className="text-xs text-muted-foreground font-mono mt-0.5">
                         {e.namespace ? `${e.namespace}/` : ''}
                         {e.involvedObject}
                         {e.count > 1 ? ` ·×${e.count}` : ''}

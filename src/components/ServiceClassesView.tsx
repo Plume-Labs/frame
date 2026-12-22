@@ -74,14 +74,14 @@ function EditQuotaDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-mono gap-1.5 w-full" disabled={stale}>
+        <Button variant="outline" size="sm" className="gap-1.5 w-full" disabled={stale}>
           <PencilSimple />
           {t('sc.edit')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="font-mono">{t('sc.dialogTitle', { cls: serviceClass })}</DialogTitle>
+          <DialogTitle>{t('sc.dialogTitle', { cls: serviceClass })}</DialogTitle>
           <DialogDescription>{t('sc.dialogDesc')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -99,7 +99,7 @@ function EditQuotaDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit} disabled={saving || stale} className="font-mono">
+          <Button onClick={submit} disabled={saving || stale}>
             {saving ? t('common.saving') : t('common.save')}
           </Button>
         </DialogFooter>
@@ -137,7 +137,7 @@ export function ServiceClassesView() {
         </CardContent>
       </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('sc.empty')} />
+      <LiveStates state={state} emptyLabel={t('sc.empty')} technical="FrameNode, FrameResourceQuota" />
 
       {data && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -146,11 +146,11 @@ export function ServiceClassesView() {
             return (
               <Card key={c.serviceClass}>
                 <CardHeader>
-                  <CardTitle className={`font-mono text-lg ${CLASS_TONE[c.serviceClass]}`}>
+                  <CardTitle className={`text-lg ${CLASS_TONE[c.serviceClass]}`}>
                     {c.serviceClass}
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-xs font-mono">
+                <CardContent className="space-y-2 text-xs">
                   <Row label={t('sc.nodes')} value={`${c.nodeCount}`} />
                   <Row label={t('sc.gpus')} value={`${c.totalGPUs}`} />
                   {quota && (
@@ -177,7 +177,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">{label}</span>
-      <Badge variant="outline" className="font-mono text-[10px]">
+      <Badge variant="outline" className="text-xs">
         {value}
       </Badge>
     </div>

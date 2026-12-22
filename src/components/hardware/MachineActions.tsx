@@ -133,13 +133,13 @@ export function MachineActions({
   return (
     <div className="space-y-3">
       {!admin && (
-        <div className="font-mono text-[10px] text-muted-foreground">
+        <div className="text-xs text-muted-foreground">
           {t('hw.act.adminOnly')}
         </div>
       )}
 
       {machine.lastPowerActionError && (
-        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 font-mono text-xs">
+        <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
           <Warning className="text-destructive shrink-0 mt-0.5" />
           <div>
             <div className="font-medium text-destructive">
@@ -158,7 +158,6 @@ export function MachineActions({
           <Button
             size="sm"
             variant="outline"
-            className="font-mono"
             disabled={disabled}
             onClick={() => openDialog('On', 'hw.act.on')}
           >
@@ -168,7 +167,6 @@ export function MachineActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono"
           disabled={disabled}
           onClick={() => openDialog('GracefulShutdown', 'hw.act.graceful')}
         >
@@ -177,7 +175,7 @@ export function MachineActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono text-destructive"
+          className="text-destructive"
           disabled={disabled}
           onClick={() => openDialog('ForceOff', 'hw.act.forceOff')}
         >
@@ -186,7 +184,7 @@ export function MachineActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono text-destructive"
+          className="text-destructive"
           disabled={disabled}
           onClick={() => openDialog('ForceRestart', 'hw.act.forceRestart')}
         >
@@ -195,7 +193,6 @@ export function MachineActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono"
           disabled={disabled}
           onClick={() =>
             openDialog(
@@ -209,7 +206,6 @@ export function MachineActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono"
           disabled={disabled}
           onClick={() => openDialog('ClearSEL', 'hw.act.clearLog')}
         >

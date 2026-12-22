@@ -84,7 +84,7 @@ export function ApplicationsView() {
 
       {state.phase === 'loading' && (
         <Card>
-          <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
             {t('apps.loading')}
           </CardContent>
         </Card>
@@ -94,7 +94,7 @@ export function ApplicationsView() {
         <Card className="border-destructive/40">
           <CardContent className="py-8 space-y-3 text-center">
             <Warning className="mx-auto text-destructive" size={28} />
-            <div className="font-mono text-sm text-foreground">{t('apps.unreachable')}</div>
+            <div className="text-sm text-foreground">{t('apps.unreachable')}</div>
             <div className="text-xs text-muted-foreground max-w-md mx-auto">{state.message}</div>
             <div className="text-xs text-muted-foreground">
               {richText(t('apps.unreachableHint'), {
@@ -110,7 +110,7 @@ export function ApplicationsView() {
 
       {state.phase === 'ready' && state.data.length === 0 && (
         <Card>
-          <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
             {t('apps.empty')}
           </CardContent>
         </Card>
@@ -187,14 +187,14 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
             <Cube className="text-primary shrink-0" size={22} weight="duotone" />
             <div className="min-w-0">
               <CardTitle className="font-mono text-lg truncate">{app.name}</CardTitle>
-              <p className="text-xs text-muted-foreground font-mono">
+              <p className="text-xs text-muted-foreground">
                 {app.namespace} · {tn('apps.components', app.components.length)}
               </p>
             </div>
           </div>
           <Badge
             variant="outline"
-            className={`font-mono ${TONE_TEXT[HEALTH_TONE[app.health]]} border-current`}
+            className={`${TONE_TEXT[HEALTH_TONE[app.health]]} border-current`}
           >
             {app.health === 'healthy' ? (
               <CheckCircle className="mr-1" size={12} />
@@ -208,7 +208,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
       <CardContent className="space-y-4">
         <div className="space-y-1">
           <Progress value={pct} className="h-2" />
-          <div className="flex justify-between text-xs text-muted-foreground font-mono">
+          <div className="flex justify-between text-xs text-muted-foreground">
             <span>{t('apps.replicasReady')}</span>
             <span>
               {app.readyReplicas} / {app.desiredReplicas}
@@ -224,18 +224,18 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-xs font-bold truncate">{c.role ?? c.name}</span>
-                <Badge variant="outline" className="text-[10px] font-mono shrink-0">
+                <Badge variant="outline" className="text-xs shrink-0">
                   {c.kind}
                 </Badge>
               </div>
               <div
-                className={`font-mono text-sm font-bold ${
+                className={`text-sm font-bold ${
                   TONE_TEXT[HEALTH_TONE[healthTone(c.readyReplicas, c.desiredReplicas)]]
                 }`}
               >
                 {t('apps.ready', { ready: c.readyReplicas, desired: c.desiredReplicas })}
               </div>
-              <div className="text-[10px] text-muted-foreground font-mono break-all">{c.image}</div>
+              <div className="text-xs text-muted-foreground font-mono break-all">{c.image}</div>
               <div className="flex items-center justify-between gap-2 pt-1">
                 <div className="flex items-center gap-1">
                   <Button
@@ -247,7 +247,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
                   >
                     <Minus size={10} />
                   </Button>
-                  <span className="font-mono text-[10px] w-4 text-center">{c.desiredReplicas}</span>
+                  <span className="text-xs w-4 text-center">{c.desiredReplicas}</span>
                   <Button
                     variant="outline"
                     size="sm"
@@ -261,7 +261,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-6 font-mono text-[10px] gap-1"
+                  className="h-6 text-xs gap-1"
                   onClick={() => void openLogs(c)}
                 >
                   <FileText size={10} />
@@ -270,7 +270,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-6 font-mono text-[10px] gap-1"
+                  className="h-6 text-xs gap-1"
                   disabled={busy === c.name || stale}
                   onClick={() => setRestartTarget(c)}
                 >
@@ -286,8 +286,8 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
       <Dialog open={!!logsFor} onOpenChange={(open) => !open && setLogsFor(null)}>
         <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle className="font-mono">
-              {logsFor?.name} {pod ? <span className="text-muted-foreground">· {pod.name}</span> : null}
+            <DialogTitle>
+              {logsFor?.name} {pod ? <span className="text-muted-foreground">· <span className="font-mono">{pod.name}</span></span> : null}
             </DialogTitle>
             <DialogDescription>
               {t('apps.logsDesc')}
@@ -295,13 +295,13 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
           </DialogHeader>
 
           {logsError && (
-            <div className="font-mono text-xs text-destructive">{t('apps.podsFailed', { error: logsError })}</div>
+            <div className="text-xs text-destructive">{t('apps.podsFailed', { error: logsError })}</div>
           )}
           {!logsError && logPods === null && (
-            <div className="font-mono text-xs text-muted-foreground">{t('apps.findingPods')}</div>
+            <div className="text-xs text-muted-foreground">{t('apps.findingPods')}</div>
           )}
           {!logsError && logPods?.length === 0 && (
-            <div className="font-mono text-xs text-muted-foreground">
+            <div className="text-xs text-muted-foreground">
               {t('apps.noPods', { kind: logsFor?.kind ?? '' })}
             </div>
           )}
@@ -312,7 +312,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
                   key={p.name}
                   variant={p.name === pod?.name ? 'default' : 'outline'}
                   size="sm"
-                  className="h-6 font-mono text-[10px]"
+                  className="h-6 text-xs"
                   onClick={() => setPod(p)}
                 >
                   {p.name}

@@ -58,11 +58,11 @@ export function MachineDetail({
       <CardHeader>
         <CardTitle className="font-mono text-lg flex items-center gap-2">
           <span className="truncate">{machine.name}</span>
-          <Badge variant="outline" className="font-mono text-[10px]">
+          <Badge variant="outline" className="text-xs">
             {machine.powerState ? tm(powerStateLabel(machine.powerState)) : t('hw.unknown')}
           </Badge>
           {machine.postState && (
-            <Badge variant="outline" className="font-mono text-[10px]">
+            <Badge variant="outline" className="text-xs">
               {tm(postStateLabel(machine.postState))}
             </Badge>
           )}
@@ -70,7 +70,7 @@ export function MachineDetail({
             <X />
           </Button>
         </CardTitle>
-        <div className="font-mono text-[10px] text-muted-foreground flex flex-wrap gap-x-4">
+        <div className="font-mono text-xs text-muted-foreground flex flex-wrap gap-x-4">
           <span>{t('hw.address', { v: machine.address || '—' })}</span>
           <span>{t('hw.node', { v: machine.nodeRef || '—' })}</span>
           <span className={stale ? 'text-warning font-medium' : undefined}>
@@ -81,7 +81,7 @@ export function MachineDetail({
           <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
             <Warning className="text-destructive shrink-0 mt-0.5" />
             <div>
-              <div className="font-mono font-medium text-destructive">
+              <div className="font-medium text-destructive">
                 {t('hw.unreachable', { reason: machine.reachableReason || t('hw.unknownReason') })}
               </div>
               {machine.reachableMessage && (
@@ -95,13 +95,13 @@ export function MachineDetail({
       <CardContent className={stale ? 'opacity-60' : undefined}>
         <Tabs defaultValue="inventory" className="gap-4">
           <TabsList>
-            <TabsTrigger value="inventory" className="font-mono text-xs">
+            <TabsTrigger value="inventory" className="text-xs">
               {t('hw.tab.inventory')}
             </TabsTrigger>
-            <TabsTrigger value="sensors" className="font-mono text-xs">
+            <TabsTrigger value="sensors" className="text-xs">
               {t('hw.tab.sensors')}
             </TabsTrigger>
-            <TabsTrigger value="events" className="font-mono text-xs">
+            <TabsTrigger value="events" className="text-xs">
               {t('hw.tab.events')}
             </TabsTrigger>
           </TabsList>

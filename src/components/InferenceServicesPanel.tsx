@@ -557,7 +557,7 @@ function ServiceCard({
                 onChange={(e) => setTyped(e.target.value)}
                 placeholder={t('inf.typePlaceholder', { name: confirmation.typeToConfirm })}
                 aria-label={t('inf.serviceName')}
-                className="font-mono text-xs"
+                className="text-xs"
               />
             )}
             {confirmation.requireReason && deployment && (
@@ -568,9 +568,9 @@ function ServiceCard({
                   onChange={(e) => setReason(e.target.value)}
                   placeholder={t('inf.reasonPlaceholder')}
                   aria-label={t('inf.reasonAria')}
-                  className="font-mono text-xs"
+                  className="text-xs"
                 />
-                <p className="font-mono text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t('inf.reasonRecorded', {
                     n: reason.length,
                     max: reasonMaxLength(namespace, deployment, MAX_ACTION_LENGTH),
@@ -620,7 +620,7 @@ function AddedAddress({ instance: i }: { instance: InferenceInstanceCR }) {
       {ready?.status === 'False' && ready.message && (
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center font-semibold">{t('mgr.details')}</summary>
-          <p className="font-mono text-xs [overflow-wrap:anywhere]">{ready.message}</p>
+          <p className="text-xs [overflow-wrap:anywhere]">{ready.message}</p>
         </details>
       )}
     </div>

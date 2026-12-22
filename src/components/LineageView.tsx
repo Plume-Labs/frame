@@ -46,11 +46,11 @@ export function LineageView() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <CardTitle className="font-mono text-lg">{tr.name}</CardTitle>
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       {tn('lineage.steps', tr.spans.length)} · {t('lineage.total', { duration: dur(tr.totalDurationMs) })}
                     </p>
                   </div>
-                  <Badge variant="outline" className={`font-mono ${phaseTone(tr.phase)} border-current`}>
+                  <Badge variant="outline" className={`${phaseTone(tr.phase)} border-current`}>
                     {tr.phase}
                   </Badge>
                 </div>
@@ -60,7 +60,7 @@ export function LineageView() {
                 <div className="flex flex-wrap items-center gap-1">
                   {tr.spans.map((s, i) => (
                     <span key={s.name} className="flex items-center gap-1">
-                      <Badge variant="outline" className={`font-mono text-[10px] ${phaseTone(s.phase)} border-current`}>
+                      <Badge variant="outline" className={`font-mono text-xs ${phaseTone(s.phase)} border-current`}>
                         {s.name}
                       </Badge>
                       {i < tr.spans.length - 1 && <ArrowRight size={11} className="text-muted-foreground" />}
@@ -77,7 +77,7 @@ export function LineageView() {
                     const width = (s.durationMs / total) * 100
                     return (
                       <div key={s.name} className="flex items-center gap-2">
-                        <span className="font-mono text-[10px] w-40 truncate text-muted-foreground">{s.name}</span>
+                        <span className="font-mono text-xs w-40 truncate text-muted-foreground">{s.name}</span>
                         <div className="flex-1 h-3 bg-secondary/40 rounded overflow-hidden relative">
                           <div
                             className={`h-full rounded absolute ${
@@ -86,7 +86,7 @@ export function LineageView() {
                             style={{ left: `${Math.min(98, Math.max(0, offset))}%`, width: `${Math.max(2, Math.min(100 - offset, width))}%` }}
                           />
                         </div>
-                        <span className="font-mono text-[10px] w-14 text-right text-muted-foreground">{dur(s.durationMs)}</span>
+                        <span className="text-xs w-14 text-right text-muted-foreground">{dur(s.durationMs)}</span>
                       </div>
                     )
                   })}

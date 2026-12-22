@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils'
  */
 export function Sparkline({ points, className }: { points: number[]; className?: string }) {
   if (points.length < 2) {
-    return <div className="h-8 text-[10px] text-muted-foreground font-mono">not enough history yet</div>
+    return <div className="h-8 text-xs text-muted-foreground">not enough history yet</div>
   }
   const min = Math.min(...points)
   const max = Math.max(...points)
@@ -62,7 +62,7 @@ export function TrendRow({
   const { t } = useI18n()
   return (
     <div className="space-y-1">
-      <div className="flex items-center justify-between text-xs font-mono">
+      <div className="flex items-center justify-between text-xs">
         <span className="text-muted-foreground">{label ?? series.metric}</span>
         <span className={tone ? TONE_TEXT[tone] : 'text-foreground'}>
           {format(series.current)}
@@ -70,7 +70,7 @@ export function TrendRow({
         </span>
       </div>
       <Sparkline points={series.history.map((p) => p.v)} />
-      <div className="text-[10px] text-muted-foreground font-mono">{caption ?? t('trend.last', { hours: windowHours })}</div>
+      <div className="text-xs text-muted-foreground">{caption ?? t('trend.last', { hours: windowHours })}</div>
     </div>
   )
 }

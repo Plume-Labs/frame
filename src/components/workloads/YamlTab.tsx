@@ -147,32 +147,31 @@ export function YamlTab({
   return (
     <div className="space-y-3">
       {warning && (
-        <p className="font-mono text-xs text-primary border border-primary/40 rounded-md p-2">
+        <p className="text-xs text-primary border border-primary/40 rounded-md p-2">
           {tm(warning)}
         </p>
       )}
-      {error && <p className="font-mono text-xs text-destructive">{typeof error === 'string' ? error : tm(error)}</p>}
+      {error && <p className="text-xs text-destructive">{typeof error === 'string' ? error : tm(error)}</p>}
 
       <Textarea
         value={text}
         onChange={(e) => setText(e.target.value)}
         spellCheck={false}
-        className="h-96 font-mono text-[11px] leading-relaxed"
+        className="h-96 font-mono text-xs leading-relaxed"
       />
 
       <div className="flex items-center gap-2">
         <Button
           size="sm"
-          className="font-mono"
           disabled={busy || !writable || stale}
           onClick={() => setConfirming(true)}
         >
           {t('wl.yaml.apply')}
         </Button>
-        <Button size="sm" variant="outline" className="font-mono" disabled={busy} onClick={() => void load()}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void load()}>
           {t('wl.yaml.reload')}
         </Button>
-        <span className="font-mono text-[10px] text-muted-foreground max-w-lg">
+        <span className="text-xs text-muted-foreground max-w-lg">
           {writable
             ? t('wl.yaml.hintWritable')
             : !admin

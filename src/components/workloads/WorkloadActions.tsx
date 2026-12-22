@@ -99,7 +99,7 @@ export function WorkloadActions({
   return (
     <div className="flex flex-wrap items-center gap-2">
       {!operable && controller && (
-        <span className="font-mono text-[10px] text-muted-foreground max-w-md">
+        <span className="text-xs text-muted-foreground max-w-md">
           {richText(t('wl.act.unavailable'), {
             ns: <strong>{pod.namespace}</strong>,
             baseline: <code>baseline</code>,
@@ -111,7 +111,6 @@ export function WorkloadActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono"
           disabled={busy || stale}
           onClick={() => setPending('restart')}
         >
@@ -122,7 +121,6 @@ export function WorkloadActions({
         <Button
           size="sm"
           variant="outline"
-          className="font-mono"
           disabled={busy || stale}
           onClick={() => {
             // Seeded fresh at the moment the dialog opens, not left at
@@ -141,7 +139,7 @@ export function WorkloadActions({
       <Button
         size="sm"
         variant="outline"
-        className="font-mono text-destructive"
+        className="text-destructive"
         disabled={busy || stale}
         onClick={() => setPending('delete')}
       >
@@ -198,7 +196,7 @@ export function WorkloadActions({
           value={replicas}
           inputMode="numeric"
           onChange={(e) => setReplicas(e.target.value)}
-          className="font-mono text-xs w-24"
+          className="text-xs w-24"
           aria-label={t('wl.act.replicas')}
         />
       </ConfirmAction>

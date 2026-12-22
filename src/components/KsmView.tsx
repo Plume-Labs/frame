@@ -99,14 +99,14 @@ export function KsmView() {
           badge={
             <Badge
               variant="outline"
-              className={`text-[10px] font-mono ${n.run ? 'text-accent' : 'text-muted-foreground'}`}
+              className={`text-xs ${n.run ? 'text-accent' : 'text-muted-foreground'}`}
             >
               {n.run ? t('ksm.on') : t('ksm.off')}
             </Badge>
           }
           className={n.run ? undefined : 'opacity-60'}
         >
-          <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
+          <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
             <div>
               <div className="text-foreground font-bold">{fixed(n.savedMiB, 1)} MiB</div>
               {t('ksm.saved')}
