@@ -126,7 +126,11 @@ export interface FrameConfig {
     models: string
   }
   network: {
-    /** Interfaces charted on the Network screen; anything else is ignored. */
+    /**
+     * Virtual interfaces (overlay, pod bridge…) the Network screen lists as
+     * well. Bonds and physical ports are found on each node and always listed;
+     * empty lists only those.
+     */
     devices: string[]
   }
   burstBuffer: {
@@ -221,7 +225,7 @@ export const DEFAULT_CONFIG: FrameConfig = {
     volcanoCommands: 'default',
     models: 'models',
   },
-  network: { devices: ['eth0', 'flannel.1', 'cni0'] },
+  network: { devices: [] },
   burstBuffer: { mount: '/burst-buffer' },
   workloads: { extraOperableNamespaces: [] },
   updates: { gitopsUrl: '', prepareCommands: '', apps: [] },
@@ -286,7 +290,9 @@ function merge(stored: unknown): FrameConfig {
     integrations,
     namespaces: { ...DEFAULT_CONFIG.namespaces, ...(s.namespaces ?? {}) },
     network: {
-      devices: s.network?.devices?.length ? s.network.devices : DEFAULT_CONFIG.network.devices,
+      devices: Array.isArray(s.network?.devices)
+        ? s.network.devices.filter((d): d is string => typeof d === 'string' && d.trim() !== '').map((d) => d.trim())
+        : DEFAULT_CONFIG.network.devices,
     },
     burstBuffer: { mount: s.burstBuffer?.mount || DEFAULT_CONFIG.burstBuffer.mount },
     workloads: {

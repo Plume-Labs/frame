@@ -6,6 +6,7 @@ import {
   HardDrive,
   ListChecks,
   Package,
+  ShareNetwork,
   SquaresFour,
   Stack,
   Wrench,
@@ -33,12 +34,13 @@ const ICON: Record<MenuGroup['id'], ReactNode> = {
   services: <Stack />,
   applications: <Package />,
   activity: <ListChecks />,
+  network: <ShareNetwork />,
   advanced: <Wrench />,
   system: <Gear />,
 }
 
 /**
- * The side menu: eight destinations, one open at a time onto its screens.
+ * The side menu: nine destinations, one open at a time onto its screens.
  * Following a link opens the destination that holds it; a click on a
  * destination opens or closes it. On the icon rail a destination widens the
  * menu onto its screens; on a phone, picking a screen closes the sheet.

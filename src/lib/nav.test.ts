@@ -123,6 +123,11 @@ describe('menu', () => {
     expect(new Set(panels).size).toBe(panels.length)
   })
 
+  it('gives Réseau its own destination, whose tabs keep their old links', () => {
+    expect(menuPlace('network').items).toEqual(['network'])
+    for (const tab of SCREENS.network) expect(panelOf(formatRoute('network', tab))).toBe(tab)
+  })
+
   it('places every screen in the group that lists it', () => {
     for (const screen of leaves) {
       expect(menuPlace(screen).items, screen).toContain(screen)

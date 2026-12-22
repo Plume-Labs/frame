@@ -86,6 +86,7 @@ import type { ClaimCounts as StorageClaimCounts, StorageCapacity } from './stora
 import type { CephPlacement } from './ceph-placement'
 import { DECODE_RATE_QUERY, PROMPT_RATE_QUERY, rateFromSamples } from './inference-rates'
 import { POD_TRAFFIC_QUERIES, toPodTraffic, type PodTraffic } from './network-bottlenecks'
+import { missingWanted, parseInterfaces, type NetIface } from './network-interfaces'
 import {
   VOLUME_LOAD_QUERIES,
   toAttachmentInfo,
@@ -309,23 +310,14 @@ export interface KsmStats {
   totalPagesSharing: number
 }
 
-/** One network interface's live counters (node-exporter netdev). */
-export interface NetIface {
-  device: string
-  rxBytes: number
-  txBytes: number
-  rxPackets: number
-  txPackets: number
-  rxErrs: number
-  txErrs: number
-  rxDrop: number
-  txDrop: number
-}
-
-/** Per-node network detail across the k3s stack (physical NIC / VXLAN overlay / pod bridge). */
+/** One node's interfaces, as its node-exporter reports them. */
 export interface NetNode {
   node: string
   ifaces: NetIface[]
+  /** Interface names Settings asked for that this node does not have. */
+  missing: string[]
+  /** Its node-exporter did not answer: nothing below is known, not zero. */
+  unread: boolean
 }
 
 /** Live cluster capacity for one resource: allocatable vs live-used vs reserved (requests). */
@@ -2006,6 +1998,11 @@ class ClusterClient {
 
   /** Fetch node-exporter metrics text per node (pod-proxy), keyed by node name. */
   private async nodeExporterMetrics(): Promise<Array<{ node: string; text: string }>> {
+    return (await this.nodeExporterReads()).filter((r) => r.text)
+  }
+
+  /** One read per node-exporter pod; `text` is empty where that read failed. */
+  private async nodeExporterReads(): Promise<Array<{ node: string; text: string }>> {
     const nodeExporter = config().integrations.nodeExporter
     const pods = await k8sFetch<
       ListResponse<{ metadata: { name: string }; spec?: { nodeName?: string } }>
@@ -2020,7 +2017,7 @@ class ClusterClient {
         }
       }),
     )
-    return results.filter((r) => r.text)
+    return results
   }
 
   /** Live KSM stats aggregated across nodes (node-exporter ksmd collector). */
@@ -2051,39 +2048,21 @@ class ClusterClient {
   }
 
   /**
-   * Per-node network detail across the k3s stack: the physical NIC (eth0),
-   * the flannel VXLAN overlay (flannel.1) and the pod bridge (cni0), with
-   * bytes/packets/errors/drops each.
+   * Each node's interfaces, found in its node-exporter metrics: bonds and
+   * physical ports always, virtual devices when Settings names them.
    */
   async network(): Promise<NetNode[]> {
-    const devices = config().network.devices
-    const metrics = await this.nodeExporterMetrics()
-    if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-
-    const g = (text: string, key: string, dev: string) => {
-      const m = text.match(
-        new RegExp(`^${key}\\{device="${escapeRegExp(dev)}"\\}\\s+([0-9.e+-]+)`, 'm'),
-      )
-      return m ? Number(m[1]) : 0
-    }
-
-    return metrics
-      .map(({ node, text }) => ({
-        node,
-        ifaces: devices
-          .map((dev) => ({
-            device: dev,
-            rxBytes: g(text, 'node_network_receive_bytes_total', dev),
-            txBytes: g(text, 'node_network_transmit_bytes_total', dev),
-            rxPackets: g(text, 'node_network_receive_packets_total', dev),
-            txPackets: g(text, 'node_network_transmit_packets_total', dev),
-            rxErrs: g(text, 'node_network_receive_errs_total', dev),
-            txErrs: g(text, 'node_network_transmit_errs_total', dev),
-            rxDrop: g(text, 'node_network_receive_drop_total', dev),
-            txDrop: g(text, 'node_network_transmit_drop_total', dev),
-          }))
-          .filter((i) => i.rxBytes > 0 || i.txBytes > 0),
-      }))
+    const wanted = config().network.devices
+    const { namespace, selector } = config().integrations.nodeExporter
+    const reads = await this.nodeExporterReads()
+    // Name the source and where it was looked for: an empty page says nothing.
+    if (!reads.length) throw new FrameAPIError(404, `node-exporter: no pod in ${namespace} matching ${selector}`)
+    if (!reads.some((r) => r.text)) throw new FrameAPIError(502, 'node-exporter: no pod answered on /metrics')
+    return reads
+      .map(({ node, text }) => {
+        const ifaces = parseInterfaces(text, wanted)
+        return { node, ifaces, missing: missingWanted(ifaces, wanted), unread: !text }
+      })
       .sort((a, b) => a.node.localeCompare(b.node))
   }
 
