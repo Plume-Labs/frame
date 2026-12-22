@@ -4,7 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource, type LiveState } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
 import { useNow } from '@/hooks/useNow'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
@@ -13,7 +13,7 @@ import { useI18n } from '@/i18n/context'
 import { fixed, type Message } from '@/i18n'
 import { collectFindings, type Finding } from '@/lib/findings'
 import type { Machine } from '@/lib/machines'
-import { rankLinks, rateLabel } from '@/lib/network-bottlenecks'
+import { percentLabel, rankLinks, rateLabel } from '@/lib/network-bottlenecks'
 import { speedLabel, type NetworkExpectations } from '@/lib/network-health'
 import { checkVerdicts, NETWORK_CHECKS } from '@/lib/storage-health'
 import { config } from '@/lib/frame-config'
@@ -26,11 +26,14 @@ import {
   heaviestLinks,
   key,
   last,
+  nodeHealth,
+  promStatus,
   sumSeries,
   trafficStep,
   type IfaceSeries,
   type NetIface,
   type PodLoad,
+  type PromStatus,
 } from '@/lib/network-interfaces'
 
 const frame = createFrameClient()
@@ -49,6 +52,7 @@ interface NodeView extends NetNode {
   modes: Map<string, string>
   counted: string[]
   partial: boolean
+  health: { losses: boolean; healthy: boolean }
 }
 
 /** The reads the overview and the Interfaces tab share. */
@@ -57,27 +61,35 @@ function useNetwork() {
   const net = useLiveResource<NetNode[]>(() => frame.cluster.network(), [], [], 30_000)
   const machines = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
   const traffic = useLiveResource<Map<string, IfaceSeries> | null>(() => frame.cluster.networkTraffic(1), [], [], 30_000)
+  const now = useNow(60_000)
   const machineList = machines.state.phase === 'ready' ? machines.state.data : null
-  const views: NodeView[] = (net.state.phase === 'ready' ? net.state.data : []).map((n) => {
+  const nodes = net.state.phase === 'ready' ? net.state.data : []
+  const prom = promStatus(traffic.state, nodes)
+  const series = prom === 'ok' && traffic.state.phase === 'ready' ? traffic.state.data : null
+  const views: NodeView[] = nodes.map((n) => {
     const machine = machineList?.find((m) => (m.nodeRef || m.name) === n.node)
     const members = bondMembership(n.ifaces, machine)
     const { devices, partial } = countedInterfaces(n.ifaces, members)
-    return { ...n, members, modes: bondModes(machine), counted: devices, partial }
+    // The controller's network checks on this node; unknown while the machines are unread or stale.
+    const alert =
+      !machineList || isStaleRead(machines.state)
+        ? null
+        : !!machine && checkVerdicts(machine, NETWORK_CHECKS).some((c) => c.word.startsWith('alert'))
+    const health = nodeHealth(n, series, alert, now)
+    if (isStaleRead(traffic.state)) health.healthy = false
+    return { ...n, members, modes: bondModes(machine), counted: devices, partial, health }
   })
-  const series = traffic.state.phase === 'ready' ? traffic.state.data : null
-  // Prometheus answered, but none of its series carries a node name the cluster knows.
-  const unmatched = !!series && views.length > 0 && !views.some((v) => v.ifaces.some((i) => series.has(key(v.node, i.device))))
   const sources: Message[] = []
-  if (traffic.state.phase === 'error' || (traffic.state.phase === 'ready' && series === null)) sources.push({ key: 'net.src.noProm' })
-  else if (unmatched) sources.push({ key: 'net.src.promNoMatch' })
+  if (prom === 'down') sources.push({ key: 'net.src.noProm' })
+  else if (prom === 'unmatched') sources.push({ key: 'net.src.promNoMatch' })
   if (machines.state.phase === 'error') sources.push({ key: 'net.src.noAgent' })
-  return { net, machineList, traffic, views, series: unmatched ? null : series, sources }
+  return { net, machines, machineList, traffic, views, series, prom, sources }
 }
 
 /** Réseau · Vue d'ensemble. */
 export function NetworkView() {
   const { t, tn } = useI18n()
-  const { net, machineList, traffic, views, series, sources } = useNetwork()
+  const { net, machines, machineList, traffic, views, series, prom, sources } = useNetwork()
   const { navigate } = useNavigation()
   const policy = useLiveResource<NetworkExpectations>(
     () => frame.networkHealthPolicy.get(),
@@ -105,12 +117,20 @@ export function NetworkView() {
         <>
           <ToSee rows={rows} />
           <StaleNotice state={traffic.state} label="Prometheus" />
+          <StaleNotice state={machines.state} label="FrameMachine" />
+          <StaleNotice state={policy.state} label="NetworkHealthPolicy" />
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {views.map((v) => (
               <NodeCard key={v.node} view={v} series={series} />
             ))}
           </div>
-          <HeavyPoints views={views} series1h={series} machines={machineList} saturated={expectations?.linkSaturatedPercent} />
+          <HeavyPoints
+            views={views}
+            series1h={series}
+            prom1h={prom}
+            machines={machineList}
+            saturated={expectations?.linkSaturatedPercent}
+          />
           <InterfacesCard views={views} series={series} />
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             <ExpectedSummary
@@ -136,7 +156,7 @@ export function NetworkView() {
 /** Réseau · Interfaces. */
 export function NetworkInterfacesView() {
   const { t, tm } = useI18n()
-  const { net, traffic, views, series, sources } = useNetwork()
+  const { net, machines, machineList, traffic, views, series, sources } = useNetwork()
   return (
     <div className="space-y-6">
       <PageHeader state={net.state} onReload={net.reload} />
@@ -147,12 +167,14 @@ export function NetworkInterfacesView() {
         </p>
       ))}
       <StaleNotice state={traffic.state} label="Prometheus" />
+      <StaleNotice state={machines.state} label="FrameMachine" />
       {net.state.phase === 'ready' && (
         <>
           <InterfacesCard views={views} series={series} />
           <ClusterNetworkCard views={views} series={series} />
         </>
       )}
+      {machineList && <AgentLinksCard machines={machineList} />}
     </div>
   )
 }
@@ -288,7 +310,11 @@ function NodeCard({ view, series }: { view: NodeView; series: Map<string, IfaceS
   const of = (d: string) => series?.get(key(view.node, d))
   const rx = sumSeries(view.counted.map((d) => of(d)?.rx))
   const tx = sumSeries(view.counted.map((d) => of(d)?.tx))
-  const bad = view.counted.some((d) => (last(of(d)?.errs) ?? 0) > 0 || (last(of(d)?.drops) ?? 0) > 0)
+  const { losses: bad, healthy } = view.health
+  // A sum missing one of its interfaces is not the node's total: a dash and why.
+  const noSeries = series ? view.counted.filter((d) => !of(d)?.rx?.length || !of(d)?.tx?.length) : []
+  // Only the bonds count when their members are unknown: say the figure is partial.
+  const shown = (v: number | null) => (v !== null && view.partial ? `${rateLabel(v)} ${t('net.card.partialMark')}` : rate(v))
   return (
     <Card>
       <CardHeader className="space-y-2">
@@ -318,7 +344,7 @@ function NodeCard({ view, series }: { view: NodeView; series: Map<string, IfaceS
               {t('net.card.losses')}
             </Badge>
           )}
-          {!view.unread && down === 0 && !bad && series && view.ifaces.some((i) => i.kind !== 'virtual' && i.up !== null) && (
+          {healthy && (
             <Badge variant="outline" className="text-xs text-accent border-accent/40">
               {t('net.card.healthy')}
             </Badge>
@@ -333,10 +359,11 @@ function NodeCard({ view, series }: { view: NodeView; series: Map<string, IfaceS
         ) : (
           <>
             <div className="flex flex-wrap gap-x-4 text-xs">
-              <span>— {t('net.card.rx', { rate: rate(last(rx)) })}</span>
-              <span className="text-muted-foreground">┄ {t('net.card.tx', { rate: rate(last(tx)) })}</span>
+              <span>— {t('net.card.rx', { rate: shown(last(rx)) })}</span>
+              <span className="text-muted-foreground">┄ {t('net.card.tx', { rate: shown(last(tx)) })}</span>
             </div>
             <DualSpark rx={rx} tx={tx} />
+            {noSeries.length > 0 && <p className="text-xs text-muted-foreground">{t('net.card.noSeries', { list: noSeries.join(', ') })}</p>}
             {view.partial && <p className="text-xs text-muted-foreground">{t('net.note.partial')}</p>}
           </>
         )}
@@ -345,28 +372,39 @@ function NodeCard({ view, series }: { view: NodeView; series: Map<string, IfaceS
   )
 }
 
+// The wide reads cost Prometheus the most and change slowly: every 5 minutes, and not while the tab is hidden.
+const WIDE_POLL_MS = 300_000
+
 function HeavyPoints({
   views,
   series1h,
+  prom1h,
   machines,
   saturated,
 }: {
   views: NodeView[]
   series1h: Map<string, IfaceSeries> | null
+  prom1h: PromStatus
   machines: Machine[] | null
   saturated: number | undefined
 }) {
   const { t, locale } = useI18n()
   const now = useNow()
   const [period, setPeriod] = useState<Period>(1)
+  const [podsNow, setPodsNow] = useState(false)
   const wide = useLiveResource<Map<string, IfaceSeries> | null>(
     () => (period === 1 ? Promise.resolve(null) : frame.cluster.networkTraffic(period)),
     [period],
     [],
-    60_000,
+    WIDE_POLL_MS,
+    true,
   )
-  const avg = useLiveResource(() => frame.cluster.networkAverages(period), [period], [], 60_000)
-  const series = period === 1 ? series1h : wide.state.phase === 'ready' ? wide.state.data : null
+  const avg = useLiveResource(() => frame.cluster.networkAverages(period), [period], [], WIDE_POLL_MS, true)
+  // The pods moving the most right now, over 5 minutes: what an hour's average can hide.
+  const nowPods = period === 1 && podsNow
+  const recent = useLiveResource(() => (nowPods ? frame.cluster.networkPods('5m') : Promise.resolve(null)), [nowPods], [], 30_000, true)
+  const status = period === 1 ? prom1h : promStatus(wide.state, views)
+  const series = period === 1 ? series1h : status === 'ok' && wide.state.phase === 'ready' ? wide.state.data : null
   const links = series ? heaviestLinks(views, series).slice(0, 5) : null
   const agentLinks = !series && machines ? rankLinks(machines, now).slice(0, 5) : []
   const averages = avg.state.phase === 'ready' ? avg.state.data : null
@@ -376,7 +414,9 @@ function HeavyPoints({
   const shortHistory = Number.isFinite(firstPoint) && firstPoint - (now - period * 3_600_000) > 15 * 60_000
   const when = (ts: number) =>
     new Date(ts).toLocaleString(locale, period > 24 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' })
-  const loadingLinks = period !== 1 && wide.state.phase === 'loading'
+  const loadingLinks = status === 'loading'
+  const podsRead = nowPods ? recent.state : avg.state
+  const podsData = podsRead.phase === 'ready' ? podsRead.data : null
 
   return (
     <section className="space-y-3" aria-labelledby="net-heavy">
@@ -396,9 +436,15 @@ function HeavyPoints({
         <Card>
           <CardHeader className="space-y-1">
             <CardTitle className="text-base">{t('net.heavy.links')}</CardTitle>
-            <p className="text-xs text-muted-foreground">{series || loadingLinks ? t('net.heavy.linksHint') : t('net.heavy.linksAgentHint')}</p>
+            <p className="text-xs text-muted-foreground">
+              {series || loadingLinks
+                ? t('net.heavy.linksHint')
+                : t(status === 'unmatched' ? 'net.heavy.linksAgentHintNoMatch' : 'net.heavy.linksAgentHint')}
+            </p>
           </CardHeader>
           <CardContent className="space-y-3">
+            {period !== 1 && <StaleNotice state={wide.state} label="Prometheus" />}
+            {nowPods && <StaleNotice state={avg.state} label="Prometheus" />}
             {loadingLinks && <p className="text-xs text-muted-foreground">{t('live.loading')}</p>}
             {links?.map((l) => (
               <div key={`${l.node}/${l.device}`} className="space-y-1">
@@ -455,23 +501,54 @@ function HeavyPoints({
             {shortHistory && <p className="text-xs text-muted-foreground">{t('net.heavy.covered', { since: when(firstPoint) })}</p>}
           </CardContent>
         </Card>
-        <PodsCard pods={averages?.pods?.slice(0, 5) ?? null} answered={averages !== null} loading={avg.state.phase === 'loading'} />
+        <PodsCard
+          pods={podsData?.pods?.slice(0, 5) ?? null}
+          answered={podsData !== null}
+          state={podsRead}
+          now={period === 1 ? podsNow : null}
+          onNow={setPodsNow}
+        />
       </div>
     </section>
   )
 }
 
-function PodsCard({ pods, answered, loading }: { pods: PodLoad[] | null; answered: boolean; loading: boolean }) {
+function PodsCard({
+  pods,
+  answered,
+  state,
+  now,
+  onNow,
+}: {
+  pods: PodLoad[] | null
+  answered: boolean
+  state: LiveState<unknown>
+  /** Over the last 5 minutes rather than the period; null when the period offers no choice. */
+  now: boolean | null
+  onNow: (now: boolean) => void
+}) {
   const { t } = useI18n()
   const top = pods?.[0] ? pods[0].rxBytesPerSecond + pods[0].txBytesPerSecond : 0
   return (
     <Card>
       <CardHeader className="space-y-1">
-        <CardTitle className="text-base">{t('net.pods.title')}</CardTitle>
-        <p className="text-xs text-muted-foreground">{t('net.pods.hint')}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">{t('net.pods.title')}</CardTitle>
+          {now !== null && (
+            <div className="flex gap-1" role="group" aria-label={t('net.pods.window')}>
+              {([false, true] as const).map((w) => (
+                <Button key={String(w)} size="sm" variant={w === now ? 'secondary' : 'outline'} aria-pressed={w === now} onClick={() => onNow(w)}>
+                  {t(w ? 'net.pods.now' : 'net.pods.period')}
+                </Button>
+              ))}
+            </div>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">{t(now ? 'net.pods.hintNow' : 'net.pods.hint')}</p>
       </CardHeader>
       <CardContent className="space-y-3">
-        {loading ? (
+        <StaleNotice state={state} label="Prometheus" />
+        {state.phase === 'loading' ? (
           <p className="text-xs text-muted-foreground">{t('live.loading')}</p>
         ) : !answered ? (
           <p className="text-xs text-warning">{t('net.src.noProm')}</p>
@@ -551,6 +628,11 @@ function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<stri
                 const load = i.speedMbps && (rx !== null || tx !== null) ? (Math.max(rx ?? 0, tx ?? 0) * 8 * 100) / (i.speedMbps * 1e6) : null
                 const errs = last(s?.errs)
                 const drops = last(s?.drops)
+                // Without a Prometheus rate, node-exporter's own counters since boot still say whether there were any.
+                const boot = (a: number | null, b: number | null, perMinute: number | null) =>
+                  perMinute !== null || a === null || b === null ? null : a + b
+                const errsBoot = boot(i.rxErrs, i.txErrs, errs)
+                const dropsBoot = boot(i.rxDrop, i.txDrop, drops)
                 return (
                   <tr key={`${node}/${i.device}`} className={cn(first && 'border-t border-border')}>
                     <td className="pr-4 py-1 font-mono whitespace-nowrap">{first ? node : ''}</td>
@@ -563,8 +645,12 @@ function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<stri
                     <td className="pr-4 whitespace-nowrap">{i.speedMbps ? speedLabel(i.speedMbps) : '—'}</td>
                     <td className="pr-4 whitespace-nowrap">{rate(rx)}</td>
                     <td className="pr-4 whitespace-nowrap">{rate(tx)}</td>
-                    <td className={cn('pr-4', (errs ?? 0) > 0 && 'text-warning')}>{perMin(errs)}</td>
-                    <td className={cn('pr-4', (drops ?? 0) > 0 && 'text-warning')}>{perMin(drops)}</td>
+                    <td className={cn('pr-4 whitespace-nowrap', ((errs ?? 0) > 0 || (errsBoot ?? 0) > 0) && 'text-warning')}>
+                      {errsBoot === null ? perMin(errs) : t('net.ifaces.sinceBoot', { count: errsBoot })}
+                    </td>
+                    <td className={cn('pr-4 whitespace-nowrap', ((drops ?? 0) > 0 || (dropsBoot ?? 0) > 0) && 'text-warning')}>
+                      {dropsBoot === null ? perMin(drops) : t('net.ifaces.sinceBoot', { count: dropsBoot })}
+                    </td>
                     <td className="whitespace-nowrap">{load === null ? '—' : pct(load)}</td>
                   </tr>
                 )
@@ -712,12 +798,13 @@ function ClusterNetworkCard({ views, series }: { views: NodeView[]; series: Map<
                 {names.map((d) => {
                   const on = read.filter((v) => v.ifaces.some((i) => i.device === d))
                   const ups = on.map((v) => v.ifaces.find((i) => i.device === d)!.up)
+                  // A node counts only with both directions; a sum over fewer nodes than carry the device says so.
                   const known = on
                     .map((v) => {
                       const s = series?.get(key(v.node, d))
                       const rx = last(s?.rx)
                       const tx = last(s?.tx)
-                      return rx === null && tx === null ? null : (rx ?? 0) + (tx ?? 0)
+                      return rx === null || tx === null ? null : rx + tx
                     })
                     .filter((x): x is number => x !== null)
                   return (
@@ -726,7 +813,12 @@ function ClusterNetworkCard({ views, series }: { views: NodeView[]; series: Map<
                       <td className="pr-4">
                         {on.length}&nbsp;/&nbsp;{read.length}
                       </td>
-                      <td className="pr-4">{known.length ? rateLabel(known.reduce((s, x) => s + x, 0)) : '—'}</td>
+                      <td className="pr-4">
+                        {known.length ? rateLabel(known.reduce((s, x) => s + x, 0)) : '—'}
+                        {known.length > 0 && known.length < on.length && (
+                          <span className="text-muted-foreground"> {t('net.cluster.partial', { known: known.length, total: on.length })}</span>
+                        )}
+                      </td>
                       <td>
                         <StateCell up={ups.includes(false) ? false : ups.every((u) => u === true) ? true : null} />
                       </td>
@@ -738,6 +830,63 @@ function ClusterNetworkCard({ views, series }: { views: NodeView[]; series: Map<
           </div>
         )}
         {missing.length > 0 && <p className="text-xs text-warning">{t('net.note.notFound', { list: missing.join(', ') })}</p>}
+      </CardContent>
+    </Card>
+  )
+}
+
+/** Each link as its node's agent measures it, whatever Prometheus says: the figures the old Bottlenecks tab showed. */
+function AgentLinksCard({ machines }: { machines: Machine[] }) {
+  const { t } = useI18n()
+  const now = useNow()
+  const rows = rankLinks(machines, now)
+  return (
+    <Card>
+      <CardHeader className="space-y-1">
+        <CardTitle className="text-base">{t('net.agent.title')}</CardTitle>
+        <p className="text-xs text-muted-foreground">{t('net.agent.hint')}</p>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {rows.length === 0 ? (
+          <p className="text-xs text-muted-foreground">{t('net.agent.none')}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="text-left text-muted-foreground">
+                <tr>
+                  {(['net.col.iface', 'net.agent.now', 'net.agent.5min', 'net.agent.peak15', 'net.col.in', 'net.col.out', 'net.col.errors', 'net.col.drops'] as const).map(
+                    (c) => (
+                      <th key={c} className="pr-4 py-1 font-normal whitespace-nowrap">
+                        {t(c)}
+                      </th>
+                    ),
+                  )}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={`${r.node}/${r.name}`} className={cn('border-t border-border', r.stale && 'text-muted-foreground')}>
+                    <td className="pr-4 py-1 whitespace-nowrap">
+                      <span className="font-mono">
+                        {r.node} / {r.name}
+                      </span>
+                      {r.kind === 'member' && <span className="text-muted-foreground"> {t('net.agent.member')}</span>}
+                      {r.stale && <span className="text-warning"> {t('net.heavy.silent')}</span>}
+                    </td>
+                    <td className="pr-4">{percentLabel(r.traffic.utilizationPercent)}</td>
+                    <td className="pr-4">{percentLabel(r.traffic.sustainedUtilizationPercent)}</td>
+                    <td className="pr-4">{percentLabel(r.traffic.peakUtilizationPercent)}</td>
+                    <td className="pr-4 whitespace-nowrap">{rateLabel(r.traffic.rxBytesPerSecond)}</td>
+                    <td className="pr-4 whitespace-nowrap">{rateLabel(r.traffic.txBytesPerSecond)}</td>
+                    <td className={cn('pr-4', r.traffic.errorsPerMinute > 0 && 'text-warning')}>{r.traffic.errorsPerMinute}</td>
+                    <td className={cn(r.traffic.dropsPerMinute > 0 && 'text-warning')}>{r.traffic.dropsPerMinute}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <p className="text-xs text-muted-foreground">{t('net.agent.note')}</p>
       </CardContent>
     </Card>
   )

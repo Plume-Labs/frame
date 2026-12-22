@@ -92,6 +92,7 @@ import {
   missingWanted,
   parseInterfaces,
   podLoads,
+  podQueries,
   trafficQueries,
   trafficStep,
   type IfaceSeries,
@@ -1880,31 +1881,41 @@ class ClusterClient {
     return promAnswered(out)
   }
 
-  /** Each interface's traffic over the last `hours`, by `node/device`. Null when Prometheus does not answer. */
+  /**
+   * Each interface's traffic over the last `hours`, by `node/device`; errors
+   * and drops only over the last hour, the one period that shows them. Null
+   * when Prometheus does not answer.
+   */
   async networkTraffic(hours: number): Promise<Map<string, IfaceSeries> | null> {
     const step = trafficStep(hours)
-    const res = await this.promRange(trafficQueries(step), hours, step)
+    const res = await this.promRange(trafficQueries(step, hours === 1) as Record<keyof IfaceSeries, string>, hours, step)
     return res && bySeries(res)
   }
 
   /**
-   * Averages over the last `hours`: each interface (rx + tx), and each pod.
-   * Host-network pods are read from the pod specs and left out; `pods` is
-   * null when either that list or the pod queries could not be read.
+   * Each interface's average (rx + tx) over the last `hours`, and each pod's.
+   * `pods` is null when they could not be read (see `networkPods`).
    */
   async networkAverages(hours: number): Promise<{ ifaces: Map<string, number>; pods: PodLoad[] | null } | null> {
+    const [res, pods] = await Promise.all([this.promInstant(averageQueries(hours)), this.networkPods(`${hours}h`)])
+    if (!res) return null
+    return { ifaces: interfaceAverages(res.ifRx, res.ifTx), pods: pods?.pods ?? null }
+  }
+
+  /**
+   * Each pod's average traffic over `window` (a PromQL duration). Host-network
+   * pods are read from the pod specs and left out; `pods` is null when that
+   * list or the pod queries could not be read. Null when Prometheus does not answer.
+   */
+  async networkPods(window: string): Promise<{ pods: PodLoad[] | null } | null> {
     const [res, hostNet] = await Promise.all([
-      this.promInstant(averageQueries(hours)),
+      this.promInstant(podQueries(window)),
       k8sFetch<ListResponse<{ metadata: { name: string; namespace?: string } }>>(
         `/api/v1/pods?fieldSelector=${encodeURIComponent('spec.hostNetwork=true')}`,
       ).catch(() => null),
     ])
-    if (!res) return null
     const hostNetwork = hostNet && new Set(hostNet.items.map((p) => `${p.metadata.namespace ?? ''}/${p.metadata.name}`))
-    return {
-      ifaces: interfaceAverages(res.ifRx, res.ifTx),
-      pods: hostNetwork ? podLoads(res.podRx, res.podTx, hostNetwork) : null,
-    }
+    return res && { pods: hostNetwork ? podLoads(res.podRx, res.podTx, hostNetwork) : null }
   }
 
   /**

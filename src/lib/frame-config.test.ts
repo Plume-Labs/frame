@@ -56,6 +56,21 @@ describe('taskNamespace', () => {
   })
 })
 
+describe('network.devices', () => {
+  it('reads the list the console once shipped as its default as "every device", and keeps any other', async () => {
+    for (const [stored, want] of [
+      [['eth0', 'flannel.1', 'cni0'], []],
+      [['eth0', 'flannel.1'], ['eth0', 'flannel.1']],
+      [['cni0', 'flannel.1', 'eth0'], ['cni0', 'flannel.1', 'eth0']],
+      [['eth0', 'flannel.1', 'cni0', 'wg0'], ['eth0', 'flannel.1', 'cni0', 'wg0']],
+    ] as const) {
+      stubConfigMap({ 'config.json': JSON.stringify({ network: { devices: stored } }) })
+      await loadConfig()
+      expect(config().network.devices).toEqual(want)
+    }
+  })
+})
+
 describe('storage.osdStableAfterMinutes', () => {
   it('prend une valeur positive du ConfigMap, et le défaut sinon', async () => {
     for (const [stored, want] of [

@@ -266,6 +266,15 @@ function isObjectName(s: string): boolean {
  * cannot inject unknown fields, and an integration added in a later release
  * still gets its default rather than coming back undefined.
  */
+/**
+ * The list the console used to ship as its default, saved back by every
+ * Settings save since. Nobody chose it: read as "every device", so a node
+ * with no eth0 does not show a permanent "absent".
+ */
+const OLD_DEFAULT_DEVICES = ['eth0', 'flannel.1', 'cni0']
+const withoutOldDefault = (d: string[]) =>
+  d.length === OLD_DEFAULT_DEVICES.length && d.every((x, i) => x === OLD_DEFAULT_DEVICES[i]) ? [] : d
+
 function merge(stored: unknown): FrameConfig {
   const s = (stored ?? {}) as Partial<FrameConfig>
   const integrations = { ...DEFAULT_CONFIG.integrations }
@@ -291,7 +300,7 @@ function merge(stored: unknown): FrameConfig {
     namespaces: { ...DEFAULT_CONFIG.namespaces, ...(s.namespaces ?? {}) },
     network: {
       devices: Array.isArray(s.network?.devices)
-        ? s.network.devices.filter((d): d is string => typeof d === 'string' && d.trim() !== '').map((d) => d.trim())
+        ? withoutOldDefault(s.network.devices.filter((d): d is string => typeof d === 'string' && d.trim() !== '').map((d) => d.trim()))
         : DEFAULT_CONFIG.network.devices,
     },
     burstBuffer: { mount: s.burstBuffer?.mount || DEFAULT_CONFIG.burstBuffer.mount },

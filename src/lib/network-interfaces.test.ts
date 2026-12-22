@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Machine } from './machines'
 import {
-  averageQueries,
   bondBalance,
   bondMembership,
   bondModes,
@@ -11,10 +10,17 @@ import {
   interfaceAverages,
   key,
   missingWanted,
+  nodeHealth,
   parseInterfaces,
+  peakResolution,
   podLoads,
+  podQueries,
+  promStatus,
   sumSeries,
   trafficQueries,
+  trafficStep,
+  type IfaceSeries,
+  type NetIface,
 } from './network-interfaces'
 
 // A node with no eth0: a bond over two ports, a lone port, a port without
@@ -65,6 +71,14 @@ describe('parseInterfaces', () => {
     expect(byName('bond0')).toMatchObject({ kind: 'bond', bondMembers: 2 })
     expect(byName('flannel.1')?.kind).toBe('virtual')
     expect(byName('port-c')?.kind).toBe('physical')
+  })
+
+  it('counts the members a bond has active when node-exporter says, whatever the line order', () => {
+    const slaves = 'node_bonding_slaves{instance="x",master="bond0"} 2'
+    const active = 'node_bonding_active{master="bond0"} 1'
+    for (const text of [TEXT.replace(slaves, `${slaves}\n${active}`), `${active}\n${TEXT}`]) {
+      expect(parseInterfaces(text).find((i) => i.device === 'bond0')).toMatchObject({ kind: 'bond', bondMembers: 1 })
+    }
   })
 
   it('keeps a port that has moved nothing: no traffic is not no interface', () => {
@@ -171,9 +185,84 @@ describe('traffic from Prometheus', () => {
     expect(sumSeries([undefined])).toEqual([])
   })
 
+  it('gives no sum when one of the series is missing, rather than a partial one passed off as the total', () => {
+    expect(sumSeries([pts(1, 2), undefined])).toEqual([])
+    expect(sumSeries([pts(1, 2), []])).toEqual([])
+  })
+
   it('keeps the highest rate inside each step, so a wide step does not skip a peak', () => {
-    expect(trafficQueries(3600).rx).toMatch(/^max_over_time\(.*\[3600s:1m\]\)$/)
-    expect(trafficQueries(3600).rx).toContain('group_left(nodename) node_uname_info')
+    expect(trafficQueries(3600, true).rx).toMatch(/^max_over_time\(.*\[3600s:\d+s\]\)$/)
+    expect(trafficQueries(3600, true).rx).toContain('group_left(nodename) node_uname_info')
+  })
+
+  it('samples a peak no wider than its 5-minute rate, and more coarsely over a week than over an hour', () => {
+    for (const hours of [1, 24, 168]) {
+      const step = trafficStep(hours)
+      expect(peakResolution(step)).toBeLessThanOrEqual(300)
+      expect(peakResolution(step)).toBeLessThanOrEqual(step)
+    }
+    expect(peakResolution(trafficStep(168))).toBeGreaterThan(peakResolution(trafficStep(1)))
+  })
+
+  it('asks for errors and drops only when they are read', () => {
+    expect(Object.keys(trafficQueries(60, true)).sort()).toEqual(['drops', 'errs', 'rx', 'tx'])
+    expect(Object.keys(trafficQueries(10080, false)).sort()).toEqual(['rx', 'tx'])
+  })
+})
+
+describe('node health', () => {
+  const NOW = 10 * 60_000
+  const zero = (at = NOW): Array<[number, number]> => [[at, 0]]
+  const iface = (device: string, kind: NetIface['kind'], up: boolean | null = true) =>
+    ({ device, kind, up }) as NetIface
+  const node = (...list: NetIface[]) => ({ node: 'node-a', ifaces: list, unread: false })
+  const clean: IfaceSeries = { rx: zero(), tx: zero(), errs: zero(), drops: zero() }
+  const all = (devices: string[], s: IfaceSeries = clean) => new Map(devices.map((d) => [key('node-a', d), s]))
+  const healthy = (n: ReturnType<typeof node>, series: Map<string, IfaceSeries> | null, alert: boolean | null = false) =>
+    nodeHealth(n, series, alert, NOW).healthy
+
+  it('is healthy when every port is up with a recent zero for errors and drops, and no check alerts', () => {
+    const n = node(iface('bond0', 'bond'), iface('port-a', 'physical'), iface('flannel.1', 'virtual', null))
+    expect(healthy(n, all(['bond0', 'port-a']))).toBe(true)
+  })
+
+  it('is not healthy when errors or drops were not read: Prometheus down, a failed query, or a node without series', () => {
+    const n = node(iface('port-a', 'physical'))
+    expect(healthy(n, null)).toBe(false)
+    expect(healthy(n, all(['port-a'], { rx: zero(), tx: zero(), drops: zero() }))).toBe(false)
+    expect(healthy(n, all(['port-a'], { rx: zero(), tx: zero(), errs: zero() }))).toBe(false)
+    expect(healthy(n, new Map([[key('node-b', 'port-a'), clean]]))).toBe(false)
+  })
+
+  it('is not healthy on a stale series', () => {
+    const old = NOW - 30 * 60_000
+    expect(healthy(node(iface('port-a', 'physical')), all(['port-a'], { ...clean, errs: zero(old), drops: zero(old) }))).toBe(false)
+  })
+
+  it('sees errors on a lone port even when the bond members are unknown', () => {
+    const n = node(iface('bond0', 'bond'), iface('port-c', 'physical'))
+    const series = all(['bond0'])
+    series.set(key('node-a', 'port-c'), { ...clean, errs: [[NOW, 3]] })
+    expect(nodeHealth(n, series, false, NOW)).toEqual({ losses: true, healthy: false })
+  })
+
+  it('is not healthy beside a controller alert, or when the checks are unknown, or with a port whose state is unknown', () => {
+    const n = node(iface('port-a', 'physical'))
+    expect(healthy(n, all(['port-a']), true)).toBe(false)
+    expect(healthy(n, all(['port-a']), null)).toBe(false)
+    expect(healthy(node(iface('port-a', 'physical', null)), all(['port-a']))).toBe(false)
+    expect(healthy({ ...n, unread: true }, all(['port-a']))).toBe(false)
+  })
+})
+
+describe('promStatus', () => {
+  const nodes = [{ node: 'node-a', ifaces }]
+  it('says Prometheus is down only when it is', () => {
+    expect(promStatus({ phase: 'loading' }, nodes)).toBe('loading')
+    expect(promStatus({ phase: 'error' }, nodes)).toBe('down')
+    expect(promStatus({ phase: 'ready', data: null }, nodes)).toBe('down')
+    expect(promStatus({ phase: 'ready', data: new Map([['other/port-a', {}]]) }, nodes)).toBe('unmatched')
+    expect(promStatus({ phase: 'ready', data: new Map([[key('node-a', 'port-a'), {}]]) }, nodes)).toBe('ok')
   })
 })
 
@@ -214,7 +303,7 @@ describe('podLoads', () => {
   })
 
   it('also leaves out, in the query, host-network pods gone since and so missing from the pod specs', () => {
-    for (const q of [averageQueries(24).podRx, averageQueries(24).podTx]) {
+    for (const q of [podQueries('24h').podRx, podQueries('24h').podTx]) {
       expect(q).toContain('unless on (namespace, pod) last_over_time(kube_pod_info{host_network="true"}[24h])')
     }
   })

@@ -17,7 +17,7 @@ export interface NetIface {
   speedMbps: number | null
   /** The bond this port is in, when node-exporter labels it so. */
   master: string | null
-  /** Members node-exporter's bonding collector counts (bonds only). */
+  /** Members node-exporter's bonding collector counts as active, else as enslaved (bonds only). */
   bondMembers: number | null
   /** Counters since the node booted. */
   rxBytes: number | null
@@ -38,7 +38,7 @@ const PER_POD = /^(lo|veth.*|cali.*|lxc.*|tap.*|[a-f0-9]{15})$/
  */
 const VIRTUAL = /^(cni.*|flannel.*|cilium.*|vxlan.*|tunl.*|kube-.*|docker.*|br-.*|virbr.*|weave.*|genev.*|wg.*)$/
 
-const SERIES = /^(node_network_[a-z_]+|node_bonding_slaves)\{([^}]*)\}\s+(\S+)/gm
+const SERIES = /^(node_network_[a-z_]+|node_bonding_slaves|node_bonding_active)\{([^}]*)\}\s+(\S+)/gm
 const LABEL = /(\w+)="((?:[^"\\]|\\.)*)"/g
 
 const COUNTER: Record<string, 'rxBytes' | 'txBytes' | 'rxErrs' | 'txErrs' | 'rxDrop' | 'txDrop'> = {
@@ -56,11 +56,12 @@ const OPER_UP: Record<string, boolean> = { up: true, down: false, lowerlayerdown
 export function parseInterfaces(text: string): NetIface[] {
   const byDevice = new Map<string, NetIface>()
   const bonds = new Map<string, number>()
+  const active = new Map<string, number>()
   for (const m of text.matchAll(SERIES)) {
     const labels = Object.fromEntries([...m[2].matchAll(LABEL)].map((l) => [l[1], l[2]]))
     const v = Number(m[3])
-    if (m[1] === 'node_bonding_slaves') {
-      if (labels.master) bonds.set(labels.master, v)
+    if (m[1] === 'node_bonding_slaves' || m[1] === 'node_bonding_active') {
+      if (labels.master && Number.isFinite(v)) (m[1] === 'node_bonding_slaves' ? bonds : active).set(labels.master, v)
       continue
     }
     const device = labels.device
@@ -95,7 +96,7 @@ export function parseInterfaces(text: string): NetIface[] {
     .map((i) => ({
       ...i,
       kind: (bonds.has(i.device) ? 'bond' : VIRTUAL.test(i.device) ? 'virtual' : 'physical') as IfaceKind,
-      bondMembers: bonds.get(i.device) ?? null,
+      bondMembers: bonds.has(i.device) ? (active.get(i.device) ?? bonds.get(i.device)!) : null,
     }))
     .sort((a, b) => order[a.kind] - order[b.kind] || a.device.localeCompare(b.device))
 }
@@ -144,14 +145,25 @@ const ifaceRate = (metric: string, window: string) =>
   `rate(${metric}{device!~"${PER_POD.source.slice(2, -2)}"}[${window}]) * on(instance) group_left(nodename) node_uname_info`
 
 /**
- * Per-interface series over a window. Each point is the highest 5-minute rate
- * inside its step, so a wide step does not skip a peak.
+ * How often, in seconds, a peak query samples the 5-minute rate inside each
+ * step: every minute up to a day, every 5 minutes beyond. Never wider than
+ * the rate's own window, so no 5-minute burst falls between two samples.
  */
-export function trafficQueries(step: number): Record<'rx' | 'tx' | 'errs' | 'drops', string> {
-  const peak = (metric: string) => `max_over_time((${ifaceRate(metric, '5m')})[${step}s:1m])`
+export function peakResolution(step: number): number {
+  return step > 1440 ? 300 : 60
+}
+
+/**
+ * Per-interface series over a window. Each point is the highest 5-minute rate
+ * inside its step, so a wide step does not skip a peak. Errors and drops only
+ * when `losses`: the wide periods read rates alone.
+ */
+export function trafficQueries(step: number, losses: boolean): Partial<Record<'rx' | 'tx' | 'errs' | 'drops', string>> {
+  const peak = (metric: string) => `max_over_time((${ifaceRate(metric, '5m')})[${step}s:${peakResolution(step)}s])`
+  const rates = { rx: peak('node_network_receive_bytes_total'), tx: peak('node_network_transmit_bytes_total') }
+  if (!losses) return rates
   return {
-    rx: peak('node_network_receive_bytes_total'),
-    tx: peak('node_network_transmit_bytes_total'),
+    ...rates,
     errs: `60 * (${ifaceRate('node_network_receive_errs_total', '5m')} + ${ifaceRate('node_network_transmit_errs_total', '5m')})`,
     drops: `60 * (${ifaceRate('node_network_receive_drop_total', '5m')} + ${ifaceRate('node_network_transmit_drop_total', '5m')})`,
   }
@@ -162,18 +174,20 @@ export function trafficStep(hours: number): number {
   return Math.max(60, Math.round((hours * 3600) / 60))
 }
 
-/** Averages over the whole period: each interface (for a bond's balance) and each pod. */
-export function averageQueries(hours: number): Record<'ifRx' | 'ifTx' | 'podRx' | 'podTx', string> {
-  const w = `${hours}h`
+/** Each interface's average over the whole period, for a bond's balance. */
+export function averageQueries(hours: number): Record<'ifRx' | 'ifTx', string> {
+  return {
+    ifRx: ifaceRate('node_network_receive_bytes_total', `${hours}h`),
+    ifTx: ifaceRate('node_network_transmit_bytes_total', `${hours}h`),
+  }
+}
+
+/** Each pod's average over `window` (a PromQL duration: `1h`, `5m`). */
+export function podQueries(window: string): Record<'podRx' | 'podTx', string> {
   // A host-network pod gone since is not in today's pod specs: kube_pod_info still knows it over the window.
   const pod = (metric: string) =>
-    `sum by (namespace, pod, node) (rate(${metric}[${w}])) unless on (namespace, pod) last_over_time(kube_pod_info{host_network="true"}[${w}])`
-  return {
-    ifRx: ifaceRate('node_network_receive_bytes_total', w),
-    ifTx: ifaceRate('node_network_transmit_bytes_total', w),
-    podRx: pod('container_network_receive_bytes_total'),
-    podTx: pod('container_network_transmit_bytes_total'),
-  }
+    `sum by (namespace, pod, node) (rate(${metric}[${window}])) unless on (namespace, pod) last_over_time(kube_pod_info{host_network="true"}[${window}])`
+  return { podRx: pod('container_network_receive_bytes_total'), podTx: pod('container_network_transmit_bytes_total') }
 }
 
 export interface RangeSample {
@@ -205,12 +219,59 @@ export function bySeries(res: Partial<Record<keyof IfaceSeries, RangeSample[]>>)
 export const last = (points: Array<[number, number]> | undefined): number | null =>
   points?.length ? points[points.length - 1][1] : null
 
-/** Point-by-point sum of several series, over the timestamps they share. */
+/** The last value, when its point is at most `maxAgeMs` old at `now`; else unknown. */
+export function lastFresh(points: Array<[number, number]> | undefined, now: number, maxAgeMs: number): number | null {
+  const p = points?.[points.length - 1]
+  return p && now - p[0] <= maxAgeMs ? p[1] : null
+}
+
+/**
+ * Point-by-point sum of several series, over the timestamps they share. Empty
+ * when one of them is missing: a sum without it would read as the total.
+ */
 export function sumSeries(series: Array<Array<[number, number]> | undefined>): Array<[number, number]> {
-  const present = series.filter((s): s is Array<[number, number]> => !!s?.length)
-  if (!present.length) return []
+  if (!series.length || series.some((s) => !s?.length)) return []
+  const present = series as Array<Array<[number, number]>>
   const maps = present.map((s) => new Map(s))
   return present[0].filter(([t]) => maps.every((m) => m.has(t))).map(([t]) => [t, maps.reduce((s, m) => s + m.get(t)!, 0)])
+}
+
+/** A loss figure older than this is not the current state. */
+export const FRESH_MS = 5 * 60_000
+
+/**
+ * What a node card may say. `losses` when any bond or port shows errors or
+ * drops. `healthy` only when everything that word claims is known: the node
+ * was read, every bond and port is up, Prometheus gave each of them a recent
+ * zero for both errors and drops, and the controller's network checks
+ * (`alert`, null when unknown) raise nothing.
+ */
+export function nodeHealth(
+  view: { node: string; ifaces: readonly NetIface[]; unread: boolean },
+  series: Map<string, IfaceSeries> | null,
+  alert: boolean | null,
+  now: number,
+): { losses: boolean; healthy: boolean } {
+  const ports = view.ifaces.filter((i) => i.kind !== 'virtual')
+  const of = (d: string) => series?.get(key(view.node, d))
+  const losses = ports.some((i) => (last(of(i.device)?.errs) ?? 0) > 0 || (last(of(i.device)?.drops) ?? 0) > 0)
+  const clean = (i: NetIface) =>
+    i.up === true && lastFresh(of(i.device)?.errs, now, FRESH_MS) === 0 && lastFresh(of(i.device)?.drops, now, FRESH_MS) === 0
+  return { losses, healthy: !view.unread && !losses && alert === false && !!series && ports.length > 0 && ports.every(clean) }
+}
+
+/** Why the Prometheus figures are missing, if they are: never "does not answer" while it is loading or when it did answer. */
+export type PromStatus = 'loading' | 'down' | 'unmatched' | 'ok'
+
+export function promStatus(
+  state: { phase: string; data?: Map<string, IfaceSeries> | null },
+  nodes: ReadonlyArray<{ node: string; ifaces: readonly NetIface[] }>,
+): PromStatus {
+  if (state.phase === 'loading') return 'loading'
+  if (state.phase !== 'ready' || !state.data) return 'down'
+  const series = state.data
+  // Answered, but none of its series carries a node name the cluster knows.
+  return nodes.length > 0 && !nodes.some((n) => n.ifaces.some((i) => series.has(key(n.node, i.device)))) ? 'unmatched' : 'ok'
 }
 
 export interface LinkPeak {
