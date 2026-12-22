@@ -9,7 +9,7 @@ import { MachineActions } from '@/components/hardware/MachineActions'
 import { MachineEventLog } from '@/components/hardware/MachineEventLog'
 import { SensorsTab } from '@/components/hardware/SensorsTab'
 import { useSession } from '@/hooks/useSession'
-import { isStale, stalenessLabel, type Machine } from '@/lib/machines'
+import { isStale, postStateLabel, powerStateLabel, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 
 /**
@@ -40,11 +40,13 @@ export function MachineDetail({
   machine,
   onClose,
   stale: readStale,
+  installRunning,
 }: {
   machine: Machine
   onClose: () => void
   /** The machine list could not be refreshed: power actions wait. */
   stale?: boolean
+  installRunning?: boolean
 }) {
   const { t, tm } = useI18n()
   const now = new Date()
@@ -57,11 +59,11 @@ export function MachineDetail({
         <CardTitle className="font-mono text-lg flex items-center gap-2">
           <span className="truncate">{machine.name}</span>
           <Badge variant="outline" className="font-mono text-[10px]">
-            {machine.powerState || t('hw.unknown')}
+            {machine.powerState ? tm(powerStateLabel(machine.powerState)) : t('hw.unknown')}
           </Badge>
           {machine.postState && (
             <Badge variant="outline" className="font-mono text-[10px]">
-              {machine.postState}
+              {tm(postStateLabel(machine.postState))}
             </Badge>
           )}
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose} aria-label={t('common.close')}>
@@ -88,7 +90,7 @@ export function MachineDetail({
             </div>
           </div>
         )}
-        <MachineActions machine={machine} admin={admin} stale={readStale} />
+        <MachineActions machine={machine} admin={admin} stale={readStale} installRunning={installRunning} />
       </CardHeader>
       <CardContent className={stale ? 'opacity-60' : undefined}>
         <Tabs defaultValue="inventory" className="gap-4">

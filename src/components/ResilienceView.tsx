@@ -103,7 +103,7 @@ export function ResilienceView() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold truncate">{p.name}</span>
                     <Badge variant="outline" className={`text-[10px] font-mono ${p.disruptionsAllowed > 0 ? 'text-accent' : 'text-warning'}`}>
-                      {t('res.pdb.allowed', { n: p.disruptionsAllowed })}
+                      {tn('res.pdb.allowed', p.disruptionsAllowed)}
                     </Badge>
                   </div>
                   <div className="text-[10px] text-muted-foreground font-mono">

@@ -4,6 +4,7 @@ import { OSD_STATE_LABEL } from '@/lib/storage-labels'
 import type { DiskClaim } from '@/lib/frame-sdk'
 import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
+import { fixed } from '@/i18n'
 
 type T = ReturnType<typeof useI18n>['t']
 
@@ -16,8 +17,8 @@ function osCell(t: T, d: DiskRow): string {
 
 function io(d: DiskRow): string {
   if (d.io.utilPct === null && d.io.awaitMs === null) return '—'
-  const u = d.io.utilPct === null ? '—' : `${d.io.utilPct.toFixed(1)} %`
-  const w = d.io.awaitMs === null ? '—' : `${d.io.awaitMs.toFixed(1)} ms`
+  const u = d.io.utilPct === null ? '—' : `${fixed(d.io.utilPct, 1)} %`
+  const w = d.io.awaitMs === null ? '—' : `${fixed(d.io.awaitMs, 1)} ms`
   return `${u} / ${w}`
 }
 
@@ -32,7 +33,7 @@ export function MachineDiskTable({ rows, claims }: { rows: DiskRow[]; claims: Di
   const [open, setOpen] = useState<string | null>(null)
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-xs font-mono">
+      <table className="w-full whitespace-nowrap text-xs font-mono">
         <thead className="text-muted-foreground text-left">
           <tr>
             <th className="py-1 pr-3">{t('mdt.col.bay')}</th>
@@ -83,7 +84,7 @@ export function MachineDiskTable({ rows, claims }: { rows: DiskRow[]; claims: Di
                 </tr>
                 {open === key && (
                   <tr className="bg-secondary/30">
-                    <td colSpan={10} className="p-3 space-y-1">
+                    <td colSpan={10} className="whitespace-normal p-3 space-y-1">
                       <div>
                         {d.bay ?? t('mdt.noBay')} · {d.serial} · {d.model ?? '—'} · {d.protocol ?? '—'} {d.mediaType ?? ''}
                         {d.linkSpeedMbps ? ` · ${t('mdt.link', { gbps: d.linkSpeedMbps / 1000 })}` : ''}

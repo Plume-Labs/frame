@@ -93,7 +93,7 @@ export function OneClickUpdateCard({
     <Card>
       <CardHeader>
         <CardTitle className="font-mono text-base flex items-center gap-2">
-          <ArrowCircleUp className="text-primary" />
+          <ArrowCircleUp className="shrink-0 text-primary" />
           {t('updates.oneclick.title')}
           <select
             className="ml-auto h-8 rounded-md border border-border bg-background px-2 font-mono text-xs"
@@ -109,7 +109,7 @@ export function OneClickUpdateCard({
       <CardContent className="space-y-4 text-sm">
         {error && (
           <p role="alert" className="flex items-center gap-2 text-destructive">
-            <Warning />
+            <Warning className="shrink-0" />
             {t('updates.oneclick.unreadable', { error })}
           </p>
         )}
@@ -117,7 +117,7 @@ export function OneClickUpdateCard({
 
         {releases.length > 0 && (
           <p className="flex items-center gap-2">
-            {next ? <ArrowCircleUp className="text-primary" /> : <CheckCircle className="text-primary" />}
+            {next ? <ArrowCircleUp className="shrink-0 text-primary" /> : <CheckCircle className="shrink-0 text-primary" />}
             {next
               ? t('updates.oneclick.available', { version: next.version, current: current || '?' })
               : t('updates.oneclick.upToDate', { version: current || '?' })}
@@ -131,7 +131,7 @@ export function OneClickUpdateCard({
         {!active && (
           <div className="space-y-2">
             <p className="flex items-center gap-2">
-              {needsForce ? <Warning className="text-warning" /> : <CheckCircle className="text-primary" />}
+              {needsForce ? <Warning className="shrink-0 text-warning" /> : <CheckCircle className="shrink-0 text-primary" />}
               {t(needsForce ? 'updates.moment.not' : 'updates.moment.ok')}
             </p>
             {needsForce && reasonList}
@@ -151,7 +151,8 @@ export function OneClickUpdateCard({
               onClick={() => setConfirming({ rollback: false, version: next.version })}
             >
               <ArrowCircleUp />
-              {needsForce ? t('updates.oneclick.buttonForce') : t('updates.oneclick.button')}
+              {/* "Anyway" only when forcing can actually lift the refusal. */}
+              {needsForce && !blocked ? t('updates.oneclick.buttonForce') : t('updates.oneclick.button')}
             </Button>
           </div>
         )}

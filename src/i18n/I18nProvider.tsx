@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { I18nContext, type I18n } from './context'
-import { detectLocale, LOCALE_STORAGE_KEY, translate, translatePlural, type Locale } from './index'
+import { detectLocale, LOCALE_STORAGE_KEY, translate, translatePlural, setNumberLocale, type Locale } from './index'
 
 function readSaved(): string | null {
   try {
@@ -30,6 +30,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     document.documentElement.lang = locale
   }, [locale])
 
+  setNumberLocale(locale)
   const value = useMemo<I18n>(
     () => ({
       locale,

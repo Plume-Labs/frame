@@ -5,6 +5,7 @@ import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -59,8 +60,8 @@ export function MpsView() {
       stats={[
         { label: t('mps.stat.advertised'), value: t('mps.stat.exclusive', { count: gpus.length }) },
         { label: t('mps.stat.clients'), value: '1', size: 'sm' },
-        { label: t('mps.stat.meanUtil'), value: `${meanUtil.toFixed(0)}%` },
-        { label: t('mps.stat.idle'), value: `${idleHeadroom.toFixed(0)}%` },
+        { label: t('mps.stat.meanUtil'), value: `${fixed(meanUtil, 0)}%` },
+        { label: t('mps.stat.idle'), value: `${fixed(idleHeadroom, 0)}%` },
       ]}
       trendState={trendState}
       trend={

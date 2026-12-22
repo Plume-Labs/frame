@@ -8,6 +8,7 @@ import { inverseScoreTone } from '@/lib/thresholds'
 import { Database } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -64,7 +65,7 @@ export function InferenceView() {
                 // Anything deferred means requests are queueing behind the slots.
                 tone: inverseScoreTone(inf.requestsDeferred, 0, 0),
               },
-              { label: t('inf.busySlots'), value: inf.busySlotsPerDecode.toFixed(2), size: 'sm' },
+              { label: t('inf.busySlots'), value: fixed(inf.busySlotsPerDecode, 2), size: 'sm' },
             ]
           : []
       }
@@ -73,7 +74,7 @@ export function InferenceView() {
           ? {
               value: Math.max(0, Math.min(100, inf.kvUsePct)),
               captionLeft: t('inf.kvCaption', { used: inf.kvTokens, ctx: inf.nCtx }),
-              captionRight: t('inf.kvPct', { pct: inf.kvUsePct.toFixed(1) }),
+              captionRight: t('inf.kvPct', { pct: fixed(inf.kvUsePct, 1) }),
             }
           : undefined
       }
@@ -87,7 +88,7 @@ export function InferenceView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(1)}
+                format={(v) => fixed(v, 1)}
               />
             ))}
           </>

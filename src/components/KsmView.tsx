@@ -7,6 +7,7 @@ import { scoreTone } from '@/lib/thresholds'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -58,7 +59,7 @@ export function KsmView() {
                 value: `${s.enabledNodes} / ${s.nodes.length}`,
                 tone: scoreTone(coverage, 100, 50),
               },
-              { label: t('ksm.stat.saved'), value: `${s.totalSavedMiB.toFixed(1)} MiB` },
+              { label: t('ksm.stat.saved'), value: `${fixed(s.totalSavedMiB, 1)} MiB` },
               { label: t('ksm.stat.sharing'), value: s.totalPagesSharing.toLocaleString(locale) },
             ]
           : []
@@ -107,7 +108,7 @@ export function KsmView() {
         >
           <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
             <div>
-              <div className="text-foreground font-bold">{n.savedMiB.toFixed(1)} MiB</div>
+              <div className="text-foreground font-bold">{fixed(n.savedMiB, 1)} MiB</div>
               {t('ksm.saved')}
             </div>
             <div>

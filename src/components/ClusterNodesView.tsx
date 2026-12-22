@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ClusterNodeInfo, coreListPath, createFrameClient } from '@/lib/frame-sdk'
 import { CardContent } from '@/components/ui/card'
@@ -14,9 +14,10 @@ import { MachineDetail } from '@/components/hardware/MachineDetail'
 import { NodeBadges, NodePanel } from '@/components/hardware/NodePanel'
 import { joinFleet, type FleetRow } from '@/lib/fleet'
 import { installOperation } from '@/lib/operations'
-import type { Install } from '@/lib/installs'
-import { isStale, NEVER_READ_LABEL, stalenessLabel, type Machine } from '@/lib/machines'
+import { isTerminal, type Install } from '@/lib/installs'
+import { isStale, NEVER_READ_LABEL, powerStateLabel, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -135,6 +136,10 @@ export function ClusterNodesView() {
       : undefined
   const sheet = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement>(null)
+  // Under lg the sheet is below the list: bring it up once it has rendered.
+  useEffect(() => {
+    if (selection && window.matchMedia?.('(max-width: 1023px)').matches) sheet.current?.scrollIntoView?.({ block: 'start' })
+  }, [selection])
   const select = (r: FleetRow, row: HTMLElement) => {
     opener.current = row
     setSelection({ machine: r.machine?.name, node: r.node?.name })
@@ -146,7 +151,7 @@ export function ClusterNodesView() {
   }
   const now = new Date()
   const percent = (used: number | undefined, total: number) =>
-    used === undefined || !total ? '—' : `${((used / total) * 100).toFixed(0)}%`
+    used === undefined || !total ? '—' : `${fixed((used / total) * 100, 0)}%`
   const reloadAll = () => {
     reload()
     machinesRead.reload()
@@ -174,11 +179,11 @@ export function ClusterNodesView() {
             <Stat label={t('cn.nodesReady')} value={`${ready} / ${nodes.length}`} tone="accent" />
             <Stat
               label={t('cn.cpuInUse')}
-              value={t('cn.coresOf', { used: usedCpu.toFixed(1), total: totalCpu.toFixed(0) })}
+              value={t('cn.coresOf', { used: fixed(usedCpu, 1), total: fixed(totalCpu, 0) })}
             />
             <Stat
               label={t('cn.memInUse')}
-              value={`${usedMem.toFixed(1)} / ${totalMem.toFixed(0)} GiB`}
+              value={`${fixed(usedMem, 1)} / ${fixed(totalMem, 0)} GiB`}
             />
             <Stat label={t('cn.kubelet')} value={nodes[0]?.kubeletVersion ?? '—'} size="sm" />
           </CardContent>
@@ -201,7 +206,7 @@ export function ClusterNodesView() {
       {rows.length > 0 && (
         // shortcut: under lg the sheet stacks below the list; a slide-over when the list gets long.
         <div className="grid gap-4 lg:grid-cols-12 items-start">
-          <div className="lg:col-span-5 space-y-3">
+          <div className="min-w-0 lg:col-span-5 space-y-3">
             <Input
               placeholder={t('hw.filter')}
               value={query}
@@ -243,7 +248,7 @@ export function ClusterNodesView() {
                   )}
                   {r.machine && (
                     <span className={isStale(r.machine.lastProbeAt, now) ? 'text-warning' : 'text-muted-foreground'}>
-                      {r.machine.powerState || t('hw.unknown')} · {tm(stalenessLabel(r.machine.lastProbeAt, now))}
+                      {r.machine.powerState ? tm(powerStateLabel(r.machine.powerState)) : t('hw.unknown')} · {tm(stalenessLabel(r.machine.lastProbeAt, now))}
                     </span>
                   )}
                 </button>
@@ -251,7 +256,7 @@ export function ClusterNodesView() {
             </div>
           </div>
 
-          <div ref={sheet} tabIndex={-1} className="lg:col-span-7 space-y-4">
+          <div ref={sheet} tabIndex={-1} className="min-w-0 scroll-mt-20 lg:col-span-7 space-y-4">
             {!selected && <p className="text-sm text-muted-foreground">{t('fl.select')}</p>}
             {selected?.node && (
               <NodePanel
@@ -279,6 +284,7 @@ export function ClusterNodesView() {
                 key={selected.machine.name}
                 machine={selected.machine}
                 stale={isStaleRead(machinesRead.state)}
+                installRunning={!!selected.install && !isTerminal(selected.install.phase)}
                 onClose={close}
               />
             )}

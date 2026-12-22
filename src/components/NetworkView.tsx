@@ -8,6 +8,7 @@ import { TrendRow } from '@/components/Sparkline'
 import { WarningCircle, TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -31,8 +32,8 @@ const TREND_QUERIES = [
 
 const GiB = 1024 ** 3
 const MiB = 1024 ** 2
-const fmt = (b: number) => (b >= GiB ? `${(b / GiB).toFixed(2)} GiB` : `${(b / MiB).toFixed(0)} MiB`)
-const pkts = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(0)}k` : `${n}`)
+const fmt = (b: number) => (b >= GiB ? `${fixed(b / GiB, 2)} GiB` : `${fixed(b / MiB, 0)} MiB`)
+const pkts = (n: number) => (n >= 1e6 ? `${fixed(n / 1e6, 1)}M` : n >= 1e3 ? `${fixed(n / 1e3, 0)}k` : `${n}`)
 
 const IFACE_ROLE: Record<string, MessageKey> = {
   eth0: 'net.role.eth0',
@@ -94,7 +95,7 @@ export function NetworkView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => (v >= 1 ? v.toFixed(1) : v.toFixed(3))}
+                format={(v) => (v >= 1 ? fixed(v, 1) : fixed(v, 3))}
                 tone={series.metric === 'Errors + drops' && series.current > 0 ? 'warning' : undefined}
               />
             ))}

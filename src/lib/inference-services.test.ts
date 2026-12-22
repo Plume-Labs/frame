@@ -295,7 +295,7 @@ describe('confirmationFor', () => {
     expect(en(typical.outage)).toContain('about 6 min (typical)')
     const measured = confirmationFor('restart', chatDef, target, { lastLoadSeconds: 432, inFlight: 2 })
     expect(en(measured.outage)).toContain('about 7 min (last load measured)')
-    expect(en(measured.effect)).toContain('2 request(s) in flight')
+    expect(en(measured.effect)).toContain('2 requests in flight')
     expect(en(confirmationFor('stop', chatDef, target).effect)).toContain('0 replicas')
     expect(en(confirmationFor('stop', chatDef, target).outage)).toContain('until someone starts it again')
     expect(en(confirmationFor('start', chatDef, target).effect)).toContain('1 replica')

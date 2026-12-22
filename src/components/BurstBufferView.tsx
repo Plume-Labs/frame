@@ -6,6 +6,7 @@ import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone } from '@/lib/thresholds'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 const GiB = 1024 ** 3
@@ -60,10 +61,10 @@ export function BurstBufferView() {
       emptyLabel={t('burst.empty')}
       stats={[
         { label: t('burst.stat.nodes'), value: `${nodes.length}` },
-        { label: t('burst.stat.capacity'), value: `${(total / GiB).toFixed(1)} GiB` },
+        { label: t('burst.stat.capacity'), value: `${fixed(total / GiB, 1)} GiB` },
         {
           label: t('burst.stat.staged'),
-          value: `${(used / GiB).toFixed(2)} GiB`,
+          value: `${fixed(used / GiB, 2)} GiB`,
           // Scratch is meant to be used, so only a nearly-full tier is a problem
           // — that is when a job that needs to stage data starts failing.
           tone: inverseScoreTone(usedPct, 75, 90),
@@ -79,7 +80,7 @@ export function BurstBufferView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(2)}
+                format={(v) => fixed(v, 2)}
               />
             ))}
           </>
@@ -96,8 +97,8 @@ export function BurstBufferView() {
             <div className="space-y-1">
               <Progress value={pct} className="h-2" />
               <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
-                <span>{t('burst.stagedOf', { value: (n.usedBytes / GiB).toFixed(2) })}</span>
-                <span>{t('burst.ssd', { value: (n.totalBytes / GiB).toFixed(1) })}</span>
+                <span>{t('burst.stagedOf', { value: fixed(n.usedBytes / GiB, 2) })}</span>
+                <span>{t('burst.ssd', { value: fixed(n.totalBytes / GiB, 1) })}</span>
               </div>
             </div>
           </EntityTile>

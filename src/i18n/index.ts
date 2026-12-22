@@ -38,6 +38,18 @@ export function isLocale(value: unknown): value is Locale {
   return LOCALES.some((l) => l.code === value)
 }
 
+let numberLocale: Locale = DEFAULT_LOCALE
+
+/** Set by the provider while it renders, so pure modules format numbers in the shown language. */
+export function setNumberLocale(locale: Locale) {
+  numberLocale = locale
+}
+
+/** `toFixed` with the current language's decimal separator, and no thousands grouping. */
+export function fixed(v: number, digits: number): string {
+  return v.toLocaleString(numberLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false })
+}
+
 /**
  * The language to open in: the user's saved choice, else the first browser
  * language we ship (`fr-CA` → `fr`), else English.

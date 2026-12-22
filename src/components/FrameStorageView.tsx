@@ -39,13 +39,7 @@ export function FrameStorageView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader state={state} onReload={reload}>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            {t('fst.intro')}
-          </p>
-        </CardContent>
-      </PageHeader>
+      <PageHeader state={state} onReload={reload} summary={<p className="text-muted-foreground">{t('fst.intro')}</p>} />
 
       <LiveStates state={state} emptyLabel={t('fst.none')} />
 
