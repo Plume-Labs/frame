@@ -8,7 +8,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
 import {
   FRAME_SYSTEM_NAMESPACE,
   UPDATE_WATCH_PATHS,
@@ -107,7 +106,11 @@ export function UpdatesView() {
 
   return (
     <div className="space-y-6">
-      <PageHeader state={state} onReload={() => reload()}>
+      <PageHeader
+        state={state}
+        onReload={() => reload()}
+        summary={state.phase === 'ready' && state.data.components.length > 0 && <VersionLine components={state.data.components} />}
+      >
         <CardContent>
           <p className="text-sm text-muted-foreground">{t('updates.intro', { ns })}</p>
         </CardContent>
@@ -125,87 +128,75 @@ export function UpdatesView() {
 
       {state.phase === 'ready' && state.data.components.length > 0 && <Body data={state.data} onChanged={() => reload()} stale={isStaleRead(state)} />}
 
-      {state.phase === 'ready' &&
-        state.data.apps.map((r) => <AppSection key={r.app.namespace} reading={r} activity={state.data.activity} />)}
+      {state.phase === 'ready' && <Manual data={state.data} />}
     </div>
   )
 }
 
+function VersionLine({ components }: { components: RunningComponent[] }) {
+  const { t } = useI18n()
+  const summary = summarizeVersions(components)
+  return (
+    <p className="flex items-center gap-2">
+      {summary.mixed ? <Warning className="text-warning" /> : <CheckCircle className="text-primary" />}
+      {summary.mixed
+        ? t('updates.version.mixed', { versions: summary.versions.join(', ') })
+        : t('updates.version.single', { version: summary.dominant })}
+    </p>
+  )
+}
+
+/** The decision first; what runs is folded under it. */
 function Body({ data, onChanged, stale }: { data: UpdatesData; onChanged: () => void; stale: boolean }) {
   const { t } = useI18n()
-  const summary = summarizeVersions(data.components)
-  const reasons = disturbances(data.activity)
-
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-base">{t('updates.version.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <p className="flex items-center gap-2">
-            {summary.mixed ? (
-              <Warning className="text-warning" />
-            ) : (
-              <CheckCircle className="text-primary" />
-            )}
-            {summary.mixed
-              ? t('updates.version.mixed', { versions: summary.versions.join(', ') })
-              : t('updates.version.single', { version: summary.dominant })}
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-base">{t('updates.moment.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          {reasons.length === 0 ? (
-            <p className="flex items-center gap-2">
-              <CheckCircle className="text-primary" />
-              {t('updates.moment.ok')}
-            </p>
-          ) : (
-            <>
-              <p className="flex items-center gap-2">
-                <Warning className="text-warning" />
-                {t('updates.moment.not')}
-              </p>
-              <ul className="list-disc pl-6">
-                {reasons.map((r) => (
-                  <li key={r.key}>{t(`updates.reason.${r.key}` as MessageKey, { count: r.count })}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-base">{t('updates.components.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <ComponentsTable components={data.components} />
-        </CardContent>
-      </Card>
       <OneClickUpdateCard
         releases={data.releases}
         requests={data.requests}
-        reasons={reasons}
+        reasons={disturbances(data.activity)}
         runningImages={data.components.map((c) => c.image)}
         error={data.updateError}
         onChanged={onChanged}
         stale={stale}
       />
-      <PrepareCard
-        components={data.components}
-        activity={data.activity}
-        gitopsUrl={config().updates.gitopsUrl}
-        template={config().updates.prepareCommands}
-      />
+      <details>
+        <summary className="cursor-pointer text-sm">
+          {t('updates.components.title')} ({data.components.length})
+        </summary>
+        <Card className="mt-2">
+          <CardContent className="overflow-x-auto">
+            <ComponentsTable components={data.components} />
+          </CardContent>
+        </Card>
+      </details>
     </>
+  )
+}
+
+/** Other applications and the by-hand preparation, folded unless a read failed or versions are mixed. */
+function Manual({ data }: { data: UpdatesData }) {
+  const { t } = useI18n()
+  const { gitopsUrl, prepareCommands } = config().updates
+  const own = data.components.length > 0 && Boolean(gitopsUrl || prepareCommands)
+  if (!own && data.apps.length === 0) return null
+  return (
+    <details open={data.apps.some((r) => r.error || summarizeVersions(r.components).mixed) || undefined}>
+      <summary className="cursor-pointer text-sm">{t('updates.manual.title')}</summary>
+      <div className="mt-2 space-y-6">
+        {own && (
+          <PrepareCard
+            components={data.components}
+            activity={data.activity}
+            gitopsUrl={gitopsUrl}
+            template={prepareCommands}
+          />
+        )}
+        {data.apps.map((r) => (
+          <AppSection key={r.app.namespace} reading={r} activity={data.activity} />
+        ))}
+      </div>
+    </details>
   )
 }
 

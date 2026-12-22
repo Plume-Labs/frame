@@ -10,7 +10,15 @@ import { OperationStepper } from '@/components/OperationStepper'
 import { updateOperation } from '@/lib/operations'
 import type { MessageKey } from '@/i18n'
 import { createFrameClient, type ReleaseView, type UpdateRequestView } from '@/lib/frame-sdk'
-import { activeRequest, availableRelease, currentVersion, rollbackTarget, type Disturbance } from '@/lib/updates'
+import {
+  activeRequest,
+  availableRelease,
+  canRollBackTo,
+  currentVersion,
+  isInFlight,
+  rollbackTarget,
+  type Disturbance,
+} from '@/lib/updates'
 
 const frame = createFrameClient()
 
@@ -52,6 +60,7 @@ export function OneClickUpdateCard({
   // A replacement of a disk in progress is a hard refusal the updater never lets force lift.
   const blocked = reasons.some((r) => r.key === 'osdReplacementsActive')
   const needsForce = reasons.length > 0
+  const reversible = next && current !== '' && canRollBackTo(next, current)
   const updating = confirming && !confirming.rollback ? confirming.version : ''
   const rollingBack = confirming?.rollback ? confirming.version : ''
   const settled = !busy && !active && !error
@@ -62,6 +71,10 @@ export function OneClickUpdateCard({
       ))}
     </ul>
   )
+
+  const reversibility = reversible
+    ? t('updates.oneclick.updateReversible', { current })
+    : t(current === '' ? 'updates.oneclick.updateUnknown' : 'updates.oneclick.updateIrreversible')
 
   async function run(action: () => Promise<void>, ok: MessageKey) {
     setBusy(true)
@@ -115,18 +128,22 @@ export function OneClickUpdateCard({
 
         {active && <Progress request={active} />}
 
+        {!active && (
+          <div className="space-y-2">
+            <p className="flex items-center gap-2">
+              {needsForce ? <Warning className="text-warning" /> : <CheckCircle className="text-primary" />}
+              {t(needsForce ? 'updates.moment.not' : 'updates.moment.ok')}
+            </p>
+            {needsForce && reasonList}
+          </div>
+        )}
+
         {next && !active && (
           <div className="space-y-2">
+            <p>{t('updates.oneclick.verified')}</p>
+            <p className="text-muted-foreground">{t('updates.oneclick.effect')}</p>
+            <p className="text-muted-foreground">{reversibility}</p>
             {blocked && <p className="text-destructive">{t('updates.oneclick.blockedOsd')}</p>}
-            {needsForce && !blocked && (
-              <div className="space-y-2">
-                <p className="flex items-center gap-2 text-warning">
-                  <Warning />
-                  {t('updates.oneclick.force')}
-                </p>
-                {reasonList}
-              </div>
-            )}
             <Button
               size="sm"
               className="font-mono gap-1.5"
@@ -140,16 +157,19 @@ export function OneClickUpdateCard({
         )}
 
         {back && !active && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="font-mono gap-1.5"
-            disabled={busy || reasons.length > 0 || stale}
-            onClick={() => setConfirming({ rollback: true, version: back })}
-          >
-            <ArrowUUpLeft />
-            {t('updates.oneclick.rollback', { version: back })}
-          </Button>
+          <div className="space-y-2">
+            <Button
+              variant="outline"
+              size="sm"
+              className="font-mono gap-1.5"
+              disabled={busy || needsForce || stale}
+              onClick={() => setConfirming({ rollback: true, version: back })}
+            >
+              <ArrowUUpLeft />
+              {t('updates.oneclick.rollback', { version: back })}
+            </Button>
+            {needsForce && <p className="text-muted-foreground">{t('updates.oneclick.rollbackBlocked')}</p>}
+          </div>
         )}
 
         {requests.length > 0 && <History requests={requests.slice(0, 5)} />}
@@ -170,7 +190,7 @@ export function OneClickUpdateCard({
               t('updates.oneclick.touches')
             )
           }
-          reversible={t('updates.oneclick.updateReversible', { current: current || '?' })}
+          reversible={reversibility}
           confirmLabel={t('updates.oneclick.confirmUpdate', { version: updating })}
           ready={settled && !stale && !blocked && next?.version === updating}
           proof={
@@ -224,10 +244,13 @@ function Progress({ request }: { request: UpdateRequestView }) {
 
 function History({ requests }: { requests: UpdateRequestView[] }) {
   const { t } = useI18n()
+  const last = requests.find((r) => !isInFlight(r))
+  const failed = last && last.phase !== 'Succeeded' ? last.name : undefined
   return (
-    <div className="space-y-1">
-      <p className="text-muted-foreground">{t('updates.oneclick.history')}</p>
-      <ul className="space-y-1 font-mono text-xs">
+    // Keyed by the failure, so a new one opens the list again after it was closed.
+    <details key={failed} open={failed !== undefined || undefined}>
+      <summary className="cursor-pointer text-muted-foreground">{t('updates.oneclick.history')}</summary>
+      <ul className="mt-2 space-y-1 font-mono text-xs">
         {requests.map((r) => (
           <li key={r.name} className="flex flex-wrap items-center gap-2">
             <StatusBadge domain="update" phase={r.phase || 'Pending'} />
@@ -239,6 +262,6 @@ function History({ requests }: { requests: UpdateRequestView[] }) {
           </li>
         ))}
       </ul>
-    </div>
+    </details>
   )
 }

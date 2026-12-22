@@ -247,10 +247,25 @@ const MIN_POLL_MS = 5_000
  *
  * `ms` below `MIN_POLL_MS` is clamped rather than rejected: a screen with a
  * too-aggressive interval should degrade to "slower than asked," not crash.
+ *
+ * With `pauseHidden`, a tick that falls while the tab is hidden is skipped, and
+ * one call makes up for it on return. A shorter absence costs no extra read.
  */
-export function pollInterval(ms: number, onChange: () => void): () => void {
-  const timer = setInterval(onChange, Math.max(ms, MIN_POLL_MS))
-  return () => clearInterval(timer)
+export function pollInterval(ms: number, onChange: () => void, pauseHidden = false): () => void {
+  let missed = false
+  const tick = () => {
+    missed = pauseHidden && document.visibilityState === 'hidden'
+    if (!missed) onChange()
+  }
+  const onReturn = () => {
+    if (missed && document.visibilityState !== 'hidden') tick()
+  }
+  const timer = setInterval(tick, Math.max(ms, MIN_POLL_MS))
+  if (pauseHidden) document.addEventListener('visibilitychange', onReturn)
+  return () => {
+    clearInterval(timer)
+    if (pauseHidden) document.removeEventListener('visibilitychange', onReturn)
+  }
 }
 
 export class WatchError extends Error {

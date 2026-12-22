@@ -1928,9 +1928,11 @@ class ClusterClient {
     }
   }
 
-  /** Just the kubelet fill figures, for the Overview's findings. Null when Prometheus does not answer. */
+  /** Just the kubelet fill figures, for the findings. Null when either could not be read or has no sample. */
   async volumeFill(): Promise<Pick<VolumeLoadSnapshot, 'volUsed' | 'volCapacity'> | null> {
-    return this.promInstant({ volUsed: VOLUME_LOAD_QUERIES.volUsed, volCapacity: VOLUME_LOAD_QUERIES.volCapacity })
+    const read = await this.promInstant({ volUsed: VOLUME_LOAD_QUERIES.volUsed, volCapacity: VOLUME_LOAD_QUERIES.volCapacity })
+    // Half a reading judges no volume: that is "not monitored", not "none full".
+    return read?.volUsed?.length && read.volCapacity?.length ? read : null
   }
 
   /**
@@ -2090,9 +2092,9 @@ class ClusterClient {
    * and requested (sum of pod container requests) for CPU and memory.
    *
    * The requested half asks Prometheus for two scalars and only falls back to
-   * summing the pod list itself when that is unavailable. HeaderStats calls
-   * this on every screen with a 30 s poll, and the pod list is 432 KB on this
-   * cluster: it was 105 reads and 45 MB in one measured session, sixty percent
+   * summing the pod list itself when that is unavailable. When every screen
+   * polled this every 30 s, the pod list being 432 KB on this
+   * cluster, it was 105 reads and 45 MB in one measured session, sixty percent
    * of all API traffic the console generated, to compute two numbers.
    */
   async capacity(): Promise<CapacityResource[]> {

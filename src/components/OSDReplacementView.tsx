@@ -6,21 +6,12 @@ import {
   availableActions,
   isTerminal,
   newReplacementError,
-  normalizeSerial,
   type OSDReplacement,
+  REPLACEMENT_STEPS,
   type ReplacementDisk,
   shownPath,
 } from '@/lib/osd-replacement'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -32,9 +23,20 @@ import { HardDrives } from '@phosphor-icons/react'
 import { OperationStepper } from '@/components/OperationStepper'
 import { osdOperation } from '@/lib/operations'
 import { useI18n } from '@/i18n/context'
+import type { MessageKey } from '@/i18n'
 import { richText } from '@/i18n/rich'
 
 const frame = createFrameClient()
+
+/** The raw phases, as the steps a person follows; the raw ones stay under technical details. */
+const STEP_GROUPS: { label: MessageKey; phases: string[]; human?: boolean }[] = [
+  { label: 'osr.group.checks', phases: ['Checking'] },
+  { label: 'osr.group.drain', phases: ['Draining'] },
+  { label: 'osr.group.purge', phases: ['AwaitingPurgeApproval', 'Purging'], human: true },
+  { label: 'osr.group.swap', phases: ['AwaitingDisk'], human: true },
+  { label: 'osr.group.wipe', phases: ['AwaitingWipeApproval', 'Wiping'], human: true },
+  { label: 'osr.group.back', phases: ['Declaring', 'AwaitingOSD', 'Backfilling'] },
+]
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -67,69 +69,54 @@ function SerialApproval({
   confirmLabel,
   onApprove,
   stale,
+  serial,
+  touched,
+  reversible,
 }: {
   title: string
   explain: string
   confirmLabel: string
+  /** The serial to retype: the same exact match the controller requires. */
+  serial: string
+  touched: string
+  reversible: string
   onApprove: (serial: string) => Promise<void>
   stale: boolean
 }) {
   const { t } = useI18n()
-  const [serial, setSerial] = useState('')
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const typed = normalizeSerial(serial)
   return (
     <div className="rounded-md border border-destructive/50 bg-destructive/5 p-3 space-y-2">
       <div className="text-sm font-semibold">{title}</div>
       <p className="text-xs text-muted-foreground">{explain}</p>
-      <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
-        <div className="space-y-1 flex-1">
-          <Label htmlFor={`serial-${title}`} className="text-xs">{t('osr.serialLabel')}</Label>
-          <Input
-            id={`serial-${title}`}
-            value={serial}
-            autoComplete="off"
-            spellCheck={false}
-            className="font-mono"
-            onChange={(e) => setSerial(e.target.value)}
-          />
-        </div>
-        <Button variant="destructive" disabled={!typed || busy || stale} onClick={() => setOpen(true)}>
-          {confirmLabel}
-        </Button>
-      </div>
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{confirmLabel}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              {explain} {t('osr.serialTyped')} <span className="font-mono">{typed}</span>. {t('osr.serialChecked')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
-            <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              disabled={stale}
-              onClick={async () => {
-                setBusy(true)
-                try {
-                  await onApprove(typed)
-                  setSerial('')
-                  toast.success(t('osr.approvalSent'))
-                } catch (e) {
-                  toast.error(t('cax.notSent', { error: errText(e) }))
-                } finally {
-                  setBusy(false)
-                }
-              }}
-            >
-              {confirmLabel}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <Button variant="destructive" disabled={busy || stale} onClick={() => setOpen(true)}>
+        {confirmLabel}
+      </Button>
+      <ConfirmAction
+        open={open}
+        onClose={() => setOpen(false)}
+        level={3}
+        title={`${confirmLabel}?`}
+        effect={`${explain} ${t('osr.serialChecked')}`}
+        touched={touched}
+        reversible={reversible}
+        confirmLabel={confirmLabel}
+        ready={!stale}
+        proof={{ expected: serial, label: t('osr.serialLabel') }}
+        onConfirm={async () => {
+          setBusy(true)
+          try {
+            // The proof matched, so this is what was typed.
+            await onApprove(serial)
+            toast.success(t('osr.approvalSent'))
+          } catch (e) {
+            toast.error(t('cax.notSent', { error: errText(e) }))
+          } finally {
+            setBusy(false)
+          }
+        }}
+      />
     </div>
   )
 }
@@ -139,6 +126,14 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
   const acts = availableActions(r)
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [showEvents, setShowEvents] = useState(!isTerminal(r.phase))
+  const touched = t('confirm.touches', { what: `osd.${r.osdID}${r.host ? ` ${t('osr.on', { host: r.host })}` : ''}` })
+  const steps = osdOperation(r)
+  const phaseNow = REPLACEMENT_STEPS[steps.current].phase
+  const grouped = {
+    ...steps,
+    steps: STEP_GROUPS.map(({ label, human }) => ({ label, human })),
+    current: STEP_GROUPS.findIndex((g) => g.phases.includes(phaseNow)),
+  }
   const run = async (what: string, f: () => Promise<void>) => {
     try {
       await f()
@@ -159,7 +154,11 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <OperationStepper operation={osdOperation(r)} className="grid grid-cols-2 sm:grid-cols-5" />
+        <OperationStepper operation={grouped} className="grid grid-cols-2 sm:grid-cols-6" />
+        <details className="text-xs">
+          <summary className="cursor-pointer text-muted-foreground">{t('stg.technical')}</summary>
+          <OperationStepper operation={steps} className="mt-2 grid grid-cols-2 sm:grid-cols-5" />
+        </details>
         {r.message && (
           <p className={`text-sm ${r.phase === 'Paused' || r.phase === 'Failed' ? 'text-destructive' : ''}`}>{r.message}</p>
         )}
@@ -175,6 +174,9 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
         {admin && acts.approvePurge && r.oldDisk && (
           <SerialApproval
             stale={stale}
+            serial={r.oldDisk.serial}
+            touched={touched}
+            reversible={t('osr.rev.purge')}
             title={t('osr.a1.title', { osd: r.osdID })}
             explain={t('osr.a1.explain', { osd: r.osdID, path: r.oldDisk.byIdPath })}
             confirmLabel={t('osr.a1.confirm', { osd: r.osdID })}
@@ -185,6 +187,9 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
         {admin && acts.approveWipe && r.newDisk && (
           <SerialApproval
             stale={stale}
+            serial={r.newDisk.serial}
+            touched={touched}
+            reversible={t('osr.rev.wipe')}
             title={t('osr.a2.title')}
             explain={t('osr.a2.explain', { path: shownPath(r.newDisk.byIdPath) })}
             confirmLabel={t('osr.a2.confirm')}
@@ -227,24 +232,18 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
             </ul>
           )}
         </div>
-        <AlertDialog open={confirmCancel} onOpenChange={setConfirmCancel}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('osr.cancelTitle', { osd: r.osdID })}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {acts.cancelUndoes
-                  ? t('osr.cancelUndoes', { osd: r.osdID })
-                  : t('osr.cancelFinal', { osd: r.osdID })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
-              <AlertDialogAction disabled={stale} onClick={() => run(t('osr.cancelSent'), () => frame.osdReplacements.cancel(r))}>
-                {t('osr.cancelReplacement')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmAction
+          open={confirmCancel}
+          onClose={() => setConfirmCancel(false)}
+          level={1}
+          title={t('osr.cancelTitle', { osd: r.osdID })}
+          effect={t(acts.cancelUndoes ? 'osr.cancelUndoes' : 'osr.cancelFinal', { osd: r.osdID })}
+          touched={touched}
+          reversible={t(acts.cancelUndoes ? 'osr.rev.stopBefore' : 'osr.rev.stopAfter')}
+          confirmLabel={t('osr.cancelReplacement')}
+          ready={!stale}
+          onConfirm={() => run(t('osr.cancelSent'), () => frame.osdReplacements.cancel(r))}
+        />
       </CardContent>
     </Card>
   )
@@ -289,34 +288,27 @@ function NewReplacement({ busyElsewhere, stale }: { busyElsewhere: boolean; stal
           </Button>
         </div>
         {osd !== '' && error && <p className="text-xs text-muted-foreground">{tm(error)}</p>}
-        <AlertDialog open={open} onOpenChange={setOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('osr.new.confirmTitle', { osd: osd.trim() })}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t('osr.new.confirmBody', { osd: osd.trim() })}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
-              <AlertDialogAction
-                disabled={stale}
-                onClick={async () => {
-                  try {
-                    await frame.osdReplacements.create(Number(osd.trim()), serial)
-                    setOsd('')
-                    setSerial('')
-                    toast.success(t('osr.new.created'))
-                  } catch (e) {
-                    toast.error(t('osr.new.notCreated', { error: errText(e) }))
-                  }
-                }}
-              >
-                {t('osr.new.start')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmAction
+          open={open}
+          onClose={() => setOpen(false)}
+          level={1}
+          title={t('osr.new.confirmTitle', { osd: osd.trim() })}
+          effect={t('osr.new.confirmBody', { osd: osd.trim() })}
+          touched={t('confirm.touches', { what: `osd.${osd.trim()}` })}
+          reversible={t('osr.rev.start')}
+          confirmLabel={t('osr.new.start')}
+          ready={!stale}
+          onConfirm={async () => {
+            try {
+              await frame.osdReplacements.create(Number(osd.trim()), serial)
+              setOsd('')
+              setSerial('')
+              toast.success(t('osr.new.created'))
+            } catch (e) {
+              toast.error(t('osr.new.notCreated', { error: errText(e) }))
+            }
+          }}
+        />
       </CardContent>
     </Card>
   )

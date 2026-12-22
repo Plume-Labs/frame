@@ -15,16 +15,7 @@ import {
   shownPhase,
   type SettableFlag,
 } from '@/lib/ceph-action'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -47,6 +38,15 @@ const ACTIONS: { value: CephActionKind; label: MessageKey }[] = [
   { value: 'OSDDeepScrub', label: 'cax.act.deepScrub' },
   { value: 'SetFlag', label: 'cax.act.flag' },
 ]
+
+const REVERSIBLE: Record<CephActionKind, MessageKey> = {
+  OSDOut: 'cax.rev.out',
+  OSDIn: 'cax.rev.in',
+  OSDRestart: 'cax.rev.restart',
+  OSDScrub: 'cax.rev.scrub',
+  OSDDeepScrub: 'cax.rev.scrub',
+  SetFlag: 'cax.rev.flag',
+}
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -140,6 +140,7 @@ function NewAction({ stale }: { stale: boolean }) {
   const error = newActionError(action, osd, minutes)
   const isFlag = action === 'SetFlag'
   const osdNum = isFlag ? null : Number(osd.trim())
+  const label = t(ACTIONS.find((a) => a.value === action)!.label)
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -202,31 +203,26 @@ function NewAction({ stale }: { stale: boolean }) {
           </Button>
         </div>
         {(osd !== '' || isFlag) && error && <p className="text-xs text-muted-foreground">{tm(error)}</p>}
-        <AlertDialog open={open} onOpenChange={setOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('cax.confirmTitle', { what: t(ACTIONS.find((a) => a.value === action)!.label) })}</AlertDialogTitle>
-              <AlertDialogDescription>{tm(describeAction(action, osdNum, flag, Number(minutes)))}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
-              <AlertDialogAction
-                disabled={stale}
-                onClick={async () => {
-                  try {
-                    await frame.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
-                    setOsd('')
-                    toast.success(t('cax.sent'))
-                  } catch (e) {
-                    toast.error(t('cax.notSent', { error: errText(e) }))
-                  }
-                }}
-              >
-                {t('cax.send')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmAction
+          open={open}
+          onClose={() => setOpen(false)}
+          level={isFlag ? 2 : 1}
+          title={t('cax.confirmTitle', { what: label })}
+          effect={tm(describeAction(action, osdNum, flag, Number(minutes)))}
+          touched={t('confirm.touches', { what: isFlag ? t('cax.wholeCluster') : `osd.${osdNum}` })}
+          reversible={t(REVERSIBLE[action])}
+          confirmLabel={label}
+          ready={!stale}
+          onConfirm={async () => {
+            try {
+              await frame.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
+              setOsd('')
+              toast.success(t('cax.sent'))
+            } catch (e) {
+              toast.error(t('cax.notSent', { error: errText(e) }))
+            }
+          }}
+        />
       </CardContent>
     </Card>
   )
