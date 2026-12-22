@@ -102,4 +102,14 @@ describe('Machines screen', () => {
     await open('node-only')
     expect(text()).not.toContain('No hardware access declared')
   })
+
+  it('does not turn a node selection into one of several machines', async () => {
+    api.machinesDown = true
+    await mount()
+    await open('node-only')
+    api.machinesDown = false
+    api.machines = [bare('m-a', 'node-only'), bare('m-b', 'node-only')]
+    await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Refresh')!.click())
+    expect(document.querySelectorAll('button[aria-pressed="true"]')).toHaveLength(0)
+  })
 })

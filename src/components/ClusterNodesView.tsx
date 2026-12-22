@@ -126,9 +126,13 @@ export function ClusterNodesView() {
   )
   // Names, not the row object, so a refresh never leaves the sheet on old data.
   // A vanished machine closes the sheet: another one may share its node.
+  // A node chosen before its machines were read never turns into one of several of them.
+  const onNode = rows.filter((r) => selection?.node && r.node?.name === selection.node)
   const selected = selection?.machine
     ? rows.find((r) => r.machine?.name === selection.machine)
-    : rows.find((r) => selection?.node && r.node?.name === selection.node)
+    : onNode.length === 1
+      ? onNode[0]
+      : undefined
   const sheet = useRef<HTMLDivElement>(null)
   const opener = useRef<HTMLElement>(null)
   const select = (r: FleetRow, row: HTMLElement) => {
