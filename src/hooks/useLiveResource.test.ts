@@ -244,4 +244,20 @@ describe('useLiveResource', () => {
     expect(final).toMatchObject({ phase: 'ready', data: 2 })
     expect((final as { staleError?: string }).staleError).toBeUndefined()
   })
+
+  it('a read started before a manual reload cannot end the reload with older data', async () => {
+    const pending: Array<(n: number) => void> = []
+    const fetcher = vi.fn(() => new Promise<number>((resolve) => { pending.push(resolve) }))
+    const history: LiveState<number>[] = []
+    const reloads: Array<() => void> = []
+    await step(() => root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000, onReload: (r) => reloads.push(r) })))
+    await step(() => pending[0](1))
+    await step(() => pollCallbacks[0]())
+    await step(() => last(reloads)())
+    await step(() => pending[1](1))
+    expect(isStaleRead(last(history))).toBe(true)
+    await step(() => pending[2](2))
+    expect(last(history)).toMatchObject({ phase: 'ready', data: 2 })
+    expect(isStaleRead(last(history))).toBe(false)
+  })
 })
