@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { InferenceModelDialog, type DialogStart } from '@/components/InferenceModelDialog'
 import { Input } from '@/components/ui/input'
@@ -21,6 +22,7 @@ import { StaleNotice } from '@/components/LiveStates'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { useSession } from '@/hooks/useSession'
+import { useNavigation } from '@/hooks/useNavigation'
 import { usePhaseText } from '@/components/StatusBadge'
 import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
 import { addedTitle, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
@@ -96,6 +98,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const target = dialog?.view && instanceOf(dialog.view)
 
   const { admin } = useSession()
+  const { navigate } = useNavigation()
 
   if (state.phase === 'loading') return <p className="text-sm text-muted-foreground">{t('inf.loading')}</p>
   if (state.phase === 'error') return <p className="text-sm text-destructive">{state.message}</p>
@@ -106,9 +109,16 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const reads = [state, instanceState, catalogState, nodeState, gpuState, taskState]
 
   const shown = state.data.filter((v) => v.state || v.added || v.other)
-  const hidden = state.data.filter((v) => !v.state && !v.added && !v.other)
+  // Stopped on purpose: folded, so it does not read as a second server. A failed start stays in sight.
+  const off = shown.filter(
+    (v) => v.state?.desired === 0 && v.state.pod === 'stopped' && !(v.added ?? instanceOf(v))?.status?.rollout?.failed,
+  )
+  const on = shown.filter((v) => !off.includes(v))
+  // Images served by a model need no vision server of their own, so none is reported missing.
+  const sees = on.some((v) => v.vision)
+  const missing = state.data.filter((v) => !shown.includes(v) && !(sees && v.def.role === 'vision' && !v.error))
   // The machine of the card, or of the chat model when it has none.
-  const nodeName = (shown.find((v) => v.def.gpu) ?? shown[0])?.state?.node
+  const nodeName = (on.find((v) => v.def.gpu) ?? on[0])?.state?.node
   const node = nodeState.phase === 'ready' ? nodeState.data.find((n) => n.name === nodeName) : undefined
   const here = shown.filter((v) => v.state?.pod !== 'stopped' && v.state?.node === nodeName)
   const color = (v: InferenceServiceView) => COLORS[here.indexOf(v) % COLORS.length]
@@ -143,6 +153,21 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
     ),
   )
 
+  const card = (v: InferenceServiceView) => (
+    <ServiceCard
+      key={v.added || v.other ? `${v.namespace}/${(v.added ?? v.other)?.metadata.name}` : v.def.key}
+      view={v}
+      gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
+      tasks={tasks}
+      inFlight={v.def.role === 'chat' ? inFlight : undefined}
+      instance={instanceOf(v)}
+      admin={admin}
+      onOpen={(kind) => setDialog({ view: v, start: { kind } })}
+      onChanged={reload}
+      stale={stale}
+    />
+  )
+
   return (
     <div className="space-y-5">
       <StaleNotice state={reads.find((r) => r.phase === 'ready' && r.staleError) ?? state} />
@@ -168,33 +193,24 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
 
       <section>
         <h2 className="mb-2.5 font-bold">{t('mgr.running')}</h2>
-        {shown.length === 0 && <p className="text-muted-foreground">{t('mgr.none')}</p>}
-        <div className="grid gap-3 md:grid-cols-2">
-          {shown.map((v) => (
-            <ServiceCard
-              key={v.added || v.other ? `${v.namespace}/${(v.added ?? v.other)?.metadata.name}` : v.def.key}
-              view={v}
-              gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
-              tasks={tasks}
-              inFlight={v.def.role === 'chat' ? inFlight : undefined}
-              instance={instanceOf(v)}
-              admin={admin}
-              onOpen={(kind) => setDialog({ view: v, start: { kind } })}
-              onChanged={reload}
-              stale={stale}
-            />
-          ))}
-        </div>
-        {hidden.length > 0 && (
-          <details className="mt-3 text-sm text-muted-foreground">
-            <summary className="flex min-h-11 cursor-pointer items-center">{t('mgr.hidden', { n: hidden.length })}</summary>
-            {hidden.map((v) => (
-              <p key={v.def.key} className="[overflow-wrap:anywhere]">
-                {t(v.def.label)}
-                {t('mgr.colon')}
-                {v.unresolved ? tm(v.unresolved) : v.error}
-              </p>
-            ))}
+        {on.length === 0 && <p className="text-muted-foreground">{t('mgr.none')}</p>}
+        <div className="grid gap-3 md:grid-cols-2">{on.map(card)}</div>
+        {missing.map((v) => (
+          <p key={v.def.key} className="mt-3 flex flex-wrap items-center gap-x-2.5 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+            <span>
+              {t(v.def.label)}
+              {t('mgr.colon')}
+              {v.unresolved ? tm(v.unresolved) : v.error}
+            </span>
+            <Button variant="link" className="min-h-11 px-0" onClick={() => navigate('settings')}>
+              {t('mgr.openSettings')}
+            </Button>
+          </p>
+        ))}
+        {off.length > 0 && (
+          <details className="mt-3">
+            <summary className="flex min-h-11 cursor-pointer items-center font-bold">{t('mgr.stopped', { n: off.length })}</summary>
+            <div className="grid gap-3 md:grid-cols-2">{off.map(card)}</div>
           </details>
         )}
       </section>
@@ -445,6 +461,7 @@ function ServiceCard({
         )}
       </div>
       <p className="text-sm text-muted-foreground">{t('mgr.use', { use: t(def.label), engine: ENGINES[view.engine ?? def.engine] })}</p>
+      {view.vision && def.role !== 'vision' && <Badge variant="outline" className="mt-1">{t('inf.svc.vision')}</Badge>}
 
       <dl className="my-3.5 grid grid-cols-3 gap-2 tabular-nums">
         {(

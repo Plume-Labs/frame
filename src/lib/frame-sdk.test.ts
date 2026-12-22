@@ -1887,3 +1887,25 @@ describe('posture', () => {
     }
   })
 })
+
+describe('InferenceClient.list() vision', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('marks a card whose instance names a catalog model that reads images, and no other', async () => {
+    const instance = (name: string, model: string) => ({
+      metadata: { name, namespace: 'x' },
+      spec: { type: 'inference', parameters: { model, placement: 'cpu' } },
+    })
+    stubBrowser()
+    vi.stubGlobal('fetch', async (url: string) => {
+      const items = String(url).includes('/frameservices')
+        ? [instance('a', 'sees'), instance('b', 'blind')]
+        : String(url).includes('/inferencemodels')
+          ? [{ metadata: { name: 'sees' }, spec: { strata: { vision: true } } }, { metadata: { name: 'blind' }, spec: {} }]
+          : []
+      return new Response(JSON.stringify({ items }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const views = await createFrameClient().inference.list()
+    expect(views.filter((v) => v.vision).map((v) => v.added?.metadata.name)).toEqual(['a'])
+  })
+})

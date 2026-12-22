@@ -3308,6 +3308,8 @@ export interface InferenceServiceView {
   use?: { cpu: number; memGiB: number }
   /** A read that failed for this one service; the others still render. */
   error?: string
+  /** Set when what it serves reads images. */
+  vision?: boolean
   /** A model added beside the others. */
   added?: InferenceInstanceCR
   /** Set when the server runs Strata: llama.cpp's tuning does not apply to it. */
@@ -3325,7 +3327,7 @@ export interface InferenceServiceView {
  */
 class InferenceServiceClient {
   async list(): Promise<InferenceServiceView[]> {
-    const instances = await this.instances().catch(() => [])
+    const [instances, seeing] = await Promise.all([this.instances().catch(() => []), this.visionModels()])
     const views = await Promise.all([
       ...INFERENCE_SERVICES.map((def) => this.one(def)),
       ...instances.filter(isAdded).map((i) => this.added(i)),
@@ -3334,7 +3336,21 @@ class InferenceServiceClient {
     // served by Strata, once llamacpp is off): read-only, its Deployment goes by its name.
     const seen = new Set(views.map((v) => `${v.namespace}/${v.deployment ?? v.seen}`))
     const others = instances.filter((i) => !isAdded(i) && !seen.has(`${i.metadata.namespace}/${i.metadata.name}`))
-    return [...views, ...(await Promise.all(others.map((i) => this.otherView(i))))]
+    const all = [...views, ...(await Promise.all(others.map((i) => this.otherView(i))))]
+    // Strata answers no `/props` here, so its vision is read from the model the instance names.
+    for (const v of all) {
+      const i = instances.find((i) => `${i.metadata.namespace}/${i.metadata.name}` === `${v.namespace}/${v.deployment ?? v.seen}`)
+      if (seeing.has(i?.spec.parameters?.model ?? '')) v.vision = true
+    }
+    return all
+  }
+
+  /** The catalog models that read images; none when the catalog cannot be read. */
+  private async visionModels(): Promise<Set<string>> {
+    const res = await k8sFetch<ListResponse<{ metadata: { name: string }; spec?: { mmproj?: string; strata?: { vision?: boolean } } }>>(
+      crdListPath('services.plume-labs.io', 'v1beta1', 'inferencemodels'),
+    ).catch(() => undefined)
+    return new Set((res?.items ?? []).filter((m) => m.spec?.mmproj || m.spec?.strata?.vision).map((m) => m.metadata.name))
   }
 
   private async otherView(i: InferenceInstanceCR): Promise<InferenceServiceView> {
@@ -3476,6 +3492,7 @@ class InferenceServiceClient {
       view.model = alias || path || undefined
       view.contextSize = p.default_generation_settings?.n_ctx ?? p.n_ctx ?? undefined
       view.slots = p.total_slots ?? undefined
+      if (p.modalities?.vision) view.vision = true
     } catch {
       /* props optional — a key-protected server answers 401 here */
     }
