@@ -1887,3 +1887,53 @@ describe('posture', () => {
     }
   })
 })
+
+describe('InferenceClient.list() vision', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('marks a card whose instance names a catalog model that reads images, and no other', async () => {
+    const instance = (name: string, model: string) => ({
+      metadata: { name, namespace: 'x' },
+      spec: { type: 'inference', parameters: { model, placement: 'cpu' } },
+    })
+    stubBrowser()
+    vi.stubGlobal('fetch', async (url: string) => {
+      const items = String(url).includes('/frameservices')
+        ? [instance('a', 'sees'), instance('b', 'blind')]
+        : String(url).includes('/inferencemodels')
+          ? [{ metadata: { name: 'sees' }, spec: { strata: { vision: true } } }, { metadata: { name: 'blind' }, spec: {} }]
+          : []
+      return new Response(JSON.stringify({ items }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const views = await createFrameClient().inference.list()
+    expect(views.filter((v) => v.vision).map((v) => v.added?.metadata.name)).toEqual(['a'])
+  })
+
+  it('reads the parameters that run: images off means no vision, a failed rollout its last good model', async () => {
+    const instance = (name: string, parameters: Record<string, string>, rollout?: object) => ({
+      metadata: { name, namespace: 'x' },
+      spec: { type: 'inference', parameters: { placement: 'cpu', ...parameters } },
+      status: { rollout },
+    })
+    const failed = (model: string) => ({ failed: { settings: 'x', since: '' }, lastGood: { parameters: { model } } })
+    stubBrowser()
+    vi.stubGlobal('fetch', async (url: string) => {
+      const items = String(url).includes('/frameservices')
+        ? [
+            instance('off', { model: 'sees', images: 'false' }),
+            instance('back-to-seeing', { model: 'blind' }, failed('sees')),
+            instance('back-to-blind', { model: 'sees' }, failed('blind')),
+          ]
+        : String(url).includes('/inferencemodels')
+          ? [{ metadata: { name: 'sees' }, spec: { mmproj: 'm' } }, { metadata: { name: 'blind' }, spec: {} }]
+          : []
+      return new Response(JSON.stringify({ items }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const views = (await createFrameClient().inference.list()).filter((v) => v.added)
+    expect(views.map((v) => [v.added!.metadata.name, v.model, !!v.vision])).toEqual([
+      ['off', 'sees', false],
+      ['back-to-seeing', 'sees', true],
+      ['back-to-blind', 'blind', false],
+    ])
+  })
+})
