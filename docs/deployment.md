@@ -1641,7 +1641,7 @@ resolvers go on the top interface (`vlan<id>`, else `bond0`); the ports carry
 none. An install whose machine lacks a declared MAC stops in an early-command,
 before any disk is touched. Without `bond` and `vlan`, nothing changes: the
 installer takes the address on the cabled `en*` port and the installed system
-pins it by MAC. After the first boot, System → Advanced → Network → Links (from
+pins it by MAC. After the first boot, Advanced → Network → Links (from
 `FrameMachine.status.network`) shows the bond, its LACP partner and the VLAN.
 Bond members are `optional`: one uncabled port does not hold boot on
 `systemd-networkd-wait-online`; the bond itself stays required.

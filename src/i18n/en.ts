@@ -279,7 +279,7 @@ export const en = {
   'settings.ns.models': 'Where models are added: a namespace set aside for them',
   'settings.nodeMetrics': 'Node metrics',
   'settings.netDevices': 'Network interfaces',
-  'settings.netDevicesHint': 'Comma-separated; charted under System › Advanced › Network',
+  'settings.netDevicesHint': 'Comma-separated; charted under Advanced › Network',
   'settings.burstMount': 'Burst-buffer mount',
   'settings.burstMountHint': 'Mountpoint reported as the scratch tier',
   'settings.workloads': 'Workloads',

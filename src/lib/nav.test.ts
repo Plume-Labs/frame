@@ -59,7 +59,7 @@ function panelOf(hash: string): string | undefined {
   return route && resolveRoute(route.screen, route.tab, true).tab
 }
 
-const leaves = MENU.flatMap((g) => [...g.items, ...(g.advanced ?? [])])
+const leaves = MENU.flatMap((g) => [...g.items])
 
 describe('navigation registry', () => {
   it('has a first (default) tab for every screen and no tab repeated within one', () => {
@@ -125,8 +125,7 @@ describe('menu', () => {
 
   it('places every screen in the group that lists it', () => {
     for (const screen of leaves) {
-      const { group, advanced } = menuPlace(screen)
-      expect(advanced ? group.advanced : group.items, screen).toContain(screen)
+      expect(menuPlace(screen).items, screen).toContain(screen)
     }
   })
 })

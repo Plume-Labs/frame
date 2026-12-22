@@ -72,10 +72,10 @@ import { collectFindings, held } from '@/lib/findings'
 
 /**
  * Navigation model: the side menu (`MENU` in lib/nav.ts, drawn by SideNav)
- * opens seven destinations — Accueil, Machines, Stockage, Services,
- * Applications, Activité, Système — onto their screens; within a screen,
+ * opens eight destinations — Accueil, Machines, Stockage, Services,
+ * Applications, Activité, Avancé, Système — onto their screens; within a screen,
  * panels that answer the same question sit on tabs. Fleet-wide tooling lives
- * under Système › Avancé and only gets a menu entry when the cluster uses it.
+ * under Avancé and only gets a menu entry when the cluster uses it.
  * Every pre-existing `#/screen/tab` keeps working through `LEGACY_ROUTES`.
  */
 
