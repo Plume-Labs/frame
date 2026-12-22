@@ -110,14 +110,15 @@ describe('a stale view', () => {
 
   it('never lets a disk purge be approved', async () => {
     await step(() => root.render(createElement(OSDReplacementView)))
-    const input = container.querySelector('input[id^="serial-"]') as HTMLInputElement
+    const trigger = () => button(/osd\.8/, container)
+    await step(() => trigger().click())
+    const input = dialog().querySelector('input') as HTMLInputElement
+    const confirm = () => button(/osd\.8/, dialog())
+    expect(confirm().disabled).toBe(true)
     await step(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'SERIAL')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    const trigger = () => button(/osd\.8/, input.closest('.space-y-2.rounded-md')!)
-    await step(() => trigger().click())
-    const confirm = () => button(/osd\.8/, dialog())
     expect(confirm().disabled).toBe(false)
 
     await goStale()

@@ -8,16 +8,7 @@ import { checkVerdicts, heldDevices, mirrorRows, readingNotes, StorageThresholds
 import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
 import { TONE_TEXT } from '@/lib/thresholds'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -116,7 +107,6 @@ function ReleaseDevice({ machine, device, checks, stale }: { machine: Machine; d
   const { t } = useI18n()
   const [confirming, setConfirming] = useState(false)
   async function release() {
-    setConfirming(false)
     try {
       await frame.machines.releaseAlert(machine, device)
       toast.success(t('hlt.released', { device }))
@@ -131,20 +121,18 @@ function ReleaseDevice({ machine, device, checks, stale }: { machine: Machine; d
       <Button variant="outline" size="sm" className="ml-auto" disabled={stale} onClick={() => setConfirming(true)}>
         {t('hlt.removedOnPurpose')}
       </Button>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('hlt.confirmTitle', { device })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('hlt.confirmBody')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction disabled={stale} onClick={release}>{t('hlt.closeAlerts')}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        level={1}
+        title={t('hlt.confirmTitle', { device })}
+        effect={t('hlt.confirmBody')}
+        touched={t('confirm.touches', { what: `${device} (${machine.nodeRef || machine.name})` })}
+        reversible={t('hlt.irreversible')}
+        confirmLabel={t('hlt.closeAlerts')}
+        ready={!stale}
+        onConfirm={release}
+      />
     </div>
   )
 }
