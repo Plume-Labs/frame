@@ -191,6 +191,7 @@ export const fr: Record<MessageKey, string> = {
   'common.restore': 'Restaurer',
   'common.language': 'Langue',
   'shell.pill.ok': 'Tout va bien',
+  'shell.pill.partial': 'Surveillance partielle',
   'shell.pill.unknown': 'État inconnu',
   'shell.pill.issues.one': '{count} point à voir',
   'shell.pill.issues.other': '{count} points à voir',

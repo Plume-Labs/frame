@@ -61,7 +61,7 @@ export function stateAfterSuccess<T>(data: T, now: number = Date.now(), live = f
  * has no change stream for it. Polling refreshes the same silent way watching
  * does. `pollMs` is floored at 5000ms by `pollInterval` itself; most screens
  * want 30000+, and only something that visibly changes second to second earns
- * a faster rate.
+ * a faster rate. `pauseHidden` skips the poll while the tab is hidden.
  *
  * Pick one or the other when the fetcher reads only one kind of thing — watch
  * for real objects, poll for a metric. Passing both is legitimate, not a
@@ -80,6 +80,7 @@ export function useLiveResource<T>(
   deps: unknown[] = [],
   watch: string[] = [],
   pollMs?: number,
+  pauseHidden = false,
 ): { state: LiveState<T>; reload: () => void } {
   const [state, setState] = useState<LiveState<T>>({ phase: 'loading' })
 
@@ -165,8 +166,8 @@ export function useLiveResource<T>(
 
   useEffect(() => {
     if (!pollMs) return
-    return pollInterval(pollMs, () => run(true))
-  }, [pollMs, run])
+    return pollInterval(pollMs, () => run(true), pauseHidden)
+  }, [pollMs, run, pauseHidden])
 
   return { state, reload }
 }

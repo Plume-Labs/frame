@@ -193,6 +193,7 @@ export const en = {
   'common.restore': 'Restore',
   'common.language': 'Language',
   'shell.pill.ok': 'All good',
+  'shell.pill.partial': 'Partly monitored',
   'shell.pill.unknown': 'Status unknown',
   'shell.pill.issues.one': '{count} item to check',
   'shell.pill.issues.other': '{count} items to check',

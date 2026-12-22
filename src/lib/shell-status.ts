@@ -7,12 +7,16 @@ import type { UpdateRequestView } from '@/lib/frame-sdk'
 import type { ScreenId, TabId } from '@/lib/nav'
 import type { MessageKey } from '@/i18n'
 
-export type PillStatus = 'ok' | 'unknown' | 'warning' | 'destructive'
+export type PillStatus = 'ok' | 'partial' | 'unknown' | 'warning' | 'destructive'
 
-/** `ok` only when nothing was found AND every source was read, by its last refresh. */
+/**
+ * `ok` only when nothing was found AND every source was read, by its last
+ * refresh, AND answered with something: `partial` is a source with nothing to read.
+ */
 export function pillStatus(findings: Pick<Finding, 'tone'>[], unread: ReturnType<typeof unreadSources>): PillStatus {
   if (findings.length > 0) return findings.some((f) => f.tone === 'destructive') ? 'destructive' : 'warning'
-  return unread.loading.length + unread.failed.length + unread.stale.length > 0 ? 'unknown' : 'ok'
+  if (unread.loading.length + unread.failed.length + unread.stale.length > 0) return 'unknown'
+  return unread.unavailable.length > 0 ? 'partial' : 'ok'
 }
 
 export interface TrayEntry {

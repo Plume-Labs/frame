@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { CheckCircle, CircleDashed, Warning, WarningOctagon } from '@phosphor-icons/react'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
@@ -16,6 +17,7 @@ const POLL_MS = 60_000
 
 const LOOK: Record<PillStatus, [typeof CheckCircle, string]> = {
   ok: [CheckCircle, 'border-accent/40 text-accent'],
+  partial: [CircleDashed, 'border-border text-muted-foreground'],
   unknown: [CircleDashed, 'border-border text-muted-foreground'],
   warning: [Warning, 'border-warning/40 text-warning'],
   destructive: [WarningOctagon, 'border-destructive/40 text-destructive'],
@@ -25,16 +27,17 @@ const LOOK: Record<PillStatus, [typeof CheckCircle, string]> = {
 export function StatusPill() {
   const { t, tn } = useI18n()
   const { navigate } = useNavigation()
+  const detailId = useId()
   const sources = {
-    nodes: useLiveResource(() => frame.cluster.nodes(), [], [coreListPath('nodes')], POLL_MS).state,
-    alerts: useLiveResource(() => frame.cluster.alerts(), [], [], POLL_MS).state,
-    registry: useLiveResource(() => frame.cluster.alertRegistry(), [], [], POLL_MS).state,
-    ceph: useLiveResource(() => frame.cluster.ceph(), [], [], POLL_MS).state,
-    backups: useLiveResource(() => frame.cluster.backups(), [], [], POLL_MS).state,
-    machines: useLiveResource(() => frame.machines.list(), [], [], POLL_MS).state,
-    caches: useLiveResource(() => frame.caches.list(), [], [], POLL_MS).state,
-    databases: useLiveResource(() => frame.databases.list(), [], [], POLL_MS).state,
-    volumes: useLiveResource(() => frame.cluster.volumeFill(), [], [], POLL_MS).state,
+    nodes: useLiveResource(() => frame.cluster.nodes(), [], [coreListPath('nodes')], POLL_MS, true).state,
+    alerts: useLiveResource(() => frame.cluster.alerts(), [], [], POLL_MS, true).state,
+    registry: useLiveResource(() => frame.cluster.alertRegistry(), [], [], POLL_MS, true).state,
+    ceph: useLiveResource(() => frame.cluster.ceph(), [], [], POLL_MS, true).state,
+    backups: useLiveResource(() => frame.cluster.backups(), [], [], POLL_MS, true).state,
+    machines: useLiveResource(() => frame.machines.list(), [], [], POLL_MS, true).state,
+    caches: useLiveResource(() => frame.caches.list(), [], [], POLL_MS, true).state,
+    databases: useLiveResource(() => frame.databases.list(), [], [], POLL_MS, true).state,
+    volumes: useLiveResource(() => frame.cluster.volumeFill(), [], [], POLL_MS, true).state,
   }
   const data = <T,>(s: { phase: string; data?: T }) => (s.phase === 'ready' ? s.data : undefined)
   const volumes = data(sources.volumes)
@@ -60,17 +63,26 @@ export function StatusPill() {
 
   const [Icon, tone] = LOOK[status]
   const label =
-    status === 'ok' ? t('shell.pill.ok') : status === 'unknown' ? t('shell.pill.unknown') : tn('shell.pill.issues', findings.length)
+    status === 'warning' || status === 'destructive' ? tn('shell.pill.issues', findings.length) : t(`shell.pill.${status}`)
 
   return (
-    <button
-      type="button"
-      onClick={() => navigate('overview')}
-      title={detail.join(' · ') || undefined}
-      className={cn('flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-mono', tone)}
-    >
-      <Icon size={14} weight="fill" aria-hidden="true" className="shrink-0" />
-      <span className="sr-only sm:not-sr-only">{label}</span>
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={() => navigate('overview')}
+        title={detail.join(' · ') || undefined}
+        aria-describedby={detail.length > 0 ? detailId : undefined}
+        className={cn('flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-mono', tone)}
+      >
+        <Icon size={14} weight="fill" aria-hidden="true" className="shrink-0" />
+        <span className="sr-only sm:not-sr-only">{label}</span>
+      </button>
+      {/* Outside the button, so it describes it without joining its name. */}
+      {detail.length > 0 && (
+        <span id={detailId} className="sr-only">
+          {detail.join(' · ')}
+        </span>
+      )}
+    </>
   )
 }

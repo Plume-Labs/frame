@@ -1635,6 +1635,13 @@ describe('promInstant', () => {
     expect(snap).not.toBeNull()
     expect(Object.keys(snap!)).toEqual(['b'])
   })
+
+  it('volumeFill is null unless both of its readings came back', async () => {
+    stubPrometheus((q) => (q.includes('capacity') ? 503 : 200))
+    expect(await createFrameClient().cluster.volumeFill()).toBeNull()
+    stubPrometheus(() => 200)
+    expect(await createFrameClient().cluster.volumeFill()).not.toBeNull()
+  })
 })
 
 // llama.cpp resets its `*_tokens_seconds` gauges on every /metrics scrape, so

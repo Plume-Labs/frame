@@ -27,9 +27,9 @@ export function OperationsTray() {
   const { t, tn } = useI18n()
   const { navigate } = useNavigation()
   const [open, setOpen] = useState(false)
-  const installs = useLiveResource(() => frame.installs.list(), [], [], POLL_MS).state
-  const replacements = useLiveResource(() => frame.osdReplacements.list(), [], [], POLL_MS).state
-  const updates = useLiveResource(() => frame.updates.requests(), [], [], POLL_MS).state
+  const installs = useLiveResource(() => frame.installs.list(), [], [], POLL_MS, true).state
+  const replacements = useLiveResource(() => frame.osdReplacements.list(), [], [], POLL_MS, true).state
+  const updates = useLiveResource(() => frame.updates.requests(), [], [], POLL_MS, true).state
   const sources = { installs, replacements, updates }
 
   const entries = activeOperations({
