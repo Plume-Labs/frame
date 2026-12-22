@@ -1,13 +1,15 @@
 import { Fingerprint, SignOut, UserCircle } from '@phosphor-icons/react'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { Button } from '@/components/ui/button'
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { Sheet, SheetClose, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useNavigation } from '@/hooks/useNavigation'
 import { useSession } from '@/hooks/useSession'
 import { useI18n } from '@/i18n/context'
 
 /** Who is signed in, and what is theirs: passkeys, language, sign-out. */
-export function UserMenu({ onPasskeys, onSignOut }: { onPasskeys: () => void; onSignOut: () => void }) {
+export function UserMenu({ onSignOut }: { onSignOut: () => void }) {
   const { t } = useI18n()
+  const { navigate } = useNavigation()
   const { identity } = useSession()
 
   return (
@@ -23,11 +25,13 @@ export function UserMenu({ onPasskeys, onSignOut }: { onPasskeys: () => void; on
           <SheetDescription className="break-all">{identity?.email ?? t('shell.user.unknown')}</SheetDescription>
         </SheetHeader>
         <div className="flex flex-col items-start gap-3 px-4">
-          {/* The menu stays open: the passkeys dialog opens above it. */}
-          <Button variant="ghost" onClick={onPasskeys}>
-            <Fingerprint aria-hidden="true" />
-            {t('sidebar.passkeys')}
-          </Button>
+          {/* Passkeys live under Système › Comptes et accès, for every user. */}
+          <SheetClose asChild>
+            <Button variant="ghost" onClick={() => navigate('accounts', 'passkeys')}>
+              <Fingerprint aria-hidden="true" />
+              {t('sidebar.passkeys')}
+            </Button>
+          </SheetClose>
           <LanguageSwitcher />
           <Button variant="ghost" onClick={onSignOut}>
             <SignOut aria-hidden="true" />

@@ -5,10 +5,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TopBar } from '@/components/TopBar'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { NavigationContext } from '@/hooks/useNavigation'
+import { useFindingSources } from '@/hooks/useFindingSources'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 afterEach(() => vi.unstubAllGlobals())
+
+/** The shell reads the sources once and hands them to the top bar (and the side menu). */
+function Shell() {
+  return <TopBar title="t" description="d" sources={useFindingSources(true)} onSignOut={() => {}} />
+}
 
 describe('TopBar', () => {
   it('reads each source once for the pill and the tray, and no config audit', async () => {
@@ -23,7 +29,7 @@ describe('TopBar', () => {
       root.render(
         <NavigationContext.Provider value={{ screen: 'overview', navigate: () => {} }}>
           <SidebarProvider>
-            <TopBar title="t" description="d" onPasskeys={() => {}} onSignOut={() => {}} />
+            <Shell />
           </SidebarProvider>
         </NavigationContext.Provider>,
       )

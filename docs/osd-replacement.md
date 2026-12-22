@@ -1,6 +1,6 @@
 # Replacing an OSD's disk from the console
 
-Storage → **Replace OSD** swaps the disk behind one Ceph OSD for a new one,
+Storage → Disks → **Replace OSD** swaps the disk behind one Ceph OSD for a new one,
 end to end, one OSD at a time. It is the procedure written for the R320
 swap of 13/11 (drain, purge, physical swap, wipe, declaration to Rook,
 backfill), with the same checks, run by the manager and shown step by step.

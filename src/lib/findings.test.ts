@@ -131,7 +131,7 @@ describe('collectFindings', () => {
     )
     expect(f.map((x) => [x.screen, x.tab])).toEqual([
       ['nodes', 'nodes'],
-      ['capacity', 'resilience'],
+      ['backups', 'resilience'],
       ['storage', undefined],
     ])
   })
@@ -272,7 +272,7 @@ describe('collectFindings: alert registry', () => {
   it('reports a firing registry alert Alertmanager no longer shows', () => {
     const f = collectFindings({ alerts: { alerts: [], bySeverity: {} }, registry: [reg()] }, NOW)
     expect(f).toHaveLength(1)
-    expect(f[0]).toMatchObject({ label: 'DiskFull', tone: 'destructive', screen: 'security', tab: 'alerts' })
+    expect(f[0]).toMatchObject({ label: 'DiskFull', tone: 'destructive', screen: 'alerts', tab: 'alerts' })
   })
 
   it('does not list the same alert twice when both sources have it', () => {

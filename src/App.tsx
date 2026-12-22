@@ -3,15 +3,13 @@ import { NavigationContext } from '@/hooks/useNavigation'
 import { HearthrackMark, HearthrackWordmark } from '@/components/HearthrackMark'
 import { currentSession, ensureToken, identityFromToken, isAdminToken, logout, onSessionLost, type Session } from '@/lib/auth'
 import { inviteTokenFromLocation } from '@/lib/accounts'
-import { isScreen, type ScreenId, type TabId } from '@/lib/nav'
+import { isScreen, resolveRoute, titleKeys, visibleTabs, type ScreenId, type TabId } from '@/lib/nav'
 import { formatRoute, parseRoute } from '@/lib/route'
 import { loadConfig } from '@/lib/frame-config'
 
-import { PasskeysDialog } from '@/components/PasskeysDialog'
 import { TopBar } from '@/components/TopBar'
 import { LoginView } from '@/components/LoginView'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
 import { InviteAcceptView } from '@/components/InviteAcceptView'
 
 // Lazy: only the active screen is ever mounted (see renderScreen below), so
@@ -22,7 +20,6 @@ const OverviewView = lazy(() => import('@/components/OverviewView').then((m) => 
 const ClusterNodesView = lazy(() => import('@/components/ClusterNodesView').then((m) => ({ default: m.ClusterNodesView })))
 const FrameNodesView = lazy(() => import('@/components/FrameNodesView').then((m) => ({ default: m.FrameNodesView })))
 const RacksView = lazy(() => import('@/components/RacksView').then((m) => ({ default: m.RacksView })))
-const HardwareView = lazy(() => import('@/components/hardware/HardwareView').then((m) => ({ default: m.HardwareView })))
 const InstallsTab = lazy(() => import('@/components/hardware/InstallsTab').then((m) => ({ default: m.InstallsTab })))
 const WorkloadsView = lazy(() => import('@/components/workloads/WorkloadsView').then((m) => ({ default: m.WorkloadsView })))
 const ApplicationsView = lazy(() => import('@/components/ApplicationsView').then((m) => ({ default: m.ApplicationsView })))
@@ -59,327 +56,92 @@ const SecurityView = lazy(() => import('@/components/SecurityView').then((m) => 
 const AlertsView = lazy(() => import('@/components/AlertsView').then((m) => ({ default: m.AlertsView })))
 const ClusterEventsView = lazy(() => import('@/components/ClusterEventsView').then((m) => ({ default: m.ClusterEventsView })))
 const TasksView = lazy(() => import('@/components/TasksView').then((m) => ({ default: m.TasksView })))
+const PasskeysPanel = lazy(() => import('@/components/PasskeysPanel').then((m) => ({ default: m.PasskeysPanel })))
 const AccountsView = lazy(() => import('@/components/AccountsView').then((m) => ({ default: m.AccountsView })))
 const UpdatesView = lazy(() => import('@/components/UpdatesView').then((m) => ({ default: m.UpdatesView })))
 const SettingsView = lazy(() => import('@/components/SettingsView').then((m) => ({ default: m.SettingsView })))
 
 import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import {
-  Sidebar,
-  SidebarContent,
-  SidebarGroup,
-  SidebarGroupContent,
-  SidebarGroupLabel,
-  SidebarHeader,
-  SidebarInset,
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  SidebarProvider,
-  SidebarRail,
-} from '@/components/ui/sidebar'
-import {
-  Calendar,
-  ChartBar,
-  ChartLine,
-  ComputerTower,
-  Cpu,
-  Database,
-  Detective,
-  Gauge,
-  Gear,
-  ArrowsClockwise,
-  HardDrive,
-  Lightning,
-  ListChecks,
-  Network,
-  Package,
-  Queue,
-  Speedometer,
-  SquaresFour,
-  TreeStructure,
-  Users,
-} from '@phosphor-icons/react'
+import { Sidebar, SidebarContent, SidebarHeader, SidebarInset, SidebarProvider, SidebarRail } from '@/components/ui/sidebar'
+import { SideNav } from '@/components/SideNav'
+import { findingsInput, useFindingSources } from '@/hooks/useFindingSources'
+import { useMenuUsage } from '@/hooks/useMenuUsage'
+import { useNow } from '@/hooks/useNow'
+import { collectFindings, held } from '@/lib/findings'
 
 /**
- * Navigation model.
- *
- * Two levels. The sidebar carries screens grouped by the question each answers —
- * what runs (Workloads), what Hearthrack serves to it (Services: inference,
- * databases, caches and queues, the FrameService providers), what it runs on
- * (Compute, node tuning included), what it consumes (Resources), and how it is
- * behaving (Operations). Administration holds who may do what and what was
- * done. Within a screen, panels that answer the *same* question sit on tabs.
- *
- * Databases and Caches sat on Storage's tab strip and Inference under Tuning;
- * they are services a workload binds to, not where its bytes land or how a
- * node is set up, so they have their own group. The burst buffer is the NVMe
- * scratch tier — storage, not a node knob — so it moved to Storage.
- *
- * The sidebar was 28 flat entries, most of them one-card panels (MPS, KSM, PTP,
- * burst buffer). Folding those into tabs keeps it short without hiding
- * anything. Panels that only said "Hearthrack does not set this up" (speculative
- * decoding, pipeline parallelism) were dropped: a tab is for something to see.
+ * Navigation model: the side menu (`MENU` in lib/nav.ts, drawn by SideNav)
+ * opens seven destinations — Accueil, Machines, Stockage, Services,
+ * Applications, Activité, Système — onto their screens; within a screen,
+ * panels that answer the same question sit on tabs. Fleet-wide tooling lives
+ * under Système › Avancé and only gets a menu entry when the cluster uses it.
+ * Every pre-existing `#/screen/tab` keeps working through `LEGACY_ROUTES`.
  */
+
+/** URL for a screen/tab as this user sees it: unknown → overview, first visible tab → no tab segment. */
+function canonicalRoute(screen: string, tab: string | undefined, admin: boolean): string {
+  const r = resolveRoute(screen, tab, admin)
+  return formatRoute(r.screen, r.tab === visibleTabs(r.screen, admin)[0] ? undefined : r.tab)
+}
+
 /**
- * Every panel the app can render. Typing it as a union — rather than `string` —
- * makes the nav table and `renderTab` check each other: a typo in NAV fails to
- * assign, and a panel with no `case` trips the exhaustiveness guard.
+ * The signed-in frame: side menu, top bar, content. Its own component so the
+ * finding sources are read only once a session exists, and only once for the
+ * top bar and the menu together.
  */
-interface NavTab {
-  id: TabId
-  label: MessageKey
-}
+function Shell({
+  active,
+  title,
+  description,
+  onSignOut,
+  children,
+}: {
+  active: ScreenId
+  title: string
+  description: string
+  onSignOut: () => void
+  children: ReactNode
+}) {
+  const { t } = useI18n()
+  const sources = useFindingSources(true)
+  const now = useNow(60_000)
+  const withFindings = new Set<string>(collectFindings(findingsInput(sources, held), now).map((f) => f.screen))
+  const usage = useMenuUsage()
+  return (
+    // An icon rail below 1024 px, the full menu above; a sheet on a phone.
+    <SidebarProvider defaultOpen={globalThis.innerWidth >= 1024}>
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="border-b border-sidebar-border">
+          <div className="flex items-center gap-2 px-2 py-1.5 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:justify-center">
+            <HearthrackMark size={28} className="shrink-0" />
+            <div className="group-data-[collapsible=icon]:hidden min-w-0">
+              <HearthrackWordmark className="block text-lg leading-tight" />
+              <div className="text-xs text-muted-foreground leading-tight truncate">
+                {t('app.tagline')}
+              </div>
+            </div>
+          </div>
+        </SidebarHeader>
+        <SidebarContent>
+          <SideNav active={active} withFindings={withFindings} usage={usage} />
+        </SidebarContent>
+        <SidebarRail />
+      </Sidebar>
 
-interface NavItem {
-  id: ScreenId
-  label: MessageKey
-  icon: ReactNode
-  /** Shown under the page title; explains what the screen is for. */
-  description: MessageKey
-  /** A single tab renders bare — no tab strip is drawn for it. */
-  tabs: NavTab[]
-}
-
-interface NavGroup {
-  label: MessageKey
-  items: NavItem[]
-}
-
-// Exported for the test that keeps it and the route registry in step.
-// eslint-disable-next-line react-refresh/only-export-components
-export const NAV: NavGroup[] = [
-  {
-    label: 'nav.group.start',
-    items: [
-      {
-        id: 'overview',
-        label: 'nav.overview.label',
-        icon: <SquaresFour />,
-        description: 'nav.overview.desc',
-        tabs: [{ id: 'overview', label: 'tab.overview' }],
-      },
-    ],
-  },
-  {
-    label: 'nav.group.workloads',
-    items: [
-      {
-        id: 'workloads',
-        label: 'nav.workloads.label',
-        icon: <TreeStructure />,
-        description: 'nav.workloads.desc',
-        tabs: [{ id: 'workloads', label: 'tab.workloads' }],
-      },
-      {
-        id: 'applications',
-        label: 'nav.applications.label',
-        icon: <Package />,
-        description: 'nav.applications.desc',
-        tabs: [{ id: 'applications', label: 'tab.applications' }],
-      },
-      {
-        id: 'jobs',
-        label: 'nav.jobs.label',
-        icon: <Queue />,
-        description: 'nav.jobs.desc',
-        tabs: [
-          { id: 'jobs', label: 'tab.jobs' },
-          { id: 'lineage', label: 'tab.lineage' },
-        ],
-      },
-      {
-        id: 'scheduling',
-        label: 'nav.scheduling.label',
-        icon: <Calendar />,
-        description: 'nav.scheduling.desc',
-        tabs: [
-          { id: 'scheduler', label: 'tab.scheduler' },
-          { id: 'service-classes', label: 'tab.service-classes' },
-          { id: 'elastic-pools', label: 'tab.elastic-pools' },
-        ],
-      },
-    ],
-  },
-  {
-    label: 'nav.group.services',
-    items: [
-      {
-        id: 'inference',
-        label: 'nav.inference.label',
-        icon: <ChartBar />,
-        description: 'nav.inference.desc',
-        tabs: [
-          { id: 'inference', label: 'tab.inference' },
-          { id: 'inference-models', label: 'tab.inference-models' },
-          { id: 'kv-cache', label: 'tab.kv-cache' },
-        ],
-      },
-      {
-        id: 'databases',
-        label: 'nav.databases.label',
-        icon: <Database />,
-        description: 'nav.databases.desc',
-        tabs: [{ id: 'databases', label: 'tab.databases' }],
-      },
-      {
-        id: 'caches',
-        label: 'nav.caches.label',
-        icon: <Lightning />,
-        description: 'nav.caches.desc',
-        tabs: [{ id: 'caches', label: 'tab.caches' }],
-      },
-    ],
-  },
-  {
-    label: 'nav.group.compute',
-    items: [
-      {
-        id: 'nodes',
-        label: 'nav.nodes.label',
-        icon: <Cpu />,
-        description: 'nav.nodes.desc',
-        tabs: [
-          { id: 'nodes', label: 'tab.nodes' },
-          { id: 'provisioned-nodes', label: 'tab.provisioned-nodes' },
-          { id: 'racks', label: 'tab.racks' },
-          { id: 'data-locality', label: 'tab.data-locality' },
-        ],
-      },
-      {
-        id: 'hardware',
-        label: 'nav.hardware.label',
-        icon: <ComputerTower />,
-        description: 'nav.hardware.desc',
-        tabs: [
-          { id: 'hardware', label: 'tab.hardware' },
-          { id: 'installs', label: 'tab.installs' },
-        ],
-      },
-      {
-        id: 'node-tuning',
-        label: 'nav.node-tuning.label',
-        icon: <Gauge />,
-        description: 'nav.node-tuning.desc',
-        tabs: [
-          { id: 'mps', label: 'tab.mps' },
-          { id: 'ptp', label: 'tab.ptp' },
-          { id: 'ksm', label: 'tab.ksm' },
-        ],
-      },
-    ],
-  },
-  {
-    label: 'nav.group.resources',
-    items: [
-      {
-        id: 'gpu',
-        label: 'nav.gpu.label',
-        icon: <Speedometer />,
-        description: 'nav.gpu.desc',
-        tabs: [{ id: 'gpu', label: 'tab.gpu' }],
-      },
-      {
-        id: 'storage',
-        label: 'nav.storage.label',
-        icon: <HardDrive />,
-        description: 'nav.storage.desc',
-        tabs: [
-          { id: 'storage', label: 'tab.storage' },
-          { id: 'storage-entries', label: 'tab.storage-entries' },
-          { id: 'storage-load', label: 'tab.storage-load' },
-          { id: 'storage-ceph-actions', label: 'tab.storage-ceph-actions' },
-          { id: 'storage-osd-replacement', label: 'tab.storage-osd-replacement' },
-          { id: 'disks', label: 'tab.disks' },
-          { id: 'burst-buffer', label: 'tab.burst-buffer' },
-          { id: 'storage-health', label: 'tab.storage-health' },
-        ],
-      },
-      {
-        id: 'network',
-        label: 'nav.network.label',
-        icon: <Network />,
-        description: 'nav.network.desc',
-        tabs: [
-          { id: 'network', label: 'tab.network' },
-          { id: 'network-links', label: 'tab.network-links' },
-          { id: 'network-bottlenecks', label: 'tab.network-bottlenecks' },
-        ],
-      },
-    ],
-  },
-  {
-    label: 'nav.group.operations',
-    items: [
-      {
-        id: 'capacity',
-        label: 'nav.capacity.label',
-        icon: <ChartLine />,
-        description: 'nav.capacity.desc',
-        tabs: [
-          { id: 'capacity', label: 'tab.capacity' },
-          { id: 'resilience', label: 'tab.resilience' },
-        ],
-      },
-      {
-        id: 'security',
-        label: 'nav.security.label',
-        icon: <Detective />,
-        description: 'nav.security.desc',
-        tabs: [
-          { id: 'security', label: 'tab.security' },
-          { id: 'alerts', label: 'tab.alerts' },
-          { id: 'events', label: 'tab.events' },
-        ],
-      },
-    ],
-  },
-  {
-    label: 'nav.group.administration',
-    items: [
-      {
-        id: 'tasks',
-        label: 'nav.tasks.label',
-        icon: <ListChecks />,
-        description: 'nav.tasks.desc',
-        tabs: [{ id: 'tasks', label: 'tab.tasks' }],
-      },
-      {
-        id: 'accounts',
-        label: 'nav.accounts.label',
-        icon: <Users />,
-        description: 'nav.accounts.desc',
-        tabs: [{ id: 'accounts', label: 'tab.accounts' }],
-      },
-      {
-        id: 'updates',
-        label: 'nav.updates.label',
-        icon: <ArrowsClockwise />,
-        description: 'nav.updates.desc',
-        tabs: [{ id: 'updates', label: 'tab.updates' }],
-      },
-      {
-        id: 'settings',
-        label: 'nav.settings.label',
-        icon: <Gear />,
-        description: 'nav.settings.desc',
-        tabs: [{ id: 'settings', label: 'tab.settings' }],
-      },
-    ],
-  },
-]
-
-const NAV_INDEX = Object.fromEntries(
-  NAV.flatMap((group) => group.items).map((item) => [item.id, item]),
-) as Record<ScreenId, NavItem>
-
-/** URL for a screen/tab: unknown screen → overview, invalid or first tab → no tab segment. */
-function canonicalRoute(screen: string, tab?: string): string {
-  const known = isScreen(screen) ? NAV_INDEX[screen] : undefined
-  if (!known) return formatRoute('overview')
-  const valid = known.tabs.some((t) => t.id === tab) && tab !== known.tabs[0]?.id
-  return formatRoute(screen, valid ? tab : undefined)
+      <SidebarInset className="min-w-0 bg-background">
+        <TopBar title={title} description={description} sources={sources} onSignOut={onSignOut} />
+        <div className="p-4 sm:p-6 min-w-0">
+          <Suspense
+            fallback={<div className="py-10 text-center text-sm text-muted-foreground">{t('app.loading')}</div>}
+          >
+            {children}
+          </Suspense>
+        </div>
+      </SidebarInset>
+      <Toaster position="bottom-right" />
+    </SidebarProvider>
+  )
 }
 
 /** `checking` while the initial `currentSession()` call is in flight. */
@@ -475,45 +237,6 @@ function App() {
     setScreen(next)
     setPendingTab(tab)
   }, [])
-  const [passkeysOpen, setPasskeysOpen] = useState(false)
-
-  // State → URL. Only once signed in, and never on the invitation page, whose
-  // fragment is a one-shot credential. The first write replaces the entry (no
-  // phantom "back" to an empty hash); later ones push, so back works.
-  const signedIn = sessionState.phase === 'signed-in'
-  const wroteRoute = useRef(false)
-  useEffect(() => {
-    if (!signedIn || globalThis.location.pathname === '/invite') return
-    const next = canonicalRoute(screen, pendingTab)
-    if (globalThis.location.hash === next) {
-      wroteRoute.current = true
-      return
-    }
-    if (wroteRoute.current) globalThis.history.pushState(null, '', next)
-    else globalThis.history.replaceState(null, '', next)
-    wroteRoute.current = true
-  }, [signedIn, screen, pendingTab])
-
-  // URL → state: back, forward, or an edited fragment.
-  useEffect(() => {
-    const onHashChange = () => {
-      const route = parseRoute(globalThis.location.hash, isScreen)
-      if (!route) return
-      // Canonicalise a hand-edited fragment (`#/nodes/bogus`, `#/nodes/nodes`)
-      // in place, so back never lands on an entry that rewrites itself.
-      const canonical = canonicalRoute(route.screen, route.tab)
-      if (globalThis.location.hash !== canonical) globalThis.history.replaceState(null, '', canonical)
-      const fixed = parseRoute(canonical, isScreen)
-      setScreen(fixed?.screen ?? 'overview')
-      setPendingTab(fixed?.tab)
-    }
-    globalThis.addEventListener('hashchange', onHashChange)
-    globalThis.addEventListener('popstate', onHashChange)
-    return () => {
-      globalThis.removeEventListener('hashchange', onHashChange)
-      globalThis.removeEventListener('popstate', onHashChange)
-    }
-  }, [])
 
   // The nav gate is a courtesy, not a control: the token is decoded, not
   // verified (see identityFromToken), and every write the screen makes is
@@ -525,17 +248,44 @@ function App() {
     () => (sessionState.phase === 'signed-in' ? isAdminToken(sessionState.session.token) : false),
     [sessionState],
   )
-  // A non-admin who lands on `#/accounts` (link, history) is sent to Overview,
-  // so the URL and the highlighted sidebar entry agree with what is shown.
+  // State → URL. Only once signed in, and never on the invitation page, whose
+  // fragment is a one-shot credential. The first write replaces the entry (no
+  // phantom "back" to an empty hash); later ones push, so back works.
+  const signedIn = sessionState.phase === 'signed-in'
+  const wroteRoute = useRef(false)
   useEffect(() => {
-    if (signedIn && screen === 'accounts' && !admin) {
-      // One-shot redirect on external input (URL); not derivable during render
-      // because the URL effect above must see the corrected screen.
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setScreen('overview')
-      setPendingTab(undefined)
+    if (!signedIn || globalThis.location.pathname === '/invite') return
+    const next = canonicalRoute(screen, pendingTab, admin)
+    if (globalThis.location.hash === next) {
+      wroteRoute.current = true
+      return
     }
-  }, [signedIn, screen, admin])
+    if (wroteRoute.current) globalThis.history.pushState(null, '', next)
+    else globalThis.history.replaceState(null, '', next)
+    wroteRoute.current = true
+  }, [signedIn, screen, pendingTab, admin])
+
+  // URL → state: back, forward, or an edited fragment.
+  useEffect(() => {
+    const onHashChange = () => {
+      const route = parseRoute(globalThis.location.hash, isScreen)
+      if (!route) return
+      // Canonicalise a hand-edited fragment (`#/nodes/bogus`, `#/nodes/nodes`)
+      // in place, so back never lands on an entry that rewrites itself.
+      const canonical = canonicalRoute(route.screen, route.tab, admin)
+      if (globalThis.location.hash !== canonical) globalThis.history.replaceState(null, '', canonical)
+      const fixed = parseRoute(canonical, isScreen)
+      setScreen(fixed?.screen ?? 'overview')
+      setPendingTab(fixed?.tab)
+    }
+    globalThis.addEventListener('hashchange', onHashChange)
+    globalThis.addEventListener('popstate', onHashChange)
+    return () => {
+      globalThis.removeEventListener('hashchange', onHashChange)
+      globalThis.removeEventListener('popstate', onHashChange)
+    }
+  }, [admin])
+
   // Who AccountsView is allowed to say "you" about, so it can decline to
   // offer a demotion or a disable that would strand the signed-in admin
   // (see isOnlyEnabledAdmin in @/lib/accounts). Same decode, same trust level
@@ -543,12 +293,6 @@ function App() {
   const selfEmail = useMemo(
     () => (sessionState.phase === 'signed-in' ? identityFromToken(sessionState.session.token)?.email : undefined),
     [sessionState],
-  )
-  const visibleNav = useMemo(
-    () =>
-      NAV.map((group) => ({ ...group, items: group.items.filter((i) => i.id !== 'accounts' || admin) }))
-        .filter((group) => group.items.length > 0),
-    [admin],
   )
   // State, not a memo: InviteAcceptView's designed ending has no session to
   // transition on (see its module doc), so nothing else naturally lifts this
@@ -590,9 +334,10 @@ function App() {
     )
   }
 
-  // A deep link to Accounts by a non-admin falls back to Overview rather than
-  // a blank screen (the authorization itself is server-side).
-  const active = (screen === 'accounts' && !admin ? undefined : (isScreen(screen) ? NAV_INDEX[screen] : undefined)) ?? NAV_INDEX['overview']
+  // What is shown: a panel this user may not open (an admin-only one, a deep
+  // link) falls back to the screen's first visible one, or to the overview.
+  const route = resolveRoute(screen, pendingTab, admin)
+  const tabs = visibleTabs(route.screen, admin)
 
   // Only the active tab of the active screen is mounted. Radix keeps inactive
   // TabsContent unmounted, so this holds at both levels.
@@ -622,8 +367,6 @@ function App() {
         return <FrameNodesView />
       case 'racks':
         return <RacksView />
-      case 'hardware':
-        return <HardwareView />
       case 'installs':
         return <InstallsTab />
       // ── Resources ───────────────────────────────────────────────────────
@@ -689,11 +432,11 @@ function App() {
       case 'tasks':
         return <TasksView />
       case 'accounts':
-        // `visibleNav` hides this entry from a non-admin, but `#/accounts`
-        // (deep link, history) can still set `screen`; the effect above then
-        // redirects to Overview. Gated here too for the render in between —
-        // the real authorization is server-side regardless.
+        // `resolveRoute` never lands a non-admin here (ADMIN_ONLY_TABS); gated
+        // here too as a second guard — the real authorization is server-side.
         return admin ? <AccountsView currentEmail={selfEmail} /> : null
+      case 'passkeys':
+        return <PasskeysPanel />
       case 'updates':
         return <UpdatesView />
       case 'settings':
@@ -708,27 +451,21 @@ function App() {
   }
 
   function renderScreen(): ReactNode {
-    if (active.tabs.length === 1) return renderTab(active.tabs[0].id)
+    if (tabs.length === 1) return renderTab(tabs[0])
 
     return (
-      // Controlled, so the selected tab can live in the URL. A tab the screen
-      // does not have (a stale link) falls back to its first one.
-      <Tabs
-        key={active.id}
-        value={pendingTab && active.tabs.some((t) => t.id === pendingTab) ? pendingTab : active.tabs[0].id}
-        onValueChange={setPendingTab}
-        className="gap-4"
-      >
+      // Controlled, so the selected tab can live in the URL.
+      <Tabs key={route.screen} value={route.tab} onValueChange={setPendingTab} className="gap-4">
         <TabsList className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-fit sm:flex-wrap">
-          {active.tabs.map((tab) => (
-            <TabsTrigger key={tab.id} value={tab.id} className="text-xs">
-              {t(tab.label)}
+          {tabs.map((tab) => (
+            <TabsTrigger key={tab} value={tab} className="text-xs">
+              {t(`tab.${tab}`)}
             </TabsTrigger>
           ))}
         </TabsList>
-        {active.tabs.map((tab) => (
-          <TabsContent key={tab.id} value={tab.id}>
-            {renderTab(tab.id)}
+        {tabs.map((tab) => (
+          <TabsContent key={tab} value={tab}>
+            {renderTab(tab)}
           </TabsContent>
         ))}
       </Tabs>
@@ -736,84 +473,25 @@ function App() {
   }
 
   return (
-    <NavigationContext.Provider value={{ screen, navigate, pendingTab }}>
-    <SidebarProvider>
-      <Sidebar collapsible="icon">
-        <SidebarHeader className="border-b border-sidebar-border">
-          <div className="flex items-center gap-2 px-2 py-1.5 group-data-[collapsible=icon]:px-0 group-data-[collapsible=icon]:justify-center">
-            <HearthrackMark size={28} className="shrink-0" />
-            <div className="group-data-[collapsible=icon]:hidden min-w-0">
-              <HearthrackWordmark className="block text-lg leading-tight" />
-              <div className="text-xs text-muted-foreground leading-tight truncate">
-                {t('app.tagline')}
-              </div>
-            </div>
-          </div>
-        </SidebarHeader>
-
-        <SidebarContent>
-          {visibleNav.map((group) => (
-            <SidebarGroup key={group.label}>
-              <SidebarGroupLabel className="text-xs uppercase tracking-widest">
-                {t(group.label)}
-              </SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  {group.items.map((item) => (
-                    <SidebarMenuItem key={item.id}>
-                      <SidebarMenuButton
-                        isActive={screen === item.id}
-                        tooltip={t(item.label)}
-                        onClick={() => navigate(item.id)}
-                        className="text-xs"
-                      >
-                        {item.icon}
-                        <span>{t(item.label)}</span>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  ))}
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ))}
-        </SidebarContent>
-
-        <SidebarRail />
-      </Sidebar>
-
-      <SidebarInset className="min-w-0 bg-background">
-        <TopBar
-          title={t(active.label)}
-          description={t(active.description)}
-          onPasskeys={() => setPasskeysOpen(true)}
-          onSignOut={() => {
-            // logout() clears the in-memory token in its own `finally` even
-            // when the call to authd fails — it re-throws then, but the token
-            // is already gone. The UI must follow it to signed-out regardless:
-            // staying 'signed-in' with no token would only 401 every screen.
-            void logout()
-              .catch(() => {})
-              .finally(() => setSessionState({ phase: 'signed-out' }))
-          }}
-        />
-
-        <div className="p-4 sm:p-6 min-w-0">
-          <Suspense
-            fallback={
-              <div className="py-10 text-center text-sm text-muted-foreground">{t('app.loading')}</div>
-            }
-          >
-            {renderScreen()}
-          </Suspense>
-        </div>
-      </SidebarInset>
-
-      <PasskeysDialog open={passkeysOpen} onOpenChange={setPasskeysOpen} />
-      <Toaster position="bottom-right" />
-    </SidebarProvider>
+    <NavigationContext.Provider value={{ screen: route.screen, navigate, pendingTab }}>
+      <Shell
+        active={route.screen}
+        title={titleKeys(route.screen).map((k) => t(k)).join(' · ')}
+        description={t(`nav.${route.screen}.desc`)}
+        onSignOut={() => {
+          // logout() clears the in-memory token in its own `finally` even
+          // when the call to authd fails — it re-throws then, but the token
+          // is already gone. The UI must follow it to signed-out regardless:
+          // staying 'signed-in' with no token would only 401 every screen.
+          void logout()
+            .catch(() => {})
+            .finally(() => setSessionState({ phase: 'signed-out' }))
+        }}
+      >
+        {renderScreen()}
+      </Shell>
     </NavigationContext.Provider>
   )
 }
-
 
 export default App

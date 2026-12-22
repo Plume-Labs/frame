@@ -762,10 +762,10 @@ email; required, 1–254 characters), `verb` (`create` | `update` | `patch` |
 `delete` — reads are never recorded), `target` (an `ObjectRef`: `group`,
 `resource`, `namespace`, `name`, `subresource` — `resource` is the plural path
 segment the proxy parsed the request URL into, not a `Kind`, since deriving a
-`Kind` from it would need a RESTMapper for nothing the Tasks screen renders),
+`Kind` from it would need a RESTMapper for nothing the Operations screen renders),
 and `action` (an optional human label from the UI's `X-Frame-Action` header
 — "cordon node w2" — absent when the request did not come from the console,
-in which case the Tasks screen falls back to `<verb> <target>`).
+in which case the Operations screen falls back to `<verb> <target>`).
 
 > `target.subresource` is the trailing segment of the request path when there is one — `exec`, `log`, `scale`, `eviction` — and empty for a request on the object itself. It exists because without it a shell opened in a pod records as `create pods/<name>`, the same string a pod create produces, so the product's decision to record exec sessions would have had no visible effect. **Added post-freeze, on 2026-09-09 (lot 2), and it is a field on an existing kind** — the same class of break as `FrameUser.spec.state`, and cheaper: `FrameTask` is `v1beta1`-only with no conversion webhook, so there is no second version to keep lossless and no conversion function to write.
 >
