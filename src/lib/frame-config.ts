@@ -126,7 +126,11 @@ export interface FrameConfig {
     models: string
   }
   network: {
-    /** Interfaces charted on the Network screen; anything else is ignored. */
+    /**
+     * Cluster network interfaces (overlay, pod bridge…) the Network screen
+     * lists; empty lists every one found. Bonds and physical ports are found
+     * on each node and always listed.
+     */
     devices: string[]
   }
   burstBuffer: {
@@ -221,7 +225,7 @@ export const DEFAULT_CONFIG: FrameConfig = {
     volcanoCommands: 'default',
     models: 'models',
   },
-  network: { devices: ['eth0', 'flannel.1', 'cni0'] },
+  network: { devices: [] },
   burstBuffer: { mount: '/burst-buffer' },
   workloads: { extraOperableNamespaces: [] },
   updates: { gitopsUrl: '', prepareCommands: '', apps: [] },
@@ -262,6 +266,15 @@ function isObjectName(s: string): boolean {
  * cannot inject unknown fields, and an integration added in a later release
  * still gets its default rather than coming back undefined.
  */
+/**
+ * The list the console used to ship as its default, saved back by every
+ * Settings save since. Nobody chose it: read as "every device", so a node
+ * with no eth0 does not show a permanent "absent".
+ */
+const OLD_DEFAULT_DEVICES = ['eth0', 'flannel.1', 'cni0']
+const withoutOldDefault = (d: string[]) =>
+  d.length === OLD_DEFAULT_DEVICES.length && d.every((x, i) => x === OLD_DEFAULT_DEVICES[i]) ? [] : d
+
 function merge(stored: unknown): FrameConfig {
   const s = (stored ?? {}) as Partial<FrameConfig>
   const integrations = { ...DEFAULT_CONFIG.integrations }
@@ -286,7 +299,9 @@ function merge(stored: unknown): FrameConfig {
     integrations,
     namespaces: { ...DEFAULT_CONFIG.namespaces, ...(s.namespaces ?? {}) },
     network: {
-      devices: s.network?.devices?.length ? s.network.devices : DEFAULT_CONFIG.network.devices,
+      devices: Array.isArray(s.network?.devices)
+        ? withoutOldDefault(s.network.devices.filter((d): d is string => typeof d === 'string' && d.trim() !== '').map((d) => d.trim()))
+        : DEFAULT_CONFIG.network.devices,
     },
     burstBuffer: { mount: s.burstBuffer?.mount || DEFAULT_CONFIG.burstBuffer.mount },
     workloads: {

@@ -1,5 +1,5 @@
-// The Network → Bottlenecks screen: every link of every machine, busiest first,
-// and the pods moving the most. Pure.
+// Every link of every machine as its agent measures it, busiest first: what
+// the Network screen ranks when Prometheus cannot. Pure.
 
 import type { LinkTraffic, Machine } from './machines'
 import { agentFreshness } from './disk-inventory'
@@ -47,35 +47,4 @@ export function rateLabel(bytesPerSecond: number): string {
 
 export function percentLabel(p: number | undefined): string {
   return p === undefined ? '—' : `${p} %`
-}
-
-/**
- * Host-network pods are left out: cAdvisor gives them the whole host's interfaces,
- * so each would report the node's traffic as its own (read on the cluster: a
- * node-exporter, a tetragon and a CSI plugin all "sending" the same 4.5 MB/s).
- * last_over_time because a pod that just went keeps its rate for five minutes and
- * loses kube_pod_info at once.
- */
-const podRate = (metric: string) =>
-  `topk(10, sum by (namespace, pod, node) (rate(${metric}[5m])) unless on (namespace, pod) last_over_time(kube_pod_info{host_network="true"}[5m]))`
-
-export const POD_TRAFFIC_QUERIES = {
-  tx: podRate('container_network_transmit_bytes_total'),
-  rx: podRate('container_network_receive_bytes_total'),
-} as const
-
-export interface PodTraffic {
-  namespace: string
-  pod: string
-  node: string
-  bytesPerSecond: number
-}
-
-/** Null when that query failed, which is not "no pod is moving anything". */
-export function toPodTraffic(samples: { labels: Record<string, string>; value: number }[] | undefined): PodTraffic[] | null {
-  if (!samples) return null
-  return samples
-    .filter((s) => Number.isFinite(s.value))
-    .map((s) => ({ namespace: s.labels.namespace ?? '', pod: s.labels.pod ?? '', node: s.labels.node ?? '', bytesPerSecond: s.value }))
-    .sort((a, b) => b.bytesPerSecond - a.bytesPerSecond)
 }

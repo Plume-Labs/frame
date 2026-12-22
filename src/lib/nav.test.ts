@@ -50,8 +50,8 @@ const BEFORE_SEVEN: Record<string, readonly string[]> = {
   updates: ['updates'],
   settings: ['settings'],
 }
-/** The one panel that was merged rather than moved: Hardware showed the Nodes list. */
-const MERGED: Record<string, string> = { hardware: 'nodes' }
+/** Panels merged rather than moved: Hardware showed the Nodes list; Goulots went into the Network overview. */
+const MERGED: Record<string, string> = { hardware: 'nodes', 'network-bottlenecks': 'network' }
 
 /** The panel a parsed route opens for an admin. */
 function panelOf(hash: string): string | undefined {
@@ -121,6 +121,11 @@ describe('menu', () => {
     expect([...leaves].sort()).toEqual(Object.keys(SCREENS).sort())
     const panels = leaves.flatMap((s) => [...SCREENS[s]])
     expect(new Set(panels).size).toBe(panels.length)
+  })
+
+  it('gives Réseau its own destination, whose tabs keep their old links', () => {
+    expect(menuPlace('network').items).toEqual(['network'])
+    for (const tab of SCREENS.network) expect(panelOf(formatRoute('network', tab))).toBe(tab)
   })
 
   it('places every screen in the group that lists it', () => {

@@ -38,9 +38,9 @@ const CephActionsView = lazy(() => import('@/components/CephActionsView').then((
 const OSDReplacementView = lazy(() => import('@/components/OSDReplacementView').then((m) => ({ default: m.OSDReplacementView })))
 const StorageHealthView = lazy(() => import('@/components/StorageHealthView').then((m) => ({ default: m.StorageHealthView })))
 const MachineDisksPanel = lazy(() => import('@/components/MachineDisksPanel').then((m) => ({ default: m.MachineDisksPanel })))
-const NetworkBottlenecksView = lazy(() => import('@/components/NetworkBottlenecksView').then((m) => ({ default: m.NetworkBottlenecksView })))
 const NetworkLinksView = lazy(() => import('@/components/NetworkLinksView').then((m) => ({ default: m.NetworkLinksView })))
 const NetworkView = lazy(() => import('@/components/NetworkView').then((m) => ({ default: m.NetworkView })))
+const NetworkInterfacesView = lazy(() => import('@/components/NetworkView').then((m) => ({ default: m.NetworkInterfacesView })))
 const WorkloadPlacementView = lazy(() => import('@/components/WorkloadPlacementView').then((m) => ({ default: m.WorkloadPlacementView })))
 const InferenceOverviewView = lazy(() => import('@/components/InferenceOverviewView').then((m) => ({ default: m.InferenceOverviewView })))
 const InferenceModelsView = lazy(() => import('@/components/InferenceModelsView').then((m) => ({ default: m.InferenceModelsView })))
@@ -395,8 +395,8 @@ function App() {
         return <NetworkView />
       case 'network-links':
         return <NetworkLinksView />
-      case 'network-bottlenecks':
-        return <NetworkBottlenecksView />
+      case 'network-interfaces':
+        return <NetworkInterfacesView />
       case 'data-locality':
         return <WorkloadPlacementView />
 

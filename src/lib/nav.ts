@@ -5,7 +5,7 @@
  * than a silently dead link. The first tab of a screen is its default.
  *
  * A screen is a leaf of the side menu; `MENU` below groups the leaves under the
- * eight top-level destinations. Tab ids are unique across screens: a panel has
+ * nine top-level destinations. Tab ids are unique across screens: a panel has
  * exactly one home.
  */
 import type { MessageKey } from '@/i18n'
@@ -38,6 +38,8 @@ export const SCREENS = {
   accounts: ['accounts', 'passkeys'],
   security: ['security'],
   settings: ['settings'],
+  // Réseau
+  network: ['network', 'network-interfaces', 'network-links'],
   // Avancé
   scheduling: ['scheduler', 'service-classes', 'elastic-pools'],
   'node-tuning': ['mps', 'ptp', 'ksm'],
@@ -45,7 +47,6 @@ export const SCREENS = {
   racks: ['racks'],
   'data-locality': ['data-locality'],
   lineage: ['lineage'],
-  network: ['network', 'network-links', 'network-bottlenecks'],
   gpu: ['gpu'],
   'provisioned-nodes': ['provisioned-nodes'],
   capacity: ['capacity'],
@@ -56,11 +57,11 @@ export type ScreenId = keyof typeof SCREENS
 export type TabId = (typeof SCREENS)[ScreenId][number]
 
 export interface MenuGroup {
-  id: 'start' | 'machines' | 'storage' | 'services' | 'applications' | 'activity' | 'advanced' | 'system'
+  id: 'start' | 'machines' | 'storage' | 'services' | 'applications' | 'activity' | 'network' | 'advanced' | 'system'
   items: readonly ScreenId[]
 }
 
-/** The side menu: eight destinations, each opening onto its screens. */
+/** The side menu: nine destinations, each opening onto its screens. */
 export const MENU: readonly MenuGroup[] = [
   { id: 'start', items: ['overview'] },
   { id: 'machines', items: ['nodes', 'installs'] },
@@ -68,6 +69,7 @@ export const MENU: readonly MenuGroup[] = [
   { id: 'services', items: ['inference', 'databases', 'caches'] },
   { id: 'applications', items: ['applications', 'workloads', 'jobs'] },
   { id: 'activity', items: ['alerts', 'tasks', 'events'] },
+  { id: 'network', items: ['network'] },
   {
     // Its screens only get an entry when the cluster uses them (see `shownInMenu`).
     id: 'advanced',
@@ -78,7 +80,6 @@ export const MENU: readonly MenuGroup[] = [
       'racks',
       'data-locality',
       'lineage',
-      'network',
       'gpu',
       'provisioned-nodes',
       'capacity',
@@ -133,6 +134,8 @@ export const LEGACY_ROUTES: Readonly<Record<string, string>> = {
   'capacity/resilience': 'backups',
   'security/alerts': 'alerts',
   'security/events': 'events',
+  // Its links and pods are the overview's « Points lourds » now.
+  'network/network-bottlenecks': 'network',
 }
 
 /** Panels only an admin may open. A panel, not an entry: Comptes et accès also holds everyone's passkeys. */
