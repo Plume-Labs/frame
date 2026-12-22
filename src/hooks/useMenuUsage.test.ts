@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FrameAPIError } from '@/lib/frame-sdk'
-import { anyUsed, usageOf } from './useMenuUsage'
+import { PROBES, anyUsed, usageOf } from './useMenuUsage'
 
 describe('usageOf', () => {
   it('reads a yes or a no as used or unused', async () => {
@@ -14,11 +14,6 @@ describe('usageOf', () => {
     expect(await usageOf(async () => Promise.reject(new FrameAPIError(500, 'boom')))).toBe('unknown')
     expect(await usageOf(async () => Promise.reject(new TypeError('network')))).toBe('unknown')
   })
-
-  it('takes only an answer as unused for a read that makes up its own 404', async () => {
-    expect(await usageOf(async () => Promise.reject(new FrameAPIError(404, 'no exporter answered')), true)).toBe('unknown')
-    expect(await usageOf(async () => false, true)).toBe('unused')
-  })
 })
 
 describe('anyUsed', () => {
@@ -26,5 +21,18 @@ describe('anyUsed', () => {
     expect(anyUsed(['unused', 'unused'])).toBe('unused')
     expect(anyUsed(['unused', 'used', 'unknown'])).toBe('used')
     expect(anyUsed(['unused', 'unknown'])).toBe('unknown')
+  })
+})
+
+describe('PROBES', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('never scrapes an exporter through the apiserver proxy', async () => {
+    const fetched = vi.fn(async (_url: string) => new Response(JSON.stringify({ items: [] })))
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('fetch', fetched)
+    await Promise.all(Object.values(PROBES).map((probe) => probe()))
+    expect(fetched).toHaveBeenCalled()
+    for (const [url] of fetched.mock.calls) expect(url).not.toMatch(/\/proxy\/.*metrics/)
   })
 })

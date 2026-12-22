@@ -21,7 +21,8 @@ release tags follow [Semantic Versioning](https://semver.org/).
 - Fleet-wide tools are under System › Advanced: Scheduling, Node tuning, Burst buffer, Racks,
   Placement, Lineage, Network, GPU, Node classes and Capacity. An entry the cluster definitely does
   not use (its integration or CRD absent, or nothing declared) is listed as "Not used on this
-  cluster" instead; one with a finding, or whose use cannot be read, always shows.
+  cluster" instead; one with a finding, or whose use cannot be read, always shows. This is checked
+  once per page load, for Scheduling, Lineage and Node classes only; the other entries always show.
 - Passkeys moved from a dialog to System › Accounts and access, open to every user; the user menu
   goes there. The Accounts panel stays admin-only.
 - Every old link (`#/screen` or `#/screen/tab`) still opens the same panel.
