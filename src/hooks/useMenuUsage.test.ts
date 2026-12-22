@@ -28,7 +28,7 @@ describe('PROBES', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('never scrapes an exporter through the apiserver proxy', async () => {
-    const fetched = vi.fn(async (_url: string) => new Response(JSON.stringify({ items: [] })))
+    const fetched = vi.fn(async (_url: string) => new Response(JSON.stringify({ items: [{ metadata: { name: 'p' }, spec: { nodeName: 'n' }, status: { phase: 'Running', podIP: '10.0.0.1', conditions: [{ type: 'Ready', status: 'True' }] } }] })))
     vi.stubGlobal('window', {})
     vi.stubGlobal('fetch', fetched)
     await Promise.all(Object.values(PROBES).map((probe) => probe()))
