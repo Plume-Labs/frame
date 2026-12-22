@@ -47,7 +47,7 @@ const cleanSeries = (): Map<string, IfaceSeries> => {
   const at = Date.now()
   return new Map([['node-a/port-a', { rx: [[at, 1]], tx: [[at, 1]], errs: [[at, 0]], drops: [[at, 0]] }]])
 }
-const machine = (status: 'True' | 'False', traffic = false) =>
+const machine = (status: 'True' | 'False' | 'Unknown', traffic = false) =>
   ({
     name: 'm',
     nodeRef: 'node-a',
@@ -94,6 +94,8 @@ describe('NetworkView', () => {
     for (const [machines, want] of [
       [[machine('False')], true],
       [[machine('True')], false],
+      [[machine('Unknown')], false],
+      [[{ ...machine('False'), storageConditions: [] } as ReturnType<typeof machine>], false],
       [[], false],
     ] as const) {
       fake.machines = [...machines]

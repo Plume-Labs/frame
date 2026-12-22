@@ -71,8 +71,9 @@ function useNetwork() {
     const members = bondMembership(n.ifaces, machine)
     const { devices, partial } = countedInterfaces(n.ifaces, members)
     // The controller's network checks on this node: unknown without its machine, or while the machines are unread or stale.
-    const alert =
-      !machine || isStaleRead(machines.state) ? null : checkVerdicts(machine, NETWORK_CHECKS).some((c) => c.word.startsWith('alert'))
+    // Quiet only when every check was assessed and said so: unknown is not quiet.
+    const verdicts = !machine || isStaleRead(machines.state) ? null : checkVerdicts(machine, NETWORK_CHECKS)
+    const alert = !verdicts ? null : verdicts.some((c) => c.word.startsWith('alert')) ? true : verdicts.every((c) => c.word === 'ok') ? false : null
     const health = nodeHealth(n, series, alert, now)
     if (isStaleRead(traffic.state)) health.healthy = false
     return { ...n, members, modes: bondModes(machine), counted: devices, partial, health }
