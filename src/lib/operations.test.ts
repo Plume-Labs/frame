@@ -13,6 +13,7 @@ import {
   inferenceOperation,
   installOperation,
   osdOperation,
+  osdPhaseOperation,
   stepStates,
   updateOperation,
   type Operation,
@@ -46,28 +47,38 @@ describe('operations', () => {
     const human = REPLACEMENT_STEPS.filter((s) => s.human).map((s) => s.phase)
     for (const phase of [...REPLACEMENT_STEPS.map((s) => s.phase), ...TERMINAL_PHASES, 'Paused']) {
       const r = osd({ phase, pausedPhase: 'Purging', approvalArmedGeneration: 1 })
-      check(osdOperation(r), osdOver(phase), human.includes(phase))
+      check(osdPhaseOperation(r), osdOver(phase), human.includes(phase))
     }
-    const paused = osdOperation(osd({ phase: 'Paused', pausedPhase: 'Purging' }))
+    const paused = osdPhaseOperation(osd({ phase: 'Paused', pausedPhase: 'Purging' }))
     expect(REPLACEMENT_STEPS[paused.current].phase).toBe('Purging')
-    expect(stepStates(osdOperation(osd({ phase: 'Succeeded' }))).every((s) => s === 'done')).toBe(true)
+    expect(stepStates(osdPhaseOperation(osd({ phase: 'Succeeded' }))).every((s) => s === 'done')).toBe(true)
     // A cancel being carried out no longer waits for anyone.
-    expect(osdOperation(osd({ phase: 'AwaitingDisk' }, { cancel: true })).status).toBe('running')
+    expect(osdPhaseOperation(osd({ phase: 'AwaitingDisk' }, { cancel: true })).status).toBe('running')
   })
 
   it('OSD replacements: one that failed or was cancelled keeps the steps it passed', () => {
     for (const phase of ['Failed', 'Cancelled']) {
       for (const [i, step] of REPLACEMENT_STEPS.entries()) {
         const events = [...REPLACEMENT_STEPS.slice(0, i + 1).map((s) => s.phase), 'Paused', phase].map((p) => ({ phase: p }))
-        const states = stepStates(osdOperation(osd({ phase, events })))
+        const states = stepStates(osdPhaseOperation(osd({ phase, events })))
         expect(states.slice(0, i).every((s) => s === 'done')).toBe(true)
         expect(states[i]).toBe(phase === 'Failed' ? 'failed' : 'stopped')
         expect(states.slice(i + 1).every((s) => s === 'pending')).toBe(true)
-        expect(REPLACEMENT_STEPS[osdOperation(osd({ phase, events })).current]).toBe(step)
+        expect(REPLACEMENT_STEPS[osdPhaseOperation(osd({ phase, events })).current]).toBe(step)
       }
       // A sent purge is shown as reached even with no journal.
-      const purged = osdOperation(osd({ phase, purgeRequestedAt: '2026-01-01T00:00:00Z' }))
+      const purged = osdPhaseOperation(osd({ phase, purgeRequestedAt: '2026-01-01T00:00:00Z' }))
       expect(REPLACEMENT_STEPS[purged.current].phase).toBe('Purging')
+    }
+  })
+
+  it('OSD replacements: the six steps keep the status of the raw phase', () => {
+    for (const { phase } of REPLACEMENT_STEPS) {
+      const r = osd({ phase, approvalArmedGeneration: 1 })
+      const six = osdOperation(r)
+      expect(six.steps).toHaveLength(6)
+      expect(six.status).toBe(osdPhaseOperation(r).status)
+      expect(stepStates(six).filter((s) => s !== 'done' && s !== 'pending')).toHaveLength(1)
     }
   })
 
@@ -100,6 +111,6 @@ describe('operations', () => {
 describe('a replacement stopped after its purge finished', () => {
   it('shows the purge as done, not stopped', () => {
     const r = osd({ phase: 'Cancelled', purgeRequestedAt: 'x', purgedAt: 'y', events: [{ phase: 'Purging' }, { phase: 'Cancelled' }] })
-    expect(stepStates(osdOperation(r))[3]).toBe('done')
+    expect(stepStates(osdPhaseOperation(r))[3]).toBe('done')
   })
 })

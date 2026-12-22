@@ -7,7 +7,6 @@ import {
   isTerminal,
   newReplacementError,
   type OSDReplacement,
-  REPLACEMENT_STEPS,
   type ReplacementDisk,
   shownPath,
 } from '@/lib/osd-replacement'
@@ -21,22 +20,11 @@ import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { HardDrives } from '@phosphor-icons/react'
 import { OperationStepper } from '@/components/OperationStepper'
-import { osdOperation } from '@/lib/operations'
+import { osdOperation, osdPhaseOperation } from '@/lib/operations'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
 import { richText } from '@/i18n/rich'
 
 const frame = createFrameClient()
-
-/** The raw phases, as the steps a person follows; the raw ones stay under technical details. */
-const STEP_GROUPS: { label: MessageKey; phases: string[]; human?: boolean }[] = [
-  { label: 'osr.group.checks', phases: ['Checking'] },
-  { label: 'osr.group.drain', phases: ['Draining'] },
-  { label: 'osr.group.purge', phases: ['AwaitingPurgeApproval', 'Purging'], human: true },
-  { label: 'osr.group.swap', phases: ['AwaitingDisk'], human: true },
-  { label: 'osr.group.wipe', phases: ['AwaitingWipeApproval', 'Wiping'], human: true },
-  { label: 'osr.group.back', phases: ['Declaring', 'AwaitingOSD', 'Backfilling'] },
-]
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -127,13 +115,6 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [showEvents, setShowEvents] = useState(!isTerminal(r.phase))
   const touched = t('confirm.touches', { what: `osd.${r.osdID}${r.host ? ` ${t('osr.on', { host: r.host })}` : ''}` })
-  const steps = osdOperation(r)
-  const phaseNow = REPLACEMENT_STEPS[steps.current].phase
-  const grouped = {
-    ...steps,
-    steps: STEP_GROUPS.map(({ label, human }) => ({ label, human })),
-    current: STEP_GROUPS.findIndex((g) => g.phases.includes(phaseNow)),
-  }
   const run = async (what: string, f: () => Promise<void>) => {
     try {
       await f()
@@ -154,10 +135,10 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
-        <OperationStepper operation={grouped} className="grid grid-cols-2 sm:grid-cols-6" />
+        <OperationStepper operation={osdOperation(r)} className="grid grid-cols-2 sm:grid-cols-6" />
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">{t('stg.technical')}</summary>
-          <OperationStepper operation={steps} className="mt-2 grid grid-cols-2 sm:grid-cols-5" />
+          <OperationStepper operation={osdPhaseOperation(r)} className="mt-2 grid grid-cols-2 sm:grid-cols-5" />
         </details>
         {r.message && (
           <p className={`text-sm ${r.phase === 'Paused' || r.phase === 'Failed' ? 'text-destructive' : ''}`}>{r.message}</p>

@@ -1,0 +1,149 @@
+import { useLiveResource, type LiveState } from '@/hooks/useLiveResource'
+import {
+  AlertsStatus,
+  BackupStatus,
+  CephStatus,
+  ClusterNodeInfo,
+  FrameAPIError,
+  PostureStatus,
+  RegistryAlert,
+  TaskRecord,
+  UPDATE_WATCH_PATHS,
+  alertRegistryPath,
+  coreListPath,
+  createFrameClient,
+  crdListPath,
+} from '@/lib/frame-sdk'
+import { config } from '@/lib/frame-config'
+import type { collectFindings, UpdateReading } from '@/lib/findings'
+import type { Cache } from '@/lib/caches'
+import type { CephAction } from '@/lib/ceph-action'
+import type { Database } from '@/lib/databases'
+import type { InferenceInstanceCR } from '@/lib/inference-manager'
+import type { Install } from '@/lib/installs'
+import type { Machine } from '@/lib/machines'
+import type { OSDReplacement } from '@/lib/osd-replacement'
+import { volumeFillFindings, type VolumeLoadSnapshot } from '@/lib/volume-load'
+
+const frame = createFrameClient()
+
+// The top bar runs on every screen: one slow poll per source, paused in a hidden
+// tab, and no watch but nodes (each watch holds a connection, and pod events
+// would re-read without end).
+const SLOW_MS = 60_000
+
+/** A 404 is a CRD this install does not have: nothing to read, not a failed read. */
+export async function ifInstalled<T>(read: Promise<T>): Promise<T | null> {
+  try {
+    return await read
+  } catch (e) {
+    if (e instanceof FrameAPIError && e.statusCode === 404) return null
+    throw e
+  }
+}
+
+async function readUpdates(): Promise<UpdateReading> {
+  const [releases, requests, running] = await Promise.all([
+    frame.updates.releases(),
+    frame.updates.requests(),
+    frame.updates.running(),
+  ])
+  return { releases, requests, images: running.map((c) => c.image) }
+}
+
+/** Zero reports means the CVEs were not read: none scanned yet, or that half of the read failed. */
+async function readPosture(): Promise<PostureStatus | null> {
+  const posture = await frame.cluster.posture()
+  return posture?.vulns.images ? posture : null
+}
+
+/** Every source the verdict rests on: one set, so the top bar and the Overview cannot disagree on it. */
+export function useFindingSources(slow = false) {
+  const cephNs = config().namespaces.ceph
+  const veleroNs = config().namespaces.velero
+  // Sourced from the same integration config ceph() itself reads osd/mon pods
+  // from, so a Settings edit to either can never make the watch diverge from
+  // the fetch. Both default to rook-ceph and usually match, hence the dedupe.
+  const cephPodNamespaces = [...new Set([
+    config().integrations.cephOsd.namespace,
+    config().integrations.cephMon.namespace,
+  ])]
+  const watch = (paths: string[]) => (slow ? [] : paths)
+  const every = (ms?: number) => (slow ? SLOW_MS : ms)
+
+  // A mix, call by call: some read real objects (watch), some read a proxied
+  // metric with nothing to watch (poll). Nodes is the one watch `slow` keeps.
+  const nodes = useLiveResource<ClusterNodeInfo[]>(
+    () => frame.cluster.nodes(), [], [coreListPath('nodes')], every(), slow)
+  const alerts = useLiveResource<AlertsStatus | null>(
+    () => frame.cluster.alerts(), [], [], every(30_000), slow)
+  const registry = useLiveResource<RegistryAlert[]>(
+    () => frame.cluster.alertRegistry(), [], watch([alertRegistryPath()]), every(), slow)
+  const ceph = useLiveResource<CephStatus>(
+    () => frame.cluster.ceph(), [], watch([
+      crdListPath('ceph.rook.io', 'v1', 'cephclusters', cephNs),
+      crdListPath('ceph.rook.io', 'v1', 'cephblockpools', cephNs),
+      ...cephPodNamespaces.map((ns) => coreListPath('pods', ns)),
+    ]), every(), slow)
+  const backups = useLiveResource<BackupStatus | null>(
+    () => frame.cluster.backups(), [], watch([
+      crdListPath('velero.io', 'v1', 'backups', veleroNs),
+      crdListPath('velero.io', 'v1', 'backupstoragelocations', veleroNs),
+      crdListPath('velero.io', 'v1', 'schedules', veleroNs),
+    ]), every(), slow)
+  // Same reads, same watch paths as the Health, Links, Caches and Databases
+  // tabs, so a condition flipping there flips here at the same moment.
+  const machines = useLiveResource<Machine[]>(
+    () => frame.machines.list(), [], watch([frame.machines.watchPath()]), every(30_000), slow)
+  const caches = useLiveResource<Cache[]>(
+    () => frame.caches.list(), [], watch([frame.caches.watchPath()]), every(), slow)
+  const databases = useLiveResource<Database[]>(
+    () => frame.databases.list(), [], watch([frame.databases.watchPath()]), every(), slow)
+  const volumes = useLiveResource<Pick<VolumeLoadSnapshot, 'volUsed' | 'volCapacity'> | null>(
+    () => frame.cluster.volumeFill(), [], [], every(60_000), slow)
+  const installs = useLiveResource<Install[] | null>(
+    () => ifInstalled(frame.installs.list()), [], watch([frame.installs.watchPath()]), every(30_000), slow)
+  const replacements = useLiveResource<OSDReplacement[] | null>(
+    () => ifInstalled(frame.osdReplacements.list()), [], watch([frame.osdReplacements.watchPath()]), every(30_000), slow)
+  const models = useLiveResource<InferenceInstanceCR[] | null>(
+    () => ifInstalled(frame.inference.instances()), [], watch([frame.inference.instancesPath()]), every(), slow)
+  const updates = useLiveResource<UpdateReading | null>(
+    () => ifInstalled(readUpdates()), [], watch([...UPDATE_WATCH_PATHS]), every(30_000), slow)
+  const flags = useLiveResource<CephAction[] | null>(
+    () => ifInstalled(frame.cephActions.list()), [], watch([frame.cephActions.watchPath()]), every(60_000), slow)
+  const tasks = useLiveResource<TaskRecord[] | null>(
+    () => ifInstalled(frame.tasks.list(100)), [], [], every(30_000), slow)
+  const posture = useLiveResource<PostureStatus | null>(
+    readPosture, [], watch([crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports')]), every(), slow)
+
+  return {
+    nodes, alerts, registry, ceph, backups, machines, caches, databases, volumes,
+    installs, replacements, models, updates, flags, tasks, posture,
+  }
+}
+
+/** What `collectFindings` takes, each source read through `read` (`held` or `fresh`). */
+export function findingsInput(
+  s: ReturnType<typeof useFindingSources>,
+  read: <T>(state: LiveState<T>) => T | undefined,
+): Parameters<typeof collectFindings>[0] {
+  const volumes = read(s.volumes.state)
+  return {
+    nodes: read(s.nodes.state),
+    alerts: read(s.alerts.state),
+    registry: read(s.registry.state),
+    ceph: read(s.ceph.state),
+    backups: read(s.backups.state),
+    machines: read(s.machines.state),
+    caches: read(s.caches.state),
+    databases: read(s.databases.state),
+    volumes: volumes ? volumeFillFindings(volumes) : undefined,
+    installs: read(s.installs.state),
+    replacements: read(s.replacements.state),
+    models: read(s.models.state),
+    updates: read(s.updates.state),
+    flags: read(s.flags.state),
+    tasks: read(s.tasks.state),
+    posture: read(s.posture.state),
+  }
+}

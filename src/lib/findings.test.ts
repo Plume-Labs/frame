@@ -381,16 +381,16 @@ const model = (status: string, reason: string, rollout: object = {}): InferenceI
   status: { observedGeneration: 1, conditions: [{ type: 'Ready', status, reason }], rollout },
 })
 
-describe('operations: to do or in progress, never both', () => {
-  const both = (input: Parameters<typeof collectOperations>[0]) => {
+describe('operations: not over is in progress, waiting or stuck is to do as well', () => {
+  const both = (input: Parameters<typeof collectFindings>[0]) => {
     const todo = collectFindings(input, NOW)
-    const ongoing = collectOperations(input, NOW)
+    const ongoing = collectOperations(input)
     for (const t of [...todo, ...ongoing]) expect(isTarget(t.screen, t.tab), t.key).toBe(true)
     return [todo.length, ongoing.length]
   }
 
   it('asks for a replacement awaiting approval, follows one that is running', () => {
-    expect(both({ replacements: [replacement('AwaitingPurgeApproval')] })).toEqual([1, 0])
+    expect(both({ replacements: [replacement('AwaitingPurgeApproval')] })).toEqual([1, 1])
     expect(both({ replacements: [replacement('Draining')] })).toEqual([0, 1])
     expect(both({ replacements: [replacement('Succeeded')] })).toEqual([0, 0])
   })
@@ -398,9 +398,20 @@ describe('operations: to do or in progress, never both', () => {
   it('follows a moving install, reports a stalled or failed one, forgets a failure that was retried', () => {
     const old = new Date(NOW - 24 * 3600_000).toISOString()
     expect(both({ installs: [install()] })).toEqual([0, 1])
-    expect(both({ installs: [install({ phaseSince: old })] })).toEqual([1, 0])
+    expect(both({ installs: [install({ phaseSince: old })] })).toEqual([1, 1])
     expect(both({ installs: [install({ phase: 'Failed' })] })).toEqual([1, 0])
     expect(both({ installs: [install({ phase: 'Failed', phaseSince: old }), install({ name: 'j', phase: 'Ready' })] })).toEqual([0, 0])
+  })
+
+  it('reports a restart that outlasts the stall limit, and only then', () => {
+    const restart = (minutes: number) => {
+      const m = model('False', 'RolloutInProgress')
+      m.status!.conditions![0].lastTransitionTime = new Date(NOW - minutes * 60_000).toISOString()
+      return m
+    }
+    expect(both({ models: [restart(5)] })).toEqual([0, 1])
+    expect(both({ models: [restart(31)] })).toEqual([1, 1])
+    expect(collectFindings({ models: [restart(31)] }, NOW)[0].tone).toBe('warning')
   })
 
   it('does not call a model a person stopped a fault', () => {
@@ -423,7 +434,7 @@ describe('operations: to do or in progress, never both', () => {
     })
     expect(collectFindings({ posture: posture(2) }, NOW)).toMatchObject([{ tone: 'destructive', screen: 'security' }])
     expect(collectFindings({ posture: posture(0) }, NOW)).toEqual([])
-    expect(both({ posture: posture(1) } as Parameters<typeof collectOperations>[0])).toEqual([1, 0])
+    expect(both({ posture: posture(1) } as Parameters<typeof collectFindings>[0])).toEqual([1, 0])
   })
 
   it('follows an update in flight and offers no other one meanwhile', () => {

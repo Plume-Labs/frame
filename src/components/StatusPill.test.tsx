@@ -1,11 +1,48 @@
+// @vitest-environment jsdom
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StatusPill } from '@/components/StatusPill'
 import { NavigationContext } from '@/hooks/useNavigation'
 import { translate, translatePlural } from '@/i18n'
 import { I18nContext } from '@/i18n/context'
 
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+
+afterEach(() => vi.unstubAllGlobals())
+
 describe('StatusPill', () => {
+  it('reads what only the Overview used to: a failed update is not ok', async () => {
+    const failed = {
+      metadata: { name: 'u', namespace: 'n', creationTimestamp: '2026-01-01T00:00:00Z' },
+      spec: { version: '9.9.9' },
+      status: { phase: 'Failed' },
+    }
+    let updates: object[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) =>
+      new Response(JSON.stringify({ items: String(url).includes('frameupdates') ? updates : [] }), { status: 200 })))
+    // The other empty answers carry findings of their own: what counts is the one more.
+    const issues = async () => {
+      const container = document.createElement('div')
+      const root = createRoot(container)
+      await act(async () => {
+        root.render(
+          <NavigationContext.Provider value={{ screen: 'overview', navigate: () => {} }}>
+            <StatusPill />
+          </NavigationContext.Provider>,
+        )
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      const text = container.querySelector('button')?.textContent ?? ''
+      act(() => root.unmount())
+      return Number(text.match(/^\d+/)?.[0] ?? 0)
+    }
+    const before = await issues()
+    updates = [failed]
+    expect(await issues()).toBe(before + 1)
+  })
+
   it('describes an unknown status with its reasons, not in title alone', () => {
     const html = renderToStaticMarkup(
       <I18nContext.Provider

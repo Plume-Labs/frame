@@ -1,23 +1,11 @@
 import {
-  AlertsStatus,
-  BackupStatus,
-  CephStatus,
-  ClusterNodeInfo,
-  FrameAPIError,
   InferenceStatus,
   MetricSeries,
-  PostureStatus,
-  RegistryAlert,
-  TaskRecord,
-  UPDATE_WATCH_PATHS,
-  alertRegistryPath,
-  coreListPath,
   createFrameClient,
-  crdListPath,
 } from '@/lib/frame-sdk'
-import { config } from '@/lib/frame-config'
 import { formatRate } from '@/lib/inference-rates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { findingsInput, useFindingSources } from '@/hooks/useFindingSources'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
 import { useNow } from '@/hooks/useNow'
@@ -28,7 +16,6 @@ import { TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
 import {
   Finding,
   Ongoing,
-  UpdateReading,
   collectFindings,
   collectOperations,
   fresh,
@@ -36,14 +23,6 @@ import {
   unreadSources,
 } from '@/lib/findings'
 import { StaleNotice } from '@/components/LiveStates'
-import type { Cache } from '@/lib/caches'
-import type { CephAction } from '@/lib/ceph-action'
-import type { Database } from '@/lib/databases'
-import type { InferenceInstanceCR } from '@/lib/inference-manager'
-import type { Install } from '@/lib/installs'
-import type { OSDReplacement } from '@/lib/osd-replacement'
-import { volumeFillFindings, type VolumeLoadSnapshot } from '@/lib/volume-load'
-import type { Machine } from '@/lib/machines'
 import { cn } from '@/lib/utils'
 import { useI18n } from '@/i18n/context'
 import type { Message, MessageKey } from '@/i18n'
@@ -94,31 +73,6 @@ const SOURCE_LABEL: Record<string, MessageKey> = {
 /** The sources "En cours" is built from: its empty state depends on having read them. */
 const OPERATION_SOURCES = ['installs', 'replacements', 'models', 'updates']
 
-/** A 404 is a CRD this install does not have: nothing to read, not a failed read. */
-async function ifInstalled<T>(read: Promise<T>): Promise<T | null> {
-  try {
-    return await read
-  } catch (e) {
-    if (e instanceof FrameAPIError && e.statusCode === 404) return null
-    throw e
-  }
-}
-
-async function readUpdates(): Promise<UpdateReading> {
-  const [releases, requests, running] = await Promise.all([
-    frame.updates.releases(),
-    frame.updates.requests(),
-    frame.updates.running(),
-  ])
-  return { releases, requests, images: running.map((c) => c.image) }
-}
-
-/** Zero reports means the CVEs were not read: none scanned yet, or that half of the read failed. */
-async function readPosture(): Promise<PostureStatus | null> {
-  const posture = await frame.cluster.posture()
-  return posture?.vulns.images ? posture : null
-}
-
 /** The four cluster-level series worth carrying on a landing page. */
 const TREND_QUERIES = [
   { metric: 'CPU', q: '100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))', unit: '%' },
@@ -141,71 +95,7 @@ const TREND_QUERIES = [
  */
 export function OverviewView() {
   const { t } = useI18n()
-  const cephNs = config().namespaces.ceph
-  const veleroNs = config().namespaces.velero
-  // Sourced from the same integration config ceph() itself reads osd/mon pods
-  // from, so a Settings edit to either can never make the watch diverge from
-  // the fetch. Both default to rook-ceph and usually match, hence the dedupe.
-  const cephPodNamespaces = [...new Set([
-    config().integrations.cephOsd.namespace,
-    config().integrations.cephMon.namespace,
-  ])]
-
-  // A mix, call by call: some read real objects (watch), some read a proxied
-  // metric with nothing to watch (poll).
-  const nodes = useLiveResource<ClusterNodeInfo[]>(
-    () => frame.cluster.nodes(),
-    [],
-    [coreListPath('nodes')],
-    undefined,
-  )
-  const alerts = useLiveResource<AlertsStatus | null>(
-    () => frame.cluster.alerts(),
-    [],
-    [],
-    30_000,
-  )
-  const registry = useLiveResource<RegistryAlert[]>(
-    () => frame.cluster.alertRegistry(),
-    [],
-    [alertRegistryPath()],
-    undefined,
-  )
-  const ceph = useLiveResource<CephStatus>(() => frame.cluster.ceph(), [], [
-    crdListPath('ceph.rook.io', 'v1', 'cephclusters', cephNs),
-    crdListPath('ceph.rook.io', 'v1', 'cephblockpools', cephNs),
-    ...cephPodNamespaces.map((ns) => coreListPath('pods', ns)),
-  ])
-  const backups = useLiveResource<BackupStatus | null>(() => frame.cluster.backups(), [], [
-    crdListPath('velero.io', 'v1', 'backups', veleroNs),
-    crdListPath('velero.io', 'v1', 'backupstoragelocations', veleroNs),
-    crdListPath('velero.io', 'v1', 'schedules', veleroNs),
-  ])
-  // Same reads, same watch paths as the Health, Links, Caches and Databases
-  // tabs, so a condition flipping there flips here at the same moment.
-  const machines = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
-  const caches = useLiveResource<Cache[]>(() => frame.caches.list(), [], [frame.caches.watchPath()])
-  const databases = useLiveResource<Database[]>(() => frame.databases.list(), [], [frame.databases.watchPath()])
-  const volumeFill = useLiveResource<Pick<VolumeLoadSnapshot, 'volUsed' | 'volCapacity'> | null>(
-    () => frame.cluster.volumeFill(),
-    [],
-    [],
-    60_000,
-  )
-  const installs = useLiveResource<Install[] | null>(
-    () => ifInstalled(frame.installs.list()), [], [frame.installs.watchPath()], 30_000)
-  const replacements = useLiveResource<OSDReplacement[] | null>(
-    () => ifInstalled(frame.osdReplacements.list()), [], [frame.osdReplacements.watchPath()], 30_000)
-  const models = useLiveResource<InferenceInstanceCR[] | null>(
-    () => ifInstalled(frame.inference.instances()), [], [frame.inference.instancesPath()])
-  const updates = useLiveResource<UpdateReading | null>(
-    () => ifInstalled(readUpdates()), [], [...UPDATE_WATCH_PATHS], 30_000)
-  const flags = useLiveResource<CephAction[] | null>(
-    () => ifInstalled(frame.cephActions.list()), [], [frame.cephActions.watchPath()], 60_000)
-  const tasks = useLiveResource<TaskRecord[] | null>(() => ifInstalled(frame.tasks.list(100)), [], [], 30_000)
-  const posture = useLiveResource<PostureStatus | null>(readPosture, [], [
-    crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports'),
-  ])
+  const sources = useFindingSources()
   const inference = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
   const trendState = useLiveResource<MetricSeries[] | null>(
     () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
@@ -213,45 +103,20 @@ export function OverviewView() {
     [],
     30_000,
   )
-  // Ticks so an install that stops moving turns into a finding without a write to watch.
+  // Ticks so an install or a rollout that stops moving turns into a finding without a write to watch.
   const now = useNow(30_000)
 
-  const sources = {
-    nodes, alerts, registry, ceph, backups, machines, caches, databases, volumes: volumeFill,
-    installs, replacements, models, updates, flags, tasks, posture,
-  }
   const loading = Object.values(sources).some((r) => r.state.phase === 'loading')
 
   function reloadAll() {
     ;[...Object.values(sources), inference, trendState].forEach((r) => r.reload())
   }
 
-  const inputFrom = (read: typeof held) => {
-    const volumes = read(volumeFill.state)
-    return {
-      nodes: read(nodes.state),
-      alerts: read(alerts.state),
-      registry: read(registry.state),
-      ceph: read(ceph.state),
-      backups: read(backups.state),
-      machines: read(machines.state),
-      caches: read(caches.state),
-      databases: read(databases.state),
-      volumes: volumes ? volumeFillFindings(volumes) : undefined,
-      installs: read(installs.state),
-      replacements: read(replacements.state),
-      models: read(models.state),
-      updates: read(updates.state),
-      flags: read(flags.state),
-      tasks: read(tasks.state),
-      posture: read(posture.state),
-    }
-  }
   // Stale data still lists its findings; what only it says is marked, and is not an operation under way.
-  const confirmed = inputFrom(fresh)
-  const findings = collectFindings(inputFrom(held), now)
+  const confirmed = findingsInput(sources, fresh)
+  const findings = collectFindings(findingsInput(sources, held), now)
   const confirmedKeys = new Set(collectFindings(confirmed, now).map((f) => f.key))
-  const operations = collectOperations(confirmed, now)
+  const operations = collectOperations(confirmed)
   const unread = unreadSources(Object.fromEntries(Object.entries(sources).map(([name, r]) => [name, r.state])))
 
   const names = (ids: string[]) => ids.map((id) => (SOURCE_LABEL[id] ? t(SOURCE_LABEL[id]) : id)).join(', ')

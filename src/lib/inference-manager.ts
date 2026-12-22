@@ -57,7 +57,7 @@ export interface InferenceInstanceCR {
   spec: { type?: string; parameters?: Record<string, string> }
   status?: {
     observedGeneration?: number
-    conditions?: { type: string; status: string; reason?: string; message?: string; observedGeneration?: number }[]
+    conditions?: { type: string; status: string; reason?: string; message?: string; observedGeneration?: number; lastTransitionTime?: string }[]
     /** What the engine last said of its load, as the manager summarized it (status.metrics). */
     metrics?: EngineMetrics
     rollout?: {

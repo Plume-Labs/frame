@@ -61,7 +61,28 @@ const OSD_STATUS: Record<string, OperationStatus> = {
   Paused: 'paused',
 }
 
+/** The raw phases, as the six steps a person follows. */
+const OSD_GROUPS: { label: MessageKey; phases: string[]; human?: boolean }[] = [
+  { label: 'osr.group.checks', phases: ['Checking'] },
+  { label: 'osr.group.drain', phases: ['Draining'] },
+  { label: 'osr.group.purge', phases: ['AwaitingPurgeApproval', 'Purging'], human: true },
+  { label: 'osr.group.swap', phases: ['AwaitingDisk'], human: true },
+  { label: 'osr.group.wipe', phases: ['AwaitingWipeApproval', 'Wiping'], human: true },
+  { label: 'osr.group.back', phases: ['Declaring', 'AwaitingOSD', 'Backfilling'] },
+]
+
 export function osdOperation(r: OSDReplacement): Operation {
+  const raw = osdPhaseOperation(r)
+  const { phase } = REPLACEMENT_STEPS[raw.current]
+  return {
+    steps: OSD_GROUPS.map(({ label, human }) => ({ label, human })),
+    current: OSD_GROUPS.findIndex((g) => g.phases.includes(phase)),
+    status: raw.status,
+  }
+}
+
+/** One step per raw phase: the technical details. */
+export function osdPhaseOperation(r: OSDReplacement): Operation {
   const current = Math.min(currentStepIndex(r), REPLACEMENT_STEPS.length - 1)
   // A person's step waits, as the badge says, unless a cancel is being carried out.
   const waiting = REPLACEMENT_STEPS[current].human && !r.cancel

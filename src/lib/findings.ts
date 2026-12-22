@@ -165,7 +165,8 @@ export function collectFindings(
       key: 'ceph-health',
       tone: input.ceph.health === 'HEALTH_WARN' ? 'warning' : 'destructive',
       label: { key: 'find.ceph', params: { status: input.ceph.health.replace('HEALTH_', '') } },
-      detail: { key: 'find.cephDetail', params: { osds: input.ceph.osds, mons: input.ceph.mons } },
+      // Ceph's own words. No OSD count: running pods are not OSDs that are up.
+      detail: Object.values(input.ceph.details ?? {}).map((d) => d.message).filter(Boolean).join(' · '),
       screen: 'storage',
     })
   }
@@ -237,7 +238,7 @@ export function collectFindings(
   findings.push(
     ...installFindings(input.installs ?? [], new Date(now)),
     ...replacementFindings(input.replacements ?? []),
-    ...modelFindings(input.models ?? []),
+    ...modelFindings(input.models ?? [], now),
     ...(input.updates ? updateFindings(input.updates) : []),
   )
 
@@ -318,9 +319,23 @@ function modelProgress(i: InferenceInstanceCR) {
   return progressOf(i, i.metadata.generation ?? 0)
 }
 
-function modelFindings(models: InferenceInstanceCR[]): Finding[] {
+/** A restart that has not finished by then is not finishing by itself. */
+const ROLLOUT_STALL_MS = 30 * 60_000
+
+function modelFindings(models: InferenceInstanceCR[], now: number): Finding[] {
   return models.flatMap((i): Finding[] => {
     const p = modelProgress(i)
+    const ready = readyOf(i)
+    if (p?.phase === 'running' && ready?.reason === 'RolloutInProgress' && now - Date.parse(ready.lastTransitionTime ?? '') > ROLLOUT_STALL_MS) {
+      const ref = `${i.metadata.namespace}/${i.metadata.name}`
+      return [{
+        key: `model-${ref}`,
+        tone: 'warning',
+        label: { key: 'find.model.stalled', params: { ref } },
+        detail: ready.message ?? '',
+        screen: 'inference',
+      }]
+    }
     if (p?.phase !== 'stopped' && p?.phase !== 'refused' && p?.phase !== 'rolledBack') return []
     const approval = p.phase === 'refused' && readyOf(i)?.reason === 'TemplateDiffers'
     const ref = `${i.metadata.namespace}/${i.metadata.name}`
@@ -363,7 +378,7 @@ function updateFindings({ releases, requests, images }: UpdateReading): Finding[
   return out
 }
 
-/** Something the cluster is carrying out on its own: nothing to do but follow it. */
+/** An operation not over yet: the Overview and the operations tray list the same ones. */
 export interface Ongoing {
   key: string
   title: Message
@@ -374,19 +389,18 @@ export interface Ongoing {
   tab?: TabId
 }
 
-/** What is being handled. What waits for a person, or stalled, is a finding instead. */
-export function collectOperations(
-  input: {
-    installs?: Install[] | null
-    replacements?: OSDReplacement[] | null
-    models?: InferenceInstanceCR[] | null
-    updates?: UpdateReading | null
-  },
-  now: number = Date.now(),
-): Ongoing[] {
+const ACTIVE = ['running', 'waiting', 'paused']
+
+/** Running, waiting for a person or stalled: the last two are findings as well. */
+export function collectOperations(input: {
+  installs?: Install[] | null
+  replacements?: OSDReplacement[] | null
+  models?: InferenceInstanceCR[] | null
+  updates?: Pick<UpdateReading, 'requests'> | null
+}): Ongoing[] {
   const out: Ongoing[] = []
   for (const i of latestInstalls(input.installs ?? [])) {
-    if (installEnded(i.phase) || isStalledInPhase(i.phase, i.phaseSince, new Date(now))) continue
+    if (installEnded(i.phase)) continue
     out.push({
       key: `install-${i.namespace}-${i.name}`,
       title: { key: 'ov.op.install', params: { host: i.hostname } },
@@ -398,7 +412,7 @@ export function collectOperations(
   }
   for (const r of latestReplacements(input.replacements ?? [])) {
     const operation = osdOperation(r)
-    if (operation.status !== 'running') continue
+    if (!ACTIVE.includes(operation.status)) continue
     out.push({
       key: `osd-${r.namespace}-${r.name}`,
       title: { key: 'ov.op.osd', params: { osd: r.osdID } },
@@ -423,7 +437,7 @@ export function collectOperations(
   if (update) {
     out.push({
       key: `update-${update.name}`,
-      title: { key: 'ov.op.update', params: { version: update.targetVersion } },
+      title: update.rollback ? { key: 'shell.op.rollback' } : { key: 'ov.op.update', params: { version: update.targetVersion } },
       operation: updateOperation(update),
       badge: { domain: 'update', phase: update.phase || 'Pending' },
       screen: 'updates',
