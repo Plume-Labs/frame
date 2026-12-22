@@ -33,6 +33,8 @@ vi.mock('@/lib/frame-sdk', async (original) => {
   return {
     ...(await original<object>()),
     createFrameClient: () => ({
+      machines: { watchPath: () => '/machines', list: () => read([]) },
+      installs: { watchPath: () => '/installs', list: () => read([]) },
       cluster: {
         nodes: () =>
           read([
@@ -95,6 +97,7 @@ async function goStale() {
 describe('a stale view', () => {
   it('keeps its data and says so, with the drain button and its open confirm disabled', async () => {
     await step(() => root.render(createElement(ClusterNodesView)))
+    await step(() => button(/node-1/).click())
     await step(() => button(/^Drain$/).click())
     expect(button(/drain/i, dialog()).disabled).toBe(false)
 
