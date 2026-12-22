@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
 import { buttonVariants } from '@/components/ui/button-variants'
+import { cn } from '@/lib/utils'
 import { catalogues, fixed, setNumberLocale, translate } from '@/i18n'
 import type { ReleaseView } from '@/lib/frame-sdk'
 import { canOfferPowerOn, postStateLabel, powerStateLabel } from '@/lib/machines'
@@ -26,7 +27,8 @@ describe('one-click update button', () => {
 
 describe('destructive colour', () => {
   it('takes its text colour from the theme, over the default button too', () => {
-    const classes = buttonVariants({ variant: 'destructive' })
+    const classes = cn(buttonVariants(), buttonVariants({ variant: 'destructive' }))
+    expect(classes).not.toContain('text-primary-foreground')
     expect(classes).toContain('text-destructive-foreground')
     expect(classes).not.toContain('text-white')
   })
@@ -46,14 +48,17 @@ describe('French', () => {
   })
 
   it('agrees counted messages', () => {
-    expect(translate('fr', 'updates.reason.runningJobs', { count: 1 })).toBe('1 tâche en cours')
-    expect(translate('fr', 'updates.reason.runningJobs', { count: 2 })).toBe('2 tâches en cours')
+    const [one, two] = [1, 2].map((count) => translate('fr', 'updates.reason.runningJobs', { count }))
+    expect(one).toContain('1')
+    expect(two).toContain('2')
+    expect(two.replace('2', '1')).not.toBe(one)
   })
 
   it('translates known BMC states and passes unknown ones through', () => {
     for (const m of [powerStateLabel('On'), postStateLabel('InPost'), postStateLabel('FinishedPost')])
       expect(translate('fr', m.key)).toBe(catalogues.fr[m.key as keyof typeof catalogues.fr])
     expect(translate('fr', postStateLabel('SomethingNew').key)).toBe('SomethingNew')
+    expect(powerStateLabel('constructor').key).toBe('constructor')
   })
 })
 

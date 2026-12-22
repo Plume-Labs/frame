@@ -627,11 +627,11 @@ const POST_STATE_KEYS: Record<string, MessageKey> = {
 
 // A BMC value we do not know is shown as it came: an unknown key translates to itself.
 export function powerStateLabel(state: string): Message {
-  return { key: POWER_STATE_KEYS[state] ?? (state as MessageKey) }
+  return { key: Object.hasOwn(POWER_STATE_KEYS, state) ? POWER_STATE_KEYS[state] : (state as MessageKey) }
 }
 
 export function postStateLabel(state: string): Message {
-  return { key: POST_STATE_KEYS[state] ?? (state as MessageKey) }
+  return { key: Object.hasOwn(POST_STATE_KEYS, state) ? POST_STATE_KEYS[state] : (state as MessageKey) }
 }
 
 /** "Power on" is pointless for a machine known to be on now; an old reading proves nothing. */
