@@ -99,10 +99,10 @@ func TestPatchObservedDisksWritesStorageOnTheClaimingMachine(t *testing.T) {
 	if len(got.Status.Storage.Observed) != 1 || got.Status.Storage.Observed[0].SerialNumber != "HDDTST01" {
 		t.Errorf("Observed = %+v, want the one disk passed in", got.Status.Storage.Observed)
 	}
-	// No BMC inventory was ever written, so the join reports the observed
-	// disk as os-only rather than silently agreeing.
-	if len(got.Status.Storage.Divergences) != 1 || got.Status.Storage.Divergences[0].Reason != "os-only" {
-		t.Errorf("Divergences = %+v, want one os-only divergence", got.Status.Storage.Divergences)
+	// No BMC inventory was ever written: an empty BMC list says nothing
+	// about the node's disks, so the join reports no divergence.
+	if len(got.Status.Storage.Divergences) != 0 {
+		t.Errorf("Divergences = %+v, want none from an empty BMC list", got.Status.Storage.Divergences)
 	}
 	if got.Status.Storage.ObservedAt == nil {
 		t.Error("ObservedAt is nil")

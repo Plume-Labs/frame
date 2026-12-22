@@ -98,9 +98,9 @@ export function MachineDisksPanel() {
                   <span className="text-muted-foreground">
                     {(m.storage?.divergences.length ?? 0) > 0
                       ? tn('mdp.divergences', m.storage!.divergences.length)
-                      : m.storage
-                        ? t('mdp.noDivergence')
-                        : t('mdp.neverReported')}
+                      : !m.storage
+                        ? t('mdp.neverReported')
+                        : t(m.inventory?.drives?.length ? 'mdp.noDivergence' : 'mdp.noBmcDisk')}
                   </span>
                 </button>
               ))}
@@ -164,7 +164,9 @@ export function MachineDisksPanel() {
               </div>
               {(selected.storage?.divergences ?? []).length === 0 ? (
                 <p className="text-xs text-muted-foreground">
-                  {selected.storage ? t('mdp.noDivergenceDetail') : t('mdp.nothingToCompare')}
+                  {!selected.storage
+                    ? t('mdp.nothingToCompare')
+                    : t(selected.inventory?.drives?.length ? 'mdp.noDivergenceDetail' : 'mdp.noBmcDiskDetail')}
                 </p>
               ) : (
                 <ul className="text-xs space-y-1 list-disc list-inside">

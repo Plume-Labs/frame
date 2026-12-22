@@ -95,9 +95,10 @@ func TestJoinNeverMatchesTwoBlanks(t *testing.T) {
 	}
 }
 
-// TestJoinReportsAnEmptyOSListAsTotalDivergence: an agent that has never
-// reported is not a machine with no disks. Every BMC drive comes back
-// bmc-only, which is what makes FrameDiskClaim's third guard refuse.
+// TestJoinReportsAnEmptyOSListAsTotalDivergence: a node that lists no disk
+// while its BMC lists some is a node blind to every drive, so every BMC
+// drive comes back bmc-only. (The reverse is not symmetric, see
+// TestJoinSaysNothingWhenTheBMCListsNoDrive.)
 func TestJoinReportsAnEmptyOSListAsTotalDivergence(t *testing.T) {
 	got := Join([]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5")}, nil)
 	if len(got) != 2 {
@@ -134,8 +135,168 @@ func TestJoinStaysWithinMaxItemsKeepingBMCOnlyFirst(t *testing.T) {
 
 func TestJoinClipsDetailToTheCRDLength(t *testing.T) {
 	long := "/dev/" + strings.Repeat("p", 500)
-	got := Join(nil, []framev1beta1.ObservedDisk{{SerialNumber: "S1", Path: long}})
+	got := Join([]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4")}, []framev1beta1.ObservedDisk{{SerialNumber: "S1", Path: long}})
 	if n := utf8.RuneCountInString(got[0].Detail); n > 256 {
 		t.Fatalf("detail is %d characters, the CRD admits 256", n)
+	}
+}
+
+// A BMC that lists no drive at all knows nothing about the node's disks; it
+// is not one os-only divergence per disk.
+func TestJoinSaysNothingWhenTheBMCListsNoDrive(t *testing.T) {
+	observed := []framev1beta1.ObservedDisk{os("HDDTST01", "/dev/sda"), os("HDDTST02", "/dev/sdb")}
+	for _, b := range [][]framev1beta1.DriveInfo{nil, {}} {
+		if got := Join(b, observed); len(got) != 0 {
+			t.Fatalf("got %+v, want no divergence from an empty BMC list", got)
+		}
+	}
+}
+
+func TestJoinToleratesSizeRounding(t *testing.T) {
+	for _, c := range []struct {
+		bmcGB, osGB int32
+		agree       bool
+	}{
+		{499, 500, true},
+		{1200, 1199, true},
+		{32, 31, true},
+		{4000, 3961, true}, // 1%
+		{1000, 931, false}, // GB against GiB
+		{1200, 1000, false},
+		{4000, 3959, false}, // just past 1%
+	} {
+		b := bmc("HDDTST01", "1I:6:4")
+		b.SizeGB = c.bmcGB
+		o := os("HDDTST01", "/dev/sdc")
+		o.SizeGB = c.osGB
+		got := Join([]framev1beta1.DriveInfo{b}, []framev1beta1.ObservedDisk{o})
+		if c.agree != (len(got) == 0) {
+			t.Errorf("BMC %d GB, node %d GB: got %+v, want agreement=%v", c.bmcGB, c.osGB, got, c.agree)
+		}
+	}
+}
+
+func modelDisk(b framev1beta1.DriveInfo, model string, gb int32) framev1beta1.DriveInfo {
+	b.Model, b.SizeGB = model, gb
+	return b
+}
+
+func modelOS(o framev1beta1.ObservedDisk, model string, gb int32) framev1beta1.ObservedDisk {
+	o.Model, o.SizeGB = model, gb
+	return o
+}
+
+func reasons(ds []framev1beta1.DiskDivergence) map[string]int {
+	r := map[string]int{}
+	for _, d := range ds {
+		r[d.Reason]++
+	}
+	return r
+}
+
+// A BMC drive whose serial the controller did not read, and the one node
+// disk of the same model and size the BMC does not list, are one disk: no
+// divergence on either side.
+func TestJoinPairsASerialLessBMCDriveWithItsOnlyCandidate(t *testing.T) {
+	got := Join(
+		[]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:1"), modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199)},
+		[]framev1beta1.ObservedDisk{os("HDDTST01", "/dev/sda"), modelOS(os("HDDTST02", "/dev/sdb"), " model-a ", 1200)},
+	)
+	if len(got) != 0 {
+		t.Fatalf("got %+v, want the serial-less drive paired with its only candidate", got)
+	}
+}
+
+// Every case where the pairing would be a guess keeps both divergences.
+func TestJoinNeverGuessesBetweenCandidates(t *testing.T) {
+	cases := map[string]struct {
+		bmc      []framev1beta1.DriveInfo
+		observed []framev1beta1.ObservedDisk
+	}{
+		"two identical node disks": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
+			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200), modelOS(os("HDDTST03", "/dev/sdc"), "MODEL-A", 1200)},
+		},
+		"two serial-less BMC twins": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200), modelDisk(bmc("", "1I:6:3"), "MODEL-A", 1200)},
+			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+		},
+		"BMC twins each within tolerance of one disk": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199), modelDisk(bmc("", "1I:6:3"), "MODEL-A", 1201)},
+			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+		},
+		"empty model": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "", 1200)},
+			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "", 1200)},
+		},
+		"zero size": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 0)},
+			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 0)},
+		},
+		"different model": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
+			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-B", 1200)},
+		},
+		"node disk without serial": {
+			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
+			[]framev1beta1.ObservedDisk{modelOS(os("", "/dev/sdb"), "MODEL-A", 1200)},
+		},
+	}
+	for name, c := range cases {
+		r := reasons(Join(c.bmc, c.observed))
+		if r["bmc-only"] != len(c.bmc) || r["os-only"] != len(c.observed) {
+			t.Errorf("%s: got %v, want every disk still divergent", name, r)
+		}
+	}
+}
+
+// A BMC drive that has a serial never takes the model+size fallback: if the
+// node does not see that serial, it is bmc-only, whatever look-alike the
+// node shows.
+func TestJoinFallbackIgnoresBMCDrivesWithASerial(t *testing.T) {
+	got := Join(
+		[]framev1beta1.DriveInfo{modelDisk(bmc("HDDTST05", "1I:6:5"), "MODEL-A", 1200)},
+		[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+	)
+	if r := reasons(got); r["bmc-only"] != 1 || r["os-only"] != 1 {
+		t.Fatalf("got %+v, want one bmc-only and one os-only", got)
+	}
+}
+
+// The real shape: a bay of identical disks, every one matched by serial but
+// the one whose serial the controller did not read. The disks matched by
+// serial are not candidates, so the last one pairs.
+func TestJoinPairsTheLastSerialLessDriveAmongIdenticalDisks(t *testing.T) {
+	got := Join(
+		[]framev1beta1.DriveInfo{modelDisk(bmc("HDDTST01", "1I:6:1"), "MODEL-A", 1200), modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199)},
+		[]framev1beta1.ObservedDisk{modelOS(os("HDDTST01", "/dev/sda"), "MODEL-A", 1200), modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+	)
+	if len(got) != 0 {
+		t.Fatalf("got %+v, want the serial-less drive paired with the one unlisted disk", got)
+	}
+}
+
+// The pairing silences a divergence, so it must never silence a drive the
+// BMC calls unhealthy, nor let its healthy twin be picked in its place.
+func TestJoinNeverSuppressesAnUnhealthyDrive(t *testing.T) {
+	drive := func(health string, why ...string) framev1beta1.DriveInfo {
+		d := modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)
+		d.Health, d.StatusReasons = health, why
+		return d
+	}
+	observed := []framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)}
+	for name, b := range map[string][]framev1beta1.DriveInfo{
+		"warning":                  {drive("Warning")},
+		"critical":                 {drive("Critical")},
+		"health not reported":      {drive("")},
+		"OK with a failure reason": {drive("OK", "PredictiveFailure")},
+		"unhealthy twin":           {drive("OK"), drive("Critical")},
+	} {
+		if r := reasons(Join(b, observed)); r["bmc-only"] != len(b) || r["os-only"] != 1 {
+			t.Errorf("%s: got %v, want every disk still divergent", name, r)
+		}
+	}
+	if got := Join([]framev1beta1.DriveInfo{drive("OK", "None")}, observed); len(got) != 0 {
+		t.Errorf(`got %+v, want reason "None" to count as healthy`, got)
 	}
 }
