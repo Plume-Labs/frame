@@ -180,7 +180,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
       actions={
         <Button
           disabled={stale}
-          className="font-mono gap-1.5"
+          className="gap-1.5"
           onClick={() => {
             reissuePending.current = undefined
             setReissueFor(undefined)
@@ -195,11 +195,11 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
     >
       <CardContent className="space-y-3">
         {error && (
-          <p role="alert" className="text-xs font-mono text-destructive break-words">
+          <p role="alert" className="text-xs text-destructive break-words">
             {error}
           </p>
         )}
-        <table className="w-full text-xs font-mono">
+        <table className="w-full text-xs">
           <thead className="text-muted-foreground">
             <tr>
               <th className="text-left font-normal">{t('acc.email')}</th>
@@ -220,7 +220,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                 currentEmail !== undefined && a.email === currentEmail && isOnlyEnabledAdmin(accounts, currentEmail)
               return (
                 <tr key={a.name} className="border-t border-border">
-                  <td className="py-1.5">{a.email}</td>
+                  <td className="font-mono py-1.5">{a.email}</td>
                   <td>
                     <select
                       aria-label={t('acc.roleFor', { email: a.email })}
@@ -240,7 +240,6 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="font-mono"
                       disabled={stale || (lastAdmin && a.state === 'enabled')}
                       title={
                         lastAdmin && a.state === 'enabled'
@@ -257,7 +256,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                     </Button>
                   </td>
                   <td className="text-right">
-                    <Button variant="ghost" size="sm" className="font-mono" onClick={() => void showKeys(a.email)}>
+                    <Button variant="ghost" size="sm" onClick={() => void showKeys(a.email)}>
                       {a.keyCount < 0 ? `? ${t('acc.keysUnit')}` : tn('acc.keyCount', a.keyCount)}
                     </Button>
                   </td>
@@ -267,7 +266,6 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="font-mono"
                         disabled={stale}
                         onClick={() => void handleReissue(a.email)}
                       >
@@ -283,7 +281,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
 
         {keysFor && (
           <div className="space-y-1.5 pt-2 border-t border-border">
-            <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+            <p className="text-xs uppercase tracking-widest text-muted-foreground">
               {t('acc.keysBy', { email: keysFor })}
             </p>
             {keysError ? (
@@ -295,7 +293,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                 {keys.map((k) => (
                   <li
                     key={k.id}
-                    className="flex items-center justify-between rounded border border-border bg-secondary/30 px-2 py-1.5 text-xs font-mono"
+                    className="flex items-center justify-between rounded border border-border bg-secondary/30 px-2 py-1.5 text-xs"
                   >
                     <span className="truncate">{k.label || k.id}</span>
                     <Button
@@ -319,7 +317,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
       <Dialog open={inviteOpen} onOpenChange={(open) => (open ? setInviteOpen(true) : closeInviteDialog())}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle className="font-mono">
+            <DialogTitle>
               {reissueFor ? t('acc.newLinkFor', { email: reissueFor }) : t('acc.inviteSomeone')}
             </DialogTitle>
             <DialogDescription>
@@ -352,7 +350,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
             title and description, forever.
           */}
           {error && (
-            <p role="alert" className="text-xs font-mono text-destructive break-words">
+            <p role="alert" className="text-xs text-destructive break-words">
               {error}
             </p>
           )}
@@ -373,18 +371,18 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
                 <Label htmlFor="invite-role">{t('acc.role')}</Label>
                 <select
                   id="invite-role"
-                  className="w-full bg-transparent border border-border rounded px-2 py-1.5 text-sm font-mono"
+                  className="w-full bg-transparent border border-border rounded px-2 py-1.5 text-sm"
                   value={inviteRole}
                   onChange={(e) => setInviteRole(e.target.value as InvitableRole)}
                 >
                   <option value="viewer">{roleLabel('viewer')}</option>
                   <option value="operator">{roleLabel('operator')}</option>
                 </select>
-                <p className="text-[10px] text-muted-foreground">
+                <p className="text-xs text-muted-foreground">
                   {t('acc.noAdminInvite')}
                 </p>
               </div>
-              <Button type="submit" className="w-full font-mono" disabled={!inviteEmail.trim() || stale}>
+              <Button type="submit" className="w-full" disabled={!inviteEmail.trim() || stale}>
                 {t('acc.createInvitation')}
               </Button>
             </form>
@@ -395,7 +393,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
             </p>
           )}
           <DialogFooter>
-            <Button variant="outline" className="font-mono" onClick={closeInviteDialog}>
+            <Button variant="outline" onClick={closeInviteDialog}>
               {t('common.close')}
             </Button>
           </DialogFooter>
@@ -405,7 +403,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
       <AlertDialog open={!!pendingRole} onOpenChange={(open) => !open && setPendingRole(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-mono">
+            <AlertDialogTitle>
               {pendingRole?.role === 'admin'
                 ? t('acc.promoteTitle', { email: pendingRole.account.email })
                 : t('acc.changeRoleTitle', { email: pendingRole?.account.email ?? '' })}
@@ -442,7 +440,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
       <AlertDialog open={!!pendingDisable} onOpenChange={(open) => !open && setPendingDisable(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-mono">{t('acc.disableTitle', { email: pendingDisable?.email ?? '' })}</AlertDialogTitle>
+            <AlertDialogTitle>{t('acc.disableTitle', { email: pendingDisable?.email ?? '' })}</AlertDialogTitle>
             <AlertDialogDescription>
               {t('acc.disableDesc', { email: pendingDisable?.email ?? '' })}
             </AlertDialogDescription>
@@ -467,7 +465,7 @@ export function AccountsView({ currentEmail }: { currentEmail?: string }) {
       <AlertDialog open={!!pendingRevoke} onOpenChange={(open) => !open && setPendingRevoke(undefined)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="font-mono">
+            <AlertDialogTitle>
               {t('acc.revokeTitle', { name: pendingRevoke?.key.label || pendingRevoke?.key.id || '' })}
             </AlertDialogTitle>
             <AlertDialogDescription>

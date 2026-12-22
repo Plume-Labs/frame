@@ -33,7 +33,7 @@ export function MachineDiskTable({ rows, claims }: { rows: DiskRow[]; claims: Di
   const [open, setOpen] = useState<string | null>(null)
   return (
     <div className="overflow-x-auto">
-      <table className="w-full whitespace-nowrap text-xs font-mono">
+      <table className="w-full whitespace-nowrap text-xs">
         <thead className="text-muted-foreground text-left">
           <tr>
             <th className="py-1 pr-3">{t('mdt.col.bay')}</th>
@@ -59,7 +59,7 @@ export function MachineDiskTable({ rows, claims }: { rows: DiskRow[]; claims: Di
                   onClick={() => setOpen(open === key ? null : key)}
                 >
                   <td className="py-1 pr-3">{d.bay ?? '—'}</td>
-                  <td className="pr-3">
+                  <td className="font-mono pr-3">
                     {d.serial || t('mdt.serialUnknown')}
                     {d.duplicateOn.length ? ` (${t('mdt.alsoOn', { list: d.duplicateOn.join(', ') })})` : ''}
                   </td>

@@ -57,7 +57,7 @@ export function MachineEventLog({ machine }: { machine: Machine }) {
         {counts.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {counts.map(([severity, count]) => (
-              <Badge key={severity} variant="outline" className="font-mono text-[10px]">
+              <Badge key={severity} variant="outline" className="text-xs">
                 <span className={SEVERITY_CLASS[eventSeverity(severity)]}>{severity}</span>: {count}
               </Badge>
             ))}
@@ -82,7 +82,7 @@ export function MachineEventLog({ machine }: { machine: Machine }) {
                 )}
                 <div className="flex-1 min-w-0">
                   <div className="truncate">{entry.message}</div>
-                  <div className="text-muted-foreground text-[10px]">{entry.created}</div>
+                  <div className="text-muted-foreground text-xs">{entry.created}</div>
                 </div>
                 <span className={`shrink-0 ${SEVERITY_CLASS[severity]}`}>{entry.severity}</span>
               </div>

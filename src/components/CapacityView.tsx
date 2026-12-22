@@ -60,8 +60,8 @@ export function CapacityView() {
             <Card key={r.name}>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle className="font-mono text-lg">{RESOURCE_LABEL[r.name] ? t(RESOURCE_LABEL[r.name]) : r.name}</CardTitle>
-                  <Badge variant="outline" className={`font-mono ${tone(reqPct)} border-current`}>
+                  <CardTitle className="text-lg">{RESOURCE_LABEL[r.name] ? t(RESOURCE_LABEL[r.name]) : r.name}</CardTitle>
+                  <Badge variant="outline" className={`${tone(reqPct)} border-current`}>
                     {t('cap.reserved', { pct: fixed(reqPct, 0) })}
                   </Badge>
                 </div>
@@ -77,7 +77,7 @@ export function CapacityView() {
                   value={reqPct}
                   detail={`${fixed(r.requested, 1)} / ${fixed(r.allocatable, 1)} ${r.unit}`}
                 />
-                <div className="text-xs text-muted-foreground font-mono">
+                <div className="text-xs text-muted-foreground">
                   {t('cap.headroom', {
                     unreserved: `${fixed(r.allocatable - r.requested, 1)} ${r.unit}`,
                     unused: `${fixed(r.allocatable - r.used, 1)} ${r.unit}`,
@@ -102,7 +102,7 @@ function ForecastCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <TrendUp size={16} className="text-primary" /> {t('cap.forecast.title')}
         </CardTitle>
       </CardHeader>
@@ -131,12 +131,12 @@ function ForecastCard() {
 function Bar({ label, value, detail }: { label: string; value: number; detail: string }) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs font-mono">
+      <div className="flex justify-between text-xs">
         <span className="text-muted-foreground">{label}</span>
         <span className={tone(value)}>{fixed(value, 0)}%</span>
       </div>
       <Progress value={Math.min(100, value)} className="h-2" />
-      <div className="text-[10px] text-muted-foreground font-mono">{detail}</div>
+      <div className="text-xs text-muted-foreground">{detail}</div>
     </div>
   )
 }

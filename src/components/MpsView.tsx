@@ -50,7 +50,7 @@ export function MpsView() {
   return (
     <TuningDashboard
       badge={
-        <Badge variant="outline" className="font-mono text-[10px]">
+        <Badge variant="outline" className="text-xs">
           {t('mps.badge')}
         </Badge>
       }
@@ -89,10 +89,10 @@ export function MpsView() {
         <EntityTile
           name={`${g.model} #${g.index}`}
           badge={
-            <span className="text-[10px] font-mono text-muted-foreground truncate">{g.node}</span>
+            <span className="text-xs font-mono text-muted-foreground truncate">{g.node}</span>
           }
         >
-          <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
+          <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
             <div>
               <div className="text-foreground font-bold">1 × nvidia.com/gpu</div>
               {t('mps.advertised')}

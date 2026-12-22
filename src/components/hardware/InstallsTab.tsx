@@ -84,7 +84,7 @@ export function InstallsTab() {
         state={state}
         actions={
           canCreate && (
-            <Button size="sm" className="font-mono gap-1.5" disabled={stale} onClick={() => setDialogOpen(true)}>
+            <Button size="sm" className="gap-1.5" disabled={stale} onClick={() => setDialogOpen(true)}>
               <Plus />
               {t('inst.new')}
             </Button>
@@ -99,11 +99,11 @@ export function InstallsTab() {
                 return (
                   <div
                     key={`${install.namespace}/${install.name}`}
-                    className="flex flex-col gap-1 px-3 py-2 font-mono text-xs"
+                    className="flex flex-col gap-1 px-3 py-2 text-xs"
                   >
                     <div className="flex items-center gap-3">
-                      <span className="flex-1 truncate">{install.machineRef}</span>
-                      <span className="text-muted-foreground w-40 truncate">{install.hostname}</span>
+                      <span className="font-mono flex-1 truncate">{install.machineRef}</span>
+                      <span className="font-mono text-muted-foreground w-40 truncate">{install.hostname}</span>
                       <StatusBadge domain="install" phase={install.phase} />
                       <span className="text-muted-foreground w-40 truncate">
                         {t('inst.node', { v: install.nodeName || '—' })}

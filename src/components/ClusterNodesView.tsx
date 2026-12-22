@@ -200,7 +200,7 @@ export function ClusterNodesView() {
       <StaleNotice state={installsRead.state} />
 
       {nodesKnown && machinesKnown && rows.length === 0 && (
-        <p className="py-10 text-center font-mono text-sm text-muted-foreground">{t('fl.empty')}</p>
+        <p className="py-10 text-center text-sm text-muted-foreground">{t('fl.empty')}</p>
       )}
 
       {rows.length > 0 && (
@@ -211,7 +211,7 @@ export function ClusterNodesView() {
               placeholder={t('hw.filter')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="max-w-xs font-mono text-xs"
+              className="max-w-xs text-xs"
             />
             <div className="border rounded-md divide-y">
               {visible.map((r) => (
@@ -220,13 +220,13 @@ export function ClusterNodesView() {
                   type="button"
                   aria-pressed={r === selected}
                   onClick={(e) => select(r, e.currentTarget)}
-                  className={`w-full flex flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 font-mono text-xs ${
+                  className={`w-full flex flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 text-xs ${
                     r === selected ? 'bg-muted/50' : ''
                   }`}
                 >
-                  <span className="flex-1 min-w-24 truncate">{r.name}</span>
+                  <span className="font-mono flex-1 min-w-24 truncate">{r.name}</span>
                   {r.node && r.machine && r.machine.name !== r.name && (
-                    <span className="truncate">{r.machine.name}</span>
+                    <span className="font-mono truncate">{r.machine.name}</span>
                   )}
                   {r.machine && (
                     <span className="text-muted-foreground truncate">
@@ -235,7 +235,7 @@ export function ClusterNodesView() {
                   )}
                   {r.node && <NodeBadges node={r.node} />}
                   {r.machine && !r.node && nodesKnown && (
-                    <Badge variant="outline" className="font-mono">
+                    <Badge variant="outline">
                       {t('fl.noNodeBadge')}
                     </Badge>
                   )}

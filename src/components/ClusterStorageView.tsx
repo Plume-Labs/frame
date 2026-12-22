@@ -72,10 +72,10 @@ function AlluxioTiersCard() {
       <StaleNotice state={state} />
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg flex items-center gap-2">
+          <CardTitle className="text-lg flex items-center gap-2">
             <Stack className="text-primary" />
             {t('cst.alluxio')}
-            <Badge variant="outline" className="ml-auto font-mono text-accent border-current gap-1">
+            <Badge variant="outline" className="ml-auto text-accent border-current gap-1">
               <Lightning size={12} />
               {t('cst.cacheHit', { pct: fixed(a.cacheHitRate, 0) })}
             </Badge>
@@ -89,11 +89,11 @@ function AlluxioTiersCard() {
                 <div className="text-xs text-muted-foreground uppercase tracking-wide">
                   {t('cst.tierName', { name: tier.name })}
                 </div>
-                <div className="font-mono text-2xl font-bold text-foreground">
+                <div className="text-2xl font-bold text-foreground">
                   {fixed(tier.totalBytes / GiB, 1)} GiB
                 </div>
                 <Progress value={pct} className="h-1" />
-                <div className="text-[10px] text-muted-foreground font-mono">
+                <div className="text-xs text-muted-foreground">
                   {t('cst.tierUsed', { used: fixed(tier.usedBytes / GiB, 1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
                 </div>
               </div>
@@ -210,7 +210,7 @@ export function ClusterStorageView() {
             </div>
 
             {c.health !== 'HEALTH_OK' && (
-              <ul className={`text-xs font-mono space-y-0.5 list-disc list-inside ${TONE_TEXT[healthTone(c.health)]}`}>
+              <ul className={`text-xs space-y-0.5 list-disc list-inside ${TONE_TEXT[healthTone(c.health)]}`}>
                 {cephWarningReasons({ health: c.health, details: c.details }).map((reason) => {
                   const text = typeof reason === 'string' ? reason : tm(reason)
                   return <li key={text}>{text}</li>
@@ -220,7 +220,7 @@ export function ClusterStorageView() {
 
             <div className="space-y-1">
               <Progress value={usedPct} className="h-3" />
-              <div className="text-xs text-muted-foreground font-mono">
+              <div className="text-xs text-muted-foreground">
                 {tm(
                   capacityLine(
                     cephEntry
@@ -243,7 +243,7 @@ export function ClusterStorageView() {
       {trend && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <TrendUp size={16} className="text-primary" /> {t('cst.trendTitle', { hours: WINDOW_HOURS })}
             </CardTitle>
           </CardHeader>
@@ -272,12 +272,12 @@ export function ClusterStorageView() {
       {/* A warning cell must be readable without a click. */}
       {c && (
         <details className="space-y-6" open={diag.osds.some(osdHasWarning)}>
-          <summary className="cursor-pointer font-mono text-sm">{t('stg.technical')}</summary>
+          <summary className="cursor-pointer text-sm">{t('stg.technical')}</summary>
           <Card>
             <CardHeader>
-              <CardTitle className="font-mono text-base">{t('cst.pgTitle')}</CardTitle>
+              <CardTitle className="text-base">{t('cst.pgTitle')}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs font-mono">
+            <CardContent className="space-y-3 text-xs">
               {diag.promAvailable ? (
                 <>
                   <div>

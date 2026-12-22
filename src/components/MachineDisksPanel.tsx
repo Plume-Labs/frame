@@ -77,7 +77,7 @@ export function MachineDisksPanel() {
               placeholder={t('mdp.filter')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="w-64 max-w-full font-mono text-xs"
+              className="w-64 max-w-full text-xs"
             />
           )
         }
@@ -90,11 +90,11 @@ export function MachineDisksPanel() {
                   key={m.name}
                   type="button"
                   onClick={() => setSelectedName(m.name)}
-                  className={`w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 font-mono text-xs ${
+                  className={`w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 text-xs ${
                     selectedName === m.name ? 'bg-muted/50' : ''
                   }`}
                 >
-                  <span className="flex-1 truncate">{m.name}</span>
+                  <span className="font-mono flex-1 truncate">{m.name}</span>
                   <span className="text-muted-foreground">
                     {(m.storage?.divergences.length ?? 0) > 0
                       ? tn('mdp.divergences', m.storage!.divergences.length)
@@ -119,7 +119,7 @@ export function MachineDisksPanel() {
             <CardTitle className="font-mono text-lg">{selected.name}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               <span>{t('mdp.node', { node: selected.nodeRef || '—' })}</span>
               <span className={selected.reachable ? 'text-accent' : 'text-warning'}>
                 {t(selected.reachable ? 'mdp.bmcReachable' : 'mdp.bmcUnreachable')}
@@ -144,7 +144,7 @@ export function MachineDisksPanel() {
                   </span>
                 ))}
             </div>
-            <div className="text-xs font-mono">
+            <div className="text-xs">
               {controllerLines(selected).length === 0 ? (
                 <span className="text-muted-foreground">{t('mdp.noController')}</span>
               ) : (
@@ -152,7 +152,7 @@ export function MachineDisksPanel() {
               )}
             </div>
             {diskRows.length === 0 ? (
-              <p className="text-xs text-muted-foreground font-mono">{t('mdp.noDisk')}</p>
+              <p className="text-xs text-muted-foreground">{t('mdp.noDisk')}</p>
             ) : (
               <MachineDiskTable rows={diskRows} claims={selectedClaims} />
             )}
@@ -163,11 +163,11 @@ export function MachineDisksPanel() {
                 {t('mdp.divergencesTitle')}
               </div>
               {(selected.storage?.divergences ?? []).length === 0 ? (
-                <p className="text-xs text-muted-foreground font-mono">
+                <p className="text-xs text-muted-foreground">
                   {selected.storage ? t('mdp.noDivergenceDetail') : t('mdp.nothingToCompare')}
                 </p>
               ) : (
-                <ul className="text-xs font-mono space-y-1 list-disc list-inside">
+                <ul className="text-xs space-y-1 list-disc list-inside">
                   {selected.storage!.divergences.map((d, i) => (
                     <li key={`${d.serialNumber}-${i}`}>{tm(describeDivergence(d))}</li>
                   ))}
@@ -178,7 +178,7 @@ export function MachineDisksPanel() {
             {selectedClaims.length > 0 && (
               <div className="space-y-2">
                 <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('mdp.claims')}</div>
-                <ul className="text-xs font-mono space-y-1">
+                <ul className="text-xs space-y-1">
                   {selectedClaims.map((c) => (
                     <li key={c.name} className="flex items-center justify-between gap-2">
                       <span className="truncate">
@@ -207,9 +207,9 @@ export function MachineDisksPanel() {
       {vmOsds.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg">{t('mdp.vmNodes')}</CardTitle>
+            <CardTitle className="text-lg">{t('mdp.vmNodes')}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs font-mono">
+          <CardContent className="space-y-2 text-xs">
             <p className="text-muted-foreground">
               {t('mdp.vmNodesHint')}
             </p>

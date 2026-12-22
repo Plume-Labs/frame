@@ -52,7 +52,7 @@ export function TasksView() {
               placeholder={tr('tasks.filter')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="max-w-xs font-mono text-xs"
+              className="max-w-xs text-xs"
             />
             <Table>
               <TableHeader>
@@ -70,18 +70,18 @@ export function TasksView() {
                   return (
                     <TableRow key={t.name}>
                       <TableCell className="font-mono text-xs">{t.user}</TableCell>
-                      <TableCell className="font-mono text-xs">{t.action}</TableCell>
+                      <TableCell className="text-xs">{t.action}</TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">
                         {t.target}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={`gap-1 font-mono text-[10px] border-current ${phase.tone}`}>
+                        <Badge variant="outline" className={`gap-1 text-xs border-current ${phase.tone}`}>
                           {phase.icon}
                           {tr(`tasks.phase.${t.phase}`)}
                           {t.httpCode ? ` · ${t.httpCode}` : ''}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-[10px] text-muted-foreground">
+                      <TableCell className="text-xs text-muted-foreground">
                         {t.startedAt ? formatAge(new Date(t.startedAt).getTime()) : '—'}
                       </TableCell>
                     </TableRow>

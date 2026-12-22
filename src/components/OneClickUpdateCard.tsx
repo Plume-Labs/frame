@@ -92,11 +92,11 @@ export function OneClickUpdateCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <ArrowCircleUp className="shrink-0 text-primary" />
           {t('updates.oneclick.title')}
           <select
-            className="ml-auto h-8 rounded-md border border-border bg-background px-2 font-mono text-xs"
+            className="ml-auto h-8 rounded-md border border-border bg-background px-2 text-xs"
             value={channel}
             onChange={(e) => setChannel(e.target.value as Channel)}
             aria-label={t('updates.oneclick.channel')}
@@ -146,7 +146,7 @@ export function OneClickUpdateCard({
             {blocked && <p className="text-destructive">{t('updates.oneclick.blockedOsd')}</p>}
             <Button
               size="sm"
-              className="font-mono gap-1.5"
+              className="gap-1.5"
               disabled={busy || blocked || stale}
               onClick={() => setConfirming({ rollback: false, version: next.version })}
             >
@@ -162,7 +162,7 @@ export function OneClickUpdateCard({
             <Button
               variant="outline"
               size="sm"
-              className="font-mono gap-1.5"
+              className="gap-1.5"
               disabled={busy || needsForce || stale}
               onClick={() => setConfirming({ rollback: true, version: back })}
             >
@@ -223,7 +223,7 @@ function Progress({ request }: { request: UpdateRequestView }) {
   const { t } = useI18n()
   return (
     <div className="space-y-1 rounded-md border border-border p-3" role="status">
-      <p className="font-mono">
+      <p>
         {t('updates.oneclick.inProgress', { version: request.targetVersion || '↩' })}{' '}
         <StatusBadge domain="update" phase={request.phase || 'Pending'} />
         {request.step ? ` · ${request.step}` : ''}
@@ -251,7 +251,7 @@ function History({ requests }: { requests: UpdateRequestView[] }) {
     // Keyed by the failure, so a new one opens the list again after it was closed.
     <details key={failed} open={failed !== undefined || undefined}>
       <summary className="cursor-pointer text-muted-foreground">{t('updates.oneclick.history')}</summary>
-      <ul className="mt-2 space-y-1 font-mono text-xs">
+      <ul className="mt-2 space-y-1 text-xs">
         {requests.map((r) => (
           <li key={r.name} className="flex flex-wrap items-center gap-2">
             <StatusBadge domain="update" phase={r.phase || 'Pending'} />

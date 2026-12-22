@@ -72,7 +72,7 @@ function ExpectationsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
+        <CardTitle className="text-lg flex items-center gap-2">
           <ShareNetwork className="text-primary" />
           {t('net.exp.title')}
         </CardTitle>
@@ -171,13 +171,13 @@ function MachineLinksCard({ machine }: { machine: Machine }) {
         <CardTitle className="font-mono text-base">{machine.nodeRef || machine.name}</CardTitle>
         <div className="flex flex-wrap gap-2">
           {verdicts.map((v) => (
-            <Badge key={v.type} variant="outline" className={`font-mono text-[10px] border-current ${TONE_TEXT[v.tone]}`}>
+            <Badge key={v.type} variant="outline" className={`text-xs border-current ${TONE_TEXT[v.tone]}`}>
               {t(v.label)}: {VERDICT_WORD[v.word] ? t(VERDICT_WORD[v.word]) : v.word}
             </Badge>
           ))}
         </div>
       </CardHeader>
-      <CardContent className="space-y-2 text-xs font-mono">
+      <CardContent className="space-y-2 text-xs">
         {networkNotes(n, now).map((note) => {
           const text = tm(note)
           return (
@@ -234,7 +234,7 @@ export function NetworkLinksView() {
   return (
     <div className="space-y-6">
       <ExpectationsCard />
-      <LiveStates state={state} emptyLabel={t('net.empty.machines')} />
+      <LiveStates state={state} emptyLabel={t('net.empty.machines')} technical="FrameMachine" />
       {state.phase === 'ready' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {state.data.map((m) => (

@@ -116,12 +116,12 @@ export function AlertsView() {
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
               <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('al.firing')}</div>
-              <div className="font-mono font-bold text-2xl text-foreground">{data.alerts.length}</div>
+              <div className="font-bold text-2xl text-foreground">{data.alerts.length}</div>
             </div>
             {Object.entries(data.bySeverity)
               .sort()
               .map(([s, n]) => (
-                <Badge key={s} variant="outline" className={`font-mono text-[11px] border-current ${TONE[s] ?? 'text-foreground'}`}>
+                <Badge key={s} variant="outline" className={`text-xs border-current ${TONE[s] ?? 'text-foreground'}`}>
                   {n} {s}
                 </Badge>
               ))}
@@ -139,15 +139,15 @@ export function AlertsView() {
           <CardContent className="pt-6 space-y-2">
             {data.alerts.map((a, i) => (
               <div key={`${a.name}-${a.namespace}-${i}`} className="flex flex-wrap items-center gap-2 rounded border border-border bg-secondary/30 px-3 py-2">
-                <Badge variant="outline" className={`font-mono text-[10px] border-current ${TONE[a.severity] ?? 'text-foreground'}`}>{a.severity}</Badge>
+                <Badge variant="outline" className={`text-xs border-current ${TONE[a.severity] ?? 'text-foreground'}`}>{a.severity}</Badge>
                 <span className="font-mono text-xs font-bold">{a.name}</span>
-                {a.namespace && <span className="font-mono text-[10px] text-muted-foreground">{a.namespace}</span>}
-                <span className="font-mono text-[10px] text-muted-foreground flex-1 truncate">{a.summary}</span>
-                <span className="font-mono text-[10px] text-muted-foreground">{a.startsAt ? new Date(a.startsAt).toLocaleTimeString(locale) : ''}</span>
+                {a.namespace && <span className="font-mono text-xs text-muted-foreground">{a.namespace}</span>}
+                <span className="text-xs text-muted-foreground flex-1 truncate">{a.summary}</span>
+                <span className="text-xs text-muted-foreground">{a.startsAt ? new Date(a.startsAt).toLocaleTimeString(locale) : ''}</span>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-6 font-mono text-[10px] gap-1"
+                  className="h-6 text-xs gap-1"
                   disabled={isStaleRead(state)}
                   onClick={() => setSilenceTarget(a)}
                 >
@@ -162,7 +162,7 @@ export function AlertsView() {
 
       <Card>
         <CardHeader className="flex flex-row items-center gap-2">
-          <CardTitle className="font-mono text-base">{t('al.registry')}</CardTitle>
+          <CardTitle className="text-base">{t('al.registry')}</CardTitle>
           <div className="ml-auto flex gap-1">
             {(['Firing', 'Resolved'] as const).map((v) => (
               <Button key={v} size="sm" variant={view === v ? 'default' : 'outline'} onClick={() => setView(v)}>
@@ -173,19 +173,19 @@ export function AlertsView() {
         </CardHeader>
         <CardContent className="space-y-2">
           {registryState.phase === 'error' ? (
-            <p className="text-sm font-mono text-destructive">
+            <p className="text-sm text-destructive">
               {t('al.registryError', { message: registryState.message })}
             </p>
           ) : registry.filter((a) => a.state === view).length === 0 ? (
-            <p className="text-sm font-mono text-muted-foreground">
+            <p className="text-sm text-muted-foreground">
               {view === 'Firing' ? t('al.registryNoActive') : t('al.registryNoResolved')}
             </p>
           ) : (
             registry
               .filter((a) => a.state === view)
               .map((a) => (
-                <div key={a.name} className="flex items-center gap-3 p-2 rounded border border-border font-mono text-xs">
-                  <span className={TONE[a.severity] ?? TONE.none}>{a.alertName}</span>
+                <div key={a.name} className="flex items-center gap-3 p-2 rounded border border-border text-xs">
+                  <span className={`font-mono ${TONE[a.severity] ?? TONE.none}`}>{a.alertName}</span>
                   <span className="text-muted-foreground">{a.namespace || t('al.cluster')}</span>
                   <span className="ml-auto flex gap-1">
                     {a.deliveries.map((d) => (
@@ -207,20 +207,20 @@ export function AlertsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-base">{t('al.subs')}</CardTitle>
+          <CardTitle className="text-base">{t('al.subs')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
           {subsState.phase === 'error' ? (
-            <p className="text-sm font-mono text-destructive">
+            <p className="text-sm text-destructive">
               {t('al.subsError', { message: subsState.message })}
             </p>
           ) : subscriptions.length === 0 ? (
-            <p className="text-sm font-mono text-muted-foreground">{t('al.subsNone')}</p>
+            <p className="text-sm text-muted-foreground">{t('al.subsNone')}</p>
           ) : (
             subscriptions.map((s) => (
-              <div key={s.name} className="flex items-center gap-3 p-2 rounded border border-border font-mono text-xs">
-                <span className="font-bold">{s.name}</span>
-                <span className="text-muted-foreground truncate">{s.url}</span>
+              <div key={s.name} className="flex items-center gap-3 p-2 rounded border border-border text-xs">
+                <span className="font-mono font-bold">{s.name}</span>
+                <span className="font-mono text-muted-foreground truncate">{s.url}</span>
                 {s.paused && <Badge variant="outline">{t('al.paused')}</Badge>}
                 <span className="ml-auto">{t('al.pending', { n: s.pending })}</span>
                 <span className="text-muted-foreground">{s.lastSuccessAt ? t('al.lastOk', { when: s.lastSuccessAt }) : t('al.neverDelivered')}</span>
@@ -234,7 +234,7 @@ export function AlertsView() {
       {silences.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg flex items-center gap-2">
+            <CardTitle className="text-lg flex items-center gap-2">
               <BellSlash className="text-warning" />
               {t('al.silences', { n: silences.length })}
             </CardTitle>
@@ -247,21 +247,21 @@ export function AlertsView() {
               >
                 <Badge
                   variant="outline"
-                  className={`font-mono text-[10px] border-current ${
+                  className={`text-xs border-current ${
                     s.state === 'active' ? 'text-warning' : 'text-muted-foreground'
                   }`}
                 >
                   {s.state}
                 </Badge>
-                <span className="font-mono text-[11px] flex-1 truncate">{s.matchers}</span>
-                <span className="font-mono text-[10px] text-muted-foreground">
+                <span className="font-mono text-xs flex-1 truncate">{s.matchers}</span>
+                <span className="text-xs text-muted-foreground">
                   {t('al.until', { when: s.endsAt ? new Date(s.endsAt).toLocaleString(locale) : '—' })}
                 </span>
-                <span className="font-mono text-[10px] text-muted-foreground">{s.createdBy}</span>
+                <span className="text-xs text-muted-foreground">{s.createdBy}</span>
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-6 font-mono text-[10px] gap-1"
+                  className="h-6 text-xs gap-1"
                   disabled={expiring === s.id || isStaleRead(silenceState)}
                   onClick={() => expire(s)}
                 >
@@ -283,7 +283,7 @@ export function AlertsView() {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <div className="space-y-1.5">
-            <label className="text-xs text-muted-foreground font-mono">{t('al.duration')}</label>
+            <label className="text-xs text-muted-foreground">{t('al.duration')}</label>
             <Select value={String(duration)} onValueChange={(v) => setDuration(Number(v))}>
               <SelectTrigger>
                 <SelectValue />

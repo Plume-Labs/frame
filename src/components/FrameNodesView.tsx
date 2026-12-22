@@ -89,7 +89,7 @@ export function FrameNodesView() {
         </CardContent>
       </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('fn.empty')} />
+      <LiveStates state={state} emptyLabel={t('fn.empty')} technical="FrameNode" />
 
       {state.phase === 'ready' &&
         nodes.map((n) => (
@@ -107,20 +107,20 @@ export function FrameNodesView() {
                 <div className="flex items-center gap-2">
                   <Badge
                     variant="outline"
-                    className={`font-mono text-[10px] border-current ${CLASS_TONE[n.serviceClass] ?? 'text-foreground'}`}
+                    className={`text-xs border-current ${CLASS_TONE[n.serviceClass] ?? 'text-foreground'}`}
                   >
                     {n.serviceClass || t('fn.unclassified')}
                   </Badge>
                   <Badge
                     variant="outline"
-                    className={`font-mono border-current ${STATUS_TONE[n.status] ?? 'text-muted-foreground'}`}
+                    className={`border-current ${STATUS_TONE[n.status] ?? 'text-muted-foreground'}`}
                   >
                     {n.status}
                   </Badge>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="font-mono gap-1.5"
+                    className="gap-1.5"
                     disabled={busy === n.id || stale}
                     onClick={() => setDeleteTarget(n)}
                   >
@@ -130,7 +130,7 @@ export function FrameNodesView() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+            <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <Field label={t('fn.cpu')} value={n.cpu ? t('fn.cores', { n: n.cpu }) : '—'} />
               <Field label={t('fn.memory')} value={n.memory ? `${fixed(n.memory, 0)} GiB` : '—'} />
               <Field label={t('fn.gpus')} value={n.gpuCount ? `${n.gpuCount} × ${n.gpuModel}` : t('fn.none')} />
@@ -162,7 +162,7 @@ export function FrameNodesView() {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="space-y-1">
-      <div className="text-[10px] text-muted-foreground uppercase tracking-wide">{label}</div>
+      <div className="text-xs text-muted-foreground uppercase tracking-wide">{label}</div>
       <div className="text-foreground">{value}</div>
     </div>
   )

@@ -63,7 +63,7 @@ export function SensorsTab({ machine }: { machine: Machine }) {
     case 'last-known':
       return (
         <div className="space-y-4">
-          <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 font-mono text-xs">
+          <div className="flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
             <Warning className="text-warning shrink-0" />
             <span>
               {t('hw.sensors.lastKnown')}{' '}
@@ -91,7 +91,7 @@ export function SensorsTab({ machine }: { machine: Machine }) {
 function Empty({ children, tone }: { children: ReactNode; tone?: 'warning' }) {
   return (
     <div
-      className={`py-8 text-center font-mono text-sm ${tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}`}
+      className={`py-8 text-center text-sm ${tone === 'warning' ? 'text-warning' : 'text-muted-foreground'}`}
     >
       {children}
     </div>
@@ -107,7 +107,7 @@ function Readings({ machine }: { machine: Machine }) {
   const temperatures = machineTemperatureReadings(machine)
 
   return (
-    <div className="space-y-4 font-mono text-xs">
+    <div className="space-y-4 text-xs">
       <div>
         <span className="text-muted-foreground">{t('hw.sensors.power')}</span>{' '}
         <span>{sensors.powerConsumedWatts} W</span>

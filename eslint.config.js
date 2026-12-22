@@ -27,6 +27,14 @@ export default tseslint.config(
         'warn',
         { allowConstantExport: true },
       ],
+      // Nothing below 12 px: use text-xs or above.
+      'no-restricted-syntax': [
+        'error',
+        ...['Literal[value=', 'TemplateElement[value.raw='].map((node) => ({
+          selector: `${node}/text-\\[((\\d|1[01])(\\.\\d+)?px|0?\\.([0-6]\\d*|7([0-4]\\d*)?)r?em)\\]/]`,
+          message: 'Font sizes below 12px are not readable: use text-xs or larger',
+        })),
+      ],
       '@typescript-eslint/no-unused-vars': [
         'error',
         {

@@ -72,7 +72,7 @@ export function ResilienceView() {
         <>
           <Card>
             <CardHeader>
-              <CardTitle className="font-mono text-lg flex items-center gap-2">
+              <CardTitle className="text-lg flex items-center gap-2">
                 <Database className="text-primary" />
                 {t('res.durability')}
               </CardTitle>
@@ -87,11 +87,11 @@ export function ResilienceView() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="font-mono text-lg flex items-center gap-2">
+              <CardTitle className="text-lg flex items-center gap-2">
                 <ShieldCheck className="text-primary" />
                 {t('res.pdb')}
                 {r.pdbAtRisk > 0 && (
-                  <Badge variant="outline" className="ml-auto font-mono text-warning border-warning/40">
+                  <Badge variant="outline" className="ml-auto text-warning border-warning/40">
                     {t('res.pdb.atRisk', { n: r.pdbAtRisk })}
                   </Badge>
                 )}
@@ -102,11 +102,11 @@ export function ResilienceView() {
                 <div key={`${p.namespace}/${p.name}`} className="p-3 rounded-lg border border-border bg-secondary/30 space-y-1">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-mono text-xs font-bold truncate">{p.name}</span>
-                    <Badge variant="outline" className={`text-[10px] font-mono ${p.disruptionsAllowed > 0 ? 'text-accent' : 'text-warning'}`}>
+                    <Badge variant="outline" className={`text-xs ${p.disruptionsAllowed > 0 ? 'text-accent' : 'text-warning'}`}>
                       {tn('res.pdb.allowed', p.disruptionsAllowed)}
                     </Badge>
                   </div>
-                  <div className="text-[10px] text-muted-foreground font-mono">
+                  <div className="text-xs text-muted-foreground">
                     {t('res.pdb.healthy', { ns: p.namespace, cur: p.currentHealthy, des: p.desiredHealthy })}
                   </div>
                 </div>
@@ -117,13 +117,13 @@ export function ResilienceView() {
           {r.hotspots.length > 0 && (
             <Card>
               <CardHeader>
-                <CardTitle className="font-mono text-lg">{t('res.hotspots')}</CardTitle>
+                <CardTitle className="text-lg">{t('res.hotspots')}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-1">
                 {r.hotspots.map((h) => (
                   <div key={`${h.namespace}/${h.pod}`} className="flex items-center justify-between text-xs font-mono">
                     <span className="text-muted-foreground truncate">{h.namespace}/{h.pod}</span>
-                    <Badge variant="outline" className="text-[10px] text-warning border-warning/40">
+                    <Badge variant="outline" className="text-xs text-warning border-warning/40">
                       {tn('res.restarts', h.restarts)}
                     </Badge>
                   </div>
@@ -137,12 +137,12 @@ export function ResilienceView() {
       {/* ── Backups / DR (Velero → Ceph RGW) ── */}
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-base flex items-center gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
             <Archive size={16} className="text-primary" /> {t('res.backups')}
             <Button
               variant="outline"
               size="sm"
-              className="ml-auto font-mono gap-1.5"
+              className="ml-auto gap-1.5"
               onClick={doBackup}
               disabled={triggering || isStaleRead(bkState)}
             >
@@ -155,7 +155,7 @@ export function ResilienceView() {
           <LiveStates state={bkState} emptyLabel={t('res.backup.empty')} />
           {bk && (
             <>
-              <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              <div className="flex flex-wrap items-center gap-2 text-xs">
                 <Badge variant="outline" className={`border-current ${bk.storageReady ? 'text-accent' : 'text-destructive'}`}>
                   {bk.storageReady ? t('res.storage.up') : t('res.storage.down')}
                 </Badge>
@@ -167,12 +167,12 @@ export function ResilienceView() {
                 )}
               </div>
               {bk.recent.map((run) => (
-                <div key={run.name} className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <div key={run.name} className="flex flex-wrap items-center gap-2 text-xs font-mono">
                   <span className="flex-1 truncate">{run.name}</span>
                   <span className="text-muted-foreground truncate max-w-[10rem]">{run.namespaces.join(',')}</span>
-                  <Badge variant="secondary" className="text-[10px]">{tn('res.items', run.items)}</Badge>
-                  {run.errors > 0 && <Badge variant="outline" className="border-current text-destructive text-[10px]">{t('res.errors', { n: run.errors })}</Badge>}
-                  <Badge variant="outline" className={`border-current text-[10px] ${run.phase === 'Completed' ? 'text-accent' : run.phase === 'InProgress' ? 'text-warning' : 'text-destructive'}`}>{run.phase}</Badge>
+                  <Badge variant="secondary" className="text-xs">{tn('res.items', run.items)}</Badge>
+                  {run.errors > 0 && <Badge variant="outline" className="border-current text-destructive text-xs">{t('res.errors', { n: run.errors })}</Badge>}
+                  <Badge variant="outline" className={`border-current text-xs ${run.phase === 'Completed' ? 'text-accent' : run.phase === 'InProgress' ? 'text-warning' : 'text-destructive'}`}>{run.phase}</Badge>
                 </div>
               ))}
             </>

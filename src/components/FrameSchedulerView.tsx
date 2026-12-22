@@ -65,14 +65,14 @@ function NewPolicyDialog({ onCreated, stale }: { onCreated: () => void; stale: b
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-mono gap-1.5" disabled={stale}>
+        <Button variant="outline" size="sm" className="gap-1.5" disabled={stale}>
           <Plus />
           {t('pol.new')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="font-mono">{t('pol.newTitle')}</DialogTitle>
+          <DialogTitle>{t('pol.newTitle')}</DialogTitle>
           <DialogDescription>{t('pol.newDesc')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -109,7 +109,7 @@ function NewPolicyDialog({ onCreated, stale }: { onCreated: () => void; stale: b
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit} disabled={!name || saving || stale} className="font-mono">
+          <Button onClick={submit} disabled={!name || saving || stale}>
             {saving ? t('pol.applying') : t('pol.apply')}
           </Button>
         </DialogFooter>
@@ -149,7 +149,7 @@ export function FrameSchedulerView() {
       <PageHeader state={state} onReload={reload} actions={<NewPolicyDialog onCreated={reload} stale={stale} />}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            {richText(t('pol.desc'), { kind: <span className="font-mono">SchedulingPolicy</span> })}
+            {richText(t('pol.desc'), { kind: <span>SchedulingPolicy</span> })}
           </p>
         </CardContent>
       </PageHeader>
@@ -163,18 +163,18 @@ export function FrameSchedulerView() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="font-mono text-lg">{p.name}</CardTitle>
-                  <p className="text-xs text-muted-foreground font-mono">
+                  <p className="text-xs text-muted-foreground">
                     {t('pol.schedulerOf', { name: p.scheduler })}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-primary border-current">
+                  <Badge variant="outline" className="text-primary border-current">
                     {t('pol.queueOf', { name: p.queue })}
                   </Badge>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="font-mono gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
+                    className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
                     disabled={busy === p.name || stale}
                     onClick={() => setDeleteTarget(p)}
                   >
@@ -183,7 +183,7 @@ export function FrameSchedulerView() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="flex flex-wrap gap-2 text-[10px] font-mono">
+            <CardContent className="flex flex-wrap gap-2 text-xs">
               <Badge variant="outline">{t('pol.weight', { n: p.queueWeight })}</Badge>
               <Badge variant="outline">{t('pol.priorityOf', { n: p.priority })}</Badge>
               <Badge variant="outline" className={p.preemption ? 'text-warning' : 'text-muted-foreground'}>

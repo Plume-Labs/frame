@@ -87,7 +87,7 @@ export function InferenceOverviewView() {
       {trend && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <TrendUp size={16} className="text-primary" /> {t('ovi.trendTitle', { hours: WINDOW_HOURS })}
             </CardTitle>
           </CardHeader>
@@ -111,7 +111,7 @@ function GpuCard({ state }: { state: ReturnType<typeof useLiveResource<GpuInfo[]
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Speedometer size={16} className="text-primary" />
           {t('gpu.title')}
         </CardTitle>
@@ -121,9 +121,9 @@ function GpuCard({ state }: { state: ReturnType<typeof useLiveResource<GpuInfo[]
         {gpu && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="font-mono text-[10px]">{gpu.model} #{gpu.index}</Badge>
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Thermometer size={11} />{gpu.tempC}°C</Badge>
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{fixed(gpu.powerW, 0)}W</Badge>
+              <Badge variant="outline" className="text-xs">{gpu.model} #{gpu.index}</Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Thermometer size={11} />{gpu.tempC}°C</Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{fixed(gpu.powerW, 0)}W</Badge>
             </div>
             <Meter label={t('ovi.utilisation')} pct={gpu.utilPct} detail={`${gpu.utilPct}%`} />
             <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${fixed(gpu.memUsedMB / 1024, 1)} / ${fixed(gpu.memTotalMB / 1024, 1)} GiB`} />
@@ -141,10 +141,10 @@ function LlamaCppCard({ state }: { state: ReturnType<typeof useLiveResource<Infe
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Lightning size={16} className="text-accent" />
           llama.cpp
-          <Badge variant="outline" className="ml-auto font-mono text-[10px]">GPU</Badge>
+          <Badge variant="outline" className="ml-auto text-xs">GPU</Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -152,11 +152,11 @@ function LlamaCppCard({ state }: { state: ReturnType<typeof useLiveResource<Infe
         {inf && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Database size={11} />{inf.model}</Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">{t('inf.slots', { n: inf.slots })}</Badge>
+              <Badge variant="outline" className="font-mono text-xs gap-1"><Database size={11} />{inf.model}</Badge>
+              <Badge variant="outline" className="text-xs">{t('inf.slots', { n: inf.slots })}</Badge>
             </div>
             <Meter label={t('ovi.kv')} pct={inf.kvUsePct} detail={`${inf.kvTokens} / ${inf.nCtx}`} />
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <Stat icon={<Gauge size={12} />} label={t('inf.prompt')} value={formatRate(inf.promptTokensPerSec)} />
               <Stat icon={<Gauge size={12} />} label={t('inf.decode')} value={formatRate(inf.predictedTokensPerSec)} />
               <Stat label={t('inf.processing')} value={`${inf.requestsProcessing}`} />
@@ -177,10 +177,10 @@ function TeiCard({ state }: { state: ReturnType<typeof useLiveResource<TeiStatus
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Database size={16} className="text-muted-foreground" />
           TEI
-          <Badge variant="outline" className="ml-auto font-mono text-[10px]">CPU</Badge>
+          <Badge variant="outline" className="ml-auto text-xs">CPU</Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -188,11 +188,11 @@ function TeiCard({ state }: { state: ReturnType<typeof useLiveResource<TeiStatus
         {tei && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Database size={11} />{tei.model}</Badge>
-              {tei.dtype && <Badge variant="outline" className="font-mono text-[10px]">{tei.dtype}</Badge>}
+              <Badge variant="outline" className="font-mono text-xs gap-1"><Database size={11} />{tei.model}</Badge>
+              {tei.dtype && <Badge variant="outline" className="text-xs">{tei.dtype}</Badge>}
             </div>
             <Meter label={t('ovi.success')} pct={successPct} detail={`${tei.successCount} / ${tei.requestCount}`} />
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <Stat label={t('ovi.queue')} value={`${tei.queueSize}`} />
               <Stat label={t('ovi.avgInference')} value={`${fixed(tei.avgInferenceMs, 1)} ms`} />
             </div>

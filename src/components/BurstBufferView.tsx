@@ -96,7 +96,7 @@ export function BurstBufferView() {
           <EntityTile name={n.node}>
             <div className="space-y-1">
               <Progress value={pct} className="h-2" />
-              <div className="flex justify-between text-[10px] text-muted-foreground font-mono">
+              <div className="flex justify-between text-xs text-muted-foreground">
                 <span>{t('burst.stagedOf', { value: fixed(n.usedBytes / GiB, 2) })}</span>
                 <span>{t('burst.ssd', { value: fixed(n.totalBytes / GiB, 1) })}</span>
               </div>

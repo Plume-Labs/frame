@@ -240,7 +240,7 @@ export function InstallDialog({
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle className="font-mono">{t('inst.dlg.title')}</DialogTitle>
+          <DialogTitle>{t('inst.dlg.title')}</DialogTitle>
           <DialogDescription>
             {t('inst.dlg.desc')}
           </DialogDescription>
@@ -266,7 +266,7 @@ export function InstallDialog({
               </SelectContent>
             </Select>
             {inventoried.length === 0 && (
-              <p className="text-[10px] text-muted-foreground">
+              <p className="text-xs text-muted-foreground">
                 {t('inst.noMachines')}
               </p>
             )}
@@ -313,7 +313,7 @@ export function InstallDialog({
               placeholder="192.0.2.1, 9.9.9.9"
               className="font-mono text-xs"
             />
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t('inst.dnsHint')}
             </p>
           </div>
@@ -350,7 +350,7 @@ export function InstallDialog({
                 disabled={parseMACs(bondPorts).length > 0}
               />
             </div>
-            <p className="text-[10px] text-muted-foreground sm:col-span-3">
+            <p className="text-xs text-muted-foreground sm:col-span-3">
               {links.error ? tm(links.error) : t('inst.linksHint')}
             </p>
           </div>
@@ -453,7 +453,7 @@ export function InstallDialog({
                 <SelectItem value="Legacy">{t('inst.boot.legacy')}</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               {t('inst.bootHint')}
             </p>
           </div>
@@ -468,23 +468,22 @@ export function InstallDialog({
               className="font-mono text-xs"
               autoComplete="off"
             />
-            <p className="text-[10px] text-muted-foreground">{t(CONFIRM_SERIAL_HINT)}</p>
+            <p className="text-xs text-muted-foreground">{t(CONFIRM_SERIAL_HINT)}</p>
           </div>
         </div>
 
         {blockers.length > 0 && (
-          <p id="install-blockers" role="status" className="text-xs text-muted-foreground font-mono">
+          <p id="install-blockers" role="status" className="text-xs text-muted-foreground">
             {t('inst.stillNeeded', { list: blockers.map(tm).join(' · ') })}
           </p>
         )}
 
         <DialogFooter>
-          <Button variant="outline" className="font-mono" onClick={() => onOpenChange(false)} disabled={busy}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
             {t('common.cancel')}
           </Button>
           <Button
             variant="destructive"
-            className="font-mono"
             disabled={!canSubmit}
             aria-describedby={blockers.length > 0 ? 'install-blockers' : undefined}
             onClick={() => void handleCreate()}

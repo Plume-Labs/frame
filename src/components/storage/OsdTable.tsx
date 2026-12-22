@@ -40,12 +40,12 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
+        <CardTitle className="text-lg flex items-center gap-2">
           <HardDrives className="text-primary" /> {t('osd.title', { count: osds.length })}
         </CardTitle>
       </CardHeader>
       <CardContent className="overflow-x-auto">
-        <table className="w-full whitespace-nowrap text-xs font-mono">
+        <table className="w-full whitespace-nowrap text-xs">
           <thead className="text-muted-foreground text-left">
             <tr>
               <th className="py-1 pr-3">OSD</th>
@@ -69,9 +69,9 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
                   className="border-t border-border cursor-pointer hover:bg-muted/50"
                   onClick={() => setOpen(open === o.id ? null : o.id)}
                 >
-                  <td className="py-1 pr-3 font-bold">{o.name}</td>
+                  <td className="font-mono py-1 pr-3 font-bold">{o.name}</td>
                   <td className="pr-3">{o.deviceClass || '—'}</td>
-                  <td className="pr-3">{o.host || '—'}</td>
+                  <td className="font-mono pr-3">{o.host || '—'}</td>
                   <td className={`pr-3 ${STATE_CLASS[o.state]}`}>{t(OSD_STATE_LABEL[o.state])}</td>
                   <td className={`pr-3 text-right ${o.pgs === 0 ? 'text-warning' : ''}`}>{o.pgs ?? '—'}</td>
                   <td className="pr-3 text-right">{formatIec(o.bytesTotal)}</td>

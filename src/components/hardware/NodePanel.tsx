@@ -13,11 +13,11 @@ export function NodeBadges({ node }: { node: ClusterNodeInfo }) {
   return (
     <>
       {node.unschedulable && (
-        <Badge variant="outline" className="font-mono text-warning border-current">
+        <Badge variant="outline" className="text-warning border-current">
           {t('cn.cordonedBadge')}
         </Badge>
       )}
-      <Badge variant="outline" className={`font-mono ${node.ready ? 'text-accent' : 'text-destructive'} border-current`}>
+      <Badge variant="outline" className={`${node.ready ? 'text-accent' : 'text-destructive'} border-current`}>
         {node.ready ? <CheckCircle className="mr-1" size={12} /> : <XCircle className="mr-1" size={12} />}
         {node.ready ? t('cn.ready') : t('cn.notReady')}
       </Badge>
@@ -48,29 +48,29 @@ export function NodePanel({
   return (
     <Card>
       <CardHeader className="space-y-3">
-        <CardTitle className="font-mono text-lg flex flex-wrap items-center gap-2">
+        <CardTitle className="text-lg flex flex-wrap items-center gap-2">
           <span className="truncate">{node.name}</span>
           <NodeBadges node={node} />
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose} aria-label={t('common.close')}>
             <X />
           </Button>
         </CardTitle>
-        <p className="text-xs text-muted-foreground font-mono">
+        <p className="text-xs text-muted-foreground">
           {node.roles.join(', ')} · {node.kubeletVersion} · {node.os}
         </p>
         <div className="flex flex-wrap items-center gap-2">
           {node.unschedulable ? (
-            <Button variant="outline" size="sm" className="font-mono gap-1.5" disabled={disabled} onClick={onUncordon}>
+            <Button variant="outline" size="sm" className="gap-1.5" disabled={disabled} onClick={onUncordon}>
               <LockSimpleOpen />
               {t('cn.uncordon')}
             </Button>
           ) : (
-            <Button variant="outline" size="sm" className="font-mono gap-1.5" disabled={disabled} onClick={onCordon}>
+            <Button variant="outline" size="sm" className="gap-1.5" disabled={disabled} onClick={onCordon}>
               <LockSimple />
               {t('cn.cordon')}
             </Button>
           )}
-          <Button variant="outline" size="sm" className="font-mono gap-1.5" disabled={disabled} onClick={onDrain}>
+          <Button variant="outline" size="sm" className="gap-1.5" disabled={disabled} onClick={onDrain}>
             <Eject />
             {t('cn.drain')}
           </Button>

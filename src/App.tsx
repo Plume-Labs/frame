@@ -561,7 +561,7 @@ function App() {
   if (sessionState.phase === 'checking') {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="font-mono text-sm text-muted-foreground">{t('app.loading')}</div>
+        <div className="text-sm text-muted-foreground">{t('app.loading')}</div>
       </div>
     )
   }
@@ -585,7 +585,7 @@ function App() {
   if (!configLoaded) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="font-mono text-sm text-muted-foreground">{t('app.loading')}</div>
+        <div className="text-sm text-muted-foreground">{t('app.loading')}</div>
       </div>
     )
   }
@@ -721,7 +721,7 @@ function App() {
       >
         <TabsList className="grid h-auto w-full grid-cols-2 sm:inline-flex sm:w-fit sm:flex-wrap">
           {active.tabs.map((tab) => (
-            <TabsTrigger key={tab.id} value={tab.id} className="font-mono text-xs">
+            <TabsTrigger key={tab.id} value={tab.id} className="text-xs">
               {t(tab.label)}
             </TabsTrigger>
           ))}
@@ -744,7 +744,7 @@ function App() {
             <HearthrackMark size={28} className="shrink-0" />
             <div className="group-data-[collapsible=icon]:hidden min-w-0">
               <HearthrackWordmark className="block text-lg leading-tight" />
-              <div className="text-[10px] text-muted-foreground leading-tight truncate">
+              <div className="text-xs text-muted-foreground leading-tight truncate">
                 {t('app.tagline')}
               </div>
             </div>
@@ -754,7 +754,7 @@ function App() {
         <SidebarContent>
           {visibleNav.map((group) => (
             <SidebarGroup key={group.label}>
-              <SidebarGroupLabel className="font-mono text-[10px] uppercase tracking-widest">
+              <SidebarGroupLabel className="text-xs uppercase tracking-widest">
                 {t(group.label)}
               </SidebarGroupLabel>
               <SidebarGroupContent>
@@ -765,7 +765,7 @@ function App() {
                         isActive={screen === item.id}
                         tooltip={t(item.label)}
                         onClick={() => navigate(item.id)}
-                        className="font-mono text-xs"
+                        className="text-xs"
                       >
                         {item.icon}
                         <span>{t(item.label)}</span>
@@ -800,7 +800,7 @@ function App() {
         <div className="p-4 sm:p-6 min-w-0">
           <Suspense
             fallback={
-              <div className="py-10 text-center font-mono text-sm text-muted-foreground">{t('app.loading')}</div>
+              <div className="py-10 text-center text-sm text-muted-foreground">{t('app.loading')}</div>
             }
           >
             {renderScreen()}

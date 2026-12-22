@@ -49,17 +49,17 @@ export function RacksView() {
                   <Stack className="text-primary" size={22} weight="duotone" />
                   <div>
                     <CardTitle className="font-mono text-lg">{r.name}</CardTitle>
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       {tn('racks.nodes', r.nodes.length)} · {fixed(r.totalCpu, 0)} vCPU · {fixed(r.totalMem, 0)} GiB · {tn('racks.pods', r.totalPods)}
                     </p>
                   </div>
                 </div>
-                <Badge variant="outline" className={`font-mono ${r.readyNodes === r.nodes.length ? 'text-accent' : 'text-warning'} border-current`}>
+                <Badge variant="outline" className={`${r.readyNodes === r.nodes.length ? 'text-accent' : 'text-warning'} border-current`}>
                   {t('racks.ready', { ready: r.readyNodes, total: r.nodes.length })}
                 </Badge>
               </div>
               {r.physical && (
-                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                   <Badge variant="secondary" className="gap-1">
                     <HardDrives size={12} />{t('racks.host', { hypervisor: r.physical.hypervisor })} · {r.physical.pcpu} pCPU · {r.physical.pmemGiB} GiB
                   </Badge>
@@ -85,8 +85,8 @@ export function RacksView() {
                     </span>
                     {n.ready ? <CheckCircle size={13} className="text-accent" /> : <XCircle size={13} className="text-destructive" />}
                   </div>
-                  <div className="text-[10px] text-muted-foreground font-mono">{n.role}</div>
-                  <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
+                  <div className="text-xs text-muted-foreground">{n.role}</div>
+                  <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
                     <div><div className="text-foreground font-bold">{n.cpuCores}</div>vCPU</div>
                     <div><div className="text-foreground font-bold">{fixed(n.memGiB, 0)}</div>GiB</div>
                     <div><div className="text-foreground font-bold">{n.pods}</div>{t('racks.podsUnit')}</div>

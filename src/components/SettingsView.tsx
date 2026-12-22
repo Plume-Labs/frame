@@ -121,13 +121,13 @@ export function SettingsView() {
             <Button
               variant="outline"
               size="sm"
-              className="font-mono gap-1.5"
+              className="gap-1.5"
               onClick={() => setResetOpen(true)}
             >
               <ArrowCounterClockwise />
               {t('common.defaults')}
             </Button>
-            <Button size="sm" className="font-mono gap-1.5" onClick={save} disabled={!dirty || saving || updatesInvalid}>
+            <Button size="sm" className="gap-1.5" onClick={save} disabled={!dirty || saving || updatesInvalid}>
               <FloppyDisk />
               {saving ? t('common.saving') : t('common.save')}
             </Button>
@@ -145,7 +145,7 @@ export function SettingsView() {
           <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
-              className={`font-mono text-[10px] border-current ${
+              className={`text-xs border-current ${
                 status.source === 'configmap' ? 'text-accent' : 'text-warning'
               }`}
             >
@@ -156,13 +156,13 @@ export function SettingsView() {
                   : t('settings.source.nothingSaved')}
             </Badge>
             {status.error && (
-              <span className="font-mono text-[10px] text-warning flex items-center gap-1">
+              <span className="text-xs text-warning flex items-center gap-1">
                 <Warning size={12} />
                 {status.error}
               </span>
             )}
             {dirty && (
-              <Badge variant="outline" className="font-mono text-[10px] text-warning border-current">
+              <Badge variant="outline" className="text-xs text-warning border-current">
                 {t('settings.unsaved')}
               </Badge>
             )}
@@ -172,7 +172,7 @@ export function SettingsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{t('settings.podProxied')}</CardTitle>
+          <CardTitle className="text-lg">{t('settings.podProxied')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {(Object.keys(draft.integrations) as IntegrationKey[]).map((key) => {
@@ -181,7 +181,7 @@ export function SettingsView() {
               <div key={key} className="rounded border border-border bg-secondary/30 p-3 space-y-2">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="font-mono text-sm font-bold">{key}</span>
-                  <span className="font-mono text-[10px] text-muted-foreground">{t(FEEDS[key])}</span>
+                  <span className="text-xs text-muted-foreground">{t(FEEDS[key])}</span>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <Field
@@ -207,8 +207,8 @@ export function SettingsView() {
                     />
                   ) : (
                     <div className="space-y-1.5">
-                      <Label className="text-[10px] font-mono text-muted-foreground">{t('settings.port')}</Label>
-                      <p className="text-[10px] font-mono text-muted-foreground pt-2">
+                      <Label className="text-xs text-muted-foreground">{t('settings.port')}</Label>
+                      <p className="text-xs text-muted-foreground pt-2">
                         {t('settings.noProxy')}
                       </p>
                     </div>
@@ -232,7 +232,7 @@ export function SettingsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{t('settings.apiNamespaces')}</CardTitle>
+          <CardTitle className="text-lg">{t('settings.apiNamespaces')}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
@@ -264,7 +264,7 @@ export function SettingsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{t('settings.nodeMetrics')}</CardTitle>
+          <CardTitle className="text-lg">{t('settings.nodeMetrics')}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
@@ -291,7 +291,7 @@ export function SettingsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{t('settings.workloads')}</CardTitle>
+          <CardTitle className="text-lg">{t('settings.workloads')}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
@@ -313,7 +313,7 @@ export function SettingsView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg">{t('settings.updates')}</CardTitle>
+          <CardTitle className="text-lg">{t('settings.updates')}</CardTitle>
         </CardHeader>
         <CardContent className="grid grid-cols-1 gap-4">
           <Field
@@ -326,10 +326,10 @@ export function SettingsView() {
             onChange={(v) => setDraft((d) => ({ ...d, updates: { ...d.updates, gitopsUrl: v } }))}
           />
           {draft.updates.gitopsUrl.trim() !== '' && !isGitopsUrl(draft.updates.gitopsUrl) && (
-            <p role="alert" className="text-[10px] text-destructive">{t('settings.gitopsUrlInvalid')}</p>
+            <p role="alert" className="text-xs text-destructive">{t('settings.gitopsUrlInvalid')}</p>
           )}
           <div className="space-y-1.5">
-            <Label htmlFor="updates-prepare-commands" className="text-[10px] font-mono text-muted-foreground">
+            <Label htmlFor="updates-prepare-commands" className="text-xs text-muted-foreground">
               {t('settings.prepareCommands')}
             </Label>
             <Textarea
@@ -341,14 +341,14 @@ export function SettingsView() {
               aria-invalid={draft.updates.prepareCommands !== '' && !isPrepareCommands(draft.updates.prepareCommands)}
               className="font-mono text-xs"
             />
-            <p className="text-[10px] text-muted-foreground">{t('settings.prepareCommandsHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('settings.prepareCommandsHint')}</p>
             {draft.updates.prepareCommands !== '' && !isPrepareCommands(draft.updates.prepareCommands) && (
-              <p role="alert" className="text-[10px] text-destructive">{t('settings.prepareCommandsInvalid')}</p>
+              <p role="alert" className="text-xs text-destructive">{t('settings.prepareCommandsInvalid')}</p>
             )}
           </div>
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
-              <p className="text-[10px] font-mono text-muted-foreground">{t('settings.apps')}</p>
+              <p className="text-xs text-muted-foreground">{t('settings.apps')}</p>
               <Button
                 size="sm"
                 variant="outline"
@@ -364,7 +364,7 @@ export function SettingsView() {
                 {t('settings.appsAdd')}
               </Button>
             </div>
-            <p className="text-[10px] text-muted-foreground">{t('settings.appsHint')}</p>
+            <p className="text-xs text-muted-foreground">{t('settings.appsHint')}</p>
             {draft.updates.apps.map((a, i) => {
               const problem = appProblem(a, draft.updates.apps, i)
               const set = (patch: Partial<UpdateApp>) =>
@@ -380,7 +380,7 @@ export function SettingsView() {
                   </div>
                   <Field id={`app-gitops-${i}`} label={t('settings.gitopsUrl')} value={a.gitopsUrl} onChange={(v) => set({ gitopsUrl: v })} invalid={a.gitopsUrl.trim() !== '' && !isGitopsUrl(a.gitopsUrl)} />
                   <div className="space-y-1.5">
-                    <Label htmlFor={`app-cmd-${i}`} className="text-[10px] font-mono text-muted-foreground">
+                    <Label htmlFor={`app-cmd-${i}`} className="text-xs text-muted-foreground">
                       {t('settings.prepareCommands')}
                     </Label>
                     <Textarea
@@ -393,7 +393,7 @@ export function SettingsView() {
                     />
                   </div>
                   {problem && (
-                    <p role="alert" className="text-[10px] text-destructive">
+                    <p role="alert" className="text-xs text-destructive">
                       {t(problem)}
                     </p>
                   )}
@@ -468,7 +468,7 @@ function Field({
 }) {
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-[10px] font-mono text-muted-foreground">
+      <Label htmlFor={id} className="text-xs text-muted-foreground">
         {label}
       </Label>
       <Input
@@ -480,7 +480,7 @@ function Field({
         onChange={(e) => onChange(e.target.value)}
         className="font-mono text-xs"
       />
-      {hint && <p className="text-[10px] text-muted-foreground">{hint}</p>}
+      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
     </div>
   )
 }

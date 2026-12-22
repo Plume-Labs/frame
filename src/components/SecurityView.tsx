@@ -77,12 +77,12 @@ export function SecurityView() {
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
               <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('sec.detections')}</div>
-              <div className="font-mono font-bold text-2xl text-foreground">{sec.total}</div>
+              <div className="font-bold text-2xl text-foreground">{sec.total}</div>
             </div>
             {Object.entries(sec.byPriority)
               .sort()
               .map(([p, n]) => (
-                <Badge key={p} variant="outline" className={`font-mono text-[11px] border-current ${TONE[p.toLowerCase()] ?? 'text-foreground'}`}>
+                <Badge key={p} variant="outline" className={`text-xs border-current ${TONE[p.toLowerCase()] ?? 'text-foreground'}`}>
                   {n} {p}
                 </Badge>
               ))}
@@ -94,18 +94,18 @@ export function SecurityView() {
 
       {sec && sec.events.length > 0 && (
         <Card>
-          <CardHeader><CardTitle className="font-mono text-base">{t('sec.byRule')}</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">{t('sec.byRule')}</CardTitle></CardHeader>
           <CardContent className="space-y-2">
             {sec.events.map((e, i) => (
               <div key={`${e.rule}-${e.pod}-${i}`} className="flex flex-wrap items-center gap-2 rounded border border-border bg-secondary/30 px-3 py-2">
                 <Warning size={14} className={TONE[e.priority.toLowerCase()] ?? 'text-foreground'} />
                 <span className="font-mono text-xs font-bold flex-1 min-w-[12rem]">{e.rule}</span>
-                <Badge variant="outline" className={`font-mono text-[10px] border-current ${TONE[e.priority.toLowerCase()] ?? 'text-foreground'}`}>{e.priority}</Badge>
-                <span className="font-mono text-[10px] text-muted-foreground">{e.source}</span>
-                <span className="font-mono text-[10px] text-muted-foreground truncate max-w-[16rem]">
+                <Badge variant="outline" className={`text-xs border-current ${TONE[e.priority.toLowerCase()] ?? 'text-foreground'}`}>{e.priority}</Badge>
+                <span className="text-xs text-muted-foreground">{e.source}</span>
+                <span className="font-mono text-xs text-muted-foreground truncate max-w-[16rem]">
                   {e.namespace ? `${e.namespace}/${e.pod}` : e.node}
                 </span>
-                <Badge variant="secondary" className="font-mono text-[10px]">×{e.count}</Badge>
+                <Badge variant="secondary" className="text-xs">×{e.count}</Badge>
               </div>
             ))}
           </CardContent>
@@ -116,7 +116,7 @@ export function SecurityView() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <Package size={16} className="text-primary" /> {t('sec.imageVulns')}
             </CardTitle>
           </CardHeader>
@@ -126,15 +126,15 @@ export function SecurityView() {
               <>
                 <SevRow s={posture.vulns} suffix={tn('sec.acrossImages', posture.vulns.images)} />
                 {posture.topImages.length === 0 ? (
-                  <p className="text-[11px] text-muted-foreground font-mono">
+                  <p className="text-xs text-muted-foreground">
                     {t('sec.noCves')}
                   </p>
                 ) : (
                   posture.topImages.map((img) => (
-                    <div key={img.image} className="flex items-center gap-2 text-[11px] font-mono">
+                    <div key={img.image} className="flex items-center gap-2 text-xs font-mono">
                       <span className="flex-1 truncate">{img.image}</span>
-                      {img.critical > 0 && <Badge variant="outline" className="border-current text-destructive text-[10px]">{t('sec.crit', { n: img.critical })}</Badge>}
-                      {img.high > 0 && <Badge variant="outline" className="border-current text-warning text-[10px]">{tn('sec.highN', img.high)}</Badge>}
+                      {img.critical > 0 && <Badge variant="outline" className="border-current text-destructive text-xs">{t('sec.crit', { n: img.critical })}</Badge>}
+                      {img.high > 0 && <Badge variant="outline" className="border-current text-warning text-xs">{tn('sec.highN', img.high)}</Badge>}
                     </div>
                   ))
                 )}
@@ -145,7 +145,7 @@ export function SecurityView() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <Wrench size={16} className="text-primary" /> {t('sec.misconfigs')}
             </CardTitle>
           </CardHeader>
@@ -155,10 +155,10 @@ export function SecurityView() {
               <>
                 <SevRow s={posture.misconfigs} suffix={tn('sec.acrossResources', posture.misconfigs.resources)} />
                 {posture.topChecks.map((c) => (
-                  <div key={c.id} className="flex items-center gap-2 text-[11px] font-mono">
+                  <div key={c.id} className="flex items-center gap-2 text-xs">
                     <span className="flex-1 truncate" title={c.id}>{c.title}</span>
-                    <Badge variant="outline" className={`border-current text-[10px] ${SEV_TONE[c.severity.toLowerCase()] ?? 'text-foreground'}`}>{c.severity.toLowerCase()}</Badge>
-                    <Badge variant="secondary" className="text-[10px]">×{c.count}</Badge>
+                    <Badge variant="outline" className={`border-current text-xs ${SEV_TONE[c.severity.toLowerCase()] ?? 'text-foreground'}`}>{c.severity.toLowerCase()}</Badge>
+                    <Badge variant="secondary" className="text-xs">×{c.count}</Badge>
                   </div>
                 ))}
               </>
@@ -170,7 +170,7 @@ export function SecurityView() {
       {/* ── Network & process activity (Tetragon eBPF) ── */}
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-base flex items-center gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
             <Network size={16} className="text-primary" /> {t('sec.tetragon')}
           </CardTitle>
         </CardHeader>
@@ -178,32 +178,32 @@ export function SecurityView() {
           <LiveStates state={tetraState} emptyLabel={t('sec.tetraEmpty')} />
           {tetra && (
             <>
-              <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+              <div className="flex flex-wrap gap-2 text-xs">
                 <Badge variant="outline" className="border-current text-accent">{t('sec.netConnects', { n: tetra.network.toLocaleString(locale) })}</Badge>
                 <Badge variant="outline" className="border-current text-foreground">{t('sec.procExec', { n: tetra.exec.toLocaleString(locale) })}</Badge>
                 <Badge variant="outline" className="border-current text-muted-foreground">{t('sec.procExit', { n: tetra.exit.toLocaleString(locale) })}</Badge>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <div className="text-[10px] text-muted-foreground uppercase tracking-wide">{t('sec.topNet')}</div>
+                  <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('sec.topNet')}</div>
                   {tetra.topNetwork.length === 0 ? (
-                    <p className="text-[11px] text-muted-foreground font-mono">{t('sec.noNet')}</p>
+                    <p className="text-xs text-muted-foreground">{t('sec.noNet')}</p>
                   ) : (
                     tetra.topNetwork.map((n) => (
-                      <div key={`${n.workload}-${n.namespace}`} className="flex items-center gap-2 text-[11px] font-mono">
+                      <div key={`${n.workload}-${n.namespace}`} className="flex items-center gap-2 text-xs">
                         <span className="flex-1 truncate">{n.namespace}/{n.workload}</span>
-                        <Badge variant="secondary" className="text-[10px]">{n.count}</Badge>
+                        <Badge variant="secondary" className="text-xs">{n.count}</Badge>
                       </div>
                     ))
                   )}
                 </div>
                 <div className="space-y-1">
-                  <div className="text-[10px] text-muted-foreground uppercase tracking-wide">{t('sec.topExec')}</div>
+                  <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('sec.topExec')}</div>
                   {tetra.topExec.map((e) => (
-                    <div key={`${e.binary}-${e.workload}`} className="flex items-center gap-2 text-[11px] font-mono">
+                    <div key={`${e.binary}-${e.workload}`} className="flex items-center gap-2 text-xs font-mono">
                       <span className="flex-1 truncate">{e.binary}</span>
                       <span className="text-muted-foreground truncate max-w-[8rem]">{e.workload}</span>
-                      <Badge variant="secondary" className="text-[10px]">{e.count}</Badge>
+                      <Badge variant="secondary" className="text-xs">{e.count}</Badge>
                     </div>
                   ))}
                 </div>
@@ -221,11 +221,11 @@ function SevRow({ s, suffix }: { s: { critical: number; high: number; medium: nu
   return (
     <div className="flex flex-wrap items-center gap-2">
       {(['critical', 'high', 'medium', 'low'] as const).map((k) => (
-        <Badge key={k} variant="outline" className={`font-mono text-[11px] border-current ${SEV_TONE[k]}`}>
+        <Badge key={k} variant="outline" className={`text-xs border-current ${SEV_TONE[k]}`}>
           {s[k]} {t(SEV_LABEL[k])}
         </Badge>
       ))}
-      <span className="text-[10px] text-muted-foreground font-mono">{suffix}</span>
+      <span className="text-xs text-muted-foreground">{suffix}</span>
     </div>
   )
 }

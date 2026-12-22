@@ -44,7 +44,7 @@ export function StatusPill({ sources }: { sources: ReturnType<typeof useFindingS
         onClick={() => navigate('overview')}
         title={detail.join(' · ') || undefined}
         aria-describedby={detail.length > 0 ? detailId : undefined}
-        className={cn('flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-mono', tone)}
+        className={cn('flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs', tone)}
       >
         <Icon size={14} weight="fill" aria-hidden="true" className="shrink-0" />
         <span className="sr-only sm:not-sr-only">{label}</span>
