@@ -31,6 +31,7 @@ import {
   collectFindings,
   collectOperations,
   fresh,
+  held,
   unreadSources,
 } from '@/lib/findings'
 import { StaleNotice } from '@/components/LiveStates'
@@ -214,26 +215,31 @@ export function OverviewView() {
     ;[...Object.values(sources), inference, trendState].forEach((r) => r.reload())
   }
 
-  const volumes = fresh(volumeFill.state)
-  const input = {
-    nodes: fresh(nodes.state),
-    alerts: fresh(alerts.state),
-    registry: fresh(registry.state),
-    ceph: fresh(ceph.state),
-    backups: fresh(backups.state),
-    machines: fresh(machines.state),
-    caches: fresh(caches.state),
-    databases: fresh(databases.state),
-    volumes: volumes ? volumeFillFindings(volumes) : undefined,
-    installs: fresh(installs.state),
-    replacements: fresh(replacements.state),
-    models: fresh(models.state),
-    updates: fresh(updates.state),
-    flags: fresh(flags.state),
-    tasks: fresh(tasks.state),
+  const inputFrom = (read: typeof held) => {
+    const volumes = read(volumeFill.state)
+    return {
+      nodes: read(nodes.state),
+      alerts: read(alerts.state),
+      registry: read(registry.state),
+      ceph: read(ceph.state),
+      backups: read(backups.state),
+      machines: read(machines.state),
+      caches: read(caches.state),
+      databases: read(databases.state),
+      volumes: volumes ? volumeFillFindings(volumes) : undefined,
+      installs: read(installs.state),
+      replacements: read(replacements.state),
+      models: read(models.state),
+      updates: read(updates.state),
+      flags: read(flags.state),
+      tasks: read(tasks.state),
+    }
   }
-  const findings = collectFindings(input, now)
-  const operations = collectOperations(input, now)
+  // Stale data still lists its findings; what only it says is marked, and is not an operation under way.
+  const confirmed = inputFrom(fresh)
+  const findings = collectFindings(inputFrom(held), now)
+  const confirmedKeys = new Set(collectFindings(confirmed, now).map((f) => f.key))
+  const operations = collectOperations(confirmed, now)
   const unread = unreadSources(Object.fromEntries(Object.entries(sources).map(([name, r]) => [name, r.state])))
 
   const names = (ids: string[]) => ids.map((id) => (SOURCE_LABEL[id] ? t(SOURCE_LABEL[id]) : id)).join(', ')
@@ -268,7 +274,7 @@ export function OverviewView() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            {findings.map((f) => <FindingRow key={f.key} finding={f} />)}
+            {findings.map((f) => <FindingRow key={f.key} finding={f} outdated={!confirmedKeys.has(f.key)} />)}
             {findings.length === 0 && (
               <p className="text-sm font-mono text-muted-foreground">
                 {unreadNote ? t('ov.incomplete', { note: unreadNote }) : t('ov.todo.none')}
@@ -337,7 +343,7 @@ const URGENCY_LOOK = {
 } as const
 
 /** One actionable line: what is wrong, how bad, and where to go about it. */
-function FindingRow({ finding }: { finding: Finding }) {
+function FindingRow({ finding, outdated }: { finding: Finding; outdated: boolean }) {
   const { t, tm } = useI18n()
   const { navigate } = useNavigation()
   const text = (x: string | Message) => (typeof x === 'string' ? x : tm(x))
@@ -352,6 +358,7 @@ function FindingRow({ finding }: { finding: Finding }) {
       <span className="min-w-0 flex-1 font-mono">
         <span className="block text-xs font-bold">
           <span className={TONE_TEXT[finding.tone]}>{t(word)}</span> · {text(finding.label)}
+          {outdated && <span className="font-normal text-muted-foreground"> · {t('ov.outdated')}</span>}
         </span>
         <span className="block text-xs text-muted-foreground truncate">{text(finding.detail)}</span>
       </span>

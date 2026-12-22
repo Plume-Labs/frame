@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { collectFindings, collectOperations, fresh, unreadSources, BACKUP_STALE_MS } from './findings'
+import { collectFindings, collectOperations, fresh, held, unreadSources, BACKUP_STALE_MS } from './findings'
 import type { Install } from './installs'
 import type { OSDReplacement } from './osd-replacement'
 import type { InferenceInstanceCR } from './inference-manager'
@@ -346,7 +346,9 @@ describe('collectFindings: urgency', () => {
 })
 
 describe('unread sources say nothing', () => {
-  it('gives data only for a read its last refresh confirmed', () => {
+  it('holds stale data but does not call it fresh', () => {
+    expect(held({ phase: 'ready', data: [1], staleError: '503' } as { phase: string; data: number[] })).toEqual([1])
+    expect(held({ phase: 'error' })).toBeUndefined()
     expect(fresh({ phase: 'loading' })).toBeUndefined()
     expect(fresh({ phase: 'error' })).toBeUndefined()
     expect(fresh({ phase: 'ready', data: [1], staleError: '503' })).toBeUndefined()

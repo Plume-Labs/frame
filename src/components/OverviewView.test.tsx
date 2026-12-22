@@ -8,7 +8,14 @@ import { translate } from '@/i18n'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('@/lib/k8s-watch', () => ({ watchPaths: () => () => {}, pollInterval: () => () => {} }))
+const watched = vi.hoisted(() => new Map<string, () => void>())
+vi.mock('@/lib/k8s-watch', () => ({
+  watchPaths: (paths: string[], changed: () => void) => {
+    for (const p of paths) watched.set(p, changed)
+    return () => {}
+  },
+  pollInterval: () => () => {},
+}))
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -30,6 +37,47 @@ describe('OverviewView', () => {
     for (const key of ['ov.verdict.ok', 'ov.todo.none', 'ov.ongoing.none'] as const) {
       expect(text).not.toContain(translate('en', key))
     }
+    act(() => root.unmount())
+  })
+
+  it('keeps the error of a stale source, marked, and drops it once the read is refused', async () => {
+    let status = 200
+    const nodes = { items: [{ metadata: { name: 'node-a' }, status: { conditions: [{ type: 'Ready', status: 'False' }] } }] }
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
+      if (!String(url).endsWith('/api/v1/nodes')) throw new Error('down')
+      return new Response(JSON.stringify(status === 200 ? nodes : {}), { status })
+    }))
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+    // A watch event: the silent refresh, the one that can leave data stale.
+    const refresh = () =>
+      act(async () => {
+        watched.get('/api/v1/nodes')!()
+        await settle()
+      })
+    await act(async () => {
+      root.render(
+        <NavigationContext.Provider value={{ screen: 'overview', navigate: () => {} }}>
+          <OverviewView />
+        </NavigationContext.Provider>,
+      )
+      await settle()
+    })
+    const finding = translate('en', 'find.nodesNotReady', { count: 1 })
+    const outdated = translate('en', 'ov.outdated')
+    expect(container.textContent).toContain(finding)
+    expect(container.textContent).not.toContain(outdated)
+
+    status = 503
+    await refresh()
+    expect(container.textContent).toContain(finding)
+    expect(container.textContent).toContain(outdated)
+    expect(container.textContent).not.toContain(translate('en', 'ov.verdict.ok'))
+
+    status = 403
+    await refresh()
+    expect(container.textContent).not.toContain(finding)
     act(() => root.unmount())
   })
 })

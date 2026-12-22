@@ -49,12 +49,14 @@ export interface UpdateReading {
   images: string[]
 }
 
-/**
- * The data of a read that can be judged: loaded, and confirmed by its last
- * refresh. A loading, failed or stale source says nothing, in either direction.
- */
+/** The last data a read holds, possibly outdated; none while loading, or once failed or refused. */
+export function held<T>(s: { phase: string; data?: T }): T | undefined {
+  return s.phase === 'ready' ? s.data : undefined
+}
+
+/** Only what the last refresh confirmed. */
 export function fresh<T>(s: { phase: string; data?: T; staleError?: string }): T | undefined {
-  return s.phase === 'ready' && !s.staleError ? s.data : undefined
+  return s.staleError ? undefined : held(s)
 }
 
 /** A failed action older than this is history (the Tasks screen keeps it). */
@@ -475,8 +477,8 @@ function serviceFindings(
 }
 
 /**
- * Which data sources the Overview cannot vouch for. A source that is loading,
- * failed or stale contributes no (or outdated) findings, so "no findings" only
+ * Which data sources the Overview cannot vouch for. A source that is loading
+ * or failed contributes no findings and a stale one outdated findings, so "no findings" only
  * means "all clear" when loading, failed and stale are all empty. `unavailable`
  * is a source that answered "nothing to read" (no Alertmanager, no Velero, a
  * metrics query that returned nothing): it cannot block the green check on
