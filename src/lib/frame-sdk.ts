@@ -2656,7 +2656,7 @@ class ClusterClient {
    * Security posture from trivy-operator: image CVEs (VulnerabilityReport) and
    * workload misconfigs (ConfigAuditReport), aggregated cluster-wide.
    */
-  async posture(): Promise<PostureStatus | null> {
+  async posture({ configAudit = true } = {}): Promise<PostureStatus | null> {
     type Report = {
       report: {
         summary?: { criticalCount?: number; highCount?: number; mediumCount?: number; lowCount?: number }
@@ -2665,9 +2665,15 @@ class ClusterClient {
       }
     }
     const base = '/apis/aquasecurity.github.io/v1alpha1'
+    // A 404 is trivy-operator not installed. Anything else is a failed read, never "no CVE".
+    const read = (kind: string) =>
+      k8sFetch<ListResponse<Report>>(`${base}/${kind}`).catch((e: unknown) => {
+        if (e instanceof FrameAPIError && e.statusCode === 404) return null
+        throw e
+      })
     const [vulnRes, confRes] = await Promise.all([
-      k8sFetch<ListResponse<Report>>(`${base}/vulnerabilityreports`).catch(() => null),
-      k8sFetch<ListResponse<Report>>(`${base}/configauditreports`).catch(() => null),
+      read('vulnerabilityreports'),
+      configAudit ? read('configauditreports') : null,
     ])
     if (!vulnRes && !confRes) return null
 
@@ -4833,10 +4839,20 @@ export class FrameClient {
   /** Who did what through the UI proxy, and how each write ended. */
   tasks = {
     list: async (limit = 200): Promise<TaskRecord[]> => {
-      const res = await k8sFetch<{ items: FrameTaskCR[] }>(`${taskListPath()}?limit=${limit}`)
-      return res.items
+      // The apiserver pages by name, not by age: read every page, then keep the newest.
+      const items: FrameTaskCR[] = []
+      let next = ''
+      do {
+        const res = await k8sFetch<{ items: FrameTaskCR[]; metadata?: { continue?: string } }>(
+          `${taskListPath()}?limit=500${next && `&continue=${encodeURIComponent(next)}`}`,
+        )
+        items.push(...res.items)
+        next = res.metadata?.continue ?? ''
+      } while (next)
+      return items
         .map(crToTask)
         .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
+        .slice(0, limit)
     },
   }
 }

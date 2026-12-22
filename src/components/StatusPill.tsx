@@ -1,19 +1,12 @@
 import { useId } from 'react'
 import { CheckCircle, CircleDashed, Warning, WarningOctagon } from '@phosphor-icons/react'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { findingsInput, type useFindingSources } from '@/hooks/useFindingSources'
 import { useNavigation } from '@/hooks/useNavigation'
+import { useNow } from '@/hooks/useNow'
 import { useI18n } from '@/i18n/context'
-import { collectFindings, unreadSources } from '@/lib/findings'
-import { coreListPath, createFrameClient } from '@/lib/frame-sdk'
+import { collectFindings, held, unreadSources } from '@/lib/findings'
 import { pillStatus, type PillStatus } from '@/lib/shell-status'
-import { volumeFillFindings } from '@/lib/volume-load'
 import { cn } from '@/lib/utils'
-
-const frame = createFrameClient()
-
-// This runs on every screen: one slow poll per source, and no watch but nodes
-// (each watch holds a connection, and pod events would re-read without end).
-const POLL_MS = 60_000
 
 const LOOK: Record<PillStatus, [typeof CheckCircle, string]> = {
   ok: [CheckCircle, 'border-accent/40 text-accent'],
@@ -24,35 +17,14 @@ const LOOK: Record<PillStatus, [typeof CheckCircle, string]> = {
 }
 
 /** "Is anything wrong?", judged as the Overview judges it; opens the Overview. */
-export function StatusPill() {
+export function StatusPill({ sources }: { sources: ReturnType<typeof useFindingSources> }) {
   const { t, tn } = useI18n()
   const { navigate } = useNavigation()
   const detailId = useId()
-  const sources = {
-    nodes: useLiveResource(() => frame.cluster.nodes(), [], [coreListPath('nodes')], POLL_MS, true).state,
-    alerts: useLiveResource(() => frame.cluster.alerts(), [], [], POLL_MS, true).state,
-    registry: useLiveResource(() => frame.cluster.alertRegistry(), [], [], POLL_MS, true).state,
-    ceph: useLiveResource(() => frame.cluster.ceph(), [], [], POLL_MS, true).state,
-    backups: useLiveResource(() => frame.cluster.backups(), [], [], POLL_MS, true).state,
-    machines: useLiveResource(() => frame.machines.list(), [], [], POLL_MS, true).state,
-    caches: useLiveResource(() => frame.caches.list(), [], [], POLL_MS, true).state,
-    databases: useLiveResource(() => frame.databases.list(), [], [], POLL_MS, true).state,
-    volumes: useLiveResource(() => frame.cluster.volumeFill(), [], [], POLL_MS, true).state,
-  }
-  const data = <T,>(s: { phase: string; data?: T }) => (s.phase === 'ready' ? s.data : undefined)
-  const volumes = data(sources.volumes)
-  const findings = collectFindings({
-    nodes: data(sources.nodes),
-    alerts: data(sources.alerts),
-    registry: data(sources.registry),
-    ceph: data(sources.ceph),
-    backups: data(sources.backups),
-    machines: data(sources.machines),
-    caches: data(sources.caches),
-    databases: data(sources.databases),
-    volumes: volumes ? volumeFillFindings(volumes) : undefined,
-  })
-  const unread = unreadSources(sources)
+  const now = useNow(60_000)
+  // 'primary' is information (an update is there), not something wrong.
+  const findings = collectFindings(findingsInput(sources, held), now).filter((f) => f.tone !== 'primary')
+  const unread = unreadSources(Object.fromEntries(Object.entries(sources).map(([name, r]) => [name, r.state])))
   const status = pillStatus(findings, unread)
 
   const names = (ids: string[]) => ids.map((id) => t(`ov.src.${id as keyof typeof sources}`)).join(', ')

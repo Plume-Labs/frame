@@ -3,14 +3,25 @@ import {
   BackupStatus,
   CephStatus,
   ClusterNodeInfo,
+  PostureStatus,
+  ReleaseView,
+  TaskRecord,
+  UpdateRequestView,
 } from './frame-sdk'
 import type { RegistryAlert } from './alert-registry'
 import type { Cache } from './caches'
 import type { Database } from './databases'
+import { activeFlags, type CephAction } from './ceph-action'
+import { progressOf, readyOf, type InferenceInstanceCR } from './inference-manager'
+import { isStalledInPhase, isTerminal as installEnded, type Install } from './installs'
 import type { Machine } from './machines'
+import { inferenceOperation, installOperation, osdOperation, updateOperation, type Operation } from './operations'
+import type { OSDReplacement } from './osd-replacement'
 import type { ScreenId, TabId } from './nav'
 import { NETWORK_CHECKS, STORAGE_CHECKS } from './storage-health'
 import { Tone, formatAge } from './thresholds'
+import { activeRequest, availableRelease, currentVersion } from './updates'
+import type { StatusDomain } from '@/components/StatusBadge'
 import type { VolumeFillFinding } from './volume-load'
 import type { Message, MessageKey } from '@/i18n'
 
@@ -31,6 +42,30 @@ export interface Finding {
   screen: ScreenId
   tab?: TabId
 }
+
+/** What the updater has to say: the signed releases, the requests (newest first), the running images. */
+export interface UpdateReading {
+  releases: ReleaseView[]
+  requests: UpdateRequestView[]
+  images: string[]
+}
+
+/** The last data a read holds, possibly outdated; none while loading, or once failed or refused. */
+export function held<T>(s: { phase: string; data?: T }): T | undefined {
+  return s.phase === 'ready' ? s.data : undefined
+}
+
+/** Only what the last refresh confirmed. */
+export function fresh<T>(s: { phase: string; data?: T; staleError?: string }): T | undefined {
+  return s.staleError ? undefined : held(s)
+}
+
+/** A failed action older than this is history (the Tasks screen keeps it). */
+const TASK_RECENT_MS = 24 * 3600_000
+
+/** Urgent first, then to look at, then information; source order within each. */
+const URGENCY: Partial<Record<Tone, number>> = { destructive: 0, warning: 1 }
+const urgency = (f: Finding) => URGENCY[f.tone] ?? 2
 
 /** A backup this old means the schedule has probably stopped running. */
 export const BACKUP_STALE_MS = 48 * 3600_000
@@ -56,6 +91,13 @@ export function collectFindings(
     databases?: Pick<Database, 'name' | 'namespace' | 'ready' | 'reason' | 'message'>[]
     /** Volumes at or past the fill thresholds (volume-load.ts), worst first. */
     volumes?: VolumeFillFinding[]
+    installs?: Install[] | null
+    replacements?: OSDReplacement[] | null
+    models?: InferenceInstanceCR[] | null
+    updates?: UpdateReading | null
+    flags?: CephAction[] | null
+    tasks?: TaskRecord[] | null
+    posture?: PostureStatus | null
   },
   now: number = Date.now(),
 ): Finding[] {
@@ -123,7 +165,8 @@ export function collectFindings(
       key: 'ceph-health',
       tone: input.ceph.health === 'HEALTH_WARN' ? 'warning' : 'destructive',
       label: { key: 'find.ceph', params: { status: input.ceph.health.replace('HEALTH_', '') } },
-      detail: { key: 'find.cephDetail', params: { osds: input.ceph.osds, mons: input.ceph.mons } },
+      // Ceph's own words. No OSD count: running pods are not OSDs that are up.
+      detail: Object.values(input.ceph.details ?? {}).map((d) => d.message).filter(Boolean).join(' · '),
       screen: 'storage',
     })
   }
@@ -176,11 +219,234 @@ export function collectFindings(
     }
   }
 
+  const critical = input.posture?.vulns.critical ?? 0
+  if (critical > 0) {
+    findings.push({
+      key: 'vulns-critical',
+      tone: 'destructive',
+      label: { key: 'find.criticalVulns', params: { count: critical } },
+      detail: input.posture?.topImages[0]?.image ?? '',
+      screen: 'security',
+      tab: 'security',
+    })
+  }
+
   for (const m of machineChecks(input.machines ?? [])) findings.push(m)
   for (const f of serviceFindings('find.kind.cache', 'caches', input.caches ?? [])) findings.push(f)
   for (const f of serviceFindings('find.kind.database', 'databases', input.databases ?? [])) findings.push(f)
 
-  return findings
+  findings.push(
+    ...installFindings(input.installs ?? [], new Date(now)),
+    ...replacementFindings(input.replacements ?? []),
+    ...modelFindings(input.models ?? [], now),
+    ...(input.updates ? updateFindings(input.updates) : []),
+  )
+
+  for (const a of activeFlags(input.flags ?? [])) {
+    findings.push({
+      key: `flag-${a.name}`,
+      tone: 'warning',
+      label: { key: 'find.cephFlag', params: { flag: a.flag } },
+      detail: { key: 'find.cephFlagDetail' },
+      screen: 'storage',
+      tab: 'storage-ceph-actions',
+    })
+  }
+
+  const failed = (input.tasks ?? []).filter(
+    (t) => t.phase === 'Failed' && now - Date.parse(t.finishedAt ?? t.startedAt ?? '') < TASK_RECENT_MS,
+  )
+  if (failed.length > 0) {
+    findings.push({
+      key: 'tasks-failed',
+      tone: 'warning',
+      label: { key: 'find.tasksFailed', params: { count: failed.length } },
+      detail: `${failed[0].action} · ${failed[0].target}`,
+      screen: 'tasks',
+    })
+  }
+
+  return findings.sort((a, b) => urgency(a) - urgency(b))
+}
+
+/** The newest entry per subject: an older failure that was retried is over. */
+function latestBy<T>(items: T[], subject: (i: T) => string | number, at: (i: T) => string): T[] {
+  const out = new Map<string | number, T>()
+  for (const i of items) {
+    const seen = out.get(subject(i))
+    if (!seen || at(i) > at(seen)) out.set(subject(i), i)
+  }
+  return [...out.values()]
+}
+
+// No phaseSince yet means the controller has not seen it: it is the newest.
+const latestInstalls = (installs: Install[]) => latestBy(installs, (i) => i.machineRef, (i) => i.phaseSince ?? '\uffff')
+const latestReplacements = (items: OSDReplacement[]) => latestBy(items, (r) => r.osdID, (r) => r.createdAt)
+
+function installFindings(installs: Install[], now: Date): Finding[] {
+  return latestInstalls(installs).flatMap((i): Finding[] => {
+    const failed = i.phase === 'Failed'
+    if (!failed && !isStalledInPhase(i.phase, i.phaseSince, now)) return []
+    return [{
+      key: `install-${i.namespace}-${i.name}`,
+      tone: failed ? 'destructive' : 'warning',
+      label: { key: failed ? 'find.installFailed' : 'find.installStalled', params: { host: i.hostname } },
+      detail: i.message || { key: `inst.phase.${i.phase}` },
+      screen: 'hardware',
+      tab: 'installs',
+    }]
+  })
+}
+
+function replacementFindings(items: OSDReplacement[]): Finding[] {
+  return latestReplacements(items).flatMap((r): Finding[] => {
+    const op = osdOperation(r)
+    if (op.status !== 'waiting' && op.status !== 'paused' && op.status !== 'failed') return []
+    return [{
+      key: `osd-${r.namespace}-${r.name}`,
+      tone: op.status === 'failed' ? 'destructive' : 'warning',
+      label: { key: `find.osd.${op.status}`, params: { osd: r.osdID } },
+      detail: op.status === 'waiting' ? { key: op.steps[op.current].label } : r.message,
+      screen: 'storage',
+      tab: 'storage-osd-replacement',
+    }]
+  })
+}
+
+/** Where a model server stands, or null when a person stopped it or took it back: that is not a fault. */
+function modelProgress(i: InferenceInstanceCR) {
+  if (['Stopped', 'Paused'].includes(readyOf(i)?.reason ?? '') && !i.status?.rollout?.failed) return null
+  return progressOf(i, i.metadata.generation ?? 0)
+}
+
+/** A change still on trial by then is worth a look. */
+const ROLLOUT_STALL_MS = 30 * 60_000
+
+function modelFindings(models: InferenceInstanceCR[], now: number): Finding[] {
+  return models.flatMap((i): Finding[] => {
+    const p = modelProgress(i)
+    const ready = readyOf(i)
+    // Timed from the trial's own start: Ready.lastTransitionTime does not move when only the reason does.
+    // shortcut: a restart with unchanged settings has no trial, so never warns; it stays under "In progress".
+    const since = Date.parse(i.status?.rollout?.trying?.since ?? '')
+    if (p?.phase === 'running' && ready?.reason === 'RolloutInProgress' && now - since > ROLLOUT_STALL_MS) {
+      const ref = `${i.metadata.namespace}/${i.metadata.name}`
+      return [{
+        key: `model-${ref}`,
+        tone: 'warning',
+        label: { key: 'find.model.stalled', params: { ref } },
+        detail: ready.message ?? '',
+        screen: 'inference',
+      }]
+    }
+    if (p?.phase !== 'stopped' && p?.phase !== 'refused' && p?.phase !== 'rolledBack') return []
+    const approval = p.phase === 'refused' && readyOf(i)?.reason === 'TemplateDiffers'
+    const ref = `${i.metadata.namespace}/${i.metadata.name}`
+    return [{
+      key: `model-${ref}`,
+      tone: p.phase === 'stopped' ? 'destructive' : 'warning',
+      label: { key: approval ? 'find.model.approval' : `find.model.${p.phase}`, params: { ref } },
+      detail: p.message ?? '',
+      screen: 'inference',
+    }]
+  })
+}
+
+function updateFindings({ releases, requests, images }: UpdateReading): Finding[] {
+  const target = { screen: 'updates' } as const
+  const last = requests[0]
+  const out: Finding[] = []
+  if (last && (last.phase === 'Failed' || last.phase === 'Refused' || (last.phase === 'RolledBack' && !last.rollback))) {
+    out.push({
+      key: `update-${last.name}`,
+      tone: last.phase === 'Failed' ? 'destructive' : 'warning',
+      label: { key: `find.update.${last.phase}`, params: { version: last.targetVersion } },
+      detail: last.message,
+      ...target,
+    })
+  }
+  // With no known running version every release would look new.
+  const current = currentVersion(requests, releases, images)
+  // shortcut: the stable channel only; the channel picked on the Updates screen is not stored anywhere.
+  const next = current && !activeRequest(requests) ? availableRelease(releases, current, 'stable') : null
+  if (next) {
+    out.push({
+      key: 'update-available',
+      tone: 'primary',
+      label: { key: 'find.update.available', params: { version: next.version } },
+      detail: { key: 'find.update.running', params: { version: current } },
+      ...target,
+    })
+  }
+  return out
+}
+
+/** An operation not over yet: the Overview and the operations tray list the same ones. */
+export interface Ongoing {
+  key: string
+  title: Message
+  operation: Operation
+  /** The raw phase, for StatusBadge; absent where the domain has no badge. */
+  badge?: { domain: StatusDomain; phase: string }
+  screen: ScreenId
+  tab?: TabId
+}
+
+const ACTIVE = ['running', 'waiting', 'paused']
+
+/** Running, waiting for a person or stalled: the last two are findings as well. */
+export function collectOperations(input: {
+  installs?: Install[] | null
+  replacements?: OSDReplacement[] | null
+  models?: InferenceInstanceCR[] | null
+  updates?: Pick<UpdateReading, 'requests'> | null
+}): Ongoing[] {
+  const out: Ongoing[] = []
+  for (const i of latestInstalls(input.installs ?? [])) {
+    if (installEnded(i.phase)) continue
+    out.push({
+      key: `install-${i.namespace}-${i.name}`,
+      title: { key: 'ov.op.install', params: { host: i.hostname } },
+      operation: installOperation(i),
+      badge: { domain: 'install', phase: i.phase },
+      screen: 'hardware',
+      tab: 'installs',
+    })
+  }
+  for (const r of latestReplacements(input.replacements ?? [])) {
+    const operation = osdOperation(r)
+    if (!ACTIVE.includes(operation.status)) continue
+    out.push({
+      key: `osd-${r.namespace}-${r.name}`,
+      title: { key: 'ov.op.osd', params: { osd: r.osdID } },
+      operation,
+      badge: { domain: 'osdReplacement', phase: r.phase },
+      screen: 'storage',
+      tab: 'storage-osd-replacement',
+    })
+  }
+  for (const i of input.models ?? []) {
+    const p = modelProgress(i)
+    if (p?.phase !== 'running' && p?.phase !== 'rollingBack') continue
+    const { namespace, name } = i.metadata
+    out.push({
+      key: `model-${namespace}/${name}`,
+      title: { key: 'ov.op.model', params: { ref: `${namespace}/${name}` } },
+      operation: inferenceOperation(p, name, !i.status?.rollout?.lastGood),
+      screen: 'inference',
+    })
+  }
+  const update = input.updates && activeRequest(input.updates.requests)
+  if (update) {
+    out.push({
+      key: `update-${update.name}`,
+      title: update.rollback ? { key: 'shell.op.rollback' } : { key: 'ov.op.update', params: { version: update.targetVersion } },
+      operation: updateOperation(update),
+      badge: { domain: 'update', phase: update.phase || 'Pending' },
+      screen: 'updates',
+    })
+  }
+  return out
 }
 
 /**
@@ -242,8 +508,8 @@ function serviceFindings(
 }
 
 /**
- * Which data sources the Overview cannot vouch for. A source that is loading,
- * failed or stale contributes no (or outdated) findings, so "no findings" only
+ * Which data sources the Overview cannot vouch for. A source that is loading
+ * or failed contributes no findings and a stale one outdated findings, so "no findings" only
  * means "all clear" when loading, failed and stale are all empty. `unavailable`
  * is a source that answered "nothing to read" (no Alertmanager, no Velero, a
  * metrics query that returned nothing): it cannot block the green check on

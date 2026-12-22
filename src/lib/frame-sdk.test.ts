@@ -977,7 +977,20 @@ describe('FrameTask reads', () => {
 
     await createFrameClient().tasks.list()
 
-    expect(urls).toEqual([`${FRAMETASKS_PATH}?limit=200`])
+    expect(urls).toEqual([`${FRAMETASKS_PATH}?limit=500`])
+  })
+
+  it('returns the newest tasks, however late their page comes by name', async () => {
+    vi.stubGlobal('window', globalThis)
+    const task = (name: string, startedAt: string) => ({ metadata: { name }, spec: { target: { resource: 'nodes', name } }, status: { startedAt } })
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
+      const second = String(url).includes('continue=more')
+      return new Response(JSON.stringify(second
+        ? { items: [task('b', '2026-02-01T00:00:00Z')] }
+        : { items: [task('a', '2026-01-01T00:00:00Z')], metadata: { continue: 'more' } }))
+    }))
+
+    expect((await createFrameClient().tasks.list(1)).map((t) => t.name)).toEqual(['b'])
   })
 })
 
@@ -1854,5 +1867,23 @@ describe('retryJobSpec', () => {
   })
   it('refuses a job that names neither', () => {
     expect(retryJobSpec({ ...base } as never, 'j-2')).toBeNull()
+  })
+})
+
+describe('posture', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const answer = (status: number) =>
+  {
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status })))
+  }
+
+  it('is null only when trivy is not installed: any other error is a failed read', async () => {
+    answer(404)
+    expect(await createFrameClient().cluster.posture()).toBeNull()
+    for (const status of [403, 500]) {
+      answer(status)
+      await expect(createFrameClient().cluster.posture()).rejects.toMatchObject({ statusCode: status })
+    }
   })
 })

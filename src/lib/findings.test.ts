@@ -1,5 +1,9 @@
 import { describe, it, expect } from 'vitest'
-import { collectFindings, unreadSources, BACKUP_STALE_MS } from './findings'
+import { collectFindings, collectOperations, fresh, held, unreadSources, BACKUP_STALE_MS } from './findings'
+import type { Install } from './installs'
+import type { OSDReplacement } from './osd-replacement'
+import type { InferenceInstanceCR } from './inference-manager'
+import type { ReleaseView, UpdateRequestView } from './frame-sdk'
 import type { RegistryAlert } from './alert-registry'
 import { isTarget } from './nav'
 import { translate, type Message } from '@/i18n'
@@ -127,8 +131,8 @@ describe('collectFindings', () => {
     )
     expect(f.map((x) => [x.screen, x.tab])).toEqual([
       ['nodes', 'nodes'],
-      ['storage', undefined],
       ['capacity', 'resilience'],
+      ['storage', undefined],
     ])
   })
 })
@@ -301,7 +305,8 @@ describe('collectFindings: alert registry', () => {
       NOW,
     )
     expect(f).toHaveLength(5)
-    expect(f[4].label).toBe('Crit')
+    expect(f.map((x) => x.label)).toContain('Crit')
+    expect(f.map((x) => x.label)).not.toContain('Warn')
   })
 
   it('keeps an alert whose namespace differs from the live one', () => {
@@ -323,5 +328,137 @@ describe('findings are messages, not English strings', () => {
     expect(en(one[0].label)).toBe('1 node not ready')
     expect(en(two[0].label)).toBe('2 nodes not ready')
     expect(translate('fr', (two[0].label as Message).key, (two[0].label as Message).params)).toBe('2 nœuds non prêts')
+  })
+})
+
+describe('collectFindings: urgency', () => {
+  it('lists destructive findings before warnings, and warnings before information', () => {
+    const f = collectFindings(
+      {
+        nodes: [node('a', { unschedulable: true })],
+        updates: { releases: [release('1.0.0'), release('1.1.0')], requests: [], images: ['img:1.0.0'] },
+        backups: backups({ storageReady: false }),
+      },
+      NOW,
+    )
+    expect(f.map((x) => x.tone)).toEqual(['destructive', 'warning', 'primary'])
+  })
+})
+
+describe('unread sources say nothing', () => {
+  it('holds stale data but does not call it fresh', () => {
+    expect(held({ phase: 'ready', data: [1], staleError: '503' } as { phase: string; data: number[] })).toEqual([1])
+    expect(held({ phase: 'error' })).toBeUndefined()
+    expect(fresh({ phase: 'loading' })).toBeUndefined()
+    expect(fresh({ phase: 'error' })).toBeUndefined()
+    expect(fresh({ phase: 'ready', data: [1], staleError: '503' })).toBeUndefined()
+    expect(fresh({ phase: 'ready', data: [1] })).toEqual([1])
+  })
+})
+
+const release = (version: string): ReleaseView => ({
+  name: version, version, channel: 'stable', images: { manager: `img:${version}` }, minFrom: '',
+  rollbackSafeTo: '', notes: '', revoked: false, verified: true, publishedAt: '',
+})
+const request = (phase: string): UpdateRequestView => ({
+  name: 'u', createdAt: '', targetVersion: '1.1.0', rollback: false, force: false, phase, step: '', message: '',
+  fromVersion: '1.0.0', requestedBy: '', startedAt: '', finishedAt: '', components: [],
+})
+const install = (over: Partial<Install> = {}): Install => ({
+  name: 'i', namespace: 'ns', machineRef: 'm', hostname: 'h', address: '', layoutKind: '', clusterMode: '',
+  phase: 'Installing', phaseSince: new Date(NOW).toISOString(), failedPhase: '', message: '', nodeName: '',
+  kubeconfigSecret: '', ...over,
+})
+const replacement = (phase: string, over: Partial<OSDReplacement> = {}): OSDReplacement => ({
+  name: 'r', resourceVersion: '1', namespace: 'ns', createdAt: '1', osdID: 3, serial: 's', purgeApprovalSerial: '',
+  wipeApprovalSerial: '', cancel: false, resume: 0, phase, pausedPhase: '', observedResume: 0, message: '',
+  phaseSince: null, host: '', machineRef: '', oldDisk: null, newDisk: null, pgs: '', purgeRequested: false,
+  purged: false, approvalArmed: true, events: [], ...over,
+})
+const model = (status: string, reason: string, rollout: object = {}): InferenceInstanceCR => ({
+  metadata: { name: 'mod', namespace: 'ns', generation: 1 },
+  spec: {},
+  status: { observedGeneration: 1, conditions: [{ type: 'Ready', status, reason }], rollout },
+})
+
+describe('operations: not over is in progress, waiting or stuck is to do as well', () => {
+  const both = (input: Parameters<typeof collectFindings>[0]) => {
+    const todo = collectFindings(input, NOW)
+    const ongoing = collectOperations(input)
+    for (const t of [...todo, ...ongoing]) expect(isTarget(t.screen, t.tab), t.key).toBe(true)
+    return [todo.length, ongoing.length]
+  }
+
+  it('asks for a replacement awaiting approval, follows one that is running', () => {
+    expect(both({ replacements: [replacement('AwaitingPurgeApproval')] })).toEqual([1, 1])
+    expect(both({ replacements: [replacement('Draining')] })).toEqual([0, 1])
+    expect(both({ replacements: [replacement('Succeeded')] })).toEqual([0, 0])
+  })
+
+  it('follows a moving install, reports a stalled or failed one, forgets a failure that was retried', () => {
+    const old = new Date(NOW - 24 * 3600_000).toISOString()
+    expect(both({ installs: [install()] })).toEqual([0, 1])
+    expect(both({ installs: [install({ phaseSince: old })] })).toEqual([1, 1])
+    expect(both({ installs: [install({ phase: 'Failed' })] })).toEqual([1, 0])
+    expect(both({ installs: [install({ phase: 'Failed', phaseSince: old }), install({ name: 'j', phase: 'Ready' })] })).toEqual([0, 0])
+  })
+
+  it('reports a trial that outlasts the stall limit, timed from its own start', () => {
+    const ago = (minutes: number) => new Date(NOW - minutes * 60_000).toISOString()
+    // Not ready for a day: only the trial's age counts.
+    const at = (rollout?: object) => {
+      const m = model('False', 'RolloutInProgress', rollout)
+      m.status!.conditions![0].lastTransitionTime = ago(24 * 60)
+      return m
+    }
+    const trial = (minutes: number) => at({ trying: { settings: 'x', since: ago(minutes) } })
+    expect(both({ models: [trial(5)] })).toEqual([0, 1])
+    expect(both({ models: [trial(31)] })).toEqual([1, 1])
+    expect(collectFindings({ models: [trial(31)] }, NOW)[0].tone).toBe('warning')
+    // A restart with nothing on trial has no start to time.
+    expect(both({ models: [at()] })).toEqual([0, 1])
+  })
+
+  it('does not call a model a person stopped a fault', () => {
+    expect(both({ models: [model('False', 'Stopped')] })).toEqual([0, 0])
+    expect(both({ models: [model('False', 'Stopped', { failed: { settings: 'x', since: '' } })] })).toEqual([1, 0])
+    expect(both({ models: [model('False', 'RollingBack')] })).toEqual([0, 1])
+  })
+
+  it('leaves alone a model handed back, and follows one that restarts', () => {
+    expect(both({ models: [model('False', 'Paused')] })).toEqual([0, 0])
+    expect(both({ models: [model('False', 'RolloutInProgress')] })).toEqual([0, 1])
+  })
+
+  it('makes critical vulnerabilities urgent, and only those', () => {
+    const posture = (critical: number) => ({
+      vulns: { critical, high: 3, medium: 0, low: 0, images: 1 },
+      topImages: [{ image: 'img:1', critical, high: 3 }],
+      misconfigs: { critical: 0, high: 0, medium: 0, low: 0, resources: 0 },
+      topChecks: [],
+    })
+    expect(collectFindings({ posture: posture(2) }, NOW)).toMatchObject([{ tone: 'destructive', screen: 'security' }])
+    expect(collectFindings({ posture: posture(0) }, NOW)).toEqual([])
+    expect(both({ posture: posture(1) } as Parameters<typeof collectFindings>[0])).toEqual([1, 0])
+  })
+
+  it('follows an update in flight and offers no other one meanwhile', () => {
+    const reading = { releases: [release('1.0.0'), release('1.1.0')], images: ['img:1.0.0'] }
+    expect(both({ updates: { ...reading, requests: [request('Applying')] } })).toEqual([0, 1])
+    // Failed: the failure, and the release still on offer.
+    expect(both({ updates: { ...reading, requests: [request('Failed')] } })).toEqual([2, 0])
+  })
+
+  it('offers no release when the running version is unknown', () => {
+    expect(both({ updates: { releases: [release('1.1.0')], requests: [], images: [] } })).toEqual([0, 0])
+  })
+
+  it('reports only recently failed actions', () => {
+    const task = (ago: number) => ({
+      name: 't', user: 'u', verb: 'patch', action: 'a', target: 'x', phase: 'Failed' as const,
+      startedAt: new Date(NOW - ago).toISOString(),
+    })
+    expect(collectFindings({ tasks: [task(1000)] }, NOW)).toHaveLength(1)
+    expect(collectFindings({ tasks: [task(48 * 3600_000)] }, NOW)).toEqual([])
   })
 })
