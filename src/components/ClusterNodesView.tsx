@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { ClusterNodeInfo, coreListPath, createFrameClient } from '@/lib/frame-sdk'
 import { CardContent } from '@/components/ui/card'
@@ -15,7 +15,7 @@ import { NodeBadges, NodePanel } from '@/components/hardware/NodePanel'
 import { joinFleet, type FleetRow } from '@/lib/fleet'
 import { installOperation } from '@/lib/operations'
 import type { Install } from '@/lib/installs'
-import { isStale, stalenessLabel, type Machine } from '@/lib/machines'
+import { isStale, NEVER_READ_LABEL, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
@@ -125,11 +125,21 @@ export function ClusterNodesView() {
       [r.name, r.machine?.name, r.machine?.inventory?.model].some((v) => v?.toLowerCase().includes(q)),
   )
   // Names, not the row object, so a refresh never leaves the sheet on old data.
-  const selected =
-    rows.find((r) => selection?.machine && r.machine?.name === selection.machine) ??
-    rows.find((r) => selection?.node && r.node?.name === selection.node)
-  const select = (r: FleetRow) => setSelection({ machine: r.machine?.name, node: r.node?.name })
-  const close = () => setSelection(undefined)
+  // A vanished machine closes the sheet: another one may share its node.
+  const selected = selection?.machine
+    ? rows.find((r) => r.machine?.name === selection.machine)
+    : rows.find((r) => selection?.node && r.node?.name === selection.node)
+  const sheet = useRef<HTMLDivElement>(null)
+  const opener = useRef<HTMLElement>(null)
+  const select = (r: FleetRow, row: HTMLElement) => {
+    opener.current = row
+    setSelection({ machine: r.machine?.name, node: r.node?.name })
+    sheet.current?.focus()
+  }
+  const close = () => {
+    setSelection(undefined)
+    opener.current?.focus()
+  }
   const now = new Date()
   const percent = (used: number | undefined, total: number) =>
     used === undefined || !total ? '—' : `${((used / total) * 100).toFixed(0)}%`
@@ -200,12 +210,20 @@ export function ClusterNodesView() {
                   key={r.machine ? `machine/${r.machine.name}` : `node/${r.name}`}
                   type="button"
                   aria-pressed={r === selected}
-                  onClick={() => select(r)}
+                  onClick={(e) => select(r, e.currentTarget)}
                   className={`w-full flex flex-wrap items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 font-mono text-xs ${
                     r === selected ? 'bg-muted/50' : ''
                   }`}
                 >
                   <span className="flex-1 min-w-24 truncate">{r.name}</span>
+                  {r.node && r.machine && r.machine.name !== r.name && (
+                    <span className="truncate">{r.machine.name}</span>
+                  )}
+                  {r.machine && (
+                    <span className="text-muted-foreground truncate">
+                      {r.machine.inventory?.model ?? tm(NEVER_READ_LABEL)}
+                    </span>
+                  )}
                   {r.node && <NodeBadges node={r.node} />}
                   {r.machine && !r.node && nodesKnown && (
                     <Badge variant="outline" className="font-mono">
@@ -229,7 +247,7 @@ export function ClusterNodesView() {
             </div>
           </div>
 
-          <div className="lg:col-span-7 space-y-4">
+          <div ref={sheet} tabIndex={-1} className="lg:col-span-7 space-y-4">
             {!selected && <p className="text-sm text-muted-foreground">{t('fl.select')}</p>}
             {selected?.node && (
               <NodePanel

@@ -20,6 +20,12 @@ describe('joinFleet', () => {
     expect(rows.filter((r) => r.node === nodes[0])).toHaveLength(1)
   })
 
+  it('gives each machine naming the same node its own row', () => {
+    const shared = [machine('m-a', 'n-linked'), machine('m-b', 'n-linked')]
+    const joined = joinFleet(shared, nodes).filter((r) => r.node === nodes[0])
+    expect(joined.map((r) => r.machine)).toEqual(shared)
+  })
+
   it('attaches only an install still under way, to its own machine', () => {
     const install = (machineRef: string, phase: string) => ({ machineRef, phase }) as never
     const joined = joinFleet(machines, nodes, [
