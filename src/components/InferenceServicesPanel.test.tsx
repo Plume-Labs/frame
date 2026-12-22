@@ -87,4 +87,18 @@ describe('InferenceServicesPanel', () => {
     // A stopped model serves no images.
     expect(host.textContent).toContain('app=llamacppVision')
   })
+
+  it('never folds a model whose rollout failed, even at no replica', async () => {
+    const added = { metadata: { name: 'broken', namespace: 'ns' }, spec: { type: 'inference' }, status: { rollout: { failed: { settings: 'x', since: '' } } } }
+    const { host } = await render([found('llamacpp', 'broken', 0, { added })])
+    expect(host.querySelector('article')!.textContent).toContain('broken')
+    expect(host.querySelector('details > div article')).toBeNull()
+  })
+
+  it('still reports the missing vision server when the model that reads images is not serving', async () => {
+    const loading = found('llamacpp', 'seeing', 1, { vision: true })
+    loading.state = { ...loading.state!, ready: 0, pod: 'loading' }
+    const { host } = await render([loading, gone('llamacppVision')])
+    expect(host.textContent).toContain('app=llamacppVision')
+  })
 })

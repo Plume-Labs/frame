@@ -115,7 +115,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   )
   const on = shown.filter((v) => !off.includes(v))
   // Images served by a model need no vision server of their own, so none is reported missing.
-  const sees = on.some((v) => v.vision)
+  const sees = on.some((v) => v.vision && v.state?.pod === 'ready')
   const missing = state.data.filter((v) => !shown.includes(v) && !(sees && v.def.role === 'vision' && !v.error))
   // The machine of the card, or of the chat model when it has none.
   const nodeName = (on.find((v) => v.def.gpu) ?? on[0])?.state?.node

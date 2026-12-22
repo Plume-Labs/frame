@@ -30,7 +30,7 @@ import {
   type PodLike,
   type ServiceState,
 } from './inference-services'
-import { addedBody, isAdded, type AddedModel, type InferenceInstanceCR } from './inference-manager'
+import { addedBody, isAdded, runningParameters, type AddedModel, type InferenceInstanceCR } from './inference-manager'
 import { currentSession } from './auth'
 import type { Message } from '@/i18n'
 import {
@@ -3340,7 +3340,8 @@ class InferenceServiceClient {
     // Strata answers no `/props` here, so its vision is read from the model the instance names.
     for (const v of all) {
       const i = instances.find((i) => `${i.metadata.namespace}/${i.metadata.name}` === `${v.namespace}/${v.deployment ?? v.seen}`)
-      if (seeing.has(i?.spec.parameters?.model ?? '')) v.vision = true
+      const p = i ? runningParameters(i) : {}
+      if (p.images !== 'false' && seeing.has(p.model ?? '')) v.vision = true
     }
     return all
   }
@@ -3356,12 +3357,12 @@ class InferenceServiceClient {
   private async otherView(i: InferenceInstanceCR): Promise<InferenceServiceView> {
     const { name, namespace } = i.metadata
     const view = await this.one(addedDef(true), { namespace, selector: `app=${name}`, deployment: name })
-    return { ...view, model: view.model ?? i.spec.parameters?.model, other: i }
+    return { ...view, model: view.model ?? runningParameters(i).model, other: i }
   }
 
   private async added(i: InferenceInstanceCR): Promise<InferenceServiceView> {
     const { name, namespace } = i.metadata
-    const p = i.spec.parameters ?? {}
+    const p = runningParameters(i)
     const view = await this.one(addedDef(p.placement === 'gpu'), { namespace, selector: `app=${name}`, deployment: name })
     // Its server goes by the instance's name, and answers only with its key.
     return { ...view, deployment: name, unresolved: undefined, model: p.model, added: i }
