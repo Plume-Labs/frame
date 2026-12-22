@@ -5,7 +5,7 @@
  * than a silently dead link. The first tab of a screen is its default.
  *
  * A screen is a leaf of the side menu; `MENU` below groups the leaves under the
- * seven top-level destinations. Tab ids are unique across screens: a panel has
+ * eight top-level destinations. Tab ids are unique across screens: a panel has
  * exactly one home.
  */
 import type { MessageKey } from '@/i18n'
@@ -38,7 +38,7 @@ export const SCREENS = {
   accounts: ['accounts', 'passkeys'],
   security: ['security'],
   settings: ['settings'],
-  // Système › Avancé
+  // Avancé
   scheduling: ['scheduler', 'service-classes', 'elastic-pools'],
   'node-tuning': ['mps', 'ptp', 'ksm'],
   'burst-buffer': ['burst-buffer'],
@@ -56,13 +56,11 @@ export type ScreenId = keyof typeof SCREENS
 export type TabId = (typeof SCREENS)[ScreenId][number]
 
 export interface MenuGroup {
-  id: 'start' | 'machines' | 'storage' | 'services' | 'applications' | 'activity' | 'system'
+  id: 'start' | 'machines' | 'storage' | 'services' | 'applications' | 'activity' | 'advanced' | 'system'
   items: readonly ScreenId[]
-  /** Shown under a nested « Avancé » entry, and only when the cluster uses it (see `shownInMenu`). */
-  advanced?: readonly ScreenId[]
 }
 
-/** The side menu: seven destinations, each opening onto its screens. */
+/** The side menu: eight destinations, each opening onto its screens. */
 export const MENU: readonly MenuGroup[] = [
   { id: 'start', items: ['overview'] },
   { id: 'machines', items: ['nodes', 'installs'] },
@@ -71,9 +69,9 @@ export const MENU: readonly MenuGroup[] = [
   { id: 'applications', items: ['applications', 'workloads', 'jobs'] },
   { id: 'activity', items: ['alerts', 'tasks', 'events'] },
   {
-    id: 'system',
-    items: ['updates', 'accounts', 'security', 'settings'],
-    advanced: [
+    // Its screens only get an entry when the cluster uses them (see `shownInMenu`).
+    id: 'advanced',
+    items: [
       'scheduling',
       'node-tuning',
       'burst-buffer',
@@ -86,18 +84,17 @@ export const MENU: readonly MenuGroup[] = [
       'capacity',
     ],
   },
+  { id: 'system', items: ['updates', 'accounts', 'security', 'settings'] },
 ]
 
-/** The menu group holding a screen, and whether it sits under « Avancé ». */
-export function menuPlace(screen: ScreenId): { group: MenuGroup; advanced: boolean } {
-  const group = MENU.find((g) => g.items.includes(screen) || g.advanced?.includes(screen)) ?? MENU[0]
-  return { group, advanced: !group.items.includes(screen) }
+/** The menu group holding a screen. */
+export function menuPlace(screen: ScreenId): MenuGroup {
+  return MENU.find((g) => g.items.includes(screen)) ?? MENU[0]
 }
 
 /** A screen's title, outermost first: « Stockage · Santé », « Avancé · Lignée », « Accueil ». */
 export function titleKeys(screen: ScreenId): MessageKey[] {
-  const { group, advanced } = menuPlace(screen)
-  if (advanced) return ['nav.group.advanced', `nav.${screen}.label`]
+  const group = menuPlace(screen)
   return group.items.length === 1 ? [`nav.group.${group.id}`] : [`nav.group.${group.id}`, `nav.${screen}.label`]
 }
 

@@ -277,7 +277,7 @@ export const fr: Record<MessageKey, string> = {
   'settings.ns.models': 'Où les modèles sont ajoutés : un namespace réservé',
   'settings.nodeMetrics': 'Métriques des nœuds',
   'settings.netDevices': 'Interfaces réseau',
-  'settings.netDevicesHint': "Séparées par des virgules ; tracées sous Système › Avancé › Réseau",
+  'settings.netDevicesHint': "Séparées par des virgules ; tracées sous Avancé › Réseau",
   'settings.burstMount': 'Montage du burst buffer',
   'settings.burstMountHint': 'Point de montage rapporté comme palier de travail',
   'settings.workloads': 'Charges de travail',

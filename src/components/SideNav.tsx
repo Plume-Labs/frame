@@ -8,6 +8,7 @@ import {
   Package,
   SquaresFour,
   Stack,
+  Wrench,
 } from '@phosphor-icons/react'
 import {
   SidebarGroup,
@@ -32,11 +33,12 @@ const ICON: Record<MenuGroup['id'], ReactNode> = {
   services: <Stack />,
   applications: <Package />,
   activity: <ListChecks />,
+  advanced: <Wrench />,
   system: <Gear />,
 }
 
 /**
- * The side menu: seven destinations, one open at a time onto its screens.
+ * The side menu: eight destinations, one open at a time onto its screens.
  * Following a link opens the destination that holds it; a click on a
  * destination opens or closes it. On the icon rail a destination widens the
  * menu onto its screens; on a phone, picking a screen closes the sheet.
@@ -55,17 +57,16 @@ export function SideNav({
   const { state, setOpen, isMobile, setOpenMobile } = useSidebar()
   const here = menuPlace(active)
   // A choice holds until the screen changes; then the menu follows the screen.
-  const [choice, setChoice] = useState<{ group: string | null; advanced: boolean; at: ScreenId }>()
+  const [choice, setChoice] = useState<{ group: string | null; at: ScreenId }>()
   const held = choice?.at === active ? choice : undefined
-  const openGroup = held ? held.group : here.group.id
-  const advancedOpen = held ? held.advanced : here.advanced
+  const openGroup = held ? held.group : here.id
   const rail = state === 'collapsed' && !isMobile
 
   const go = (screen: ScreenId) => {
     navigate(screen)
     if (isMobile) setOpenMobile(false)
   }
-  const choose = (group: string | null, advanced = advancedOpen) => setChoice({ group, advanced, at: active })
+  const choose = (group: string | null) => setChoice({ group, at: active })
 
   const leaf = (screen: ScreenId) => (
     <SidebarMenuSubItem key={screen}>
@@ -83,8 +84,8 @@ export function SideNav({
         <SidebarMenu>
           {MENU.map((group) => {
             const label = t(`nav.group.${group.id}`)
-            const holdsActive = here.group.id === group.id
-            if (group.items.length === 1 && !group.advanced) {
+            const holdsActive = here.id === group.id
+            if (group.items.length === 1) {
               const screen = group.items[0]
               return (
                 <SidebarMenuItem key={group.id}>
@@ -101,8 +102,9 @@ export function SideNav({
               )
             }
             const open = openGroup === group.id && !rail
-            const advanced = (group.advanced ?? []).filter((s) => shownInMenu(s, usage, withFindings, active))
-            const unused = (group.advanced ?? []).filter((s) => !advanced.includes(s))
+            const shown =
+              group.id === 'advanced' ? group.items.filter((s) => shownInMenu(s, usage, withFindings, active)) : group.items
+            const unused = group.items.filter((s) => !shown.includes(s))
             return (
               <SidebarMenuItem key={group.id}>
                 <SidebarMenuButton
@@ -122,26 +124,11 @@ export function SideNav({
                 </SidebarMenuButton>
                 {open && (
                   <SidebarMenuSub>
-                    {group.items.map(leaf)}
-                    {group.advanced && (
-                      <SidebarMenuSubItem>
-                        <SidebarMenuSubButton asChild>
-                          <button type="button" aria-expanded={advancedOpen} onClick={() => choose(group.id, !advancedOpen)}>
-                            <span className="flex-1">{t('nav.group.advanced')}</span>
-                            <CaretRight aria-hidden="true" className={cn('transition-transform', advancedOpen && 'rotate-90')} />
-                          </button>
-                        </SidebarMenuSubButton>
-                        {advancedOpen && (
-                          <SidebarMenuSub className="mx-2">
-                            {advanced.map(leaf)}
-                            {unused.length > 0 && (
-                              <li className="px-2 py-1 text-xs text-muted-foreground">
-                                {t('nav.advanced.unused', { list: unused.map((s) => t(`nav.${s}.label`)).join(', ') })}
-                              </li>
-                            )}
-                          </SidebarMenuSub>
-                        )}
-                      </SidebarMenuSubItem>
+                    {shown.map(leaf)}
+                    {unused.length > 0 && (
+                      <li className="px-2 py-1 text-xs text-muted-foreground">
+                        {t('nav.advanced.unused', { list: unused.map((s) => t(`nav.${s}.label`)).join(', ') })}
+                      </li>
                     )}
                   </SidebarMenuSub>
                 )}

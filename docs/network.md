@@ -76,10 +76,10 @@ The manager publishes `frame_link_utilization_percent`,
 machine and interface, updated at each pass over the machine, about a minute, and
 dropped once the report is ten minutes old. A machine whose BMC is silent is passed
 over less often, 30 minutes at most, and keeps its last figures until then. Prometheus needs
-`metrics.serviceMonitor.enabled` to see them. System → Advanced → Network → Bottlenecks ranks the links by their 15-minute peak,
+`metrics.serviceMonitor.enabled` to see them. Advanced → Network → Bottlenecks ranks the links by their 15-minute peak,
 and lists the pods sending and receiving the most from Prometheus' cAdvisor
 counters (`container_network_*_bytes_total`). Pods on the host network are left
 out, since cAdvisor gives them the node's interfaces. Nothing here limits anything.
 
-Expectations are edited in System → Advanced → Network → Links, through `frame-uiproxy`, and reach each
+Expectations are edited in Advanced → Network → Links, through `frame-uiproxy`, and reach each
 machine at its next pass.
