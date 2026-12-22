@@ -70,11 +70,9 @@ function useNetwork() {
     const machine = machineList?.find((m) => (m.nodeRef || m.name) === n.node)
     const members = bondMembership(n.ifaces, machine)
     const { devices, partial } = countedInterfaces(n.ifaces, members)
-    // The controller's network checks on this node; unknown while the machines are unread or stale.
+    // The controller's network checks on this node: unknown without its machine, or while the machines are unread or stale.
     const alert =
-      !machineList || isStaleRead(machines.state)
-        ? null
-        : !!machine && checkVerdicts(machine, NETWORK_CHECKS).some((c) => c.word.startsWith('alert'))
+      !machine || isStaleRead(machines.state) ? null : checkVerdicts(machine, NETWORK_CHECKS).some((c) => c.word.startsWith('alert'))
     const health = nodeHealth(n, series, alert, now)
     if (isStaleRead(traffic.state)) health.healthy = false
     return { ...n, members, modes: bondModes(machine), counted: devices, partial, health }

@@ -510,7 +510,7 @@ export const fr: Record<MessageKey, string> = {
   'net.pods.now': 'Maintenant',
   'net.pods.hintNow': 'reçu + émis, moyenne sur les 5 dernières minutes',
   'net.ifaces.sinceBoot': '{count} depuis le démarrage',
-  'net.cluster.partial': '(partiel : {known} nœuds sur {total})',
+  'net.cluster.partial': '(partiel : {known}/{total} nœuds)',
   'net.agent.title': 'Liens mesurés par les agents',
   'net.agent.hint': 'les 15 dernières minutes de chaque agent, sans Prometheus',
   'net.agent.none': 'Aucun débit : un agent les remonte à partir de sa deuxième lecture, et un agent plus ancien ne le fait jamais.',

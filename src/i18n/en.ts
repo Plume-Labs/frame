@@ -512,7 +512,7 @@ export const en = {
   'net.pods.now': 'Now',
   'net.pods.hintNow': 'received + sent, average over the last 5 minutes',
   'net.ifaces.sinceBoot': '{count} since boot',
-  'net.cluster.partial': '(partial: {known} of {total} nodes)',
+  'net.cluster.partial': '(partial: {known}/{total} nodes)',
   'net.agent.title': 'Links as the agents measure them',
   'net.agent.hint': 'each agent’s last 15 minutes, without Prometheus',
   'net.agent.none': 'No rates: an agent reports them from its second reading, and an older agent never does.',
