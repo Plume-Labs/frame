@@ -4,6 +4,7 @@ import { translate, type Message } from '@/i18n'
 const en = (m: Message | string | undefined) => (m === undefined ? '' : typeof m === 'string' ? m : translate('en', m.key, m.params))
 import {
   buildOsdRows,
+  osdHasWarning,
   currentOsdPods,
   linkOsdDisk,
   osdRange,
@@ -232,5 +233,27 @@ describe('fenêtre de stabilité après redémarrage', () => {
     expect(rows[3].crushWeight).toBe(1.09)
     expect(rows[0].crushWeight).toBe(0)
     expect(rows[1].crushWeight).toBeNull()
+  })
+})
+
+describe('osdHasWarning', () => {
+  const base = buildOsdRows({ prom: healthyProm(), pods: healthyPods(), machines: [hwMachine()], now: NOW })[0]
+  const clean = { ...base, state: 'up-in' as const, pgs: 32, slowOps: 0, bluestoreSlow: 0, crushWeight: 1 }
+
+  it('stays quiet on a clean row, including one whose values were not collected', () => {
+    expect(osdHasWarning(clean)).toBe(false)
+    expect(osdHasWarning({ ...clean, pgs: null, slowOps: null, bluestoreSlow: null, crushWeight: null })).toBe(false)
+  })
+
+  it.each([
+    { crushWeight: 0 },
+    { slowOps: 1 },
+    { bluestoreSlow: 1 },
+    { pgs: 0 },
+    { state: 'down' as const },
+    { state: 'out' as const },
+    { state: 'unstable' as const },
+  ])('flags %o', (over) => {
+    expect(osdHasWarning({ ...clean, ...over })).toBe(true)
   })
 })

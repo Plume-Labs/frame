@@ -16,6 +16,7 @@ import { OsdTable } from '@/components/storage/OsdTable'
 import { LiveActiveFlags } from '@/components/CephActionsView'
 import { CapacityByClass, PoolsTable } from '@/components/storage/PoolsTable'
 import { pgLine } from '@/lib/storage-labels'
+import { osdHasWarning } from '@/lib/ceph-diagnostic'
 import { cephCapacityEntry } from '@/lib/ceph-placement'
 import { config } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -267,8 +268,9 @@ export function ClusterStorageView() {
       <LiveStates state={state} emptyLabel={t('cst.noRook')} />
       {c && <LiveActiveFlags />}
 
+      {/* A warning cell must be readable without a click. */}
       {c && (
-        <details className="space-y-6">
+        <details className="space-y-6" open={diag.osds.some(osdHasWarning)}>
           <summary className="cursor-pointer font-mono text-sm">{t('stg.technical')}</summary>
           <Card>
             <CardHeader>
