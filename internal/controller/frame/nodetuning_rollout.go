@@ -49,7 +49,11 @@ import (
 //     so a healthy restart usually never flaps the node at all: a wait keyed
 //     on readiness reports failure on success. Readiness is still required
 //     before uncordoning — it is the precondition for handing workloads back,
-//     not the evidence that anything restarted.
+//     not the evidence that anything restarted. Once the restart is recorded
+//     the node is released whatever its readiness: a NotReady node is tainted
+//     against scheduling anyway, no rollout starts while any node is NotReady
+//     (startRollout), and holding it cordoned behind a record that says done
+//     leaves nothing that would ever release it.
 //
 //  2. Every probe in the wait tolerates failure. Restarting k3s on the server
 //     node takes the apiserver down for seconds, so the controller's own
@@ -451,16 +455,44 @@ func (r *NodeTuningReconciler) continueRollout(
 	}
 
 	baseline, baselineErr := annotationTime(node, framev1beta1.TuningRestartBaselineAnnotation)
+
+	// A restart this rollout already recorded is finished, whatever the node
+	// says now: release it before any check below can fail or hold it. The
+	// record is stored before the node is released (see below), so a pass that
+	// stored it and then failed to uncordon leaves exactly this state, and
+	// nothing but this branch would ever release it. Read live: the cached
+	// object may predate the record.
+	if baselineErr == nil {
+		live := &framev1beta1.NodeTuning{}
+		if err := r.reader().Get(ctx, client.ObjectKeyFromObject(nt), live); err != nil {
+			log.Error(err, "re-reading NodeTuning before driving node", "node", node.Name)
+			ns.Phase = framev1beta1.PhaseApplying
+			ns.Message = fmt.Sprintf("re-reading NodeTuning before driving %s: %v", node.Name, err)
+			return ns
+		}
+		// This rollout's record, not an older one: its restart moved the unit
+		// past the baseline, an older one cannot have.
+		// shortcut: RestartedAt is stored to the second, so a restart within
+		// the same second as the baseline reads as not recorded and goes
+		// through the checks below as before; a sub-second unit restart does
+		// not happen in practice.
+		if rec := existingNodeStatus(live.Status.Nodes, node.Name); rec.RestartedAt != nil &&
+			rec.RestartedAt.After(baseline.Truncate(time.Second)) {
+			at := *rec.RestartedAt
+			ns.RestartedAt = &at
+			ns.RestartedGeneration = rec.RestartedGeneration
+			ns.AppliedGeneration = rec.RestartedGeneration
+			return r.releaseRestarted(ctx, nt, node, ns, unit, lock)
+		}
+	}
+
 	current, currentErr := annotationTime(node, framev1beta1.TuningUnitActiveEnterAnnotation)
 
 	// The one piece of evidence that counts. Note what is NOT here: no check
 	// on the node having gone NotReady. It usually never does.
 	if baselineErr == nil && currentErr == nil && current.After(baseline) {
 		if !nodeIsReady(node) {
-			// Not once the record is stored (an earlier uncordon failed): a
-			// halt with a record is one that releasing lands on "already
-			// restarted", and then nothing would ever uncordon the node.
-			if time.Since(requested) > r.restartTimeout() && !restartedForGeneration(ns, nt.Generation) {
+			if time.Since(requested) > r.restartTimeout() {
 				return r.failRollout(ctx, nt, node, ns,
 					"%s.service restarted at %s but %s never reported Ready within %s; leaving it cordoned (%s)",
 					unit, current.Format(time.RFC3339), node.Name, r.restartTimeout(), releaseHaltHint(node.Name))
@@ -490,29 +522,7 @@ func (r *NodeTuningReconciler) continueRollout(
 		ns.RestartedAt = &restartedAt
 		ns.RestartedGeneration = nt.Generation
 		ns.AppliedGeneration = nt.Generation
-
-		if err := r.patchNode(ctx, node, func(n *corev1.Node) {
-			n.Spec.Unschedulable = false
-			clearRolloutAnnotations(n)
-		}); err != nil {
-			// Tolerated and retried: the restart is verified and recorded, and
-			// re-running this branch is harmless. The lock is NOT released —
-			// the node is still cordoned on the server, and letting the next
-			// node start while this one is unfinished is exactly the
-			// two-nodes-down outage rule 3 exists to prevent.
-			log.Error(err, "uncordoning node after tuning restart", "node", node.Name)
-			ns.Phase = framev1beta1.PhaseApplying
-			ns.Message = fmt.Sprintf("uncordoning %s: %v", node.Name, err)
-			return ns
-		}
-		lock.release(node.Name)
-
-		r.Recorder.Eventf(nt, corev1.EventTypeNormal, "RestartVerified",
-			"%s.service on %s restarted at %s; node uncordoned", unit, node.Name, current.Format(time.RFC3339))
-		ns.Phase = framev1beta1.PhaseApplying
-		ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoned, waiting for the agent to re-observe",
-			unit, current.Format(time.RFC3339))
-		return ns
+		return r.releaseRestarted(ctx, nt, node, ns, unit, lock)
 	}
 
 	if time.Since(requested) > r.restartTimeout() {
@@ -538,6 +548,37 @@ func (r *NodeTuningReconciler) continueRollout(
 	default:
 		ns.Message = fmt.Sprintf("waiting for %s.service to restart (still at %s)", unit, current.Format(time.RFC3339))
 	}
+	return ns
+}
+
+// releaseRestarted uncordons a node whose restart is recorded in ns and
+// drops its rollout annotations, giving up the lock.
+func (r *NodeTuningReconciler) releaseRestarted(
+	ctx context.Context,
+	nt *framev1beta1.NodeTuning,
+	node *corev1.Node,
+	ns framev1beta1.NodeTuningNodeStatus,
+	unit string,
+	lock *campaignLock,
+) framev1beta1.NodeTuningNodeStatus {
+	at := ns.RestartedAt.Format(time.RFC3339)
+	if err := r.releaseNode(ctx, node); err != nil {
+		// Tolerated and retried: the restart is recorded, so the next pass
+		// comes straight back here. The lock is NOT released — the node is
+		// still cordoned on the server, and letting the next node start while
+		// this one is unfinished is exactly the two-nodes-down outage rule 3
+		// exists to prevent.
+		logf.FromContext(ctx).Error(err, "uncordoning node after tuning restart", "node", node.Name)
+		ns.Phase = framev1beta1.PhaseApplying
+		ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoning %s: %v", unit, at, node.Name, err)
+		return ns
+	}
+	lock.release(node.Name)
+
+	r.Recorder.Eventf(nt, corev1.EventTypeNormal, "RestartVerified",
+		"%s.service on %s restarted at %s; node uncordoned", unit, node.Name, at)
+	ns.Phase = framev1beta1.PhaseApplying
+	ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoned, waiting for the agent to re-observe", unit, at)
 	return ns
 }
 
