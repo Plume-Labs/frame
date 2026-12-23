@@ -18,6 +18,7 @@ import { speedLabel, type NetworkExpectations } from '@/lib/network-health'
 import { checkVerdicts, NETWORK_CHECKS } from '@/lib/storage-health'
 import { config } from '@/lib/frame-config'
 import { cn } from '@/lib/utils'
+import { useListWindow } from '@/components/ListWindow'
 import {
   bondBalance,
   bondMembership,
@@ -589,8 +590,14 @@ function StateCell({ up }: { up: boolean | null }) {
 
 function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<string, IfaceSeries> | null }) {
   const { t } = useI18n()
+  // Folded by node, not by row, so a bond never loses its members; a red port puts its node first.
+  const list = useListWindow(views, {
+    label: 'list.filterNode',
+    text: (v) => [v.node],
+    rank: (v) => (v.ifaces.some((i) => i.kind !== 'virtual' && i.up === false) ? 1 : 0),
+  })
   const rows: Array<{ node: string; i: NetIface; member: boolean; first: boolean }> = []
-  for (const v of views) {
+  for (const v of list.rows) {
     const top = v.ifaces.filter((i) => i.kind === 'bond' || (i.kind === 'physical' && !v.members?.has(i.device)))
     top.forEach((i, n) => {
       rows.push({ node: v.node, i, member: false, first: n === 0 })
@@ -608,6 +615,7 @@ function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<stri
       </CardHeader>
       <CardContent className="space-y-2">
         {partial.length > 0 && <p className="text-xs text-muted-foreground">{t('net.ifaces.membersUnknown', { list: partial.join(', ') })}</p>}
+        {list.filter}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="text-left text-muted-foreground">
@@ -657,6 +665,7 @@ function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<stri
             </tbody>
           </table>
         </div>
+        {list.more}
         <p className="text-xs text-muted-foreground">{t('net.ifaces.foot')}</p>
       </CardContent>
     </Card>

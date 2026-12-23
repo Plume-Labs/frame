@@ -7,6 +7,9 @@ import type { Message } from '@/i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { HardDrives } from '@phosphor-icons/react'
 import { fixed } from '@/i18n'
+import { useListWindow } from '@/components/ListWindow'
+
+const STATE_RANK: Partial<Record<OsdRow['state'], number>> = { down: 2, out: 1, unstable: 1 }
 
 const STATE_CLASS: Record<OsdRow['state'], string> = {
   'up-in': 'text-accent',
@@ -37,6 +40,11 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
   const { t, tm } = useI18n()
   const text = (x: string | Message) => (typeof x === 'string' ? x : tm(x))
   const [open, setOpen] = useState<number | null>(null)
+  const list = useListWindow(osds, {
+    label: 'list.filterOsd',
+    text: (o) => [o.name, o.host],
+    rank: (o) => STATE_RANK[o.state] ?? 0,
+  })
   return (
     <Card>
       <CardHeader>
@@ -44,7 +52,8 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
           <HardDrives className="text-primary" /> {t('osd.title', { count: osds.length })}
         </CardTitle>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="overflow-x-auto space-y-3">
+        {list.filter}
         <table className="w-full whitespace-nowrap text-xs">
           <thead className="text-muted-foreground text-left">
             <tr>
@@ -63,7 +72,7 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
             </tr>
           </thead>
           <tbody>
-            {osds.map((o) => (
+            {list.rows.map((o) => (
               <Fragment key={o.id}>
                 <tr
                   className="border-t border-border cursor-pointer hover:bg-muted/50"
@@ -132,6 +141,7 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
             ))}
           </tbody>
         </table>
+        {list.more}
       </CardContent>
     </Card>
   )

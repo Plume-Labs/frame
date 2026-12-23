@@ -9,7 +9,7 @@ import { MdLvmCard, ZfsCard } from '@/components/storage/LocalStacksCards'
 import { OSD_STATE_LABEL, osdDiskLabel } from '@/lib/storage-labels'
 import type { Machine } from '@/lib/machines'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { useListWindow } from '@/components/ListWindow'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useNow } from '@/hooks/useNow'
@@ -48,14 +48,15 @@ export function MachineDisksPanel() {
   const machines = useMemo(() => (state.phase === 'ready' ? state.data : []), [state])
   const claims = claimsState.phase === 'ready' ? claimsState.data : []
 
-  const [query, setQuery] = useState('')
   const [selectedName, setSelectedName] = useState<string | undefined>()
 
-  const q = query.trim().toLowerCase()
-  const visible = useMemo(
-    () => machines.filter((m) => !q || m.name.toLowerCase().includes(q)),
-    [machines, q],
-  )
+  const list = useListWindow(machines, {
+    label: 'mdp.filter',
+    always: true,
+    className: 'w-64 max-w-full text-xs',
+    text: (m) => [m.name],
+    rank: (m) => ((m.storage?.divergences.length ?? 0) > 0 ? 2 : !m.storage ? 1 : 0),
+  })
   const selected = useMemo(() => machines.find((m) => m.name === selectedName), [machines, selectedName])
   const selectedClaims = selected ? claims.filter((c) => c.machineName === selected.name) : []
   const diag = useStorageDiagnostic(null)
@@ -72,20 +73,13 @@ export function MachineDisksPanel() {
         state={state}
         onReload={reload}
         summary={
-          state.phase === 'ready' && (
-            <Input
-              placeholder={t('mdp.filter')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="w-64 max-w-full text-xs"
-            />
-          )
+          state.phase === 'ready' && list.filter
         }
       >
         {state.phase === 'ready' && (
           <CardContent>
             <div className="border rounded-md divide-y">
-              {visible.map((m) => (
+              {list.rows.map((m) => (
                 <button
                   key={m.name}
                   type="button"
@@ -105,6 +99,7 @@ export function MachineDisksPanel() {
                 </button>
               ))}
             </div>
+            {list.more}
           </CardContent>
         )}
       </PageHeader>

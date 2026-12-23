@@ -21,6 +21,7 @@ import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import { PageHeader } from '@/components/Primitives'
 import { fixed } from '@/i18n'
+import { useListWindow } from '@/components/ListWindow'
 
 const frame = createFrameClient()
 
@@ -30,6 +31,8 @@ const STATUS_TONE: Record<string, string> = {
   degraded: 'text-warning',
   offline: 'text-destructive',
 }
+
+const STATUS_RANK: Record<string, number> = { offline: 2, degraded: 1 }
 
 const CLASS_TONE: Record<string, string> = {
   HIGH: 'text-accent',
@@ -59,6 +62,11 @@ export function FrameNodesView() {
 
   const nodes = state.phase === 'ready' ? state.data.items : []
   const stale = isStaleRead(state)
+  const list = useListWindow(nodes, {
+    label: 'list.filterNode',
+    text: (n) => [n.name, n.id, n.rackId, n.zone],
+    rank: (n) => STATUS_RANK[n.status] ?? 0,
+  })
 
   async function remove(node: FrameNode) {
     setBusy(node.id)
@@ -91,8 +99,9 @@ export function FrameNodesView() {
 
       <LiveStates state={state} emptyLabel={t('fn.empty')} technical="FrameNode" />
 
+      {state.phase === 'ready' && list.filter}
       {state.phase === 'ready' &&
-        nodes.map((n) => (
+        list.rows.map((n) => (
           <Card key={n.id}>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -138,6 +147,7 @@ export function FrameNodesView() {
             </CardContent>
           </Card>
         ))}
+      {state.phase === 'ready' && list.more}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>

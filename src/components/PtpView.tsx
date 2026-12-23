@@ -83,6 +83,7 @@ export function PtpView() {
       entitiesTitle={t('ptp.perNode')}
       entities={nodes}
       entityKey={(n) => n.node}
+      entityRank={(n) => (n.synced ? 0 : 1)}
       renderEntity={(n) => (
         <EntityTile
           name={n.node}

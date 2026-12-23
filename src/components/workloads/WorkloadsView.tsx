@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { ReactNode, useMemo, useState } from 'react'
 import {
   CaretDown,
   CaretRight,
@@ -18,6 +18,7 @@ import { createFrameClient, workloadWatchPaths } from '@/lib/frame-sdk'
 import { resolveSelection, type NamespaceNode, type WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
+import { useListWindow } from '@/components/ListWindow'
 
 const frame = createFrameClient()
 
@@ -142,6 +143,8 @@ export function WorkloadsView() {
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-4">
               <Input
+                type="search"
+                aria-label={t('wl.filter')}
                 placeholder={t('wl.filter')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
@@ -201,7 +204,7 @@ export function WorkloadsView() {
                                 {c.controller.readyReplicas}/{c.controller.desiredReplicas}
                               </span>
                             </button>
-                            {cOpen && c.pods.map((p) => podRow(p, c.controller.name))}
+                            {cOpen && <PodList pods={c.pods} render={(p) => podRow(p, c.controller.name)} />}
                           </div>
                         )
                       })}
@@ -211,7 +214,7 @@ export function WorkloadsView() {
                         <div className="pl-8 pr-3 py-1.5 text-xs text-muted-foreground">
                           {t('wl.barePods')}
                         </div>
-                        {ns.barePods.map((p) => podRow(p))}
+                        <PodList pods={ns.barePods} render={(p) => podRow(p)} />
                       </div>
                     )}
                   </div>
@@ -239,5 +242,21 @@ export function WorkloadsView() {
         />
       )}
     </div>
+  )
+}
+
+/** A DaemonSet has a pod per node: the pods of one controller grow with the cluster. */
+function PodList({ pods, render }: { pods: WorkloadPod[]; render: (pod: WorkloadPod) => ReactNode }) {
+  const list = useListWindow(pods, {
+    label: 'wl.podFilter',
+    text: (p) => [p.name, p.nodeName],
+    rank: (p) => (p.phase !== 'Running' && p.phase !== 'Succeeded' ? 2 : p.restarts > 0 ? 1 : 0),
+  })
+  return (
+    <>
+      {list.filter && <div className="pl-12 pr-3 py-1.5">{list.filter}</div>}
+      {list.rows.map(render)}
+      {list.more && <div className="pl-12 pr-3 py-1.5">{list.more}</div>}
+    </>
   )
 }
