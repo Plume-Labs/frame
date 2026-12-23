@@ -369,18 +369,14 @@ func needsLiveNodes(nt *framev1beta1.NodeTuning, cached []corev1.Node) bool {
 // patchStatus writes this pass's computed status onto nt, retrying on conflict
 // by re-reading rather than giving up.
 //
-// Giving up is not available here, and that is the whole point of this
-// function. By the time it is called, the disruptive half has already
-// committed: the restart-verify branch in continueRollout uncordons the node
-// and deletes its rollout annotations on the server BEFORE RestartedAt and
-// RestartedGeneration exist anywhere but in this pass's memory. Dropping the
-// status write therefore destroys the only record that the restart happened,
-// while the annotations that would let a later pass recompute it are already
-// gone — rolloutOwnedBy is false, continueRollout is never re-entered,
-// restartedForGeneration reads false, the approval annotation is still there,
-// and control falls through to startRollout. That is a second cordon, drain
-// and restart of the same node on one approval: exactly the failure the
-// optimistic lock was added to prevent, reached from the other side.
+// The restart record itself is not this function's to make durable: the
+// verify branch in continueRollout stores it (recordRestart) before it
+// uncordons the node and deletes the rollout annotations, because once those
+// are gone nothing brings a later pass back to recompute it — restartedForGeneration
+// would read false with the approval still there, and startRollout would
+// cordon, drain and restart the same node a second time on one approval.
+// Giving up on a conflict here would still revert this pass's Phase and
+// Message, and a stale read could still erase the record (see below).
 //
 // So a conflict re-reads and re-applies. Phase, Message and AppliedGeneration
 // were recomputed by the caller and are rewritten here; Observed is the node
