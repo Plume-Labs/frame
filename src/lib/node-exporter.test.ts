@@ -57,7 +57,7 @@ describe('node-exporter reads', () => {
   const NODES = ['a', 'b', 'c']
 
   /** `prom`: what Prometheus does. Counts the exporters' own /metrics reads. */
-  function stub(prom: 'up' | 'absent' | 'no-node-exporter' | 'other-names') {
+  function stub(prom: 'up' | 'absent' | 'no-node-exporter' | 'other-names' | 'partial' | 'uname-only') {
     const scrapes = { count: 0 }
     vi.stubGlobal('window', {})
     vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
@@ -73,10 +73,10 @@ describe('node-exporter reads', () => {
         scrapes.count++
         return new Response(TEXT)
       }
-      const names = prom === 'other-names' ? NODES.map((n) => `host-${n}`) : NODES
+      const names = prom === 'other-names' ? NODES.map((n) => `host-${n}`) : prom === 'partial' ? NODES.slice(0, 2) : NODES
       const samples = url.includes('query=node_uname_info')
         ? names.map(uname)
-        : names.flatMap(asProm)
+        : prom === 'uname-only' ? [] : names.flatMap(asProm)
       const result = samples.map((s) => ({ metric: s.labels, value: [0, String(s.value)] }))
       return new Response(JSON.stringify({ data: { result: prom === 'no-node-exporter' ? [] : result } }))
     }))
@@ -95,13 +95,18 @@ describe('node-exporter reads', () => {
     expect(net.flatMap((n) => n.ifaces).some((i) => i.device.startsWith('veth'))).toBe(false)
   })
 
-  it('reads the exporters themselves, with the same result, when Prometheus cannot name the nodes', async () => {
+  // Every exporter here says KSM runs and the clock is synced: a node Prometheus
+  // holds nothing for must still say so, read from its exporter, never default to zero.
+  it('reads from its exporter exactly each node Prometheus holds no series for, with the same result', async () => {
     const fromProm = await (stub('up'), createFrameClient().cluster.ksm())
     vi.unstubAllGlobals()
-    for (const prom of ['absent', 'no-node-exporter', 'other-names'] as const) {
+    const scraped = { absent: 3, 'no-node-exporter': 3, 'other-names': 3, 'uname-only': 3, partial: 1 } as const
+    for (const [prom, count] of Object.entries(scraped) as Array<[keyof typeof scraped, number]>) {
       const scrapes = stub(prom)
-      expect(await createFrameClient().cluster.ksm()).toEqual(fromProm)
-      expect(scrapes.count).toBe(NODES.length)
+      const cluster = createFrameClient().cluster
+      expect(await cluster.ksm(), prom).toEqual(fromProm)
+      expect((await cluster.ptp()).map((n) => [n.node, n.synced]), prom).toEqual(NODES.map((n) => [n, true]))
+      expect(scrapes.count, prom).toBe(2 * count)
       vi.unstubAllGlobals()
     }
   })

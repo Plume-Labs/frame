@@ -2080,9 +2080,10 @@ class ClusterClient {
    * Each node-exporter pod's node and its samples matching `selector`; `samples`
    * is null where that node could not be read. Prometheus first: two queries
    * whatever the number of nodes, where reading the exporters is one scrape of
-   * megabytes per node, per tab, per poll. The exporters themselves only when
-   * Prometheus is absent, has no node-exporter series, a query failed, or none
-   * of its node names is a node here.
+   * megabytes per node, per tab, per poll. A node is read from its exporter
+   * when Prometheus holds no series of `selector` for it: absent, a failed
+   * query, another node name, or a collector it does not scrape. An empty list
+   * would read as zeros ("KSM off", "clock unsynced"), never as unknown.
    */
   private async nodeExporterSamples(selector: string): Promise<Array<{ node: string; samples: PromSample[] | null }>> {
     const nodeExporter = config().integrations.nodeExporter
@@ -2092,9 +2093,10 @@ class ClusterClient {
     ])
     const nodes = (pods.items ?? []).map((p) => ({ pod: p.metadata.name, node: p.spec?.nodeName ?? p.metadata.name }))
     const byNode = prom?.series && prom.uname ? samplesByNode(prom.series, prom.uname) : null
-    if (byNode && nodes.some((n) => byNode.has(n.node))) return nodes.map(({ node }) => ({ node, samples: byNode.get(node) ?? null }))
     return Promise.all(
       nodes.map(async ({ pod, node }) => {
+        const fromProm = byNode?.get(node)
+        if (fromProm?.length) return { node, samples: fromProm }
         try {
           const res = await proxyFetch(integrationProxy(nodeExporter, pod, '/metrics'))
           return { node, samples: res.ok ? parseExposition(await res.text()) : null }
