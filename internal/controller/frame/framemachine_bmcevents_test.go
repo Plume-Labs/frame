@@ -228,6 +228,19 @@ var _ = Describe("FrameMachine controller — BMC log Events", func() {
 		fake.snapshot.Log = append([]redfish.LogEntry{logAt("6", "Warning", 6)}, fake.snapshot.Log...)
 		Expect(probe(r, rec)).To(BeEmpty())
 
+		// A log that cannot be read (404) does not reset the baseline.
+		full := fake.snapshot.Log
+		fake.snapshot.Log, fake.snapshot.LogUnavailable = nil, true
+		Expect(probe(r, rec)).To(BeEmpty())
+		fake.snapshot.Log, fake.snapshot.LogUnavailable = full, false
+		Expect(probe(r, rec)).To(BeEmpty(), "old faults are not replayed")
+
+		// A log really cleared reads as empty; what comes next is news.
+		fake.snapshot.Log = nil
+		Expect(probe(r, rec)).To(BeEmpty())
+		fake.snapshot.Log = []redfish.LogEntry{logAt("1", "Critical", 7)}
+		Expect(probe(r, rec)).To(HaveLen(1))
+
 		var burst []redfish.LogEntry
 		for i := 20; i > 10; i-- {
 			burst = append(burst, logAt(fmt.Sprint(i), "Warning", i))

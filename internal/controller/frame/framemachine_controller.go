@@ -372,10 +372,14 @@ func applySnapshot(status *framev1beta1.FrameMachineStatus, snap *redfish.Snapsh
 		status.Sensors = nil
 	}
 
-	status.EventLog = mapEventLog(snap.Log)
-	status.EventLogCounts = mapLogCounts(snap.LogCounts)
-	status.EventLogTotal = int32(snap.LogTotal)
-	status.EventLogPossiblyStale = snap.LogPossiblyStale
+	// A log that could not be read keeps the last one: it is also the baseline
+	// for new-entry Events, and blanking it would replay old faults.
+	if !snap.LogUnavailable {
+		status.EventLog = mapEventLog(snap.Log)
+		status.EventLogCounts = mapLogCounts(snap.LogCounts)
+		status.EventLogTotal = int32(snap.LogTotal)
+		status.EventLogPossiblyStale = snap.LogPossiblyStale
+	}
 	now := metav1.Now()
 	status.LastProbeAt = &now
 }

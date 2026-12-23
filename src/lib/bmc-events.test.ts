@@ -24,14 +24,15 @@ describe('filterEvents', () => {
   })
 
   it('garde ce que chaque filtre annonce', () => {
-    for (const e of filterEvents(events, 'hardware-critical', '', 1000)) expect(bmcEvent(e)?.severity).toBe('critical')
-    for (const e of filterEvents(events, 'warning', '', 1000)) expect(e.type).toBe('Warning')
+    const got = (filter: 'hardware-critical' | 'warning') =>
+      filterEvents(events, filter, '', 1000).map((e) => e.reason)
+    expect(got('hardware-critical')).toEqual(['BMCCritical'])
+    expect(got('warning')).toEqual(['BMCWarning', 'BMCCritical', 'BackOff'])
   })
 
   it('cherche une machine dans le nom de l’objet, sans casse', () => {
     const got = filterEvents(events, 'all', ' MACHINE-B ', 1000)
-    expect(got.length).toBeGreaterThan(0)
-    for (const e of got) expect(e.involvedObject.toLowerCase()).toContain('machine-b')
+    expect(got.map((e) => e.involvedObject)).toEqual(['FrameMachine/machine-b', 'Pod/machine-b-agent'])
   })
 })
 
