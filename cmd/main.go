@@ -411,9 +411,14 @@ func main() {
 			"FrameInstall fails until this is set: there is no address a BMC could safely default to.")
 	var machineProbeInterval time.Duration
 	flag.DurationVar(&machineProbeInterval, "machine-probe-interval", controller.DefaultProbeInterval,
-		"Delay between two successful Redfish probes of a FrameMachine's BMC. Values under "+
+		"Delay between two successful Redfish probes of a FrameMachine's BMC, stretched by up to 10% at random "+
+			"so machines do not probe in step. Values under "+
 			controller.MinProbeInterval.String()+" are raised to it: every probe is a full walk of a slow BMC. "+
 			"A failed probe backs off from 5m, doubling up to 30m.")
+	var machineProbeWorkers int
+	flag.IntVar(&machineProbeWorkers, "machine-probe-workers", controller.DefaultProbeWorkers,
+		"How many FrameMachines are probed at once. One BMC is never probed by two workers at once; "+
+			"an iLO 4 probe takes about 13s, so each worker keeps up with roughly interval/13s machines.")
 	var alertReceiverAddr, alertNamespace, alertTokenSecret string
 	var alertRetentionDays int
 	flag.StringVar(&alertReceiverAddr, "alert-receiver-bind-address", ":8445",
@@ -665,6 +670,7 @@ func main() {
 		Recorder:      mgr.GetEventRecorderFor("framemachine"), //nolint:staticcheck
 		NewClient:     controller.BuildRedfishClient,
 		ProbeInterval: machineProbeInterval,
+		Workers:       machineProbeWorkers,
 		Alerts:        &alerting.Receiver{Client: mgr.GetClient(), Namespace: alertNamespace, Now: time.Now},
 		PolicyReader:  mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {

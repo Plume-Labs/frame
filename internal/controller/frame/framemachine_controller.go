@@ -37,6 +37,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
@@ -66,9 +68,13 @@ type FrameMachineReconciler struct {
 	// password or TLS trust (framemachine_sessions.go), so a reused Redfish
 	// session survives from one probe to the next.
 	NewClient func(ctx context.Context, kube client.Client, namespace string, bmc framev1beta1.BMCSpec) (redfish.Client, error)
-	// ProbeInterval is the delay between two successful probes. Zero means
-	// DefaultProbeInterval; anything under MinProbeInterval is raised to it.
+	// ProbeInterval is the delay between two successful probes, stretched
+	// by up to probeJitter. Zero means DefaultProbeInterval; anything under
+	// MinProbeInterval is raised to it.
 	ProbeInterval time.Duration
+	// Workers is how many machines are reconciled at once; zero means
+	// DefaultProbeWorkers. One BMC is never talked to by two at once.
+	Workers int
 	// Alerts records what assessStorage raises and resolves. Nil means
 	// conditions only.
 	Alerts *alerting.Receiver
@@ -125,9 +131,10 @@ func (r *FrameMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			return ctrl.Result{}, perr
 		}
 		log.Info("Could not build a Redfish client for FrameMachine", "machine", req.NamespacedName, "error", err.Error())
-		return ctrl.Result{RequeueAfter: 5 * time.Minute}, nil
+		return requeueProbe(5 * time.Minute), nil
 	}
-	rc := r.clientFor(ctx, req.NamespacedName, fresh)
+	bmc := bmcKey(fm.Spec.BMC.Address)
+	rc := r.clientFor(ctx, req.NamespacedName, bmc, fresh)
 
 	// Captured before runPowerRequest, which mutates fm.Status.LastPowerAction
 	// / LastPowerActionAt directly on fm: a patch captured after that
@@ -141,9 +148,17 @@ func (r *FrameMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// recorded in status.lastPowerActionError and a Warning Event on fm, and
 	// the timestamp advances either way. Every branch below patches status
 	// through the patch captured above, so that record is always persisted.
-	r.runPowerRequest(ctx, &fm, rc)
-
-	snap, err := rc.Probe(ctx)
+	unlock, err := r.lockBMC(ctx, bmc)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+	// Deferred: controller-runtime recovers a panic in Reconcile, and a
+	// lock left held would park every later probe of this BMC.
+	snap, err := func() (*redfish.Snapshot, error) {
+		defer unlock()
+		r.runPowerRequest(ctx, &fm, rc)
+		return rc.Probe(ctx)
+	}()
 	if err != nil {
 		reason := probeFailureReason(err)
 		r.setCondition(&fm, metav1.ConditionFalse, reason, err.Error())
@@ -153,7 +168,7 @@ func (r *FrameMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		}
 		retry := r.probeFailed(req.NamespacedName)
 		log.Info("Redfish probe failed", "machine", req.NamespacedName, "reason", reason, "error", err.Error(), "retryIn", retry.String())
-		return ctrl.Result{RequeueAfter: retry}, nil
+		return requeueProbe(retry), nil
 	}
 
 	// The previous probe's log is the baseline for new BMC entries. None is
@@ -192,7 +207,14 @@ func (r *FrameMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request
 			"machine", req.NamespacedName)
 	}
 	log.V(1).Info("Probed FrameMachine", "machine", req.NamespacedName)
-	return ctrl.Result{RequeueAfter: r.probeSucceeded(req.NamespacedName)}, nil
+	return requeueProbe(r.probeSucceeded(req.NamespacedName)), nil
+}
+
+// requeueProbe schedules the next periodic probe at low priority, so a spec
+// change (a power request), queued at the default priority, is picked
+// before probes that are merely due.
+func requeueProbe(after time.Duration) ctrl.Result {
+	return ctrl.Result{RequeueAfter: after, Priority: new(handler.LowPriority)}
 }
 
 // runPowerRequest executes spec.powerRequest at most once. The guard is the
@@ -580,6 +602,9 @@ func mapLogCounts(counts map[string]int) map[string]int32 {
 // still reconciles immediately; the cadence otherwise comes from RequeueAfter
 // alone: ProbeInterval after a success, a doubling backoff after a failure.
 //
+// Workers machines are reconciled at once, each BMC by one of them at a time
+// (lockBMC); periodic probes requeue at low priority (requeueProbe).
+//
 // The Redfish sessions the controller holds are ended when the manager
 // stops (sessionLogoutOnStop).
 func (r *FrameMachineReconciler) SetupWithManager(mgr ctrl.Manager) error {
@@ -589,5 +614,6 @@ func (r *FrameMachineReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&framev1beta1.FrameMachine{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("framemachine").
+		WithOptions(controller.Options{MaxConcurrentReconciles: r.workers()}).
 		Complete(r)
 }
