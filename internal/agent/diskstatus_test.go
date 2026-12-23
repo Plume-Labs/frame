@@ -18,6 +18,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	"github.com/Plume-Labs/frame/internal/storage"
 )
 
 // These are plain Go tests, not Ginkgo, and use a fake client rather than
@@ -269,5 +271,94 @@ func TestOwnMachineUnclaimedNodeListsAtMostEveryRelist(t *testing.T) {
 	}
 	if *lists != 2 {
 		t.Fatalf("%d lists, want a second one once the relist is due", *lists)
+	}
+}
+
+// read is one realistic agent cycle at t: the dates, the traffic windows, the
+// interface counters and the bytes used move on every read of a healthy node.
+func read(t time.Time, occupancy string) ([]framev1beta1.ObservedDisk, *framev1beta1.LocalStorage, *framev1beta1.MachineNetwork) {
+	at := metav1.NewTime(t)
+	n := t.Unix()
+	speed := int32(10000)
+	disks := []framev1beta1.ObservedDisk{
+		{Path: "/dev/sda", SerialNumber: "S1", SizeGB: 960, Occupancy: occupancy,
+			SMART: &framev1beta1.DiskSMART{ReadAt: &metav1.Time{Time: time.Date(2026, 1, 1, 0, 0, 0, 123456789, time.UTC)}}},
+	}
+	local := &framev1beta1.LocalStorage{
+		ZFS: framev1beta1.ZFSStatus{State: framev1beta1.StackPresent, ReadAt: &at,
+			Pools:    []framev1beta1.ZPool{{Name: "tank", Health: "ONLINE", SizeBytes: 1 << 40, AllocatedBytes: n, FreeBytes: 1<<40 - n}},
+			Datasets: []framev1beta1.ZFSDataset{{Name: "tank/a", UsedBytes: n, AvailBytes: 1<<40 - n, ReferBytes: n}}},
+		MD:  framev1beta1.MDStatus{State: framev1beta1.StackAbsent, ReadAt: &at},
+		LVM: framev1beta1.LVMStatus{State: framev1beta1.StackPresent, ReadAt: &at, LVs: []framev1beta1.LVMLogicalVolume{{Name: "thin", VG: "vg", DataPercent: fmt.Sprint(n % 100)}}},
+	}
+	traffic := &framev1beta1.LinkTraffic{HistorySeconds: int32(n % 900), RxBytesPerSecond: n, TxBytesPerSecond: n / 2}
+	network := &framev1beta1.MachineNetwork{ObservedAt: &at,
+		Interfaces: []framev1beta1.NetworkInterface{{Name: "eno1", OperState: "up", SpeedMbps: &speed, RxDropped: n, Traffic: traffic}},
+		Bonds:      []framev1beta1.NetworkBond{{Name: "bond0", MIIStatus: "up", Traffic: traffic.DeepCopy()}},
+	}
+	return disks, local, network
+}
+
+func TestOwnMachineWritesWhatChangedPlusAHeartbeat(t *testing.T) {
+	var patches int
+	c := fake.NewClientBuilder().
+		WithScheme(newDiskStatusScheme(t)).
+		WithStatusSubresource(&framev1beta1.FrameMachine{}).
+		WithObjects(machineFor("m1", "node-1")).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object, p client.Patch, o ...client.SubResourcePatchOption) error {
+				patches++
+				return c.SubResource(sub).Patch(ctx, obj, p, o...)
+			},
+		}).
+		Build()
+	start := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	now := start
+	own := &OwnMachine{Client: c, Node: "node-1", Now: func() time.Time { return now }}
+	publish := func(at time.Duration, occupancy string) {
+		t.Helper()
+		now = start.Add(at)
+		disks, local, network := read(now, occupancy)
+		if err := own.PublishStorage(context.Background(), disks, local, network); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observed := func() (time.Time, string) {
+		t.Helper()
+		var m framev1beta1.FrameMachine
+		if err := c.Get(context.Background(), client.ObjectKey{Namespace: "default", Name: "m1"}, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m.Status.Storage.ObservedAt.Time, m.Status.Storage.Observed[0].Occupancy
+	}
+
+	publish(0, "free")
+	if patches != 1 {
+		t.Fatalf("first report: %d patches, want 1", patches)
+	}
+	// The next tick, late by tick jitter, reads only moving counters: no write.
+	publish(30*time.Second+12*time.Second, "free")
+	if patches != 1 {
+		t.Fatalf("an unchanged report was written (%d patches)", patches)
+	}
+	// The heartbeat: the tick after that rewrites it, with its new date.
+	publish(60*time.Second, "free")
+	if at, _ := observed(); patches != 2 || !at.Equal(start.Add(60*time.Second)) {
+		t.Fatalf("heartbeat: %d patches, observedAt %s, want 2 and the new read's date", patches, at)
+	}
+	// A change that matters is written on the tick it happens, heartbeat or not.
+	publish(90*time.Second, "ceph")
+	if at, occ := observed(); patches != 3 || occ != "ceph" || !at.Equal(start.Add(90*time.Second)) {
+		t.Fatalf("change: %d patches, occupancy %q at %s, want it written at once", patches, occ, at)
+	}
+	// Over many unchanged ticks, observedAt never ages past the heartbeat plus a tick.
+	for i := 4; i < 40; i++ {
+		publish(time.Duration(i)*30*time.Second, "ceph")
+		if at, _ := observed(); now.Sub(at) > storage.AgentRepublishAfter+30*time.Second {
+			t.Fatalf("at tick %d observedAt is %s old", i, now.Sub(at))
+		}
+	}
+	if patches > 3+20 {
+		t.Fatalf("%d patches over 36 unchanged ticks, want at most one in two", patches-3)
 	}
 }

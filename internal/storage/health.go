@@ -97,9 +97,19 @@ const (
 	mediaSSD = "SSD"
 
 	// AgentSilentAfter is how long a report may age before the node's stacks
-	// count as unread. The agent reports every 30 s; this leaves a node room
-	// to restart its pod.
+	// count as unread. An unchanged report is rewritten every minute or so
+	// (AgentRepublishAfter); this leaves a node room to restart its pod.
 	AgentSilentAfter = 10 * time.Minute
+
+	// AgentRepublishAfter is how old the agent lets an unchanged report get
+	// before it writes it again with a new date: it reads every 30 s but only
+	// writes what changed, plus this heartbeat. Between two 30 s ticks, so
+	// tick jitter cannot make it flap: an unchanged report is written every
+	// other tick, and is never older than about 75 s. Every freshness window
+	// on observedAt must stay well above that: the console's 120 s
+	// (agentFreshness), the destructive guards' 5 min (observationMaxAge),
+	// and AgentSilentAfter.
+	AgentRepublishAfter = 45 * time.Second
 )
 
 // Key names one alert on one machine.

@@ -17,7 +17,9 @@ limitations under the License.
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/rand/v2"
 	"time"
@@ -182,8 +184,73 @@ func (o *OwnMachine) PublishStorage(
 			target.Status.Network = network
 		}
 
+		// Nothing that matters changed and the report is recent: no write.
+		// When it is written, it is the whole fresh read with its own dates,
+		// never a bare observedAt bump, so observedAt still dates the disks
+		// next to it for the destructive guards that read them.
+		if age := now.Sub(observedAt(base)); age >= 0 && age < storage.AgentRepublishAfter &&
+			sameReport(base.Status, target.Status) {
+			return nil
+		}
+
 		return o.Client.Status().Patch(ctx, target, client.MergeFromWithOptions(
 			base, client.MergeFromWithOptimisticLock{},
 		))
 	})
+}
+
+func observedAt(m *framev1beta1.FrameMachine) time.Time {
+	if m.Status.Storage == nil || m.Status.Storage.ObservedAt == nil {
+		return time.Time{}
+	}
+	return m.Status.Storage.ObservedAt.Time
+}
+
+// sameReport compares the two halves of status the agent writes, without
+// what moves on every read of a healthy node: the read dates, the traffic
+// windows and the interface counters they are computed from, and the bytes
+// used in pools, datasets and thin volumes. Those are refreshed by the
+// heartbeat. Everything else, a disk, its occupancy, a pool's health or scan,
+// an array's sync, a link's state, is written on the tick it changes.
+//
+// Compared as the JSON the API server keeps, not with DeepEqual: one side
+// comes back from the server with dates cut to the second (a SMART read is
+// dated to the nanosecond in memory) and empty lists dropped.
+func sameReport(a, b framev1beta1.FrameMachineStatus) bool {
+	as, an := stableReport(a)
+	bs, bn := stableReport(b)
+	ja, errA := json.Marshal([]any{as, an})
+	jb, errB := json.Marshal([]any{bs, bn})
+	return errA == nil && errB == nil && bytes.Equal(ja, jb)
+}
+
+func stableReport(st framev1beta1.FrameMachineStatus) (*framev1beta1.MachineStorage, *framev1beta1.MachineNetwork) {
+	s, n := st.Storage.DeepCopy(), st.Network.DeepCopy()
+	if s != nil {
+		s.ObservedAt = nil
+		if l := s.Local; l != nil {
+			l.ZFS.ReadAt, l.MD.ReadAt, l.LVM.ReadAt = nil, nil, nil
+			for i := range l.ZFS.Pools {
+				l.ZFS.Pools[i].AllocatedBytes, l.ZFS.Pools[i].FreeBytes = 0, 0
+			}
+			for i := range l.ZFS.Datasets {
+				d := &l.ZFS.Datasets[i]
+				d.UsedBytes, d.AvailBytes, d.ReferBytes = 0, 0, 0
+			}
+			for i := range l.LVM.LVs {
+				l.LVM.LVs[i].DataPercent = ""
+			}
+		}
+	}
+	if n != nil {
+		n.ObservedAt = nil
+		for i := range n.Interfaces {
+			x := &n.Interfaces[i]
+			x.Traffic, x.RxErrors, x.TxErrors, x.RxDropped, x.TxDropped = nil, 0, 0, 0, 0
+		}
+		for i := range n.Bonds {
+			n.Bonds[i].Traffic = nil
+		}
+	}
+	return s, n
 }
