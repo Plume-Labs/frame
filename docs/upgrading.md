@@ -479,6 +479,8 @@ by hand with this updater version:
 Without it, the read is forbidden and every unforced update is refused with
 `CephNotHealthy` ("health could not be read"). The console then offers
 "Update anyway", with the version typed back, even when Ceph is healthy.
+Rollback from the console stays unavailable until the file is applied: the
+console never forces a rollback.
 
 ## 2026-09-27 — Talos removed
 
