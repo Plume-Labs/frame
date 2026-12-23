@@ -36,7 +36,8 @@ limitations under the License.
 //     into status.nodes[].observed on every NodeTuning that selects it;
 //  6. reads the node's own block devices (agent.ObserveDisks) and publishes
 //     them, joined against the BMC's drive list, onto the FrameMachine whose
-//     spec.nodeRef names this node. A node no FrameMachine claims is logged
+//     spec.nodeRef names this node (found once, then read by name: see
+//     agent.OwnMachine). A node no FrameMachine claims is logged
 //     and skipped: the tuning half of this loop (steps 1-5) must keep
 //     working on a cluster where FrameMachine is not used at all.
 //
@@ -133,6 +134,8 @@ func run() error {
 	scrub := agent.NewHostStorageExecutor()
 	// The disk wipe of an OSD replacement: its own executor too.
 	wipe := agent.NewHostStorageExecutor()
+	// The node's FrameMachine, found once and then read by name.
+	own := &agent.OwnMachine{Client: kc, Node: nodeName}
 
 	ctx := ctrl.SetupSignalHandler()
 	slog.Info("frame-agent starting", "node", nodeName, "root", root, "interval", observeInterval)
@@ -141,7 +144,7 @@ func run() error {
 	// freshly (re)started agent reports current state right away instead of
 	// leaving status.nodes stale — and so a restart request that arrived
 	// while it was down is serviced now rather than in 30 seconds.
-	tick(ctx, kc, nodeName, root, runner, local, smart, network, scrub, wipe)
+	tick(ctx, kc, own, nodeName, root, runner, local, smart, network, scrub, wipe)
 
 	ticker := time.NewTicker(observeInterval)
 	defer ticker.Stop()
@@ -150,7 +153,7 @@ func run() error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			tick(ctx, kc, nodeName, root, runner, local, smart, network, scrub, wipe)
+			tick(ctx, kc, own, nodeName, root, runner, local, smart, network, scrub, wipe)
 		}
 	}
 }
@@ -166,7 +169,7 @@ func run() error {
 const localStorageWait = 5 * time.Second
 
 func tick(
-	ctx context.Context, kc client.Client, nodeName, root string,
+	ctx context.Context, kc client.Client, own *agent.OwnMachine, nodeName, root string,
 	runner agent.CommandRunner, localStorage *agent.LocalCollector, smart *agent.SMARTReader,
 	network *agent.NetworkCollector, scrub, wipe agent.StorageExecutor,
 ) {
@@ -248,7 +251,7 @@ func tick(
 			local = localStorage.Latest(serialOf, localStorageWait)
 		}
 		smart.Annotate(disks)
-		if err := agent.PatchObservedStorage(ctx, kc, nodeName, disks, local, network.Latest(localStorageWait)); err != nil {
+		if err := own.PublishStorage(ctx, disks, local, network.Latest(localStorageWait)); err != nil {
 			slog.Error("publishing node disks", "node", nodeName, "error", err)
 		}
 
