@@ -3,6 +3,8 @@ import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
+import { GpuGroups } from '@/components/GpuGroups'
+import { OneNodeNotice } from '@/components/LiveStates'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
@@ -79,34 +81,39 @@ export function MpsView() {
         )
       }
       note={
-        <p className="text-sm text-muted-foreground">{t('mps.note')}</p>
+        <>
+          <OneNodeNotice gpus={gpus} />
+          <p className="text-sm text-muted-foreground">{t('mps.note')}</p>
+        </>
       }
       entitiesTitle={t('mps.perGpu')}
-      entities={gpus}
-      entityKey={(g) => `${g.node}-${g.index}`}
-      entityColumns={2}
-      renderEntity={(g) => (
-        <EntityTile
-          name={`${g.model} #${g.index}`}
-          badge={
-            <span className="text-xs font-mono text-muted-foreground truncate">{g.node}</span>
-          }
-        >
-          <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
-            <div>
-              <div className="text-foreground font-bold">1 × nvidia.com/gpu</div>
-              {t('mps.advertised')}
-            </div>
-            <div>
-              <div className="text-foreground font-bold">{t('mps.exclusive')}</div>
-              {t('mps.clients')}
-            </div>
-            <div>
-              <div className="text-foreground font-bold">{g.utilPct}%</div>
-              {t('mps.utilNow')}
-            </div>
-          </div>
-        </EntityTile>
+      // One entity holding the whole list: GpuGroups does the grouping and the folding.
+      entities={gpus.length ? [gpus] : []}
+      entityKey={() => 'gpus'}
+      entityLayout="stack"
+      renderEntity={(all) => (
+        <GpuGroups
+          gpus={all}
+          className="grid grid-cols-1 sm:grid-cols-2 gap-3"
+          render={(g) => (
+            <EntityTile name={`${g.model} #${g.index}`}>
+              <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+                <div>
+                  <div className="text-foreground font-bold">1 × nvidia.com/gpu</div>
+                  {t('mps.advertised')}
+                </div>
+                <div>
+                  <div className="text-foreground font-bold">{t('mps.exclusive')}</div>
+                  {t('mps.clients')}
+                </div>
+                <div>
+                  <div className="text-foreground font-bold">{g.utilPct}%</div>
+                  {t('mps.utilNow')}
+                </div>
+              </div>
+            </EntityTile>
+          )}
+        />
       )}
       configTitle={t('mps.config')}
       config={`# GPU operator device-plugin — time-slicing (coarse, no memory isolation)

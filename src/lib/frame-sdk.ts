@@ -17,6 +17,7 @@
  * ```
  */
 
+import { DCGM_QUERY, gpusFromSamples } from '@/lib/gpus'
 import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
   addedDef,
@@ -461,6 +462,8 @@ export interface GpuInfo {
   /** The pod holding the card, when the exporter maps it. */
   namespace?: string
   pod?: string
+  /** Read from a single exporter, Prometheus giving nothing: other nodes are missing. */
+  oneNode?: boolean
 }
 
 /** A Falco runtime-security detection, aggregated by rule + workload. */
@@ -2520,8 +2523,15 @@ class ClusterClient {
     return Array.from(byRack.values()).sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  /** Live GPU telemetry from DCGM-exporter (NVIDIA GPU operator). */
+  /**
+   * Live GPU telemetry (DCGM) of every node, through Prometheus. Without it,
+   * or when it holds no DCGM series, one exporter pod is read and every card
+   * is flagged `oneNode`.
+   */
   async gpus(): Promise<GpuInfo[]> {
+    const read = await this.promInstant({ gpus: DCGM_QUERY }).catch(() => null)
+    if (read?.gpus?.length) return gpusFromSamples(read.gpus)
+
     const dcgm = config().integrations.dcgm
     const pods = await k8sFetch<ListResponse<{ metadata: { name: string } }>>(
       integrationPods(dcgm),
@@ -2531,46 +2541,14 @@ class ClusterClient {
     const res = await proxyFetch(integrationProxy(dcgm, name, '/metrics'))
     if (!res.ok) throw new FrameAPIError(res.status, 'cannot read DCGM metrics')
     const text = await res.text()
-
-    // Group every DCGM_FI_DEV_* sample by its gpu="N" label.
-    const gpus = new Map<string, Partial<GpuInfo> & { fbFree?: number }>()
-    const re = /^(DCGM_FI_DEV_\w+)\{([^}]*)\}\s+([0-9.e+-]+)/gm
-    let m: RegExpExecArray | null
-    const lbl = (labels: string, k: string) => labels.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? ''
-    while ((m = re.exec(text))) {
-      const [, metric, labels, valStr] = m
-      const idx = lbl(labels, 'gpu')
-      const v = Number(valStr)
-      const g = gpus.get(idx) ?? { index: idx }
-      g.model = lbl(labels, 'modelName')
-      g.node = lbl(labels, 'Hostname')
-      g.namespace = lbl(labels, 'namespace') || undefined
-      g.pod = lbl(labels, 'pod') || undefined
-      if (metric === 'DCGM_FI_DEV_GPU_UTIL') g.utilPct = v
-      else if (metric === 'DCGM_FI_DEV_FB_USED') g.memUsedMB = v
-      else if (metric === 'DCGM_FI_DEV_FB_FREE') g.fbFree = v
-      else if (metric === 'DCGM_FI_DEV_GPU_TEMP') g.tempC = v
-      else if (metric === 'DCGM_FI_DEV_POWER_USAGE') g.powerW = v
-      else if (metric === 'DCGM_FI_DEV_ENC_UTIL') g.encUtil = v
-      else if (metric === 'DCGM_FI_DEV_DEC_UTIL') g.decUtil = v
-      gpus.set(idx, g)
-    }
-    return Array.from(gpus.values())
-      .map((g) => ({
-        index: g.index ?? '0',
-        model: g.model ?? 'GPU',
-        node: g.node ?? '',
-        utilPct: g.utilPct ?? 0,
-        memUsedMB: g.memUsedMB ?? 0,
-        memTotalMB: (g.memUsedMB ?? 0) + (g.fbFree ?? 0),
-        tempC: g.tempC ?? 0,
-        powerW: g.powerW ?? 0,
-        encUtil: g.encUtil ?? 0,
-        decUtil: g.decUtil ?? 0,
-        namespace: g.namespace,
-        pod: g.pod,
-      }))
-      .sort((a, b) => a.index.localeCompare(b.index))
+    const samples = Array.from(text.matchAll(/^(DCGM_FI_DEV_\w+)\{([^}]*)\}\s+([0-9.e+-]+)/gm), ([, metric, labels, value]) => ({
+      labels: {
+        ...Object.fromEntries(Array.from(labels.matchAll(/(\w+)="([^"]*)"/g), ([, k, v]) => [k, v])),
+        __name__: metric,
+      },
+      value: Number(value),
+    }))
+    return gpusFromSamples(samples).map((g) => ({ ...g, oneNode: true }))
   }
 
   /**
