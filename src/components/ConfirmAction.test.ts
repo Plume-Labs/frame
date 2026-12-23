@@ -139,7 +139,7 @@ describe('ConfirmAction', () => {
 })
 
 describe('OneClickUpdateCard confirmations', () => {
-  const card = (reasons: { key: 'runningJobs'; count: number }[] = []) =>
+  const card = (reasons: { key: 'runningJobs' | 'cephRefused'; count: number }[] = []) =>
     createElement(OneClickUpdateCard, {
       releases: [{ version: '2.0.0' } as never],
       requests: [],
@@ -182,6 +182,15 @@ describe('OneClickUpdateCard confirmations', () => {
     render(card([{ key: 'runningJobs', count: 1 }]))
     await click(button('Update anyway'))
     expect(button('Update to 2.0.0', dialog()).disabled).toBe(true)
+    type('2.0.0')
+    await click(button('Update to 2.0.0', dialog()))
+    expect(updates.requestUpdate).toHaveBeenCalledWith('2.0.0', true)
+  })
+
+  it('forces past a Ceph-only reason, and never rolls back under it', async () => {
+    render(card([{ key: 'cephRefused', count: 1 }]))
+    expect(button('Roll back to 0.9.0').disabled).toBe(true)
+    await click(button('Update anyway'))
     type('2.0.0')
     await click(button('Update to 2.0.0', dialog()))
     expect(updates.requestUpdate).toHaveBeenCalledWith('2.0.0', true)

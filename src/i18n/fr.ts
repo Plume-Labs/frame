@@ -179,6 +179,7 @@ export const fr: Record<MessageKey, string> = {
   'updates.moment.not': 'Ce n\'est pas le bon moment pour une mise à jour.',
   'updates.reason.cephNotHealthy': 'Ceph n\'est pas en bonne santé ({health}) : une mise à jour maintenant peut mettre des données en danger',
   'updates.reason.cephUnreadable': 'La santé de Ceph n\'a pas pu être lue : elle est traitée comme mauvaise',
+  'updates.reason.cephRefused': 'Le programme de mise à jour a refusé la dernière mise à jour à cause de Ceph ({health})',
   'updates.reason.runningJobs.one': '{count} tâche en cours',
   'updates.reason.runningJobs.other': '{count} tâches en cours',
   'updates.reason.installsInProgress.one': '{count} installation de nœud en cours',

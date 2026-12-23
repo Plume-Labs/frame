@@ -101,35 +101,47 @@ func TestCephNotHealthy(t *testing.T) {
 			&meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "ceph.rook.io", Kind: "CephCluster"}},
 			apierrors.NewNotFound(gr, ""),
 		} {
-			if got := cephNotHealthy(ctx, cephClient(t, failList(err))); got != "" {
-				t.Errorf("%v: got %q", err, got)
+			if got, e := cephNotHealthy(ctx, cephClient(t, failList(err))); got != "" || e != nil {
+				t.Errorf("%v: got %q, %v", err, got, e)
 			}
 		}
-		if got := cephNotHealthy(ctx, cephClient(t, nil)); got != "" {
-			t.Errorf("no CephCluster: got %q", got)
+		if got, e := cephNotHealthy(ctx, cephClient(t, nil)); got != "" || e != nil {
+			t.Errorf("no CephCluster: got %q, %v", got, e)
 		}
 	})
 	t.Run("HEALTH_OK everywhere is no block", func(t *testing.T) {
 		c := cephClient(t, nil, cephCluster("a", "x", "HEALTH_OK"), cephCluster("b", "y", "HEALTH_OK"))
-		if got := cephNotHealthy(ctx, c); got != "" {
-			t.Fatalf("got %q", got)
+		if got, e := cephNotHealthy(ctx, c); got != "" || e != nil {
+			t.Fatalf("got %q, %v", got, e)
 		}
 	})
 	t.Run("one cluster not OK blocks and is named", func(t *testing.T) {
 		c := cephClient(t, nil, cephCluster("a", "x", "HEALTH_OK"), cephCluster("b", "y", "HEALTH_WARN"))
-		if got := cephNotHealthy(ctx, c); !strings.Contains(got, "HEALTH_WARN") || !strings.Contains(got, "b/y") {
+		if got, _ := cephNotHealthy(ctx, c); !strings.Contains(got, "HEALTH_WARN") || !strings.Contains(got, "b/y") {
 			t.Fatalf("got %q", got)
 		}
 	})
 	t.Run("a missing health is not health", func(t *testing.T) {
-		if got := cephNotHealthy(ctx, cephClient(t, nil, cephCluster("a", "x", ""))); got == "" {
+		if got, _ := cephNotHealthy(ctx, cephClient(t, nil, cephCluster("a", "x", ""))); got == "" {
 			t.Fatal("a cluster with no reported health passed")
 		}
 	})
-	t.Run("an unreadable health blocks instead of failing", func(t *testing.T) {
-		for _, err := range []error{apierrors.NewForbidden(gr, "", errors.New("no grant")), errors.New("connection refused")} {
-			if got := cephNotHealthy(ctx, cephClient(t, failList(err))); got == "" {
-				t.Errorf("%v: passed as healthy", err)
+	t.Run("a read not granted blocks instead of failing", func(t *testing.T) {
+		got, err := cephNotHealthy(ctx, cephClient(t, failList(apierrors.NewForbidden(gr, "", errors.New("no grant")))))
+		if got == "" || err != nil {
+			t.Fatalf("got %q, %v", got, err)
+		}
+	})
+	t.Run("a transient read error is retried, not a refusal", func(t *testing.T) {
+		for _, err := range []error{
+			apierrors.NewTimeoutError("slow", 1),
+			apierrors.NewInternalError(errors.New("boom")),
+			apierrors.NewServiceUnavailable("down"),
+			errors.New("dial tcp: connection refused"),
+			context.Canceled,
+		} {
+			if got, e := cephNotHealthy(ctx, cephClient(t, failList(err))); got != "" || e == nil {
+				t.Errorf("%v: got %q, %v", err, got, e)
 			}
 		}
 	})

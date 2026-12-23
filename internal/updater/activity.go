@@ -71,9 +71,9 @@ func ClusterActivity(c client.Reader) func(ctx context.Context) (Activity, error
 				a.OSDReplacementsActive++
 			}
 		}
-		a.CephNotHealthy = cephNotHealthy(ctx, c)
-		// A stop during the read is not an unreadable Ceph: retry, do not refuse for good.
-		return a, ctx.Err()
+		var err error
+		a.CephNotHealthy, err = cephNotHealthy(ctx, c)
+		return a, err
 	}
 }
 
@@ -81,17 +81,21 @@ var cephClusterListGVK = schema.GroupVersionKind{Group: "ceph.rook.io", Version:
 
 // cephNotHealthy reads every CephCluster, in every namespace, unstructured (no
 // rook types in this binary). "" when Ceph is not installed (CRD absent or no
-// CephCluster) or every cluster says HEALTH_OK. A health that is missing or
-// cannot be read is not health: it comes back as a reason, never as an error,
-// so that it refuses (and Force lifts it) instead of retrying forever.
-func cephNotHealthy(ctx context.Context, c client.Reader) string {
+// CephCluster) or every cluster says HEALTH_OK. A missing health, or a read
+// the updater is not allowed (its rbac.yaml not applied), is a reason, so it
+// refuses and Force lifts it. Any other error (timeout, 5xx, connection) is
+// returned and retried, like the lists above.
+func cephNotHealthy(ctx context.Context, c client.Reader) (string, error) {
 	l := &unstructured.UnstructuredList{}
 	l.SetGroupVersionKind(cephClusterListGVK)
 	if err := c.List(ctx, l); err != nil {
-		if meta.IsNoMatchError(err) || apierrors.IsNotFound(err) {
-			return ""
+		switch {
+		case meta.IsNoMatchError(err) || apierrors.IsNotFound(err):
+			return "", nil
+		case apierrors.IsForbidden(err):
+			return fmt.Sprintf("health could not be read: %v", err), nil
 		}
-		return fmt.Sprintf("health could not be read: %v", err)
+		return "", err
 	}
 	var bad []string
 	for i := range l.Items {
@@ -105,7 +109,7 @@ func cephNotHealthy(ctx context.Context, c client.Reader) string {
 		bad = append(bad, l.Items[i].GetNamespace()+"/"+l.Items[i].GetName()+": "+h)
 	}
 	sort.Strings(bad)
-	return strings.Join(bad, ", ")
+	return strings.Join(bad, ", "), nil
 }
 
 // jobRunning is a FrameJob whose Ready condition says it is running (the console counts the same).

@@ -23,6 +23,7 @@ import { isTerminal as replacementTerminal } from '@/lib/osd-replacement'
 import {
   buildPreparation,
   cephDisturbance,
+  cephRefusal,
   countUnready,
   disturbances,
   isCommitId,
@@ -159,7 +160,7 @@ function Body({ data, onChanged, stale }: { data: UpdatesData; onChanged: () => 
       <OneClickUpdateCard
         releases={data.releases}
         requests={data.requests}
-        reasons={disturbances(data.activity).concat(cephDisturbance(data.cephHealths) ?? [])}
+        reasons={disturbances(data.activity).concat(cephDisturbance(data.cephHealths) ?? cephRefusal(data.requests) ?? [])}
         runningImages={data.components.map((c) => c.image)}
         error={data.updateError}
         onChanged={onChanged}

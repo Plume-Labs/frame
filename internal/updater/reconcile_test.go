@@ -18,6 +18,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +176,18 @@ func TestReconcileUnderHealthErrRefusesUnlessForced(t *testing.T) {
 		if !force && (st.Phase != framev1beta1.UpdatePhaseRefused || !strings.Contains(st.Message, RefusedCephNotHealthy) || img != "ui@1.0.0,proxy@1.0.0") {
 			t.Fatalf("unforced: status = %+v, images = %s", st, img)
 		}
+	}
+}
+
+func TestReconcileRetriesWhenTheActivityCannotBeRead(t *testing.T) {
+	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
+		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+	f.r.Activity = func(context.Context) (Activity, error) { return Activity{}, errors.New("connection refused") }
+	if _, err := f.r.Reconcile(context.Background(), "u1"); err == nil {
+		t.Fatal("an unreadable activity did not ask for a retry")
+	}
+	if st := f.status(t); st.Phase == framev1beta1.UpdatePhaseRefused || st.Phase == framev1beta1.UpdatePhaseFailed || f.uiImage(t) != "ui@1.0.0,proxy@1.0.0" {
+		t.Fatalf("status = %+v, images = %s", st, f.uiImage(t))
 	}
 }
 

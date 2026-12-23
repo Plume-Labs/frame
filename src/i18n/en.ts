@@ -182,6 +182,7 @@ export const en = {
   'updates.moment.not': 'Now is not a good moment for an update.',
   'updates.reason.cephNotHealthy': 'Ceph is not healthy ({health}): an update now may put data at risk',
   'updates.reason.cephUnreadable': 'Ceph health could not be read: it is treated as not healthy',
+  'updates.reason.cephRefused': 'The updater refused the last update for Ceph ({health})',
   'updates.reason.runningJobs.one': '{count} running job',
   'updates.reason.runningJobs.other': '{count} running jobs',
   'updates.reason.installsInProgress.one': '{count} node install in progress',

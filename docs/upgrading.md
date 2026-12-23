@@ -467,6 +467,19 @@ a manager failover and an upgrade from the prior release") is the bar this
 document does not yet meet. Phase B's exit criteria, which closed the
 schema-stability gap, is met.
 
+## 2026-12-23 — The updater reads Ceph health
+
+The updater refuses an unforced update while a CephCluster is not
+`HEALTH_OK`. It reads CephClusters with a new grant in
+`deploy/kubernetes/updater/rbac.yaml` (`list` on `cephclusters.ceph.rook.io`).
+A one-click update replaces images only; it never applies that file. Apply it
+by hand with this updater version:
+`kubectl apply -f deploy/kubernetes/updater/rbac.yaml`.
+
+Without it, the read is forbidden and every unforced update is refused with
+`CephNotHealthy` ("health could not be read"). The console then offers
+"Update anyway", with the version typed back, even when Ceph is healthy.
+
 ## 2026-09-27 — Talos removed
 
 `TalosMachineConfig` and `TalosUpgrade` are gone, in both versions: types,
