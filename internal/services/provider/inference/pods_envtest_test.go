@@ -73,7 +73,7 @@ func TestPodListsAreFilteredByTheAPIServer(t *testing.T) {
 				if o.Raw == nil || o.Raw.ResourceVersion != "0" {
 					t.Errorf("pods listed past the watch cache: %+v", o.Raw)
 				}
-				var names []string
+				names := make([]string, 0, len(pods.Items))
 				for i := range pods.Items {
 					names = append(names, pods.Items[i].Name)
 				}
