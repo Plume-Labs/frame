@@ -4,7 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { isBusy, isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates, StaleNotice } from '@/components/LiveStates'
+import { LiveStates, OneNodeNotice, StaleNotice } from '@/components/LiveStates'
+import { cardsOf, max, mean, memoryOf, sum } from '@/lib/gpus'
 import { Stat, Meter } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
@@ -105,8 +106,13 @@ export function InferenceOverviewView() {
 
 function GpuCard({ state }: { state: ReturnType<typeof useLiveResource<GpuInfo[]>>['state'] }) {
   const { t } = useI18n()
-  const gpu = state.phase === 'ready' ? state.data[0] : undefined
-  const memPct = gpu?.memTotalMB ? (gpu.memUsedMB / gpu.memTotalMB) * 100 : 0
+  // The whole cluster in one card; the GPU screen has the detail.
+  const gpus = state.phase === 'ready' ? state.data : []
+  const cards = cardsOf(gpus)
+  const mem = memoryOf(cards)
+  const temp = max(cards.map((g) => g.tempC))
+  const power = sum(cards.map((g) => g.powerW))
+  const util = mean(cards.map((g) => g.utilPct))
 
   return (
     <Card>
@@ -118,15 +124,18 @@ function GpuCard({ state }: { state: ReturnType<typeof useLiveResource<GpuInfo[]
       </CardHeader>
       <CardContent className="space-y-3">
         <LiveStates state={state} emptyLabel={t('ovi.gpu.empty')} />
-        {gpu && (
+        <OneNodeNotice gpus={gpus} />
+        {gpus.length > 0 && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="text-xs">{gpu.model} #{gpu.index}</Badge>
-              <Badge variant="outline" className="text-xs gap-1"><Thermometer size={11} />{gpu.tempC}°C</Badge>
-              <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{fixed(gpu.powerW, 0)}W</Badge>
+              <Badge variant="outline" className="text-xs">
+                {cards.length === 1 ? `${cards[0].model} #${cards[0].index}` : t('gpu.summary', { count: cards.length, nodes: new Set(cards.map((g) => g.node)).size })}
+              </Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Thermometer size={11} />{temp ?? '—'}°C</Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{power === undefined ? '—' : fixed(power, 0)}W</Badge>
             </div>
-            <Meter label={t('ovi.utilisation')} pct={gpu.utilPct} detail={`${gpu.utilPct}%`} />
-            <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${fixed(gpu.memUsedMB / 1024, 1)} / ${fixed(gpu.memTotalMB / 1024, 1)} GiB`} />
+            <Meter label={t('ovi.utilisation')} pct={util ?? 0} detail={util === undefined ? '—' : `${Math.round(util)}%`} />
+            <Meter label={t('gpu.meter.memory')} pct={mem.total ? (mem.used! / mem.total) * 100 : 0} detail={mem.total ? `${fixed(mem.used! / 1024, 1)} / ${fixed(mem.total / 1024, 1)} GiB` : '—'} />
           </>
         )}
       </CardContent>

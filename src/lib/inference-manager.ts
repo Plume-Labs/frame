@@ -26,12 +26,13 @@ export function gauge(total: number | undefined, used: number | undefined, parts
 
 /** The card's memory, in GiB, when its exporter says this pod holds it. */
 export function gpuOf(
-  gpus: { namespace?: string; pod?: string; memUsedMB: number }[],
+  gpus: { namespace?: string; pod?: string; memUsedMB?: number }[],
   namespace: string,
   pod: string | undefined,
 ): number | undefined {
   const held = gpus.filter((g) => pod && g.pod === pod && g.namespace === namespace)
-  return held.length ? held.reduce((n, g) => n + g.memUsedMB, 0) / 1024 : undefined
+  const used = held.flatMap((g) => g.memUsedMB ?? [])
+  return used.length ? used.reduce((a, b) => a + b, 0) / 1024 : undefined
 }
 
 export function formatAmount(n: number, locale: string): string {

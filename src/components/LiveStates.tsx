@@ -101,3 +101,10 @@ export function StaleNotice({
     </div>
   )
 }
+
+/** Says that the GPUs listed are those of one node only. */
+export function OneNodeNotice({ gpus }: { gpus: { oneNode?: boolean }[] }) {
+  const { t } = useI18n()
+  if (!gpus.some((g) => g.oneNode)) return null
+  return <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">{t('gpu.oneNode')}</p>
+}
