@@ -18,6 +18,7 @@ import { speedLabel, type NetworkExpectations } from '@/lib/network-health'
 import { checkVerdicts, NETWORK_CHECKS } from '@/lib/storage-health'
 import { config } from '@/lib/frame-config'
 import { cn } from '@/lib/utils'
+import { useListWindow } from '@/components/ListWindow'
 import {
   bondBalance,
   bondMembership,
@@ -589,8 +590,15 @@ function StateCell({ up }: { up: boolean | null }) {
 
 function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<string, IfaceSeries> | null }) {
   const { t } = useI18n()
+  // Folded by node, not by row, so a bond never loses its members. A bond or bond member
+  // down puts its node first; a lone port down may just be unplugged, so it does not.
+  const list = useListWindow(views, {
+    label: 'list.filterNode',
+    text: (v) => [v.node],
+    rank: (v) => (v.ifaces.some((i) => i.up === false && (i.kind === 'bond' || !!v.members?.has(i.device))) ? 1 : 0),
+  })
   const rows: Array<{ node: string; i: NetIface; member: boolean; first: boolean }> = []
-  for (const v of views) {
+  for (const v of list.rows) {
     const top = v.ifaces.filter((i) => i.kind === 'bond' || (i.kind === 'physical' && !v.members?.has(i.device)))
     top.forEach((i, n) => {
       rows.push({ node: v.node, i, member: false, first: n === 0 })
@@ -608,6 +616,7 @@ function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<stri
       </CardHeader>
       <CardContent className="space-y-2">
         {partial.length > 0 && <p className="text-xs text-muted-foreground">{t('net.ifaces.membersUnknown', { list: partial.join(', ') })}</p>}
+        {list.filter}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="text-left text-muted-foreground">
@@ -657,6 +666,7 @@ function InterfacesCard({ views, series }: { views: NodeView[]; series: Map<stri
             </tbody>
           </table>
         </div>
+        {list.more}
         <p className="text-xs text-muted-foreground">{t('net.ifaces.foot')}</p>
       </CardContent>
     </Card>
@@ -677,6 +687,15 @@ function ExpectedSummary({
   onEdit: () => void
 }) {
   const { t } = useI18n()
+  const verdictsOf = (v: NodeView) => {
+    const machine = machines?.find((m) => (m.nodeRef || m.name) === v.node)
+    return machine ? checkVerdicts(machine, NETWORK_CHECKS) : []
+  }
+  const list = useListWindow(views, {
+    label: 'list.filterNode',
+    text: (v) => [v.node],
+    rank: (v) => (verdictsOf(v).some((c) => c.word.startsWith('alert')) ? 1 : 0),
+  })
   return (
     <Card>
       <CardHeader className="space-y-1">
@@ -684,6 +703,7 @@ function ExpectedSummary({
         <p className="text-xs text-muted-foreground">{t('net.expSum.hint')}</p>
       </CardHeader>
       <CardContent className="space-y-3">
+        {list.filter}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="text-left text-muted-foreground">
@@ -695,11 +715,10 @@ function ExpectedSummary({
               </tr>
             </thead>
             <tbody>
-              {views.map((v) => {
+              {list.rows.map((v) => {
                 const links = expectations?.links.filter((l) => l.node === v.node) ?? []
-                const machine = machines?.find((m) => (m.nodeRef || m.name) === v.node)
                 // The controller's own conditions; nothing is recomputed here.
-                const verdicts = machine ? checkVerdicts(machine, NETWORK_CHECKS) : []
+                const verdicts = verdictsOf(v)
                 const [tone, word] = verdicts.some((c) => c.word.startsWith('alert'))
                   ? (['destructive', 'net.expSum.alert'] as const)
                   : verdicts.length > 0 && verdicts.every((c) => c.word === 'ok')
@@ -757,6 +776,7 @@ function ExpectedSummary({
             </tbody>
           </table>
         </div>
+        {list.more}
         <Button variant="outline" size="sm" onClick={onEdit}>
           {t('net.expSum.edit')}
         </Button>

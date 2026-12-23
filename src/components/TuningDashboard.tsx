@@ -7,6 +7,7 @@ import { PageHeader, Stat, StatGrid } from '@/components/Primitives'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
 import { fixed } from '@/i18n'
+import { useListWindow } from '@/components/ListWindow'
 
 /**
  * Shared shell for the tuning dashboards (KV-Cache, MPS, PTP Sync, Burst
@@ -60,6 +61,8 @@ export interface TuningDashboardProps<T> {
   entities: T[]
   renderEntity: (entity: T, index: number) => ReactNode
   entityKey: (entity: T, index: number) => string
+  /** Above 0 is a problem; such entities come first once the list is long enough to filter. */
+  entityRank?: (entity: T) => number
   /** `grid` (default) tiles side by side; `stack` is one full-width row each. */
   entityLayout?: 'grid' | 'stack'
   /** Widest breakpoint column count for the grid layout. */
@@ -95,6 +98,7 @@ export function TuningDashboard<T>({
   entities,
   renderEntity,
   entityKey,
+  entityRank,
   entityLayout = 'grid',
   entityColumns = 3,
   configTitle,
@@ -105,6 +109,12 @@ export function TuningDashboard<T>({
   onReload,
   emptyLabel,
 }: TuningDashboardProps<T>) {
+  // The original index travels with the entity: renderEntity and entityKey are given it.
+  const list = useListWindow(entities.map((entity, i) => ({ entity, i })), {
+    label: 'list.filterNode',
+    text: ({ entity, i }) => [entityKey(entity, i)],
+    rank: entityRank && (({ entity }) => entityRank(entity)),
+  })
   return (
     <div className="space-y-6">
       {/* ── Summary ─────────────────────────────────────────────────────── */}
@@ -154,12 +164,14 @@ export function TuningDashboard<T>({
           <CardHeader>
             <CardTitle className="text-lg">{entitiesTitle}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {list.filter}
             <div className={entityLayout === 'stack' ? 'space-y-3' : COLUMN_CLASS[entityColumns]}>
-              {entities.map((entity, i) => (
+              {list.rows.map(({ entity, i }) => (
                 <div key={entityKey(entity, i)}>{renderEntity(entity, i)}</div>
               ))}
             </div>
+            {list.more}
           </CardContent>
         </Card>
       )}

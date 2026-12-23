@@ -4,10 +4,11 @@ import type { RegistryAlert } from '@/lib/alert-registry'
 import { useSession } from '@/hooks/useSession'
 import { alertRegistryPath, createFrameClient } from '@/lib/frame-sdk'
 import type { Machine } from '@/lib/machines'
-import { checkVerdicts, heldDevices, mirrorRows, readingNotes, StorageThresholds, validThreshold, VERDICT_WORD } from '@/lib/storage-health'
+import { checkVerdicts, heldDevices, mirrorRows, readingNotes, StorageThresholds, toneRank, validThreshold, VERDICT_WORD } from '@/lib/storage-health'
 import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
 import { TONE_TEXT } from '@/lib/thresholds'
+import { useListWindow } from '@/components/ListWindow'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -189,17 +190,26 @@ export function StorageHealthView() {
   const { state: alertState } = useLiveResource<RegistryAlert[]>(() => frame.cluster.alertRegistry(), [], [alertRegistryPath()])
   const alerts = alertState.phase === 'ready' ? alertState.data : []
   const { admin } = useSession()
+  const list = useListWindow(state.phase === 'ready' ? state.data : [], {
+    label: 'list.filterNode',
+    text: (m) => [m.nodeRef, m.name],
+    rank: (m) => toneRank([...checkVerdicts(m), ...mirrorRows(m)].map((x) => x.tone)),
+  })
   return (
     <div className="space-y-6">
       <ThresholdsCard />
       <LiveStates state={state} emptyLabel={t('hlt.noMachines')} technical="FrameMachine" />
       <StaleNotice state={alertState} />
       {state.phase === 'ready' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {state.data.map((m) => (
-            <MachineHealthCard key={`${m.namespace}/${m.name}`} machine={m} alerts={alerts} admin={admin} stale={isStaleRead(state, alertState)} />
-          ))}
-        </div>
+        <>
+          {list.filter}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {list.rows.map((m) => (
+              <MachineHealthCard key={`${m.namespace}/${m.name}`} machine={m} alerts={alerts} admin={admin} stale={isStaleRead(state, alertState)} />
+            ))}
+          </div>
+          {list.more}
+        </>
       )}
     </div>
   )

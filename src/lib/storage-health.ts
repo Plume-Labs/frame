@@ -84,6 +84,11 @@ export function checkVerdicts(
   })
 }
 
+/** How bad the worst of these tones is, for putting problems first: 2 alert, 1 unknown/warning, 0 otherwise. */
+export function toneRank(tones: Tone[]): number {
+  return tones.includes('destructive') ? 2 : tones.includes('warning') ? 1 : 0
+}
+
 /** The vdev states `internal/storage/health.go` reads as degraded. */
 const BAD_VDEV = ['DEGRADED', 'FAULTED', 'OFFLINE', 'UNAVAIL', 'REMOVED']
 

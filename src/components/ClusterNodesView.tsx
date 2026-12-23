@@ -3,7 +3,7 @@ import { toast } from 'sonner'
 import { ClusterNodeInfo, coreListPath, createFrameClient } from '@/lib/frame-sdk'
 import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Input } from '@/components/ui/input'
+import { useListWindow } from '@/components/ListWindow'
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
@@ -60,7 +60,6 @@ export function ClusterNodesView() {
     [frame.installs.watchPath()],
     30_000,
   )
-  const [query, setQuery] = useState('')
   const [selection, setSelection] = useState<{ machine?: string; node?: string }>()
   const [cordonTarget, setCordonTarget] = useState<ClusterNodeInfo | null>(null)
   const [drainTarget, setDrainTarget] = useState<ClusterNodeInfo | null>(null)
@@ -119,12 +118,12 @@ export function ClusterNodesView() {
 
   const rows = joinFleet(machines, nodes, installs)
   const withoutNode = rows.filter((r) => r.machine && !r.node).length
-  const q = query.trim().toLowerCase()
-  const visible = rows.filter(
-    (r) =>
-      !q ||
-      [r.name, r.machine?.name, r.machine?.inventory?.model].some((v) => v?.toLowerCase().includes(q)),
-  )
+  const list = useListWindow(rows, {
+    label: 'hw.filter',
+    always: true,
+    text: (r) => [r.name, r.machine?.name, r.machine?.inventory?.model],
+    rank: (r) => (r.node && !r.node.ready ? 2 : r.machine && !r.node && nodesKnown ? 1 : 0),
+  })
   // Names, not the row object, so a refresh never leaves the sheet on old data.
   // A vanished machine closes the sheet: another one may share its node.
   // A node chosen before its machines were read never turns into one of several of them.
@@ -207,14 +206,9 @@ export function ClusterNodesView() {
         // shortcut: under lg the sheet stacks below the list; a slide-over when the list gets long.
         <div className="grid gap-4 lg:grid-cols-12 items-start">
           <div className="min-w-0 lg:col-span-5 space-y-3">
-            <Input
-              placeholder={t('hw.filter')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="max-w-xs text-xs"
-            />
+            {list.filter}
             <div className="border rounded-md divide-y">
-              {visible.map((r) => (
+              {list.rows.map((r) => (
                 <button
                   key={r.machine ? `machine/${r.machine.name}` : `node/${r.name}`}
                   type="button"
@@ -254,6 +248,7 @@ export function ClusterNodesView() {
                 </button>
               ))}
             </div>
+            {list.more}
           </div>
 
           <div ref={sheet} tabIndex={-1} className="min-w-0 scroll-mt-20 lg:col-span-7 space-y-4">
