@@ -526,7 +526,7 @@ func main() {
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:  scheme,
 		Metrics: metricsServerOptions,
-		// What is cached and what is read live: see managerCache in cache.go.
+		// What is cached and what is read live: see managerCache below.
 		Cache:                  cacheOptions,
 		Client:                 clientOptions,
 		WebhookServer:          webhookServer,
