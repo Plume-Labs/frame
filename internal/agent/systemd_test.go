@@ -20,6 +20,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -241,4 +242,75 @@ func equalArgs(got, want []string) bool {
 		}
 	}
 	return true
+}
+
+// activeStateRunner answers `systemctl show <unit> -p ActiveState` from a map
+// of unit -> ActiveState, and fails for the unit named in failFor.
+type activeStateRunner struct {
+	states  map[string]string
+	failFor string
+	calls   [][]string
+}
+
+func (f *activeStateRunner) Run(name string, args ...string) (string, error) {
+	f.calls = append(f.calls, append([]string{name}, args...))
+	unit := strings.TrimSuffix(args[1], ".service")
+	if unit == f.failFor {
+		return "Failed to connect to bus\n", errors.New("exit status 1")
+	}
+	state, ok := f.states[unit]
+	if !ok {
+		state = "inactive" // what systemd reports for a unit it does not know
+	}
+	return state + "\n", nil
+}
+
+// The bug from a real cluster: a k3s server also carries a k3s-agent unit it
+// never runs, and file-based detection picked k3s-agent. Detection must
+// follow what is active, for both layouts, and report a node with neither.
+func TestDetectKSMUnitPicksTheActiveUnit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		states map[string]string
+		want   string
+	}{
+		{"server", map[string]string{"k3s": "active", "k3s-agent": "inactive"}, "k3s"},
+		{"agent", map[string]string{"k3s-agent": "active"}, "k3s-agent"},
+		{"neither", map[string]string{"k3s": "failed", "k3s-agent": "activating"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := &activeStateRunner{states: tc.states}
+			got, err := DetectKSMUnit(run)
+			if tc.want == "" {
+				if err == nil {
+					t.Fatalf("want an error when no k3s unit is active, got %q", got)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Fatalf("want %q, got %q", tc.want, got)
+			}
+			if !IsRestartable(got) {
+				t.Fatalf("detected unit %q is off the restart allowlist", got)
+			}
+			for _, c := range run.calls {
+				if !IsRestartable(strings.TrimSuffix(c[2], ".service")) {
+					t.Fatalf("asked systemd about a unit off the allowlist: %v", c)
+				}
+			}
+		})
+	}
+}
+
+// A systemctl failure is not "this unit is inactive": falling through to the
+// next candidate would pick k3s on an agent whose systemd briefly failed to
+// answer, or k3s-agent on a server — and then restart it.
+func TestDetectKSMUnitDoesNotGuessWhenSystemctlFails(t *testing.T) {
+	run := &activeStateRunner{states: map[string]string{"k3s": "active"}, failFor: "k3s-agent"}
+	if got, err := DetectKSMUnit(run); err == nil {
+		t.Fatalf("want an error when systemctl fails, got %q", got)
+	}
 }

@@ -17,8 +17,10 @@ limitations under the License.
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -251,7 +253,6 @@ func TestSetNodeStateKeepsTheLastTimestampWhenThereIsNoNewOne(t *testing.T) {
 // overlap rule exists to prevent.
 func TestApplyMatchedRefusesWhenTwoNodeTuningsSelectTheNode(t *testing.T) {
 	root := t.TempDir()
-	mustWriteFile(t, filepath.Join(root, "etc/systemd/system/k3s.service"), "[Unit]\n")
 	dropIn := filepath.Join(root, "etc/systemd/system/k3s.service.d/10-ksm.conf")
 
 	one := &framev1beta1.NodeTuning{
@@ -263,14 +264,14 @@ func TestApplyMatchedRefusesWhenTwoNodeTuningsSelectTheNode(t *testing.T) {
 		Spec:       framev1beta1.NodeTuningSpec{KSM: &framev1beta1.KSMSpec{Enabled: false}},
 	}
 
-	applyMatched(root, []*framev1beta1.NodeTuning{one, two}, &fakeRunner{})
+	applyMatched(root, "k3s", []*framev1beta1.NodeTuning{one, two}, &fakeRunner{})
 	if _, err := os.Stat(dropIn); !os.IsNotExist(err) {
 		t.Fatal("nothing may be applied to a node two NodeTunings select")
 	}
 
 	// The same call with a single object must apply, or the test above would
 	// also pass an agent that applies nothing at all, ever.
-	applyMatched(root, []*framev1beta1.NodeTuning{one}, &fakeRunner{})
+	applyMatched(root, "k3s", []*framev1beta1.NodeTuning{one}, &fakeRunner{})
 	got, err := os.ReadFile(dropIn)
 	if err != nil {
 		t.Fatal(err)
@@ -449,5 +450,60 @@ func mustWriteFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The detected unit is cached once systemd has confirmed it, and only then:
+// a failed detection (k3s mid-restart, a wedged bus) must be retried on the
+// next tick rather than remembered, or the node would stay without a unit
+// for the agent's whole life.
+func TestKSMUnitCachesOnlyAConfirmedUnit(t *testing.T) {
+	detectedKSMUnit = ""
+	t.Cleanup(func() { detectedKSMUnit = "" })
+
+	if _, err := ksmUnit(&fakeRunner{err: errors.New("bus timeout")}); err == nil {
+		t.Fatal("want the detection error surfaced")
+	}
+	if detectedKSMUnit != "" {
+		t.Fatalf("a failed detection must not be cached, got %q", detectedKSMUnit)
+	}
+
+	unit, err := ksmUnit(&fakeRunner{out: "active\n"})
+	if err != nil || unit == "" {
+		t.Fatalf("want a unit, got %q, %v", unit, err)
+	}
+
+	again := &fakeRunner{err: errors.New("must not be asked")}
+	if got, err := ksmUnit(again); err != nil || got != unit || len(again.calls) != 0 {
+		t.Fatalf("want the cached %q without asking systemd, got %q, %v, calls %v", unit, got, err, again.calls)
+	}
+}
+
+// A node with no active k3s unit stays that way, so the same error must be
+// logged once, not every 30 s — but a new error, or the same one after a
+// recovery, must still be seen.
+func TestReportOnceLogsAnErrorOnceUntilItChanges(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	var last string
+	lines := func() int { return strings.Count(buf.String(), "\n") }
+	absent := errors.New("no k3s unit")
+
+	reportOnce(&last, absent, "detecting")
+	reportOnce(&last, absent, "detecting")
+	if lines() != 1 {
+		t.Fatalf("the same error must be logged once, got:\n%s", buf.String())
+	}
+	reportOnce(&last, errors.New("bus timeout"), "detecting")
+	if lines() != 2 {
+		t.Fatalf("a different error must be logged, got:\n%s", buf.String())
+	}
+	reportOnce(&last, nil, "detecting")
+	reportOnce(&last, errors.New("bus timeout"), "detecting")
+	if lines() != 3 {
+		t.Fatalf("an error after a recovery must be logged again, got:\n%s", buf.String())
 	}
 }
