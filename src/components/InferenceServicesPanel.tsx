@@ -180,7 +180,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
         {[nodeName, cards[0] && t('mgr.card', { name: cards[0].model })].filter(Boolean).join(', ')}
       </p>
 
-      {nodeName && gpus.length > 0 && cards.length === 0 && (
+      {here.some((v) => v.def.gpu) && nodeName && gpus.length > 0 && cards.length === 0 && (
         <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">{t('gpu.nodeUnmatched', { node: nodeName })}</p>
       )}
 
