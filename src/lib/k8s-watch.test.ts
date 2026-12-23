@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { MIN_REFRESH_MS, pollInterval, watchPaths } from './k8s-watch'
+import { MIN_REFRESH_MS, noteWrite, pollInterval, watchPaths } from './k8s-watch'
 
 const PATH = '/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs'
 
@@ -120,6 +120,12 @@ describe('watchPaths', () => {
     expect(onChange).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(MIN_REFRESH_MS)
     expect(onChange).toHaveBeenCalledTimes(2)
+
+    // After a write of one's own, its change shows without waiting.
+    noteWrite()
+    send()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(onChange).toHaveBeenCalledTimes(3)
     stop()
   })
 

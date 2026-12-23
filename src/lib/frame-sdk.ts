@@ -17,6 +17,7 @@
  * ```
  */
 
+import { noteWrite } from '@/lib/k8s-watch'
 import { DCGM_QUERY, gpusFromSamples } from '@/lib/gpus'
 import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
@@ -1004,7 +1005,9 @@ async function k8sFetch<T>(
     inFlightGets.set(path, p)
     return p
   }
-  return k8sFetchUncached<T>(path, opts)
+  noteWrite()
+  // A read started before the write ended may predate it: nobody may join it.
+  return k8sFetchUncached<T>(path, opts).finally(() => inFlightGets.clear())
 }
 
 async function k8sFetchUncached<T>(

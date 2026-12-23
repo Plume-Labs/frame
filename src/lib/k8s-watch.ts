@@ -23,6 +23,13 @@ const COALESCE_MS = 250
  */
 export const MIN_REFRESH_MS = 5_000
 
+let lastWriteAt = -Infinity
+
+/** A write of one's own skips the window: its change must show at once. */
+export function noteWrite(): void {
+  lastWriteAt = Date.now()
+}
+
 /** Reconnect backoff, doubling from the first to the cap. */
 const BACKOFF_START_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
@@ -73,7 +80,9 @@ export function watchPaths(paths: string[], onChange: () => void): () => void {
 
   const signalChange = () => {
     if (coalesceTimer !== undefined) return
-    const wait = Math.max(COALESCE_MS, lastFired + MIN_REFRESH_MS - Date.now())
+    const wait = lastWriteAt >= lastFired
+      ? COALESCE_MS
+      : Math.max(COALESCE_MS, lastFired + MIN_REFRESH_MS - Date.now())
     coalesceTimer = setTimeout(() => {
       coalesceTimer = undefined
       lastFired = Date.now()
