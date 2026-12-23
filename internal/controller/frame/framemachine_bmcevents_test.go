@@ -135,6 +135,20 @@ func TestEmitBMCEventsBoundsPerMachineAndClusterWide(t *testing.T) {
 	}
 }
 
+func TestEmitBMCEventsKeepsCriticalOverNewerWarnings(t *testing.T) {
+	rec := record.NewFakeRecorder(64)
+	r := &FrameMachineReconciler{Recorder: rec}
+	entries := make([]redfish.LogEntry, 0, maxBMCEventsPerProbe+1)
+	for i := maxBMCEventsPerProbe + 1; i > 1; i-- {
+		entries = append(entries, logAt(fmt.Sprint(i), "Warning", i))
+	}
+	entries = append(entries, logAt("1", "Critical", 1))
+	r.emitBMCEvents(&framev1beta1.FrameMachine{}, entries, &redfish.Inventory{})
+	if got := bmcReasons(drain(rec)); len(got) != maxBMCEventsPerProbe || !strings.Contains(got[0], reasonBMCCritical) {
+		t.Fatalf("got %v, want the Critical entry kept despite the cap", got)
+	}
+}
+
 // drain returns every Event the fake recorder holds.
 func drain(rec *record.FakeRecorder) []string {
 	var out []string

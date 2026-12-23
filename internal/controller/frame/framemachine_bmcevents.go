@@ -19,6 +19,7 @@ package controller
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,6 +36,7 @@ import (
 const (
 	reasonBMCWarning  = "BMCWarning"
 	reasonBMCCritical = "BMCCritical"
+	severityCritical  = "Critical"
 )
 
 // maxBMCEventsPerProbe bounds how many Events one probe can emit, so a burst
@@ -63,6 +65,15 @@ func (r *FrameMachineReconciler) emitBMCEvents(fm *framev1beta1.FrameMachine, en
 			r.bmcEvents = rate.NewLimiter(rate.Every(bmcEventsEvery), bmcEventsBurst)
 		}
 	})
+	// Critical first: what a cap drops is not reported later, the baseline moves on.
+	entries = slices.Clone(entries)
+	rank := func(e redfish.LogEntry) int {
+		if e.Severity == severityCritical {
+			return 0
+		}
+		return 1
+	}
+	slices.SortStableFunc(entries, func(a, b redfish.LogEntry) int { return rank(a) - rank(b) })
 	emitted := 0
 	for _, e := range entries {
 		if emitted == maxBMCEventsPerProbe || !r.bmcEvents.Allow() {
@@ -93,7 +104,7 @@ func newBMCLogEntries(prev []framev1beta1.EventLogEntry, next []redfish.LogEntry
 	}
 	var out []redfish.LogEntry
 	for _, e := range next {
-		if e.Severity != "Warning" && e.Severity != "Critical" {
+		if e.Severity != "Warning" && e.Severity != severityCritical {
 			continue
 		}
 		if e.Created.Unix() < newest || seen[logEntryKey(e.ID, e.Created)] {
@@ -110,7 +121,7 @@ func logEntryKey(id string, created time.Time) string {
 
 // bmcEventReason maps a BMC severity to the Event reason.
 func bmcEventReason(severity string) string {
-	if severity == "Critical" {
+	if severity == severityCritical {
 		return reasonBMCCritical
 	}
 	return reasonBMCWarning
