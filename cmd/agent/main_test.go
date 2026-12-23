@@ -325,7 +325,8 @@ func TestTickPublishesDisksEvenWhenObserveFails(t *testing.T) {
 		`"fstype":null,"mountpoint":null}` +
 		`]}`}
 
-	tick(context.Background(), kc, "node-1", root, runner, nil, nil, agent.NewNetworkCollector(root), nil, nil)
+	own := &agent.OwnMachine{Client: kc, Node: "node-1"}
+	tick(context.Background(), kc, own, "node-1", root, runner, nil, nil, agent.NewNetworkCollector(root), nil, nil)
 
 	var got framev1beta1.FrameMachine
 	if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
@@ -366,8 +367,9 @@ func TestTickPublishesSMART(t *testing.T) {
 	runner := &fakeRunner{out: `{"blockdevices":[{"name":"sda","path":"/dev/sda","serial":"SSD1","size":1200000000000,` +
 		`"type":"disk","rota":false,"fstype":null,"mountpoint":null}]}`}
 	smart := agent.NewSMARTReader(smartExec{})
+	own := &agent.OwnMachine{Client: kc, Node: "node-1"}
 	for range 100 {
-		tick(context.Background(), kc, "node-1", t.TempDir(), runner, nil, smart,
+		tick(context.Background(), kc, own, "node-1", t.TempDir(), runner, nil, smart,
 			agent.NewNetworkCollector(t.TempDir()), nil, nil)
 		var got framev1beta1.FrameMachine
 		if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {

@@ -20,12 +20,14 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 )
@@ -165,5 +167,107 @@ func TestStorageAndNetworkShareOnePatch(t *testing.T) {
 	}
 	if got.Status.Network == nil || got.Status.Network.Interfaces[0].Name != "eno1" {
 		t.Fatalf("%+v", got.Status.Network)
+	}
+}
+
+// countingClient counts the reads OwnMachine makes, so a test can prove the
+// agent's steady state is a Get by name and never a list of every machine.
+func countingClient(t *testing.T, objs ...client.Object) (client.Client, *int, *int) {
+	t.Helper()
+	var lists, gets int
+	c := fake.NewClientBuilder().
+		WithScheme(newDiskStatusScheme(t)).
+		WithStatusSubresource(&framev1beta1.FrameMachine{}).
+		WithObjects(objs...).
+		WithInterceptorFuncs(interceptor.Funcs{
+			List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, o ...client.ListOption) error {
+				lists++
+				return c.List(ctx, l, o...)
+			},
+			Get: func(ctx context.Context, c client.WithWatch, k client.ObjectKey, obj client.Object, o ...client.GetOption) error {
+				gets++
+				return c.Get(ctx, k, obj, o...)
+			},
+		}).
+		Build()
+	return c, &lists, &gets
+}
+
+func machineFor(name, node string) *framev1beta1.FrameMachine {
+	return &framev1beta1.FrameMachine{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+		Spec:       framev1beta1.FrameMachineSpec{BMC: framev1beta1.BMCSpec{Address: "192.0.2.70", CredentialsRef: name}, NodeRef: node},
+	}
+}
+
+func TestOwnMachineListsOnceThenReadsByName(t *testing.T) {
+	c, lists, gets := countingClient(t, machineFor("m1", "node-1"), machineFor("m2", "node-2"))
+	own := &OwnMachine{Client: c, Node: "node-1"}
+	for i := range 20 {
+		disks := []framev1beta1.ObservedDisk{{Path: "/dev/sda", SerialNumber: "S", SizeGB: int32(i + 1)}}
+		if err := own.PublishStorage(context.Background(), disks, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if *lists != 1 {
+		t.Errorf("%d lists over 20 cycles, want the one that found the machine", *lists)
+	}
+	if *gets < 19 {
+		t.Errorf("%d gets over 20 cycles, want the machine read by name on every cycle after the first", *gets)
+	}
+}
+
+func TestOwnMachineLooksAgainWhenItsMachineNoLongerNamesTheNode(t *testing.T) {
+	c, _, _ := countingClient(t, machineFor("m1", "node-1"))
+	own := &OwnMachine{Client: c, Node: "node-1"}
+	ctx := context.Background()
+	if err := own.PublishStorage(ctx, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var m1 framev1beta1.FrameMachine
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "m1"}, &m1); err != nil {
+		t.Fatal(err)
+	}
+	m1.Spec.NodeRef = "node-9"
+	if err := c.Update(ctx, &m1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Create(ctx, machineFor("m3", "node-1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := own.PublishStorage(ctx, []framev1beta1.ObservedDisk{{Path: "/dev/sdb", SerialNumber: "NEW"}}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	var m3 framev1beta1.FrameMachine
+	if err := c.Get(ctx, client.ObjectKey{Namespace: "default", Name: "m3"}, &m3); err != nil {
+		t.Fatal(err)
+	}
+	if m3.Status.Storage == nil || len(m3.Status.Storage.Observed) != 1 || m3.Status.Storage.Observed[0].SerialNumber != "NEW" {
+		t.Fatalf("the machine that now names node-1 got %+v", m3.Status.Storage)
+	}
+}
+
+func TestOwnMachineUnclaimedNodeListsAtMostEveryRelist(t *testing.T) {
+	c, lists, _ := countingClient(t, machineFor("m2", "node-2"))
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	own := &OwnMachine{Client: c, Node: "node-1", Now: func() time.Time { return now }}
+	for range 10 { // 10 ticks of 30 s: inside one relist period
+		if err := own.PublishStorage(context.Background(), nil, nil, nil); err == nil || !strings.Contains(err.Error(), "no FrameMachine") {
+			t.Fatalf("err = %v, want no FrameMachine", err)
+		}
+		now = now.Add(30 * time.Second)
+	}
+	if *lists != 1 {
+		t.Fatalf("%d lists in 5 minutes on an unclaimed node, want 1", *lists)
+	}
+	now = now.Add(unclaimedRelist + unclaimedRelist/5)
+	if err := c.Create(context.Background(), machineFor("m1", "node-1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := own.PublishStorage(context.Background(), nil, nil, nil); err != nil {
+		t.Fatalf("a machine created later is not found once the relist is due: %v", err)
+	}
+	if *lists != 2 {
+		t.Fatalf("%d lists, want a second one once the relist is due", *lists)
 	}
 }
