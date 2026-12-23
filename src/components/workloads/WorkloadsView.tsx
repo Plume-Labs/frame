@@ -88,12 +88,15 @@ export function WorkloadsView() {
           if (!q) return ns
           return {
             ...ns,
-            controllers: ns.controllers.filter(
-              (c) =>
-                c.controller.name.toLowerCase().includes(q) ||
-                ns.namespace.toLowerCase().includes(q) ||
-                c.pods.some((p) => p.name.toLowerCase().includes(q)),
-            ),
+            // A controller found by one of its pods shows those pods, as bare pods do, so
+            // the pod searched for is never folded away behind its siblings.
+            controllers: ns.controllers
+              .map((c) =>
+                c.controller.name.toLowerCase().includes(q) || ns.namespace.toLowerCase().includes(q)
+                  ? c
+                  : { ...c, pods: c.pods.filter((p) => p.name.toLowerCase().includes(q)) },
+              )
+              .filter((c) => c.pods.length > 0 || c.controller.name.toLowerCase().includes(q) || ns.namespace.toLowerCase().includes(q)),
             barePods: ns.barePods.filter(
               (p) => p.name.toLowerCase().includes(q) || ns.namespace.toLowerCase().includes(q),
             ),

@@ -35,8 +35,10 @@ export function windowList<T>(items: T[], { query, limit, text, rank, always }: 
   const active = large || !!always
   const q = active ? query.trim().toLowerCase() : ''
   const matches = q ? items.filter((i) => text(i).some((s) => s?.toLowerCase().includes(q))) : items
+  // Each rank once: on a large cluster a rank can be a whole verdict computation.
+  const ranks = rank && new Map(items.map((i) => [i, rank(i)]))
   // Array sort is stable: equal ranks keep the list's own order.
-  const ordered = large && rank ? [...matches].sort((a, b) => rank(b) - rank(a)) : matches
+  const ordered = large && ranks ? [...matches].sort((a, b) => ranks.get(b)! - ranks.get(a)!) : matches
   const rows = large ? ordered.slice(0, limit) : ordered
   const kept = new Set(matches)
   return {
@@ -45,6 +47,6 @@ export function windowList<T>(items: T[], { query, limit, text, rank, always }: 
     total: items.length,
     matched: matches.length,
     folded: matches.length - rows.length,
-    hiddenProblems: rank ? items.filter((i) => !kept.has(i) && rank(i) > 0).length : 0,
+    hiddenProblems: ranks ? items.filter((i) => !kept.has(i) && ranks.get(i)! > 0).length : 0,
   }
 }
