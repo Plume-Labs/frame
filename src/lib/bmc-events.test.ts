@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest'
+import { bmcEvent, filterEvents } from '@/lib/bmc-events'
+import type { ClusterEvent } from '@/lib/frame-sdk'
+
+const ev = (reason: string, involvedObject: string): ClusterEvent => ({
+  reason,
+  involvedObject,
+  message: '2026-01-02T03:04:05Z Fan 3 Failed',
+  type: 'Warning',
+  count: 1,
+})
+
+describe('filterEvents', () => {
+  const events = [
+    ...Array.from({ length: 300 }, (_, i) => ({ ...ev('Pulled', `Pod/p-${i}`), type: 'Normal' })),
+    ev('BMCWarning', 'FrameMachine/machine-a'),
+    ev('BMCCritical', 'FrameMachine/machine-b'),
+    ev('BackOff', 'Pod/machine-b-agent'),
+  ]
+
+  it('filtre avant de tronquer : un événement BMC reste visible derrière un flot d’autres', () => {
+    expect(filterEvents(events, 'hardware', '', 100).map((e) => e.reason)).toEqual(['BMCWarning', 'BMCCritical'])
+    expect(filterEvents(events, 'all', '', 100)).toHaveLength(100)
+  })
+
+  it('garde ce que chaque filtre annonce', () => {
+    for (const e of filterEvents(events, 'hardware-critical', '', 1000)) expect(bmcEvent(e)?.severity).toBe('critical')
+    for (const e of filterEvents(events, 'warning', '', 1000)) expect(e.type).toBe('Warning')
+  })
+
+  it('cherche une machine dans le nom de l’objet, sans casse', () => {
+    const got = filterEvents(events, 'all', ' MACHINE-B ', 1000)
+    expect(got.length).toBeGreaterThan(0)
+    for (const e of got) expect(e.involvedObject.toLowerCase()).toContain('machine-b')
+  })
+})
+
+describe('bmcEvent', () => {
+  it('lit la sévérité et la machine d’un événement BMC', () => {
+    expect(bmcEvent(ev('BMCCritical', 'FrameMachine/machine-a'))).toEqual({ severity: 'critical', machine: 'machine-a' })
+    expect(bmcEvent(ev('BMCWarning', 'FrameMachine/machine-a'))?.severity).toBe('warning')
+  })
+
+  it('ignore tout autre événement, même sur une machine', () => {
+    expect(bmcEvent(ev('PowerAction', 'FrameMachine/machine-a'))).toBeNull()
+    expect(bmcEvent(ev('BMCCritical', 'Pod/machine-a'))).toBeNull()
+    expect(bmcEvent(ev('BMCCritical', 'FrameMachine'))).toBeNull()
+  })
+})
