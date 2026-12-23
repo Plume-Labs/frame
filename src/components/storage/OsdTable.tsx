@@ -1,5 +1,5 @@
 import { Fragment, useState } from 'react'
-import type { OsdRow } from '@/lib/ceph-diagnostic'
+import { osdHasWarning, type OsdRow } from '@/lib/ceph-diagnostic'
 import { OSD_STATE_LABEL, osdDiskLabel } from '@/lib/storage-labels'
 import { formatIec } from '@/lib/storage'
 import { useI18n } from '@/i18n/context'
@@ -9,7 +9,7 @@ import { HardDrives } from '@phosphor-icons/react'
 import { fixed } from '@/i18n'
 import { useListWindow } from '@/components/ListWindow'
 
-const STATE_RANK: Partial<Record<OsdRow['state'], number>> = { down: 2, out: 1, unstable: 1 }
+const STATE_RANK: Partial<Record<OsdRow['state'], number>> = { down: 2, out: 1, unstable: 1, unknown: 1 }
 
 const STATE_CLASS: Record<OsdRow['state'], string> = {
   'up-in': 'text-accent',
@@ -43,7 +43,7 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
   const list = useListWindow(osds, {
     label: 'list.filterOsd',
     text: (o) => [o.name, o.host],
-    rank: (o) => STATE_RANK[o.state] ?? 0,
+    rank: (o) => STATE_RANK[o.state] ?? (osdHasWarning(o) ? 1 : 0),
   })
   return (
     <Card>
