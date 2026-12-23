@@ -345,7 +345,7 @@ func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameServi
 		return fmt.Errorf("listing nodes: %w", err)
 	}
 	var pods corev1.PodList
-	if err := p.client.List(ctx, &pods); err != nil {
+	if err := p.listPods(ctx, &pods, unfinishedPods); err != nil {
 		return fmt.Errorf("listing pods: %w", err)
 	}
 	var holders []string
@@ -362,8 +362,7 @@ func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameServi
 				// A server that restarts has no node yet, and may be given this one.
 				here = labels.SelectorFromSet(pod.Spec.NodeSelector).Matches(labels.Set(n.Labels))
 			}
-			if !here || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed ||
-				(pod.Namespace == svc.Namespace && pod.Labels["app"] == svc.Name) {
+			if !here || (pod.Namespace == svc.Namespace && pod.Labels["app"] == svc.Name) {
 				continue
 			}
 			for k := range pod.Spec.Containers {

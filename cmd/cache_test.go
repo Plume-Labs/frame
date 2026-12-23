@@ -137,6 +137,18 @@ func TestManagerCache(t *testing.T) {
 	if fromCache.Labels["class"] != "gpu" || gpus.IsZero() {
 		t.Errorf("cached Node lost its labels or allocatable: %+v", fromCache)
 	}
+	// A write made from a stripped object must not erase what was stripped.
+	patch := client.MergeFrom(fromCache.DeepCopy())
+	fromCache.Labels["patched"] = "yes"
+	if err := cached.Patch(ctx, &fromCache, patch); err != nil {
+		t.Fatal(err)
+	}
+	if err := live.Get(ctx, client.ObjectKey{Name: "n"}, node); err != nil {
+		t.Fatal(err)
+	}
+	if node.Labels["patched"] != "yes" || len(node.Status.Images) == 0 {
+		t.Errorf("patch through the cached client: labels %v, %d images left", node.Labels, len(node.Status.Images))
+	}
 	var d appsv1.Deployment
 	_ = cached.Get(ctx, client.ObjectKey{Namespace: ns, Name: "adopted"}, &d)
 	if len(d.ManagedFields) != 0 {

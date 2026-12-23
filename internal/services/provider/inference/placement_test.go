@@ -16,9 +16,11 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
@@ -84,10 +86,30 @@ func newPlacement(t *testing.T, extra ...client.Object) *placement {
 		}),
 		entry("local", servicesv1beta1.InferenceModelSpec{WeightsMiB: 4000, Layers: 32, KVHeads: 8, HeadDim: 128}),
 	}, extra...)
-	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(svc).WithObjects(objects...).Build()
+	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(svc).WithObjects(objects...).
+		WithInterceptorFuncs(interceptor.Funcs{List: listByFields}).Build()
 	p := New(7680, c, c)
 	p.ask = func(context.Context, string, string) error { return nil }
 	return &placement{t, p, c, svc}
+}
+
+// listByFields applies a pod field selector as the apiserver does: the fake client knows
+// no "!=".
+func listByFields(ctx context.Context, c client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
+	o := (&client.ListOptions{}).ApplyOptions(opts)
+	pods, ok := list.(*corev1.PodList)
+	if !ok || o.FieldSelector == nil {
+		return c.List(ctx, list, opts...)
+	}
+	selector := o.FieldSelector
+	o.FieldSelector = nil
+	if err := c.List(ctx, pods, o); err != nil {
+		return err
+	}
+	pods.Items = slices.DeleteFunc(pods.Items, func(pod corev1.Pod) bool {
+		return !selector.Matches(fields.Set{"spec.nodeName": pod.Spec.NodeName, "status.phase": string(pod.Status.Phase)})
+	})
+	return nil
 }
 
 func usage(cpu, memory string) client.Object {
