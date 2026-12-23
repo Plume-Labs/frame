@@ -714,6 +714,50 @@ var _ = Describe("NodeTuning rollout", func() {
 		Expect(statusMessage("b", "node-2")).To(ContainSubstring("node-1"))
 	})
 
+	// A pass whose node cache predates this object's own cordon must still
+	// drive that node, not report over it and drop the finalizer that keeps
+	// a deletion from stranding it.
+	It("keeps driving its own cordoned node when the node cache predates the cordon", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+
+		stale := &corev1.NodeList{}
+		Expect(k8sClient.List(ctx, stale)).To(Succeed())
+
+		approve(nt, "node-1")
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+
+		reconcileWith(staleNodeListClient{Client: k8sClient, snapshot: stale}, "a")
+
+		got := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, got)).To(Succeed())
+		Expect(got.Finalizers).To(ContainElement(nodeTuningFinalizer))
+		n := getNode("node-1")
+		Expect(n.Spec.Unschedulable).To(BeTrue())
+		Expect(n.Annotations).To(HaveKeyWithValue(framev1beta1.TuningRolloutOwnerAnnotation, "a"))
+		Expect(nodeStatus("a", "node-1").Phase).To(Equal(framev1beta1.PhaseApplying))
+	})
+
+	// The cordon write failing is retried, and nothing else would retry it:
+	// the failure changes nothing the controller's event filters pass.
+	It("requeues an approved node whose cordon failed", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+
+		res, err := recWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}).
+			Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse())
+		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+	})
+
 	// The baseline has to be read when the restart is asked for, not when the
 	// node was cordoned: a drain can take minutes, and a restart of the unit
 	// during it would otherwise sit between an old baseline and the first

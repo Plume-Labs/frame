@@ -123,10 +123,11 @@ func (r *NodeTuningReconciler) reader() client.Reader {
 }
 
 // campaignLock is the "one node at a time" lock as one reconcile pass knows
-// it. It is seeded from a read of the API server (never the manager's cache:
-// a reconcile queued before another one cordoned a node would otherwise see a
-// pre-cordon snapshot, find no lock, and take a second node down), and it
-// moves only when a write actually succeeded.
+// it. On any pass that may act on it, it is seeded from a read of the API
+// server (never the manager's cache: a reconcile queued before another one
+// cordoned a node would otherwise see a pre-cordon snapshot, find no lock, and
+// take a second node down; see needsLiveNodes), and it moves only when a
+// write actually succeeded.
 type campaignLock struct {
 	holder string
 }
