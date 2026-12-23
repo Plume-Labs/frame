@@ -253,7 +253,7 @@ func TestOwnMachineUnclaimedNodeListsAtMostEveryRelist(t *testing.T) {
 	c, lists, _ := countingClient(t, machineFor("m2", "node-2"))
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	own := &OwnMachine{Client: c, Node: "node-1", Now: func() time.Time { return now }}
-	for range 10 { // 10 ticks of 30 s: inside one relist period
+	for range int(unclaimedRelist / (30 * time.Second)) { // ticks inside one relist period
 		if err := own.PublishStorage(context.Background(), nil, nil, nil); err == nil || !strings.Contains(err.Error(), "no FrameMachine") {
 			t.Fatalf("err = %v, want no FrameMachine", err)
 		}
