@@ -52,16 +52,29 @@ export interface ActivityCounts {
   unreadyComponents: number
 }
 
-export type DisturbanceKey = keyof ActivityCounts
+export type DisturbanceKey = keyof ActivityCounts | 'cephNotHealthy' | 'cephUnreadable'
 
 export interface Disturbance {
   key: DisturbanceKey
   count: number
+  /** The Ceph health words that are not HEALTH_OK, for `cephNotHealthy`. */
+  health?: string
+}
+
+/**
+ * Ceph as the updater judges it (internal/updater/activity.go): no Ceph (no
+ * cluster listed) is no reason; any cluster not HEALTH_OK, or with no health,
+ * is one; an unreadable health (`null`) is one too. Force lifts it.
+ */
+export function cephDisturbance(healths: string[] | null): Disturbance | null {
+  if (healths === null) return { key: 'cephUnreadable', count: 1 }
+  const bad = healths.filter((h) => h !== 'HEALTH_OK').map((h) => h || 'UNKNOWN')
+  return bad.length === 0 ? null : { key: 'cephNotHealthy', count: bad.length, health: [...new Set(bad)].join(', ') }
 }
 
 /** The reasons an update right now would hurt, empty when nothing is in flight. */
 export function disturbances(counts: ActivityCounts): Disturbance[] {
-  const order: DisturbanceKey[] = ['osdReplacementsActive', 'installsInProgress', 'runningJobs', 'unreadyComponents']
+  const order: (keyof ActivityCounts)[] = ['osdReplacementsActive', 'installsInProgress', 'runningJobs', 'unreadyComponents']
   return order.filter((key) => counts[key] > 0).map((key) => ({ key, count: counts[key] }))
 }
 

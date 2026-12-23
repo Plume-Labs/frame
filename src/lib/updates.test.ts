@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPreparation, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
+import { buildPreparation, cephDisturbance, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
 import type { RunningComponent } from './frame-sdk'
 
 const comp = (name: string, image: string, ready = 1, desired = 1): RunningComponent => ({
@@ -38,6 +38,22 @@ describe('disturbances', () => {
   })
   it('is empty on a quiet cluster', () => {
     expect(disturbances({ runningJobs: 0, installsInProgress: 0, osdReplacementsActive: 0, unreadyComponents: 0 })).toEqual([])
+  })
+})
+
+describe('cephDisturbance', () => {
+  it('is no reason without Ceph or when every cluster is HEALTH_OK', () => {
+    expect(cephDisturbance([])).toBeNull()
+    expect(cephDisturbance(['HEALTH_OK', 'HEALTH_OK'])).toBeNull()
+  })
+  it('names a health that is not OK, and counts a missing one as not OK', () => {
+    const d = cephDisturbance(['HEALTH_OK', 'HEALTH_ERR', ''])
+    expect(d?.key).toBe('cephNotHealthy')
+    expect(d?.health).toContain('HEALTH_ERR')
+    expect(d?.health).toContain('UNKNOWN')
+  })
+  it('treats an unreadable health as a reason, not as health', () => {
+    expect(cephDisturbance(null)?.key).toBe('cephUnreadable')
   })
 })
 

@@ -18,11 +18,19 @@ package updater
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 )
@@ -51,7 +59,95 @@ func TestClusterActivityCountsWhatTheConsoleCounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.RunningJobs != 1 || a.InstallsInProgress != 1 || a.OSDReplacementsActive != 1 {
+	// No rook CRD in this scheme: an install without Ceph is not blocked by it.
+	if a.RunningJobs != 1 || a.InstallsInProgress != 1 || a.OSDReplacementsActive != 1 || a.CephNotHealthy != "" {
 		t.Fatalf("%+v", a)
+	}
+}
+
+func cephCluster(ns, name, health string) *unstructured.Unstructured {
+	cc := &unstructured.Unstructured{}
+	cc.SetGroupVersionKind(schema.GroupVersionKind{Group: "ceph.rook.io", Version: "v1", Kind: "CephCluster"})
+	cc.SetNamespace(ns)
+	cc.SetName(name)
+	if health != "" {
+		_ = unstructured.SetNestedField(cc.Object, health, "status", "ceph", "health")
+	}
+	return cc
+}
+
+func cephClient(t *testing.T, funcs *interceptor.Funcs, objs ...client.Object) client.Client {
+	t.Helper()
+	s := runtime.NewScheme()
+	gv := schema.GroupVersion{Group: "ceph.rook.io", Version: "v1"}
+	s.AddKnownTypeWithName(gv.WithKind("CephCluster"), &unstructured.Unstructured{})
+	s.AddKnownTypeWithName(gv.WithKind("CephClusterList"), &unstructured.UnstructuredList{})
+	b := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...)
+	if funcs != nil {
+		b = b.WithInterceptorFuncs(*funcs)
+	}
+	return b.Build()
+}
+
+func TestCephNotHealthy(t *testing.T) {
+	ctx := context.Background()
+	failList := func(err error) *interceptor.Funcs {
+		return &interceptor.Funcs{List: func(context.Context, client.WithWatch, client.ObjectList, ...client.ListOption) error { return err }}
+	}
+	gr := schema.GroupResource{Group: "ceph.rook.io", Resource: "cephclusters"}
+
+	t.Run("no Ceph installed is no block", func(t *testing.T) {
+		for _, err := range []error{
+			&meta.NoKindMatchError{GroupKind: schema.GroupKind{Group: "ceph.rook.io", Kind: "CephCluster"}},
+			apierrors.NewNotFound(gr, ""),
+		} {
+			if got := cephNotHealthy(ctx, cephClient(t, failList(err))); got != "" {
+				t.Errorf("%v: got %q", err, got)
+			}
+		}
+		if got := cephNotHealthy(ctx, cephClient(t, nil)); got != "" {
+			t.Errorf("no CephCluster: got %q", got)
+		}
+	})
+	t.Run("HEALTH_OK everywhere is no block", func(t *testing.T) {
+		c := cephClient(t, nil, cephCluster("a", "x", "HEALTH_OK"), cephCluster("b", "y", "HEALTH_OK"))
+		if got := cephNotHealthy(ctx, c); got != "" {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("one cluster not OK blocks and is named", func(t *testing.T) {
+		c := cephClient(t, nil, cephCluster("a", "x", "HEALTH_OK"), cephCluster("b", "y", "HEALTH_WARN"))
+		if got := cephNotHealthy(ctx, c); !strings.Contains(got, "HEALTH_WARN") || !strings.Contains(got, "b/y") {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("a missing health is not health", func(t *testing.T) {
+		if got := cephNotHealthy(ctx, cephClient(t, nil, cephCluster("a", "x", ""))); got == "" {
+			t.Fatal("a cluster with no reported health passed")
+		}
+	})
+	t.Run("an unreadable health blocks instead of failing", func(t *testing.T) {
+		for _, err := range []error{apierrors.NewForbidden(gr, "", errors.New("no grant")), errors.New("connection refused")} {
+			if got := cephNotHealthy(ctx, cephClient(t, failList(err))); got == "" {
+				t.Errorf("%v: passed as healthy", err)
+			}
+		}
+	})
+}
+
+func TestClusterActivityDoesNotTurnAStopIntoARefusal(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := &interceptor.Funcs{List: func(ctx context.Context, c client.WithWatch, l client.ObjectList, o ...client.ListOption) error {
+		if _, ok := l.(*unstructured.UnstructuredList); ok {
+			cancel()
+			return context.Canceled
+		}
+		return c.List(ctx, l, o...)
+	}}
+	s := runtime.NewScheme()
+	_ = framev1beta1.AddToScheme(s)
+	c := fake.NewClientBuilder().WithScheme(s).WithInterceptorFuncs(*stop).Build()
+	if _, err := ClusterActivity(c)(ctx); err == nil {
+		t.Fatal("a stop during the Ceph read became a reason instead of an error")
 	}
 }
