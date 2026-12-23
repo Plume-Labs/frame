@@ -314,6 +314,8 @@ func (c *client) Probe(ctx context.Context) (*Snapshot, error) {
 		if err := c.readLog(ctx, joinPath(sys.LogServices.ODataID, "IML", "Entries"), snap); err != nil {
 			return nil, err
 		}
+	} else {
+		snap.LogUnavailable = true
 	}
 
 	return snap, nil

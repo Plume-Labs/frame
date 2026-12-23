@@ -21,9 +21,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"sync"
 	"syscall"
 	"time"
 	"unicode/utf8"
+
+	"golang.org/x/time/rate"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -74,6 +77,11 @@ type FrameMachineReconciler struct {
 	PolicyReader client.Reader
 
 	machines machineClients
+
+	// bmcEvents is the cluster-wide budget of BMC log Events, shared by
+	// every machine this reconciler polls (framemachine_bmcevents.go).
+	bmcEventsOnce sync.Once
+	bmcEvents     *rate.Limiter
 }
 
 // +kubebuilder:rbac:groups=frame.plume-labs.io,resources=framemachines,verbs=get;list;watch;update;patch
@@ -148,12 +156,26 @@ func (r *FrameMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{RequeueAfter: retry}, nil
 	}
 
+	// The previous probe's log is the baseline for new BMC entries. None is
+	// reported on the first probe (the backlog is history, not news), nor
+	// when either reading may come from the oldest page, where a diff would
+	// report old entries as new.
+	var newEntries []redfish.LogEntry
+	if fm.Status.LastProbeAt != nil && !fm.Status.EventLogPossiblyStale && !snap.LogPossiblyStale {
+		newEntries = newBMCLogEntries(fm.Status.EventLog, snap.Log)
+	}
+
 	applySnapshot(&fm.Status, snap)
 	fm.Status.ObservedGeneration = fm.Generation
 	r.setCondition(&fm, metav1.ConditionTrue, "Probed", "")
 	r.assessStorage(ctx, &fm, true)
 	if err := r.Status().Patch(ctx, &fm, patch); err != nil {
 		return ctrl.Result{}, err
+	}
+	// Emitted after the patch: a failed patch requeues against the old
+	// baseline, and emitting first would repeat these Events.
+	if skipped := r.emitBMCEvents(&fm, newEntries, &snap.Inventory); skipped > 0 {
+		log.Info("Skipped BMC log Events over the per-machine or cluster-wide cap", "machine", req.NamespacedName, "skipped", skipped)
 	}
 	// snap.LogPossiblyStale (internal/redfish/types.go) is the only place
 	// this recurrence of C1 shows up: the probe itself succeeded, the
@@ -350,10 +372,14 @@ func applySnapshot(status *framev1beta1.FrameMachineStatus, snap *redfish.Snapsh
 		status.Sensors = nil
 	}
 
-	status.EventLog = mapEventLog(snap.Log)
-	status.EventLogCounts = mapLogCounts(snap.LogCounts)
-	status.EventLogTotal = int32(snap.LogTotal)
-	status.EventLogPossiblyStale = snap.LogPossiblyStale
+	// A log that could not be read keeps the last one: it is also the baseline
+	// for new-entry Events, and blanking it would replay old faults.
+	if !snap.LogUnavailable {
+		status.EventLog = mapEventLog(snap.Log)
+		status.EventLogCounts = mapLogCounts(snap.LogCounts)
+		status.EventLogTotal = int32(snap.LogTotal)
+		status.EventLogPossiblyStale = snap.LogPossiblyStale
+	}
 	now := metav1.Now()
 	status.LastProbeAt = &now
 }

@@ -224,6 +224,7 @@ func (c *client) readLog(ctx context.Context, path string, snap *Snapshot) error
 		snap.Log = entries
 		return nil
 	case errors.Is(err, errNotFound):
+		snap.LogUnavailable = true
 		return nil
 	default:
 		return fmt.Errorf("redfish: read log: %w", err)

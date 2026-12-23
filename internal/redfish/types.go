@@ -227,4 +227,8 @@ type Snapshot struct {
 	// oldest 25, silently". False for a log that fits on one page (there is
 	// nothing to jump to) and for a jump that succeeded.
 	LogPossiblyStale bool
+
+	// LogUnavailable is true when there was no log to read (no LogServices
+	// link, or a 404), as opposed to a log that was read and is empty.
+	LogUnavailable bool
 }
