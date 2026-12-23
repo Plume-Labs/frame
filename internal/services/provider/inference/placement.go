@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -159,6 +160,17 @@ func (p *Provider) SizeModel(ctx context.Context, m *servicesv1beta1.InferenceMo
 	return sizing, p.room(ctx, client.ObjectKey{Namespace: at[0]}, at[1], sizing, false)
 }
 
+// unfinishedPods selects the pods that still hold what they asked for.
+const unfinishedPods = "status.phase!=Succeeded,status.phase!=Failed"
+
+// listPods lists the cluster's pods the selector keeps, from the apiserver's watch cache
+// (resourceVersion 0): filtered there, and no quorum read of etcd.
+func (p *Provider) listPods(ctx context.Context, list *corev1.PodList, selector string) error {
+	return p.apiReader.List(ctx, list, &client.ListOptions{
+		FieldSelector: fields.ParseSelectorOrDie(selector), Raw: &metav1.ListOptions{ResourceVersion: "0"},
+	})
+}
+
 // admitted is an instance let in a moment ago.
 type admitted struct {
 	class string
@@ -190,12 +202,10 @@ func (p *Provider) room(ctx context.Context, self client.ObjectKey, class string
 		return fmt.Errorf("listing nodes: %w", err)
 	}
 	var list corev1.PodList
-	if err := p.client.List(ctx, &list); err != nil {
+	if err := p.listPods(ctx, &list, "spec.nodeName!=,"+unfinishedPods); err != nil {
 		return fmt.Errorf("listing pods: %w", err)
 	}
-	pods := slices.DeleteFunc(list.Items, func(pod corev1.Pod) bool {
-		return pod.Spec.NodeName == "" || pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed
-	})
+	pods := list.Items
 	promised, err := p.promised(ctx, self, class, pods)
 	if err != nil {
 		return err
