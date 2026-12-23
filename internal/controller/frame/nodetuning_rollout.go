@@ -103,9 +103,10 @@ type startOutcome int
 const (
 	// startWaiting: refused, waiting on something that produces its own event.
 	startWaiting startOutcome = iota
-	// startWriteFailed: the finalizer or cordon write failed. Nothing changed
-	// that any watch would report, so it is retried soon.
-	startWriteFailed
+	// startRetrySoon: a call failed (the live re-read of the NodeTuning, or
+	// the finalizer or cordon write). Nothing changed that any watch would
+	// report, so it is retried soon.
+	startRetrySoon
 	// startStarted: cordoned; the rollout is in flight.
 	startStarted
 )
@@ -376,7 +377,7 @@ func (r *NodeTuningReconciler) startRollout(
 	if err := r.reader().Get(ctx, client.ObjectKeyFromObject(nt), live); err != nil {
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("preparing to cordon %s: re-reading NodeTuning: %v", node.Name, err)
-		return ns, startWaiting
+		return ns, startRetrySoon
 	}
 	liveNs := existingNodeStatus(live.Status.Nodes, node.Name)
 	if _, needsRestart := diffTuning(live.Spec, liveNs.Observed); live.Generation != nt.Generation || !needsRestart ||
@@ -392,7 +393,7 @@ func (r *NodeTuningReconciler) startRollout(
 		log.Error(err, "adding the rollout finalizer", "nodeTuning", nt.Name)
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("preparing to cordon %s: %v", node.Name, err)
-		return ns, startWriteFailed
+		return ns, startRetrySoon
 	}
 
 	now := time.Now()
@@ -416,7 +417,7 @@ func (r *NodeTuningReconciler) startRollout(
 		log.Error(err, "cordoning node for tuning restart", "node", node.Name)
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("cordoning %s: %v", node.Name, err)
-		return ns, startWriteFailed
+		return ns, startRetrySoon
 	}
 	lock.acquire(node.Name)
 

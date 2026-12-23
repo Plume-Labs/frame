@@ -120,7 +120,8 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	if needsLiveNodes(&nt, allNodes) {
+	liveNodes := needsLiveNodes(&nt, allNodes)
+	if liveNodes {
 		if allNodes, err = listNodes(ctx, r.reader()); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -151,12 +152,12 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	rolloutActive := false
-	// An approved node startRollout did not start. A failed finalizer or
-	// cordon write produces no event that passes this controller's filters,
-	// so it is retried soon (writeFailed). Every other refusal waits on
-	// something that does produce one, and is only re-checked slowly
-	// (waitingToStart) in case that event was missed.
-	waitingToStart, writeFailed := false, false
+	// An approved node startRollout did not start. A failed call (the live
+	// re-read, the finalizer or cordon write) produces no event that passes
+	// this controller's filters, so it is retried soon (retrySoon). Every
+	// other refusal waits on something that does produce one, and is only
+	// re-checked slowly (waitingToStart) in case that event was missed.
+	waitingToStart, retrySoon := false, false
 	ownsNode := false
 	// Nodes whose restart record this pass wrote. Everywhere else the record
 	// is taken from the server at write time (see patchStatus).
@@ -259,8 +260,8 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			case startStarted:
 				ownsNode = true
 				rolloutActive = true
-			case startWriteFailed:
-				writeFailed = true
+			case startRetrySoon:
+				retrySoon = true
 			default:
 				waitingToStart = true
 			}
@@ -280,7 +281,11 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 
 	// Nothing cordoned any more: stop blocking this object's deletion. The
 	// finalizer exists only for as long as there is a node to release.
-	if !ownsNode {
+	// Only on a live node list: a cached one can predate this object's own
+	// cordon, while nt, refreshed by patchStatus, carries the finalizer added
+	// for it, and removing it would let a deletion strand that node. Any
+	// cached nt holding the finalizer takes the live path anyway.
+	if !ownsNode && liveNodes {
 		if err := r.removeFinalizer(ctx, &nt); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -289,7 +294,7 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	log.Info("Reconciled NodeTuning", "matchedNodes", len(matched), "adoptedNodes", len(adopted))
 	// nt.Status as written, not newNodes: the write may have replaced the
 	// restart record, and Realization with it.
-	return ctrl.Result{RequeueAfter: requeueAfter(rolloutActive || writeFailed, waitingToStart, nt.Status.Nodes)}, nil
+	return ctrl.Result{RequeueAfter: requeueAfter(rolloutActive || retrySoon, waitingToStart, nt.Status.Nodes)}, nil
 }
 
 // requeueAfter picks the shortest delay any node of this pass needs, or zero.

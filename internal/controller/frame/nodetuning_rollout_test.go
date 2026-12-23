@@ -1211,6 +1211,36 @@ var _ = Describe("NodeTuning rollout", func() {
 			"clearing the record is the documented way to retry")
 	})
 
+	// A pass on a cache that predates both the cordon and the finalizer sees
+	// nothing it owns, and must not take that as leave to drop the finalizer:
+	// the object it writes is the server's, which has it. Losing it lets a
+	// deletion strand the cordoned node.
+	It("keeps the finalizer when a stale pass sees no node it owns", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+
+		cachedNT := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, cachedNT)).To(Succeed())
+		Expect(cachedNT.Finalizers).NotTo(ContainElement(nodeTuningFinalizer))
+		cachedNodes := &corev1.NodeList{}
+		Expect(k8sClient.List(ctx, cachedNodes)).To(Succeed())
+
+		approve(nt, "node-1")
+		reconcileNow("a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue())
+
+		reconcileWith(staleNodeListClient{
+			Client:   staleNodeTuningClient{Client: k8sClient, snapshot: cachedNT},
+			snapshot: cachedNodes,
+		}, "a")
+		got := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, got)).To(Succeed())
+		Expect(got.Finalizers).To(ContainElement(nodeTuningFinalizer),
+			"node-1 is still cordoned by this object")
+	})
+
 	// A refusal waits on something that produces its own event (a node
 	// becoming Ready, the lock going free, the agent reporting); polling it
 	// every few seconds only costs a live node list each time. A failed
