@@ -1275,6 +1275,35 @@ var _ = Describe("NodeTuning rollout", func() {
 		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
 	})
 
+	It("ignores a marker left on the node before the rollout started", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		annotateNode("node-1", map[string]string{framev1beta1.TuningRestartVerifiedAnnotation: fmt.Sprintf("%d@%s", nt.Generation, time.Now().UTC().Format(time.RFC3339))})
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
+	})
+
+	It("ignores a marker written during the drain, before the request", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		createPodOnNode("blocker", "node-1", nil)
+		approve(nt, "node-1")
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		annotateNode("node-1", map[string]string{framev1beta1.TuningRestartVerifiedAnnotation: fmt.Sprintf("%d@%s", nt.Generation, time.Now().UTC().Format(time.RFC3339))})
+		p := &corev1.Pod{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "blocker", Namespace: "default"}, p)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, p, client.GracePeriodSeconds(0))).To(Succeed())
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "10s", "100ms").Should(BeTrue())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
+	})
+
 	// A second rollout must be verified by its own restart. Neither an old
 	// record nor the unit's clock decides it: the unit not having moved since
 	// the first rollout, or its timestamp having gone backwards below the old
