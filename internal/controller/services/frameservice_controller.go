@@ -60,7 +60,7 @@ const degradedRequeue = 2 * time.Minute
 // instead of within half a day.
 //
 // Why 10 minutes. The floor is cost: Secrets are read uncached now (see the
-// Cache.DisableFor comment in cmd/main.go), so every pass costs one live
+// Cache.DisableFor comment in cmd/cache.go), so every pass costs one live
 // apiserver Get per projected coordinate plus one for the API-key Secret.
 // At 10 minutes that is a handful of reads per instance per 10 minutes, which
 // is nothing; below about 5 minutes it starts being real traffic for no gain.
@@ -100,7 +100,7 @@ type FrameServiceReconciler struct {
 //     cluster-wide Secret informer, i.e. list+watch. See SetupWithManager.
 //   - The manager's client must not cache Secrets, or controller-runtime
 //     opens the same informer to serve a by-name Get. See the Cache
-//     DisableFor entry in cmd/main.go.
+//     DisableFor entry in cmd/cache.go.
 //
 // update is kept because controllerutil.CreateOrUpdate issues a real Update,
 // not a patch. patch is deliberately absent: every Secret write here goes
