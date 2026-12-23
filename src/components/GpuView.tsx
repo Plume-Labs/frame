@@ -6,7 +6,7 @@ import { LiveStates, OneNodeNotice, StaleNotice } from '@/components/LiveStates'
 import { Stat, Meter, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { GpuGroups } from '@/components/GpuGroups'
-import { TEMP_OK_C } from '@/lib/gpus'
+import { TEMP_OK_C, cardsOf, mean, sum } from '@/lib/gpus'
 import { formatTops, peakTops, summarizeTops } from '@/lib/tops'
 import { inverseScoreTone, TONE_TEXT } from '@/lib/thresholds'
 import { Thermometer, Lightning, TrendUp } from '@phosphor-icons/react'
@@ -27,7 +27,7 @@ const WINDOW_HOURS = 3
 const TREND_QUERIES = [
   { metric: 'Utilisation', q: 'avg(DCGM_FI_DEV_GPU_UTIL)', unit: '%' },
   { metric: 'Temperature', q: 'max(DCGM_FI_DEV_GPU_TEMP)', unit: '°C' },
-  { metric: 'Power draw', q: 'sum(DCGM_FI_DEV_POWER_USAGE)', unit: ' W' },
+  { metric: 'Power draw', q: 'sum(max by (UUID, Hostname, gpu) (DCGM_FI_DEV_POWER_USAGE))', unit: ' W' },
 ]
 
 // The comfortable ceiling; TEMP_OK_C is where sustained throughput is clipped.
@@ -53,11 +53,15 @@ export function GpuView() {
   )
   const gpus = state.phase === 'ready' ? state.data : []
   const trend = trendState.phase === 'ready' ? trendState.data : null
-  const tops = summarizeTops(gpus)
+  const cards = cardsOf(gpus)
+  const tops = summarizeTops(cards)
+  const avgUtil = mean(cards.map((g) => g.utilPct))
+  const power = sum(cards.map((g) => g.powerW))
+  const pct = (v?: number) => (v === undefined ? '—' : `${v}%`)
   const models = [...new Set(gpus.map((g) => g.model))]
 
   const renderGpu = (g: GpuInfo) => {
-    const memPct = g.memTotalMB ? (g.memUsedMB / g.memTotalMB) * 100 : 0
+    const mem = g.memTotalMB && g.memUsedMB !== undefined ? { used: g.memUsedMB, total: g.memTotalMB } : undefined
     return (
       <Card>
         <CardHeader>
@@ -68,24 +72,24 @@ export function GpuView() {
             <div className="flex gap-2">
               <Badge
                 variant="outline"
-                className={`text-xs gap-1 ${TONE_TEXT[inverseScoreTone(g.tempC, TEMP_GOOD_C, TEMP_OK_C)]}`}
+                className={`text-xs gap-1 ${g.tempC === undefined ? '' : TONE_TEXT[inverseScoreTone(g.tempC, TEMP_GOOD_C, TEMP_OK_C)]}`}
               >
                 <Thermometer size={11} />
-                {g.tempC}°C
+                {g.tempC ?? '—'}°C
               </Badge>
-              <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{fixed(g.powerW, 0)}W</Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{g.powerW === undefined ? '—' : fixed(g.powerW, 0)}W</Badge>
               <Badge variant="outline" className="text-xs" title={t('gpu.peakTitle')}>
-                {formatTops(peakTops(g.model))}
+                {formatTops(g.mig ? null : peakTops(g.model))}
               </Badge>
             </div>
           </div>
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <Meter label={t('gpu.meter.util')} pct={g.utilPct} detail={`${g.utilPct}%`} />
-          <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${fixed(g.memUsedMB / 1024, 1)} / ${fixed(g.memTotalMB / 1024, 1)} GiB`} />
+          <Meter label={t('gpu.meter.util')} pct={g.utilPct ?? 0} detail={pct(g.utilPct)} />
+          <Meter label={t('gpu.meter.memory')} pct={mem ? (mem.used / mem.total) * 100 : 0} detail={mem ? `${fixed(mem.used / 1024, 1)} / ${fixed(mem.total / 1024, 1)} GiB` : '—'} />
           <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground sm:col-span-2">
-            <div><span className="text-foreground font-bold">{g.encUtil}%</span> {t('gpu.encoder')}</div>
-            <div><span className="text-foreground font-bold">{g.decUtil}%</span> {t('gpu.decoder')}</div>
+            <div><span className="text-foreground font-bold">{pct(g.encUtil)}</span> {t('gpu.encoder')}</div>
+            <div><span className="text-foreground font-bold">{pct(g.decUtil)}</span> {t('gpu.decoder')}</div>
           </div>
         </CardContent>
       </Card>
@@ -97,11 +101,11 @@ export function GpuView() {
       <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-            <Stat label={t('gpu.stat.gpus')} value={`${gpus.length}`} tone="accent" />
+            <Stat label={t('gpu.stat.gpus')} value={`${cards.length}`} tone="accent" />
             <Stat label={t('gpu.stat.peak')} value={tops.known ? formatTops(tops.peak) : '—'} />
-            <Stat label={t('gpu.stat.inUse')} value={tops.known ? formatTops(tops.used) : '—'} />
-            <Stat label={t('gpu.stat.avgUtil')} value={`${gpus.length ? Math.round(gpus.reduce((s, g) => s + g.utilPct, 0) / gpus.length) : 0}%`} />
-            <Stat label={t('gpu.stat.power')} value={`${fixed(gpus.reduce((s, g) => s + g.powerW, 0), 0)} W`} />
+            <Stat label={t('gpu.stat.inUse')} value={formatTops(tops.used)} />
+            <Stat label={t('gpu.stat.avgUtil')} value={pct(avgUtil === undefined ? undefined : Math.round(avgUtil))} />
+            <Stat label={t('gpu.stat.power')} value={power === undefined ? '—' : `${fixed(power, 0)} W`} />
             <Stat label={t('gpu.stat.model')} value={models.length > 1 ? t('gpu.stat.models', { count: models.length }) : (models[0] ?? '—')} size="sm" />
           </CardContent>
         )}

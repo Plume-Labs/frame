@@ -4,6 +4,7 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { GpuGroups } from '@/components/GpuGroups'
+import { cardsOf, mean } from '@/lib/gpus'
 import { OneNodeNotice } from '@/components/LiveStates'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
@@ -23,7 +24,7 @@ const WINDOW_HOURS = 3
  */
 const TREND_QUERIES = [
   { metric: 'GPU utilisation', q: 'avg(DCGM_FI_DEV_GPU_UTIL)', unit: '%' },
-  { metric: 'Framebuffer used', q: 'sum(DCGM_FI_DEV_FB_USED)', unit: ' MiB' },
+  { metric: 'Framebuffer used', q: 'sum(max by (UUID, Hostname, gpu, GPU_I_ID) (DCGM_FI_DEV_FB_USED))', unit: ' MiB' },
 ]
 
 const TREND_LABEL: Record<string, MessageKey> = {
@@ -46,8 +47,9 @@ export function MpsView() {
   const gpus = state.phase === 'ready' ? state.data : []
   const trend = trendState.phase === 'ready' ? trendState.data : null
 
-  const meanUtil = gpus.length ? gpus.reduce((s, g) => s + g.utilPct, 0) / gpus.length : 0
-  const idleHeadroom = Math.max(0, 100 - meanUtil)
+  const cards = cardsOf(gpus)
+  const meanUtil = mean(cards.map((g) => g.utilPct))
+  const pct = (v?: number) => (v === undefined ? '—' : `${fixed(v, 0)}%`)
 
   return (
     <TuningDashboard
@@ -60,10 +62,10 @@ export function MpsView() {
       onReload={reload}
       emptyLabel={t('mps.empty')}
       stats={[
-        { label: t('mps.stat.advertised'), value: t('mps.stat.exclusive', { count: gpus.length }) },
+        { label: t('mps.stat.advertised'), value: t('mps.stat.exclusive', { count: cards.length }) },
         { label: t('mps.stat.clients'), value: '1', size: 'sm' },
-        { label: t('mps.stat.meanUtil'), value: `${fixed(meanUtil, 0)}%` },
-        { label: t('mps.stat.idle'), value: `${fixed(idleHeadroom, 0)}%` },
+        { label: t('mps.stat.meanUtil'), value: pct(meanUtil) },
+        { label: t('mps.stat.idle'), value: pct(meanUtil === undefined ? undefined : Math.max(0, 100 - meanUtil)) },
       ]}
       trendState={trendState}
       trend={
@@ -107,7 +109,7 @@ export function MpsView() {
                   {t('mps.clients')}
                 </div>
                 <div>
-                  <div className="text-foreground font-bold">{g.utilPct}%</div>
+                  <div className="text-foreground font-bold">{pct(g.utilPct)}</div>
                   {t('mps.utilNow')}
                 </div>
               </div>

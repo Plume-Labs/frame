@@ -19,6 +19,7 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { OneNodeNotice, StaleNotice } from '@/components/LiveStates'
+import { memoryOf } from '@/lib/gpus'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { useSession } from '@/hooks/useSession'
@@ -124,9 +125,10 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const color = (v: InferenceServiceView) => COLORS[here.indexOf(v) % COLORS.length]
   // The gauges are one machine's: its cards only.
   const cards = gpus.filter((g) => g.node === nodeName)
-  const gpuTotal = cards.reduce((n, g) => n + g.memTotalMB, 0) / 1024
+  const cardMem = memoryOf(cards)
+  const gib = (mb?: number) => (mb === undefined ? undefined : mb / 1024)
   const gauges: [MessageKey, MessageKey, Gauge | null][] = [
-    ['mgr.gpu', 'mgr.unit.gib', gauge(gpuTotal, cards.reduce((n, g) => n + g.memUsedMB, 0) / 1024,
+    ['mgr.gpu', 'mgr.unit.gib', gauge(gib(cardMem.total), gib(cardMem.used),
       here.map((v) => gpuOf(gpus, v.namespace, v.state?.podName)))],
     ['mgr.memory', 'mgr.unit.gib', gauge(node?.memGiB, node?.memUsedGiB, here.map((v) => v.use?.memGiB))],
     ['mgr.cpu', 'mgr.unit.threads', gauge(node?.cpuCores, node?.cpuUsedCores, here.map((v) => v.use?.cpu))],
@@ -177,6 +179,10 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
       <p className="text-muted-foreground">
         {[nodeName, cards[0] && t('mgr.card', { name: cards[0].model })].filter(Boolean).join(', ')}
       </p>
+
+      {nodeName && gpus.length > 0 && cards.length === 0 && (
+        <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">{t('gpu.nodeUnmatched', { node: nodeName })}</p>
+      )}
 
       <section aria-label={t('mgr.resources')}>
         <div className="grid gap-3 rounded-lg border bg-card p-4 md:grid-cols-3 md:gap-7">

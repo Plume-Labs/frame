@@ -449,16 +449,20 @@ export interface Rack {
 
 /** Live GPU telemetry per device, from DCGM-exporter. */
 export interface GpuInfo {
+  /** The physical card: MIG instances of one card share it. */
+  card: string
+  /** A MIG instance, not a whole card. */
+  mig?: boolean
   index: string
   model: string
   node: string
-  utilPct: number
-  memUsedMB: number
-  memTotalMB: number
-  tempC: number
-  powerW: number
-  encUtil: number
-  decUtil: number
+  utilPct?: number
+  memUsedMB?: number
+  memTotalMB?: number
+  tempC?: number
+  powerW?: number
+  encUtil?: number
+  decUtil?: number
   /** The pod holding the card, when the exporter maps it. */
   namespace?: string
   pod?: string
@@ -2529,13 +2533,23 @@ class ClusterClient {
    * is flagged `oneNode`.
    */
   async gpus(): Promise<GpuInfo[]> {
-    const read = await this.promInstant({ gpus: DCGM_QUERY }).catch(() => null)
-    if (read?.gpus?.length) return gpusFromSamples(read.gpus)
-
     const dcgm = config().integrations.dcgm
-    const pods = await k8sFetch<ListResponse<{ metadata: { name: string } }>>(
-      integrationPods(dcgm),
-    )
+    const listPods = () => k8sFetch<ListResponse<{
+      metadata: { name: string }
+      spec?: { nodeName?: string }
+      status?: { phase?: string; podIP?: string }
+    }>>(integrationPods(dcgm))
+    const nodesOf = (items: Awaited<ReturnType<typeof listPods>>['items'] | undefined) =>
+      new Map((items ?? []).flatMap((p) =>
+        [p.metadata.name, p.status?.podIP].flatMap((k) => (k && p.spec?.nodeName ? [[k, p.spec.nodeName] as const] : []))))
+
+    const [read, exporters] = await Promise.all([
+      this.promInstant({ gpus: DCGM_QUERY }).catch(() => null),
+      listPods().catch(() => null),
+    ])
+    if (read?.gpus?.length) return gpusFromSamples(read.gpus, nodesOf(exporters?.items))
+
+    const pods = exporters ?? await listPods()
     const name = servingPod(pods.items)?.metadata.name
     if (!name) throw new FrameAPIError(404, 'DCGM exporter not deployed')
     const res = await proxyFetch(integrationProxy(dcgm, name, '/metrics'))
@@ -2548,7 +2562,7 @@ class ClusterClient {
       },
       value: Number(value),
     }))
-    return gpusFromSamples(samples).map((g) => ({ ...g, oneNode: true }))
+    return gpusFromSamples(samples, nodesOf(pods.items)).map((g) => ({ ...g, oneNode: true }))
   }
 
   /**

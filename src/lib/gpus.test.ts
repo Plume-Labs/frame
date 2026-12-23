@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFrameClient, type GpuInfo } from './frame-sdk'
-import { gpusFromSamples, groupGpus } from './gpus'
+import { cardsOf, gpusFromSamples, groupGpus, memoryOf, sum } from './gpus'
+import { summarizeTops } from './tops'
 
 const sample = (name: string, value: number, labels: Record<string, string>) => ({
   labels: { __name__: name, ...labels },
@@ -17,9 +18,50 @@ describe('gpusFromSamples', () => {
   })
 })
 
+describe('MIG, unknown readings and node names', () => {
+  it('counts MIG instances of one card once, without multiplying power or peak TOPS', () => {
+    const gpus = gpusFromSamples(['1', '2'].flatMap((i) => {
+      const labels = { gpu: '0', UUID: 'GPU-a', GPU_I_ID: i, Hostname: 'n', modelName: 'A100' }
+      return [
+        sample('DCGM_FI_DEV_POWER_USAGE', 200, labels),
+        sample('DCGM_FI_DEV_FB_USED', 10, labels),
+        sample('DCGM_FI_DEV_FB_FREE', 30, labels),
+      ]
+    }))
+    const cards = cardsOf(gpus)
+    expect(gpus).toHaveLength(2)
+    expect(cards).toHaveLength(1)
+    expect(sum(cards.map((g) => g.powerW))).toBe(200)
+    expect(memoryOf(cards)).toEqual({ used: 20, total: 80 })
+    expect(summarizeTops(cards)).toMatchObject({ known: 1, used: null })
+    expect(groupGpus(gpus, '', 12).groups[0].total).toBe(1)
+  })
+
+  it('leaves a missing reading unknown, out of averages and last in order', () => {
+    const gpus = gpusFromSamples([
+      sample('DCGM_FI_DEV_GPU_TEMP', 40, { gpu: '0', Hostname: 'n' }),
+      sample('DCGM_FI_DEV_GPU_UTIL', 0, { gpu: '1', Hostname: 'n' }),
+      sample('DCGM_FI_DEV_FB_USED', 10, { gpu: '1', Hostname: 'n' }),
+    ])
+    expect([gpus[0].utilPct, gpus[0].powerW, gpus[1].memTotalMB]).toEqual([undefined, undefined, undefined])
+    const [group] = groupGpus(gpus, '', 12).groups
+    expect(group.meanUtil).toBe(0)
+    expect(group.shown.map((g) => g.index)).toEqual(['1', '0'])
+  })
+
+  it('finds the node of an exporter by its pod name or IP', () => {
+    const nodes = new Map([['dcgm-x', 'a'], ['10.0.0.2', 'b']])
+    const gpus = gpusFromSamples([
+      sample('DCGM_FI_DEV_GPU_UTIL', 1, { gpu: '0', Hostname: 'dcgm-x' }),
+      sample('DCGM_FI_DEV_GPU_UTIL', 1, { gpu: '0', Hostname: 'dcgm-y', instance: '10.0.0.2:9400' }),
+    ], nodes)
+    expect(gpus.map((g) => g.node)).toEqual(['a', 'b'])
+  })
+})
+
 describe('groupGpus', () => {
   const gpu = (node: string, index: number, utilPct: number, tempC = 40): GpuInfo => ({
-    node, index: `${index}`, model: 'T4', utilPct, tempC,
+    node, card: `${node}/${index}`, index: `${index}`, model: 'T4', utilPct, tempC,
     memUsedMB: 0, memTotalMB: 1, powerW: 0, encUtil: 0, decUtil: 0,
   })
   const fleet = Array.from({ length: 400 }, (_, i) => gpu(`n${Math.floor(i / 8)}`, i % 8, i % 90))

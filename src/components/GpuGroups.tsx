@@ -4,7 +4,6 @@ import { Input } from '@/components/ui/input'
 import type { GpuInfo } from '@/lib/frame-sdk'
 import { groupGpus } from '@/lib/gpus'
 import { useI18n } from '@/i18n/context'
-import { fixed } from '@/i18n'
 
 const PAGE = 12
 
@@ -14,7 +13,7 @@ export function GpuGroups({ gpus, render, className }: {
   render: (gpu: GpuInfo) => ReactNode
   className: string
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PAGE)
   const { groups, matched, folded } = groupGpus(gpus, query, limit)
@@ -34,7 +33,9 @@ export function GpuGroups({ gpus, render, className }: {
           <h3 className="flex flex-wrap items-baseline gap-x-3 [overflow-wrap:anywhere]">
             <span className="font-mono text-sm font-bold">{group.node}</span>
             <span className="text-xs text-muted-foreground">
-              {t('gpu.nodeSummary', { count: group.total, util: fixed(group.meanUtil, 0) })}
+              {t('gpu.nodeSummary', { count: group.total, util: group.meanUtil === undefined
+                ? '—'
+                : (group.meanUtil / 100).toLocaleString(locale, { style: 'percent', maximumFractionDigits: 0 }) })}
             </span>
           </h3>
           <div className={className}>
