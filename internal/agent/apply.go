@@ -17,6 +17,7 @@ limitations under the License.
 package agent
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -47,7 +48,7 @@ const (
 	// the control-plane server runs k3s.service, and on the live cluster the
 	// server delivered most of KSM's benefit (109 of ~166 MB saved).
 	// Hardcoding either one silently skips the other kind of node — see
-	// DetectKSMUnit, which picks the real one.
+	// DetectKSMUnit, which picks the active one; Apply's caller passes it in.
 	ksmDropInDir  = "etc/systemd/system/%s.service.d"
 	ksmDropInFile = "10-ksm.conf"
 
@@ -80,7 +81,9 @@ const (
 )
 
 // Apply writes spec's node-local settings under root and reports whether any
-// of them need a unit restart to take effect. A file that does not need to
+// of them need a unit restart to take effect. unit is the one DetectKSMUnit
+// found ("" if none); the KSM drop-in lands on it, so it must be the same
+// unit the caller restarts and reports. A file that does not need to
 // change is left untouched, and any node-only default (an unset optional
 // field) is intentionally not restated — see NodeTuningSpec's field docs for
 // why nil/empty means "untouched", not "off" or "reset to zero".
@@ -97,7 +100,7 @@ const (
 // failing one is silently not applied. Losing the MIG label because tuned
 // could not reach the node would strand a GPU node on the wrong profile with
 // nothing in the error to say so.
-func Apply(root string, spec framev1beta1.NodeTuningSpec, run CommandRunner) (needsRestart bool, err error) {
+func Apply(root, unit string, spec framev1beta1.NodeTuningSpec, run CommandRunner) (needsRestart bool, err error) {
 	if spec.MIGProfile != "" {
 		if err := recordMIGProfile(root, spec.MIGProfile); err != nil {
 			return false, err
@@ -105,7 +108,7 @@ func Apply(root string, spec framev1beta1.NodeTuningSpec, run CommandRunner) (ne
 	}
 
 	if spec.KSM != nil {
-		changed, err := applyKSM(root, spec.KSM)
+		changed, err := applyKSM(root, unit, spec.KSM)
 		if err != nil {
 			return false, err
 		}
@@ -126,16 +129,15 @@ func Apply(root string, spec framev1beta1.NodeTuningSpec, run CommandRunner) (ne
 // applyKSM writes the MemoryKSM= drop-in (restart-gated) and the sysfs
 // scanner knobs (live) for ksm. It reports changed=true only for the
 // drop-in: the scanner knobs never gate a restart, per the package doc.
-func applyKSM(root string, ksm *framev1beta1.KSMSpec) (changed bool, err error) {
-	unit, err := DetectKSMUnit(root)
-	if err != nil {
-		return false, fmt.Errorf("applying KSM: %w", err)
+func applyKSM(root, unit string, ksm *framev1beta1.KSMSpec) (changed bool, err error) {
+	if unit == "" {
+		return false, errors.New("applying KSM: no active k3s or k3s-agent unit detected on this node")
 	}
-	// Belt and braces: DetectKSMUnit can only ever return one of
-	// ksmUnitCandidates, both of which are already on the allowlist, but the
-	// drop-in path is about to be built from this value, and this is the
-	// whole security boundary described in restartableUnits' doc — check it
-	// again here rather than trust the caller above to have gotten it right.
+	// Belt and braces: the caller gets unit from DetectKSMUnit, which can only
+	// ever return one of ksmUnitCandidates, both of which are already on the
+	// allowlist, but the drop-in path is about to be built from this value,
+	// and this is the whole security boundary described in restartableUnits'
+	// doc — check it again here rather than trust the caller.
 	if !IsRestartable(unit) {
 		return false, fmt.Errorf("applying KSM: detected unit %q is not on the restart allowlist", unit)
 	}
@@ -183,34 +185,33 @@ func ksmDropInContent(enabled bool) string {
 
 // ksmUnitCandidates lists the systemd unit base names (without ".service")
 // that might own containerd on a node, in the order DetectKSMUnit prefers
-// them if — improbably — both exist on the same node. Workers run
-// k3s-agent; the control-plane server runs k3s.
+// them if — improbably — both are active on the same node. Workers run
+// k3s-agent; the control-plane server runs k3s. Both are on restartableUnits.
 var ksmUnitCandidates = []string{"k3s-agent", "k3s"}
 
-// ksmUnitSearchDirs are the root-relative directories a unit file can live
-// under: the systemd package default and the local admin override tree —
-// the same two locations the ksm-tuner DaemonSet this design replaces
-// checked.
-var ksmUnitSearchDirs = []string{"etc/systemd/system", "usr/lib/systemd/system"}
-
-// DetectKSMUnit finds which of k3s-agent.service / k3s.service actually
-// exists on the node under root, so the KSM drop-in lands on the unit that
-// really owns containerd there. Hardcoding either one silently skips the
-// other kind of node — confirmed on the live cluster, where the
-// control-plane server runs k3s.service (not k3s-agent.service) and
-// delivered most of KSM's measured benefit. k3s-agent is preferred if,
-// improbably, both are present. A node with neither unit is not one this
-// agent has any business writing a drop-in to, so that is a real error, not
-// a silent no-op.
-func DetectKSMUnit(root string) (string, error) {
+// DetectKSMUnit asks the node's systemd which of k3s-agent.service /
+// k3s.service is active, so the KSM drop-in, the restart and the published
+// ActiveEnterTimestamp all target the unit that really owns containerd.
+//
+// It asks systemd rather than looking for unit files: on a live k3s server
+// the file-based pick chose k3s-agent, which systemd does not run there, and
+// so wrote the drop-in to, published, and would have restarted — that is,
+// started — the wrong unit.
+//
+// It never guesses. A failed systemctl call is an error, not "try the next
+// one", and a node where neither unit is active (one that is not k3s, or
+// whose k3s is mid-restart) is an error too, so the caller can retry later.
+func DetectKSMUnit(run CommandRunner) (string, error) {
 	for _, name := range ksmUnitCandidates {
-		for _, dir := range ksmUnitSearchDirs {
-			if _, err := os.Stat(filepath.Join(root, dir, name+".service")); err == nil {
-				return name, nil
-			}
+		out, err := run.Run("systemctl", "show", name+".service", "-p", "ActiveState", "--value")
+		if err != nil {
+			return "", fmt.Errorf("systemctl show %s.service -p ActiveState: %w: %s", name, err, strings.TrimSpace(out))
+		}
+		if strings.TrimSpace(out) == "active" {
+			return name, nil
 		}
 	}
-	return "", fmt.Errorf("no k3s or k3s-agent unit found under %s (checked %v in %v)", root, ksmUnitCandidates, ksmUnitSearchDirs)
+	return "", fmt.Errorf("neither of %v is active on this node", ksmUnitCandidates)
 }
 
 // boolKnob renders a bool as the "1"/"0" vocabulary sysfs knobs expect,
