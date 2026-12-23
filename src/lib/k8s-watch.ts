@@ -8,13 +8,27 @@
  * ponytail: a watch here is a *change signal*, not a data source. When an event
  * arrives the caller re-runs the fetch it would have run anyway, rather than
  * applying the event to a local cache. That keeps every view's existing
- * mapping code untouched, at the cost of one extra list per change. At this
- * cluster's scale that is free; if a screen ever watches something that churns
- * per second, give that screen an incremental cache instead.
+ * mapping code untouched, at the cost of one extra list per change, capped at
+ * one per MIN_REFRESH_MS. If a screen needs more than that, give it an
+ * incremental cache instead.
  */
 
 /** How long to coalesce a burst of events before firing the callback. */
 const COALESCE_MS = 250
+
+/**
+ * Least time between two watch-driven refreshes. On a large cluster something
+ * changes all the time, and each refresh re-reads whole lists: the first change
+ * fires at once, the rest of the window's collapse into one more read.
+ */
+export const MIN_REFRESH_MS = 5_000
+
+let lastWriteAt = -Infinity
+
+/** A write of one's own skips the window: its change must show at once. */
+export function noteWrite(): void {
+  lastWriteAt = Date.now()
+}
 
 /** Reconnect backoff, doubling from the first to the cap. */
 const BACKOFF_START_MS = 1_000
@@ -62,12 +76,18 @@ export function watchPaths(paths: string[], onChange: () => void): () => void {
   const controller = new AbortController()
   let coalesceTimer: ReturnType<typeof setTimeout> | undefined
 
+  let lastFired = -Infinity
+
   const signalChange = () => {
     if (coalesceTimer !== undefined) return
+    const wait = lastWriteAt >= lastFired
+      ? COALESCE_MS
+      : Math.max(COALESCE_MS, lastFired + MIN_REFRESH_MS - Date.now())
     coalesceTimer = setTimeout(() => {
       coalesceTimer = undefined
+      lastFired = Date.now()
       if (!controller.signal.aborted) onChange()
-    }, COALESCE_MS)
+    }, wait)
   }
 
   for (const path of paths) {

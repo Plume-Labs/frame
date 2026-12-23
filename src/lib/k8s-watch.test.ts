@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { pollInterval, watchPaths } from './k8s-watch'
+import { MIN_REFRESH_MS, noteWrite, pollInterval, watchPaths } from './k8s-watch'
 
 const PATH = '/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs'
 
@@ -91,6 +91,41 @@ describe('watchPaths', () => {
 
     // Four events, one refetch — the point of coalescing.
     expect(onChange).toHaveBeenCalledTimes(1)
+    stop()
+  })
+
+  it('holds a steady stream of changes to one refresh per window, and keeps the last one', async () => {
+    vi.useFakeTimers()
+    const encoder = new TextEncoder()
+    let send!: () => void
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        send = () => c.enqueue(encoder.encode(event('MODIFIED')))
+      },
+    })
+    let call = 0
+    vi.stubGlobal('fetch', vi.fn(async () => (++call === 1 ? listResponse() : new Response(body))))
+    const onChange = vi.fn()
+    const stop = watchPaths([PATH], onChange)
+    await vi.advanceTimersByTimeAsync(0)
+
+    send()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    for (let i = 0; i < 4; i++) {
+      send()
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    expect(onChange).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(MIN_REFRESH_MS)
+    expect(onChange).toHaveBeenCalledTimes(2)
+
+    // After a write of one's own, its change shows without waiting.
+    noteWrite()
+    send()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(onChange).toHaveBeenCalledTimes(3)
     stop()
   })
 
