@@ -260,7 +260,7 @@ func TestOwnMachineUnclaimedNodeListsAtMostEveryRelist(t *testing.T) {
 		now = now.Add(30 * time.Second)
 	}
 	if *lists != 1 {
-		t.Fatalf("%d lists in 5 minutes on an unclaimed node, want 1", *lists)
+		t.Fatalf("%d lists in one relist window on an unclaimed node, want 1", *lists)
 	}
 	now = now.Add(unclaimedRelist + unclaimedRelist/5)
 	if err := c.Create(context.Background(), machineFor("m1", "node-1")); err != nil {

@@ -90,7 +90,7 @@ func PatchObservedStorage(
 // unclaimedRelist is how long a node no FrameMachine claims waits before
 // listing them again, plus up to a fifth of it at random so a fleet of
 // unclaimed nodes does not list in step.
-const unclaimedRelist = 5 * time.Minute
+const unclaimedRelist = time.Minute
 
 // OwnMachine is the FrameMachine whose spec.nodeRef names Node, found once
 // and then read by name. It outlives the ticks, like the collectors.
