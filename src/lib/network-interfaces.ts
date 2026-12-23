@@ -38,8 +38,12 @@ const PER_POD = /^(lo|veth.*|cali.*|lxc.*|tap.*|[a-f0-9]{15})$/
  */
 const VIRTUAL = /^(cni.*|flannel.*|cilium.*|vxlan.*|tunl.*|kube-.*|docker.*|br-.*|virbr.*|weave.*|genev.*|wg.*)$/
 
-const SERIES = /^(node_network_[a-z_]+|node_bonding_slaves|node_bonding_active)\{([^}]*)\}\s+(\S+)/gm
-const LABEL = /(\w+)="((?:[^"\\]|\\.)*)"/g
+/**
+ * Every series the interfaces are read from, per-pod devices left out, in one
+ * selector whatever the number of nodes. Bonding series carry no `device` and
+ * pass the matcher.
+ */
+export const INTERFACE_SELECTOR = `{__name__=~"node_network_(info|up|speed_bytes|(receive|transmit)_(bytes|errs|drop)_total)|node_bonding_(slaves|active)",device!~"${PER_POD.source.slice(2, -2)}"}`
 
 const COUNTER: Record<string, 'rxBytes' | 'txBytes' | 'rxErrs' | 'txErrs' | 'rxDrop' | 'txDrop'> = {
   node_network_receive_bytes_total: 'rxBytes',
@@ -52,18 +56,18 @@ const COUNTER: Record<string, 'rxBytes' | 'txBytes' | 'rxErrs' | 'txErrs' | 'rxD
 
 const OPER_UP: Record<string, boolean> = { up: true, down: false, lowerlayerdown: false, notpresent: false }
 
-/** Every interface in one node's node-exporter text, per-pod devices left out. */
-export function parseInterfaces(text: string): NetIface[] {
+/** Every interface in one node's node-exporter samples, per-pod devices left out. */
+export function interfacesOf(samples: readonly PromSample[]): NetIface[] {
   const byDevice = new Map<string, NetIface>()
   const bonds = new Map<string, number>()
   const active = new Map<string, number>()
-  for (const m of text.matchAll(SERIES)) {
-    const labels = Object.fromEntries([...m[2].matchAll(LABEL)].map((l) => [l[1], l[2]]))
-    const v = Number(m[3])
-    if (m[1] === 'node_bonding_slaves' || m[1] === 'node_bonding_active') {
-      if (labels.master && Number.isFinite(v)) (m[1] === 'node_bonding_slaves' ? bonds : active).set(labels.master, v)
+  for (const { labels, value: v } of samples) {
+    const name = labels.__name__ ?? ''
+    if (name === 'node_bonding_slaves' || name === 'node_bonding_active') {
+      if (labels.master && Number.isFinite(v)) (name === 'node_bonding_slaves' ? bonds : active).set(labels.master, v)
       continue
     }
+    if (!name.startsWith('node_network_')) continue
     const device = labels.device
     if (!device || PER_POD.test(device)) continue
     const i: NetIface = byDevice.get(device) ?? {
@@ -80,15 +84,15 @@ export function parseInterfaces(text: string): NetIface[] {
       rxDrop: null,
       txDrop: null,
     }
-    if (COUNTER[m[1]] && Number.isFinite(v)) i[COUNTER[m[1]]] = v
-    if (m[1] === 'node_network_info') {
+    if (COUNTER[name] && Number.isFinite(v)) i[COUNTER[name]] = v
+    if (name === 'node_network_info') {
       i.up = OPER_UP[labels.operstate] ?? null
       if (labels.master) i.master = labels.master
     }
     // Only a 1 is an answer: 0 is also what an overlay reporting "unknown" gives.
-    if (m[1] === 'node_network_up' && v === 1) i.up = true
+    if (name === 'node_network_up' && v === 1) i.up = true
     // node-exporter gives bytes per second; the kernel's -1 (no link) is no speed, not a slow one.
-    if (m[1] === 'node_network_speed_bytes' && v > 0) i.speedMbps = (v * 8) / 1e6
+    if (name === 'node_network_speed_bytes' && v > 0) i.speedMbps = (v * 8) / 1e6
     byDevice.set(device, i)
   }
   const order: Record<IfaceKind, number> = { bond: 0, physical: 1, virtual: 2 }

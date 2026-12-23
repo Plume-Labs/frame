@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import type { Machine } from './machines'
+import { parseExposition } from './node-exporter'
 import {
   bondBalance,
   bondMembership,
@@ -11,7 +12,7 @@ import {
   key,
   missingWanted,
   nodeHealth,
-  parseInterfaces,
+  interfacesOf,
   peakResolution,
   podLoads,
   podQueries,
@@ -61,11 +62,12 @@ const TEXT = [
   'node_network_speed_bytes{device="port-d"} -125000',
 ].join('\n')
 
+const parseInterfaces = (text: string) => interfacesOf(parseExposition(text))
 const machine = (network: Machine['network']) => ({ name: 'm', nodeRef: 'node-a', network }) as Machine
 const ifaces = parseInterfaces(TEXT)
 const byName = (d: string) => ifaces.find((i) => i.device === d)
 
-describe('parseInterfaces', () => {
+describe('interfacesOf', () => {
   it('finds bonds, ports and cluster devices without any configured name, never per-pod plumbing', () => {
     expect(ifaces.map((i) => i.device).sort()).toEqual(['bond0', 'cni0', 'flannel.1', 'port-a', 'port-b', 'port-c', 'port-d'])
     expect(byName('bond0')).toMatchObject({ kind: 'bond', bondMembers: 2 })
