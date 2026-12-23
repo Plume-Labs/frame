@@ -345,6 +345,25 @@ func (r *NodeTuningReconciler) startRollout(
 		return ns
 	}
 
+	// The decision to get here was made on nt as the manager's cache served it.
+	// Right after a verified restart, a node event can re-run Reconcile before
+	// the cache holds the restart record, and that stale object reads "not yet
+	// restarted": a second cordon, drain and restart on one approval. So the
+	// gate is re-checked on the object as the API server has it now.
+	live := &framev1beta1.NodeTuning{}
+	if err := r.reader().Get(ctx, client.ObjectKeyFromObject(nt), live); err != nil {
+		ns.Phase = framev1beta1.PhaseRebootPending
+		ns.Message = fmt.Sprintf("preparing to cordon %s: re-reading NodeTuning: %v", node.Name, err)
+		return ns
+	}
+	liveNs := existingNodeStatus(live.Status.Nodes, node.Name)
+	if _, needsRestart := diffTuning(live.Spec, liveNs.Observed); live.Generation != nt.Generation || !needsRestart ||
+		!approvedForGeneration(*node, live.Generation) || restartedForGeneration(liveNs, live.Generation) {
+		// The live status, not this pass's stale copy: writing the stale one
+		// back would erase the very restart record that stopped this rollout.
+		return liveNs
+	}
+
 	// Before the first disruptive write, not after: the finalizer is what
 	// guarantees a deletion of this object still gets to release whatever it
 	// cordons below.

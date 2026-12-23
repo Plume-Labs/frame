@@ -71,6 +71,21 @@ func (c staleNodeListClient) List(ctx context.Context, list client.ObjectList, o
 	return c.Client.List(ctx, list, opts...)
 }
 
+// staleNodeTuningClient answers NodeTuning Gets from a snapshot taken earlier,
+// standing in for the manager's cache not yet holding a status write.
+type staleNodeTuningClient struct {
+	client.Client
+	snapshot *framev1beta1.NodeTuning
+}
+
+func (c staleNodeTuningClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if nt, ok := obj.(*framev1beta1.NodeTuning); ok && key.Name == c.snapshot.Name {
+		c.snapshot.DeepCopyInto(nt)
+		return nil
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
+}
+
 // Like the Task 4/5 suite next door, this one calls Reconcile directly: no
 // live manager runs here, so nothing re-triggers a reconcile on its own.
 //
@@ -1039,5 +1054,37 @@ var _ = Describe("NodeTuning rollout", func() {
 		// The harm, asserted directly.
 		Consistently(cordonedAfterReconcile("a", "node-1"), "3s", "100ms").Should(BeFalse())
 		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRestartRequestedAnnotation))
+	})
+
+	// The fourth road: the restart record is on the server, but the cache that
+	// serves Reconcile's Get has not caught up. A node event (the uncordon
+	// itself) re-runs Reconcile on the pre-record object, which reads "approved,
+	// not yet restarted" and would cordon the node again on one approval.
+	It("does not cordon again when the cached NodeTuning predates the restart record", func() {
+		baseline := time.Now().Add(-time.Hour)
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", baseline)
+
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+
+		cached := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, cached)).To(Succeed())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil(),
+			"the snapshot must genuinely predate the restart record, or this spec proves nothing")
+
+		agentReports("node-1", "k3s-agent", time.Now())
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil())
+
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse(),
+			"one approval, one cordon: the stale pass must not start a second rollout")
+		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutStartedAnnotation))
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil(),
+			"and the stale pass must not erase the restart record it was stopped by")
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
 	})
 })
