@@ -151,11 +151,16 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	rolloutActive := false
-	// waitingToStart: an approved node startRollout did not start. Some of
-	// its refusals (a failed finalizer or cordon write) produce no event that
-	// passes this controller's filters, so the pass is retried on a timer.
-	waitingToStart := false
+	// An approved node startRollout did not start. A failed finalizer or
+	// cordon write produces no event that passes this controller's filters,
+	// so it is retried soon (writeFailed). Every other refusal waits on
+	// something that does produce one, and is only re-checked slowly
+	// (waitingToStart) in case that event was missed.
+	waitingToStart, writeFailed := false, false
 	ownsNode := false
+	// Nodes whose restart record this pass wrote. Everywhere else the record
+	// is taken from the server at write time (see patchStatus).
+	recorded := map[string]bool{}
 	newNodes := make([]framev1beta1.NodeTuningNodeStatus, 0, len(work))
 	for i := range work {
 		node := &work[i]
@@ -190,7 +195,10 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			}
 
 		case rolloutOwnedBy(node, nt.Name):
+			before := ns.RestartedAt
 			ns = r.continueRollout(ctx, &nt, node, ns, lock)
+			// Pointer identity: only the verify branch assigns a new record.
+			recorded[node.Name] = ns.RestartedAt != before
 			ownsNode = true
 			rolloutActive = true
 
@@ -245,11 +253,15 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 			)
 
 		case needsRestart:
-			ns = r.startRollout(ctx, &nt, node, ns, reason, allNodes, lock)
-			if ns.Phase == framev1beta1.PhaseApplying {
+			var outcome startOutcome
+			ns, outcome = r.startRollout(ctx, &nt, node, ns, reason, allNodes, lock)
+			switch outcome {
+			case startStarted:
 				ownsNode = true
 				rolloutActive = true
-			} else {
+			case startWriteFailed:
+				writeFailed = true
+			default:
 				waitingToStart = true
 			}
 
@@ -262,7 +274,7 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 	sort.Slice(newNodes, func(i, j int) bool { return newNodes[i].Name < newNodes[j].Name })
 
-	if err := r.patchStatus(ctx, &nt, newNodes); err != nil {
+	if err := r.patchStatus(ctx, &nt, newNodes, recorded); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -275,20 +287,30 @@ func (r *NodeTuningReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 	}
 
 	log.Info("Reconciled NodeTuning", "matchedNodes", len(matched), "adoptedNodes", len(adopted))
-	if rolloutActive || waitingToStart {
+	// nt.Status as written, not newNodes: the write may have replaced the
+	// restart record, and Realization with it.
+	return ctrl.Result{RequeueAfter: requeueAfter(rolloutActive || writeFailed, waitingToStart, nt.Status.Nodes)}, nil
+}
+
+// requeueAfter picks the shortest delay any node of this pass needs, or zero.
+func requeueAfter(driving, waitingToStart bool, nodes []framev1beta1.NodeTuningNodeStatus) time.Duration {
+	if driving {
 		// A node mid-rollout has to be re-driven on a timer: the agent's
 		// answers arrive as annotations (which do produce watch events), but
 		// a drain merely waiting for pods to go produces none at all.
-		return ctrl.Result{RequeueAfter: rolloutRequeueInterval}, nil
+		return rolloutRequeueInterval
 	}
-	for _, ns := range newNodes {
+	if waitingToStart {
+		return startRetryInterval
+	}
+	for _, ns := range nodes {
 		// Promotion to FullyRealized waits on pod start times, which nothing
 		// here watches (see realizeNode), so it is polled.
 		if ns.Realization == framev1beta1.RealizationEffective {
-			return ctrl.Result{RequeueAfter: realizationRequeueInterval}, nil
+			return realizationRequeueInterval
 		}
 	}
-	return ctrl.Result{}, nil
+	return 0
 }
 
 // realizationRequeueInterval re-checks a node reporting Effective for pods
@@ -355,12 +377,19 @@ func needsLiveNodes(nt *framev1beta1.NodeTuning, cached []corev1.Node) bool {
 // and restart of the same node on one approval: exactly the failure the
 // optimistic lock was added to prevent, reached from the other side.
 //
-// So a conflict re-reads and re-applies. Every field this controller owns was
-// recomputed by the caller and is rewritten here; Observed is the node agent's
-// and is taken from the re-read (see preserveObserved), never from this pass's
-// carried-forward copy. That is the same shape as agent.PatchObserved, on
-// purpose: the two writers of status.nodes resolve a race the same way, each
-// keeping its own fields and deferring on the other's.
+// So a conflict re-reads and re-applies. Phase, Message and AppliedGeneration
+// were recomputed by the caller and are rewritten here; Observed is the node
+// agent's and is taken from the re-read (see mergeStatus), never from this
+// pass's carried-forward copy. That is the same shape as agent.PatchObserved,
+// on purpose: the two writers of status.nodes resolve a race the same way,
+// each keeping its own fields and deferring on the other's.
+//
+// The restart record (RestartedAt, RestartedGeneration) is taken from the
+// re-read too, except on the nodes in recorded, whose record this pass just
+// verified. A pass decides on nt as the manager's cache served it, and that
+// copy can predate the last verify pass's record — or a human clearing it to
+// retry. Writing the pass's copy back would erase the first (and the node
+// would be restarted again on the same approval) or resurrect the second.
 //
 // The read goes through r.reader(), never the manager's cache: a cached read
 // on a retry would serve the same stale version that just lost, and the retry
@@ -374,6 +403,7 @@ func (r *NodeTuningReconciler) patchStatus(
 	ctx context.Context,
 	nt *framev1beta1.NodeTuning,
 	nodes []framev1beta1.NodeTuningNodeStatus,
+	recorded map[string]bool,
 ) error {
 	log := logf.FromContext(ctx)
 	key := client.ObjectKeyFromObject(nt)
@@ -393,7 +423,7 @@ func (r *NodeTuningReconciler) patchStatus(
 		}
 		base := fresh.DeepCopy()
 		fresh.Status.ObservedGeneration = generation
-		fresh.Status.Nodes = preserveObserved(nodes, fresh.Status.Nodes)
+		fresh.Status.Nodes = mergeStatus(nodes, fresh.Status.Nodes, recorded)
 
 		if err := r.Status().Patch(ctx, fresh, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); err != nil {
 			return err
@@ -406,27 +436,48 @@ func (r *NodeTuningReconciler) patchStatus(
 	})
 }
 
-// preserveObserved returns computed with each entry's Observed replaced by the
-// value currently on the server.
+// mergeStatus returns computed with each entry's Observed, and its restart
+// record unless recorded names it, replaced by the value currently on the
+// server.
 //
 // status.nodes[].observed belongs to the node agent. This controller carries it
 // forward from its own read purely so it can diff against it, and writing that
 // copy back would revert any agent tick that landed in between — the mirror of
 // the failure patchStatus exists to prevent, and just as silent. Taking it from
 // the read the patch is actually based on costs nothing when nothing changed
-// and is the whole fix when something did.
+// and is the whole fix when something did. The restart record is the same
+// case (see patchStatus): an entry absent on the server has no record.
+//
+// Realization is computed from the record, so when the record is replaced it
+// follows: Pending without one, and otherwise Effective — always true once a
+// restart was verified — unless the server already says FullyRealized for
+// this very record. The next pass recomputes it in full.
 //
 // The list membership itself stays the caller's: a node that no longer belongs
 // to this NodeTuning must not be resurrected by an entry the agent left behind.
-func preserveObserved(computed, current []framev1beta1.NodeTuningNodeStatus) []framev1beta1.NodeTuningNodeStatus {
-	observed := make(map[string]framev1beta1.ObservedTuning, len(current))
+func mergeStatus(computed, current []framev1beta1.NodeTuningNodeStatus, recorded map[string]bool) []framev1beta1.NodeTuningNodeStatus {
+	onServer := make(map[string]framev1beta1.NodeTuningNodeStatus, len(current))
 	for _, ns := range current {
-		observed[ns.Name] = ns.Observed
+		onServer[ns.Name] = ns
 	}
 	merged := make([]framev1beta1.NodeTuningNodeStatus, 0, len(computed))
 	for _, ns := range computed {
-		if o, ok := observed[ns.Name]; ok {
-			ns.Observed = o
+		srv, ok := onServer[ns.Name]
+		if ok {
+			ns.Observed = srv.Observed
+		}
+		if !recorded[ns.Name] {
+			sameRecord := ns.RestartedAt.Equal(srv.RestartedAt) && ns.RestartedGeneration == srv.RestartedGeneration
+			ns.RestartedAt, ns.RestartedGeneration = srv.RestartedAt, srv.RestartedGeneration
+			switch {
+			case sameRecord:
+			case ns.RestartedAt == nil:
+				ns.Realization = framev1beta1.RealizationPending
+			case srv.Realization == framev1beta1.RealizationFullyRealized:
+				ns.Realization = srv.Realization
+			default:
+				ns.Realization = framev1beta1.RealizationEffective
+			}
 		}
 		merged = append(merged, ns)
 	}
@@ -597,9 +648,9 @@ func (r *NodeTuningReconciler) realizeNode(
 }
 
 // existingNodeStatus returns the prior status entry for nodeName, or a fresh
-// zero-value one. Observed and RestartedAt are the agent's and Task 6's
-// fields respectively — this reconciler never writes them, so whatever was
-// already there is carried forward unchanged.
+// zero-value one. What it returns is this pass's possibly stale read: Observed
+// and the restart record are re-taken from the server when status is written
+// (see mergeStatus).
 func existingNodeStatus(nodes []framev1beta1.NodeTuningNodeStatus, nodeName string) framev1beta1.NodeTuningNodeStatus {
 	for _, n := range nodes {
 		if n.Name == nodeName {

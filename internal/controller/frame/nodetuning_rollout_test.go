@@ -1087,4 +1087,154 @@ var _ = Describe("NodeTuning rollout", func() {
 			"and the stale pass must not erase the restart record it was stopped by")
 		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
 	})
+
+	// The spec above is stopped by the live re-check in startRollout. Most
+	// stale passes never reach it: they are refused earlier, or never enter
+	// startRollout at all, and still write their whole computed status back.
+	// The restart record in that write has to be the server's, or the stale
+	// pass erases it and the next fresh pass restarts the node again on the
+	// same approval.
+
+	// restartOnce runs one full rollout of node-1 under "a" and returns the
+	// object as it stood before the restart record existed: the stale cache.
+	restartOnce := func(nt *framev1beta1.NodeTuning) *framev1beta1.NodeTuning {
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		cached := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, cached)).To(Succeed())
+		Expect(existingNodeStatus(cached.Status.Nodes, "node-1").RestartedAt).To(BeNil(),
+			"the snapshot must genuinely predate the restart record, or this spec proves nothing")
+		agentReports("node-1", "k3s-agent", time.Now())
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil())
+		return cached
+	}
+
+	// The record and the realization written next to it must agree: Pending
+	// means "never restarted", which is false while a record exists.
+	expectRecordKept := func(nt *framev1beta1.NodeTuning) {
+		after := nodeStatus("a", "node-1")
+		Expect(after.RestartedAt).NotTo(BeNil(), "a stale pass erased the restart record")
+		Expect(after.RestartedGeneration).To(Equal(nt.Generation))
+		Expect(after.Realization).NotTo(Equal(framev1beta1.RealizationPending),
+			"realization must follow the restart record actually written")
+	}
+
+	It("keeps the restart record when a stale pass is refused on a NotReady node", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		cached := restartOnce(nt)
+
+		createReadyNode("node-x", map[string]string{"role": "other"})
+		setNodeReady("node-x", false)
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		expectRecordKept(nt)
+
+		setNodeReady("node-x", true)
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"one approval, one cordon")
+	})
+
+	It("keeps the restart record when a stale pass sees the approval changed", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		cached := restartOnce(nt)
+
+		// An approval for some other generation: the pass stops at the gate
+		// and never enters startRollout.
+		annotateNode("node-1", map[string]string{framev1beta1.ApprovalAnnotation: "999"})
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		expectRecordKept(nt)
+
+		approve(nt, "node-1")
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"re-approving the generation already restarted must not restart it again")
+	})
+
+	It("keeps the restart record of a finished node while the campaign moves on", func() {
+		createReadyNode("node-1", worker)
+		createReadyNode("node-2", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		setObservedNeedingRestart("a", "node-2")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		agentReports("node-2", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-2")
+		cached := restartOnce(nt)
+		Expect(getNode("node-2").Spec.Unschedulable).To(BeTrue(), "the campaign moved on to node-2")
+
+		// node-2 holds the lock: the stale pass is refused for node-1.
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		expectRecordKept(nt)
+
+		Eventually(restartRequestedAfterReconcile("a", "node-2"), "5s", "100ms").Should(BeTrue())
+		agentReports("node-2", "k3s-agent", time.Now().Add(time.Second))
+		Eventually(cordonedAfterReconcile("a", "node-2"), "5s", "100ms").Should(BeFalse())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"node-1 was restarted once for this generation; the lock going free must not restart it again")
+	})
+
+	// The documented retry is clearing status.nodes[].restartedAt. A stale
+	// cache still holding the record must not write it back.
+	It("does not resurrect a restart record a human cleared", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		restartOnce(nt)
+
+		withRecord := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, withRecord)).To(Succeed())
+		Eventually(func() error {
+			fetched := &framev1beta1.NodeTuning{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, fetched); err != nil {
+				return err
+			}
+			for i := range fetched.Status.Nodes {
+				if fetched.Status.Nodes[i].Name == "node-1" {
+					fetched.Status.Nodes[i].RestartedAt = nil
+				}
+			}
+			return k8sClient.Status().Update(ctx, fetched)
+		}, "5s", "50ms").Should(Succeed())
+
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: withRecord}, "a")
+		after := nodeStatus("a", "node-1")
+		Expect(after.RestartedAt).To(BeNil(), "a stale pass resurrected a cleared restart record")
+		Expect(after.Realization).To(Equal(framev1beta1.RealizationPending))
+
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue(),
+			"clearing the record is the documented way to retry")
+	})
+
+	// A refusal waits on something that produces its own event (a node
+	// becoming Ready, the lock going free, the agent reporting); polling it
+	// every few seconds only costs a live node list each time. A failed
+	// write produces no event and is retried sooner.
+	It("retries a failed cordon sooner than it re-checks a refusal", func() {
+		createReadyNode("node-1", worker)
+		createReadyNode("node-2", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+
+		setNodeReady("node-2", false)
+		refused, err := rec().Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse())
+		Expect(refused.RequeueAfter).To(BeNumerically(">", 0))
+
+		setNodeReady("node-2", true)
+		failed, err := recWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}).
+			Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse())
+		Expect(failed.RequeueAfter).To(BeNumerically(">", 0))
+		Expect(refused.RequeueAfter).To(BeNumerically(">", failed.RequeueAfter))
+	})
 })
