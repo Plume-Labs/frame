@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPreparation, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
+import { buildPreparation, cephDisturbance, cephRefusal, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
 import type { RunningComponent } from './frame-sdk'
 
 const comp = (name: string, image: string, ready = 1, desired = 1): RunningComponent => ({
@@ -38,6 +38,37 @@ describe('disturbances', () => {
   })
   it('is empty on a quiet cluster', () => {
     expect(disturbances({ runningJobs: 0, installsInProgress: 0, osdReplacementsActive: 0, unreadyComponents: 0 })).toEqual([])
+  })
+})
+
+describe('cephDisturbance', () => {
+  it('is no reason without Ceph or when every cluster is HEALTH_OK', () => {
+    expect(cephDisturbance([])).toBeNull()
+    expect(cephDisturbance(['HEALTH_OK', 'HEALTH_OK'])).toBeNull()
+  })
+  it('names a health that is not OK, and counts a missing one as not OK', () => {
+    const d = cephDisturbance(['HEALTH_OK', 'HEALTH_ERR', ''])
+    expect(d?.key).toBe('cephNotHealthy')
+    expect(d?.health).toContain('HEALTH_ERR')
+    expect(d?.health).toContain('UNKNOWN')
+  })
+  it('treats an unreadable health as a reason, not as health', () => {
+    expect(cephDisturbance(null)?.key).toBe('cephUnreadable')
+  })
+})
+
+describe('cephRefusal', () => {
+  const req = (phase: string, message: string) => ({ phase, message }) as never
+  it('turns the newest request refused for Ceph into a reason force lifts', () => {
+    const d = cephRefusal([req('Refused', 'CephNotHealthy: Ceph is not healthy (health could not be read: forbidden)')])
+    expect(d?.key).toBe('cephRefused')
+    expect(d?.health).toContain('forbidden')
+  })
+  it('ignores any other outcome, any other code, and an older refusal', () => {
+    expect(cephRefusal([])).toBeNull()
+    expect(cephRefusal([req('Succeeded', '')])).toBeNull()
+    expect(cephRefusal([req('Refused', 'OSDReplacementInProgress: a disk is being replaced')])).toBeNull()
+    expect(cephRefusal([req('Succeeded', ''), req('Refused', 'CephNotHealthy: x')])).toBeNull()
   })
 })
 

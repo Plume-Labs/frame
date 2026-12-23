@@ -22,6 +22,8 @@ import { isTerminal as installTerminal } from '@/lib/installs'
 import { isTerminal as replacementTerminal } from '@/lib/osd-replacement'
 import {
   buildPreparation,
+  cephDisturbance,
+  cephRefusal,
   countUnready,
   disturbances,
   isCommitId,
@@ -45,6 +47,8 @@ interface UpdatesData {
   components: RunningComponent[]
   apps: AppReading[]
   activity: ActivityCounts
+  /** Every CephCluster's health; [] without Ceph, null when unreadable. */
+  cephHealths: string[] | null
   releases: ReleaseView[]
   requests: UpdateRequestView[]
   /** Why the update CRs could not be read, other than "not installed". */
@@ -72,13 +76,14 @@ async function readUpdateCRs(): Promise<{ releases: ReleaseView[]; requests: Upd
 }
 
 async function load(): Promise<UpdatesData> {
-  const [components, jobs, installs, replacements, apps, cr] = await Promise.all([
+  const [components, jobs, installs, replacements, apps, cr, cephHealths] = await Promise.all([
     frame.updates.running(),
     frame.jobs.list(),
     frame.installs.list(),
     frame.osdReplacements.list(),
     Promise.all(config().updates.apps.map(readApp)),
     readUpdateCRs(),
+    frame.updates.cephHealths(),
   ])
   return {
     components,
@@ -86,6 +91,7 @@ async function load(): Promise<UpdatesData> {
     releases: cr.releases,
     requests: cr.requests,
     updateError: cr.error,
+    cephHealths,
     activity: {
       runningJobs: jobs.items.filter((j) => j.status === 'running').length,
       installsInProgress: installs.filter((i) => !installTerminal(i.phase)).length,
@@ -154,7 +160,7 @@ function Body({ data, onChanged, stale }: { data: UpdatesData; onChanged: () => 
       <OneClickUpdateCard
         releases={data.releases}
         requests={data.requests}
-        reasons={disturbances(data.activity)}
+        reasons={disturbances(data.activity).concat(cephDisturbance(data.cephHealths) ?? cephRefusal(data.requests) ?? [])}
         runningImages={data.components.map((c) => c.image)}
         error={data.updateError}
         onChanged={onChanged}

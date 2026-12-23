@@ -210,6 +210,23 @@ func TestWorkInFlightIsLiftedByForceOnly(t *testing.T) {
 	}
 }
 
+func TestCephNotHealthyIsLiftedByForceButNotPastAnOSDReplacement(t *testing.T) {
+	in := fixture()
+	in.Activity = Activity{CephNotHealthy: "HEALTH_ERR"}
+	r := refusal(t, in)
+	if r.Code != RefusedCephNotHealthy || !r.Overridable || !strings.Contains(r.Message, "HEALTH_ERR") {
+		t.Fatalf("got %+v", r)
+	}
+	in.Request.Force = true
+	if p := BuildPlan(in); p.Refusal != nil || len(p.Steps) == 0 {
+		t.Fatalf("force should lift Ceph not healthy: %+v", p)
+	}
+	in.Activity.OSDReplacementsActive = 1
+	if r := refusal(t, in); r.Code != RefusedOSDReplacement || r.Overridable {
+		t.Fatalf("force reached past an OSD replacement: %+v", r)
+	}
+}
+
 func TestRollback(t *testing.T) {
 	in := fixture()
 	in.Current = "1.2.0"

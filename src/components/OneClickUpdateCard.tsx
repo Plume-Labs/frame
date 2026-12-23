@@ -26,8 +26,9 @@ type Channel = 'stable' | 'beta'
 
 /**
  * The one-click update. The console decides nothing about safety: it files a
- * FrameUpdate and shows what the in-cluster updater answers. "Force" only
- * lifts the work-in-flight check, and asks for the version typed back first.
+ * FrameUpdate and shows what the in-cluster updater answers. "Force" lifts the
+ * work-in-flight and Ceph-not-healthy checks (never a disk replacement), and
+ * asks for the version typed back first.
  * Update and rollback are both confirmed in a dialog.
  */
 export function OneClickUpdateCard({
@@ -67,7 +68,7 @@ export function OneClickUpdateCard({
   const reasonList = (
     <ul className="list-disc pl-6">
       {reasons.map((r) => (
-        <li key={r.key}>{t(`updates.reason.${r.key}` as MessageKey, { count: r.count })}</li>
+        <li key={r.key}>{t(`updates.reason.${r.key}` as MessageKey, { count: r.count, health: r.health ?? '' })}</li>
       ))}
     </ul>
   )

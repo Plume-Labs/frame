@@ -23,6 +23,12 @@ describe('one-click update button', () => {
     expect(card([{ key: 'runningJobs', count: 1 }])).toContain(catalogues.en['updates.oneclick.buttonForce'])
     expect(card([{ key: 'osdReplacementsActive', count: 1 }])).not.toContain(catalogues.en['updates.oneclick.buttonForce'])
   })
+  it('lets force lift an unhealthy Ceph and says which health', () => {
+    const html = card([{ key: 'cephNotHealthy', count: 1, health: 'HEALTH_ERR' }])
+    expect(html).toContain(catalogues.en['updates.oneclick.buttonForce'])
+    expect(html).toContain('HEALTH_ERR')
+    expect(card([{ key: 'cephUnreadable', count: 1 }])).toContain(catalogues.en['updates.oneclick.buttonForce'])
+  })
 })
 
 describe('destructive colour', () => {

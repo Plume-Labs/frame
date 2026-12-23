@@ -52,16 +52,44 @@ export interface ActivityCounts {
   unreadyComponents: number
 }
 
-export type DisturbanceKey = keyof ActivityCounts
+export type DisturbanceKey = keyof ActivityCounts | 'cephNotHealthy' | 'cephUnreadable' | 'cephRefused'
 
 export interface Disturbance {
   key: DisturbanceKey
   count: number
+  /** The Ceph health words that are not HEALTH_OK, for `cephNotHealthy`. */
+  health?: string
+}
+
+/**
+ * Ceph as the updater judges it (internal/updater/activity.go): no Ceph (no
+ * cluster listed) is no reason; any cluster not HEALTH_OK, or with no health,
+ * is one; an unreadable health (`null`) is one too. Force lifts it.
+ */
+export function cephDisturbance(healths: string[] | null): Disturbance | null {
+  if (healths === null) return { key: 'cephUnreadable', count: 1 }
+  const bad = healths.filter((h) => h !== 'HEALTH_OK').map((h) => h || 'UNKNOWN')
+  return bad.length === 0 ? null : { key: 'cephNotHealthy', count: bad.length, health: [...new Set(bad)].join(', ') }
+}
+
+/**
+ * The updater's own Ceph verdict, from the newest request. It reads Ceph with
+ * its own grant, which a one-click update does not re-apply
+ * (deploy/kubernetes/updater/rbac.yaml): when it refused for Ceph while the
+ * console sees Ceph healthy, this keeps the forced update on offer. Only
+ * CephNotHealthy, which force lifts; never a hard refusal.
+ */
+export function cephRefusal(requests: UpdateRequestView[]): Disturbance | null {
+  const prefix = 'CephNotHealthy: '
+  const last = requests[0]
+  return last?.phase === 'Refused' && last.message.startsWith(prefix)
+    ? { key: 'cephRefused', count: 1, health: last.message.slice(prefix.length) }
+    : null
 }
 
 /** The reasons an update right now would hurt, empty when nothing is in flight. */
 export function disturbances(counts: ActivityCounts): Disturbance[] {
-  const order: DisturbanceKey[] = ['osdReplacementsActive', 'installsInProgress', 'runningJobs', 'unreadyComponents']
+  const order: (keyof ActivityCounts)[] = ['osdReplacementsActive', 'installsInProgress', 'runningJobs', 'unreadyComponents']
   return order.filter((key) => counts[key] > 0).map((key) => ({ key, count: counts[key] }))
 }
 

@@ -4810,7 +4810,7 @@ class UpdateClient {
     return (res.items ?? []).map(crToUpdateRequest).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
-  /** Ask the updater to move to `version`. `force` only lifts "work in flight". */
+  /** Ask the updater to move to `version`. `force` lifts "work in flight" and "Ceph not healthy", never a disk replacement. */
   async requestUpdate(version: string, force: boolean): Promise<void> {
     await k8sFetch<unknown>(frameListPath('frameupdates', FRAME_SYSTEM_NAMESPACE), {
       action: boundedActionLabel(`update Hearthrack to ${version}`),
@@ -4836,6 +4836,20 @@ class UpdateClient {
         spec: { rollback: true },
       },
     })
+  }
+
+  /**
+   * The health of every CephCluster, in every namespace, as the updater reads it
+   * (internal/updater/activity.go): [] when Rook is not installed (404) or there
+   * is no CephCluster, null when it cannot be read. Never throws.
+   */
+  async cephHealths(): Promise<string[] | null> {
+    try {
+      const res = await k8sFetch<ListResponse<{ status?: { ceph?: { health?: string } } }>>('/apis/ceph.rook.io/v1/cephclusters')
+      return (res.items ?? []).map((c) => c.status?.ceph?.health ?? '')
+    } catch (e) {
+      return e instanceof FrameAPIError && e.statusCode === 404 ? [] : null
+    }
   }
 
   async running(namespace: string = FRAME_SYSTEM_NAMESPACE): Promise<RunningComponent[]> {
