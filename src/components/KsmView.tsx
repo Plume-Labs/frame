@@ -30,7 +30,7 @@ const TREND_LABEL: Record<string, MessageKey> = {
 
 export function KsmView() {
   const { t, tn, locale } = useI18n()
-  // node-exporter's own /metrics, not a Kubernetes object — nothing to watch.
+  // node-exporter metrics (Prometheus, else each exporter), not a Kubernetes object — nothing to watch.
   // Page-sharing counts move slowly, so this stays at the default 30s cadence.
   const { state, reload } = useLiveResource<KsmStats>(() => frame.cluster.ksm(), [], [], 30_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(

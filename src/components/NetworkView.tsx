@@ -57,7 +57,7 @@ interface NodeView extends NetNode {
 
 /** The reads the overview and the Interfaces tab share. */
 function useNetwork() {
-  // node-exporter's own /metrics, not a Kubernetes object — nothing to watch.
+  // node-exporter metrics (Prometheus, else each exporter), not a Kubernetes object — nothing to watch.
   const net = useLiveResource<NetNode[]>(() => frame.cluster.network(), [], [], 30_000)
   const machines = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
   const traffic = useLiveResource<Map<string, IfaceSeries> | null>(() => frame.cluster.networkTraffic(1), [], [], 30_000)

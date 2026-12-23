@@ -91,7 +91,8 @@ import {
   bySeries,
   interfaceAverages,
   missingWanted,
-  parseInterfaces,
+  INTERFACE_SELECTOR,
+  interfacesOf,
   podLoads,
   podQueries,
   trafficQueries,
@@ -122,6 +123,7 @@ import {
   type VolumeLoadRaw,
   type VolumeLoadSnapshot,
 } from './volume-load'
+import { parseExposition, samplesByNode, valueOf } from './node-exporter'
 import { CEPH_DIAG_QUERIES, promAnswered, toOsdPod, type OsdPod, type OsdPodCR, type PromSample, type PromSnapshot } from './ceph-diagnostic'
 import { projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
 
@@ -810,17 +812,6 @@ export function servingPod<T extends { metadata: { name: string; deletionTimesta
 /** Proxy URL to `path` on one of an integration's pods. */
 function integrationProxy(i: Integration, pod: string, path: string): string {
   return `/api/v1/namespaces/${i.namespace}/pods/${pod}:${i.port}/proxy${path}`
-}
-
-/**
- * Escape a value interpolated into a metrics-matching RegExp.
- *
- * Interface names and mount paths come from the config now, so they are
- * arbitrary user input: an unescaped `+` or `(` builds a regex that throws
- * instead of a match that fails, taking the whole screen down.
- */
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 function bearerToken(): string | undefined {
@@ -2085,47 +2076,54 @@ class ClusterClient {
     }
   }
 
-  /** Fetch node-exporter metrics text per node (pod-proxy), keyed by node name. */
-  private async nodeExporterMetrics(): Promise<Array<{ node: string; text: string }>> {
-    return (await this.nodeExporterReads()).filter((r) => r.text)
-  }
-
-  /** One read per node-exporter pod; `text` is empty where that read failed. */
-  private async nodeExporterReads(): Promise<Array<{ node: string; text: string }>> {
+  /**
+   * Each node-exporter pod's node and its samples matching `selector`; `samples`
+   * is null where that node could not be read. Prometheus first: two queries
+   * whatever the number of nodes, where reading the exporters is one scrape of
+   * megabytes per node, per tab, per poll. The exporters themselves only when
+   * Prometheus is absent, has no node-exporter series, a query failed, or none
+   * of its node names is a node here.
+   */
+  private async nodeExporterSamples(selector: string): Promise<Array<{ node: string; samples: PromSample[] | null }>> {
     const nodeExporter = config().integrations.nodeExporter
-    const pods = await k8sFetch<
-      ListResponse<{ metadata: { name: string }; spec?: { nodeName?: string } }>
-    >(integrationPods(nodeExporter))
-    const results = await Promise.all(
-      (pods.items ?? []).map(async (p) => {
+    const [pods, prom] = await Promise.all([
+      k8sFetch<ListResponse<{ metadata: { name: string }; spec?: { nodeName?: string } }>>(integrationPods(nodeExporter)),
+      this.promInstant({ series: selector, uname: 'node_uname_info' }).catch(() => null),
+    ])
+    const nodes = (pods.items ?? []).map((p) => ({ pod: p.metadata.name, node: p.spec?.nodeName ?? p.metadata.name }))
+    const byNode = prom?.series && prom.uname ? samplesByNode(prom.series, prom.uname) : null
+    if (byNode && nodes.some((n) => byNode.has(n.node))) return nodes.map(({ node }) => ({ node, samples: byNode.get(node) ?? null }))
+    return Promise.all(
+      nodes.map(async ({ pod, node }) => {
         try {
-          const res = await proxyFetch(integrationProxy(nodeExporter, p.metadata.name, '/metrics'))
-          return { node: p.spec?.nodeName ?? p.metadata.name, text: res.ok ? await res.text() : '' }
+          const res = await proxyFetch(integrationProxy(nodeExporter, pod, '/metrics'))
+          return { node, samples: res.ok ? parseExposition(await res.text()) : null }
         } catch {
-          return { node: p.spec?.nodeName ?? p.metadata.name, text: '' }
+          return { node, samples: null }
         }
       }),
     )
-    return results
+  }
+
+  /** The nodes whose samples could be read. */
+  private async nodeExporterRead(selector: string): Promise<Array<{ node: string; samples: PromSample[] }>> {
+    return (await this.nodeExporterSamples(selector)).filter((r): r is { node: string; samples: PromSample[] } => !!r.samples)
   }
 
   /** Live KSM stats aggregated across nodes (node-exporter ksmd collector). */
   async ksm(): Promise<KsmStats> {
-    const metrics = await this.nodeExporterMetrics()
+    const metrics = await this.nodeExporterRead('{__name__=~"node_ksmd_(run|pages_shared|pages_sharing|full_scans_total)"}')
     if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-    const g = (text: string, key: string) => {
-      const m = text.match(new RegExp(`^${key}\\s+([0-9.e+-]+)`, 'm'))
-      return m ? Number(m[1]) : 0
-    }
-    const nodes: KsmNode[] = metrics.map(({ node, text }) => {
-      const sharing = g(text, 'node_ksmd_pages_sharing')
+    const g = (samples: PromSample[], key: string) => valueOf(samples, key) ?? 0
+    const nodes: KsmNode[] = metrics.map(({ node, samples }) => {
+      const sharing = g(samples, 'node_ksmd_pages_sharing')
       return {
         node,
-        run: g(text, 'node_ksmd_run') === 1,
-        pagesShared: g(text, 'node_ksmd_pages_shared'),
+        run: g(samples, 'node_ksmd_run') === 1,
+        pagesShared: g(samples, 'node_ksmd_pages_shared'),
         pagesSharing: sharing,
         savedMiB: (sharing * 4096) / 1024 ** 2,
-        fullScans: g(text, 'node_ksmd_full_scans_total'),
+        fullScans: g(samples, 'node_ksmd_full_scans_total'),
       }
     })
     return {
@@ -2143,14 +2141,14 @@ class ClusterClient {
   async network(): Promise<NetNode[]> {
     const wanted = config().network.devices
     const { namespace, selector } = config().integrations.nodeExporter
-    const reads = await this.nodeExporterReads()
+    const reads = await this.nodeExporterSamples(INTERFACE_SELECTOR)
     // Name the source and where it was looked for: an empty page says nothing.
     if (!reads.length) throw new FrameAPIError(404, `node-exporter: no pod in ${namespace} matching ${selector}`)
-    if (!reads.some((r) => r.text)) throw new FrameAPIError(502, 'node-exporter: no pod answered on /metrics')
+    if (!reads.some((r) => r.samples)) throw new FrameAPIError(502, 'node-exporter: no pod answered on /metrics')
     return reads
-      .map(({ node, text }) => {
-        const ifaces = parseInterfaces(text)
-        return { node, ifaces, missing: missingWanted(ifaces, wanted), unread: !text }
+      .map(({ node, samples }) => {
+        const ifaces = interfacesOf(samples ?? [])
+        return { node, ifaces, missing: missingWanted(ifaces, wanted), unread: !samples }
       })
       .sort((a, b) => a.node.localeCompare(b.node))
   }
@@ -2425,18 +2423,14 @@ class ClusterClient {
   /** Burst-buffer SSD tier: capacity/used of the configured scratch mount per node. */
   async burstBuffer(): Promise<BurstNode[]> {
     const mount = config().burstBuffer.mount
-    const metrics = await this.nodeExporterMetrics()
+    // JSON's string escapes are PromQL's: a mount path is config, arbitrary text.
+    const metrics = await this.nodeExporterRead(`{__name__=~"node_filesystem_(size|avail)_bytes",mountpoint=${JSON.stringify(mount)}}`)
     if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-    const g = (text: string, key: string) => {
-      const m = text.match(
-        new RegExp(`^${key}\\{[^}]*mountpoint="${escapeRegExp(mount)}"[^}]*\\}\\s+([0-9.e+-]+)`, 'm'),
-      )
-      return m ? Number(m[1]) : 0
-    }
+    const g = (samples: PromSample[], key: string) => valueOf(samples, key, { mountpoint: mount }) ?? 0
     return metrics
-      .map(({ node, text }) => {
-        const size = g(text, 'node_filesystem_size_bytes')
-        const avail = g(text, 'node_filesystem_avail_bytes')
+      .map(({ node, samples }) => {
+        const size = g(samples, 'node_filesystem_size_bytes')
+        const avail = g(samples, 'node_filesystem_avail_bytes')
         return { node, totalBytes: size, usedBytes: Math.max(0, size - avail) }
       })
       .filter((b) => b.totalBytes > 0)
@@ -2445,19 +2439,18 @@ class ClusterClient {
 
   /** Per-node clock sync (kernel timex; a ptp_kvm PHC disciplines it to the host). */
   async ptp(): Promise<PtpNode[]> {
-    const metrics = await this.nodeExporterMetrics()
+    const metrics = await this.nodeExporterRead(
+      '{__name__=~"node_timex_(offset_seconds|sync_status|frequency_adjustment_ratio|maxerror_seconds)"}',
+    )
     if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-    const g = (text: string, key: string) => {
-      const m = text.match(new RegExp(`^${key}\\s+([0-9.e+-]+)`, 'm'))
-      return m ? Number(m[1]) : 0
-    }
+    const g = (samples: PromSample[], key: string) => valueOf(samples, key) ?? 0
     return metrics
-      .map(({ node, text }) => ({
+      .map(({ node, samples }) => ({
         node,
-        offsetSeconds: g(text, 'node_timex_offset_seconds'),
-        synced: g(text, 'node_timex_sync_status') === 1,
-        freqPpm: (g(text, 'node_timex_frequency_adjustment_ratio') - 1) * 1e6,
-        maxErrorSeconds: g(text, 'node_timex_maxerror_seconds'),
+        offsetSeconds: g(samples, 'node_timex_offset_seconds'),
+        synced: g(samples, 'node_timex_sync_status') === 1,
+        freqPpm: (g(samples, 'node_timex_frequency_adjustment_ratio') - 1) * 1e6,
+        maxErrorSeconds: g(samples, 'node_timex_maxerror_seconds'),
       }))
       .sort((a, b) => a.node.localeCompare(b.node))
   }
