@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -26,6 +27,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -455,7 +457,10 @@ func (r *NodeTuningReconciler) continueRollout(
 	// on the node having gone NotReady. It usually never does.
 	if baselineErr == nil && currentErr == nil && current.After(baseline) {
 		if !nodeIsReady(node) {
-			if time.Since(requested) > r.restartTimeout() {
+			// Not once the record is stored (an earlier uncordon failed): a
+			// halt with a record is one that releasing lands on "already
+			// restarted", and then nothing would ever uncordon the node.
+			if time.Since(requested) > r.restartTimeout() && !restartedForGeneration(ns, nt.Generation) {
 				return r.failRollout(ctx, nt, node, ns,
 					"%s.service restarted at %s but %s never reported Ready within %s; leaving it cordoned (%s)",
 					unit, current.Format(time.RFC3339), node.Name, r.restartTimeout(), releaseHaltHint(node.Name))
@@ -466,11 +471,31 @@ func (r *NodeTuningReconciler) continueRollout(
 			return ns
 		}
 
+		// RestartedAt is the unit's own ActiveEnterTimestamp rather than "when
+		// the controller noticed": Task 7 compares pod start times against it,
+		// and a pod started between the real restart and this reconcile did
+		// inherit the new setting.
+		restartedAt := metav1.NewTime(current)
+		// The record is stored BEFORE the node is released. The rollout
+		// annotations are the only thing that brings a later pass back here;
+		// clearing them first and then losing the status write leaves an
+		// approved node with no record, which startRollout restarts again.
+		if err := r.recordRestart(ctx, nt, node.Name, restartedAt); err != nil {
+			log.Error(err, "recording the tuning restart before uncordoning", "node", node.Name)
+			ns.Phase = framev1beta1.PhaseApplying
+			ns.Message = fmt.Sprintf("%s.service restarted at %s; recording it before uncordoning %s: %v",
+				unit, current.Format(time.RFC3339), node.Name, err)
+			return ns
+		}
+		ns.RestartedAt = &restartedAt
+		ns.RestartedGeneration = nt.Generation
+		ns.AppliedGeneration = nt.Generation
+
 		if err := r.patchNode(ctx, node, func(n *corev1.Node) {
 			n.Spec.Unschedulable = false
 			clearRolloutAnnotations(n)
 		}); err != nil {
-			// Tolerated and retried: the restart is verified either way, and
+			// Tolerated and retried: the restart is verified and recorded, and
 			// re-running this branch is harmless. The lock is NOT released —
 			// the node is still cordoned on the server, and letting the next
 			// node start while this one is unfinished is exactly the
@@ -484,14 +509,6 @@ func (r *NodeTuningReconciler) continueRollout(
 
 		r.Recorder.Eventf(nt, corev1.EventTypeNormal, "RestartVerified",
 			"%s.service on %s restarted at %s; node uncordoned", unit, node.Name, current.Format(time.RFC3339))
-		// RestartedAt is the unit's own ActiveEnterTimestamp rather than "when
-		// the controller noticed": Task 7 compares pod start times against it,
-		// and a pod started between the real restart and this reconcile did
-		// inherit the new setting.
-		restartedAt := metav1.NewTime(current)
-		ns.RestartedAt = &restartedAt
-		ns.RestartedGeneration = nt.Generation
-		ns.AppliedGeneration = nt.Generation
 		ns.Phase = framev1beta1.PhaseApplying
 		ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoned, waiting for the agent to re-observe",
 			unit, current.Format(time.RFC3339))
@@ -522,6 +539,30 @@ func (r *NodeTuningReconciler) continueRollout(
 		ns.Message = fmt.Sprintf("waiting for %s.service to restart (still at %s)", unit, current.Format(time.RFC3339))
 	}
 	return ns
+}
+
+// recordRestart stores nodeName's restart record on the server, and nothing
+// else: a read-modify-write of the live object under the optimistic lock,
+// because a status merge patch replaces status.nodes wholesale and the agent
+// writes Observed into the same list. patchStatus at the end of the pass
+// rewrites the same record (recorded names the node), so it is idempotent.
+func (r *NodeTuningReconciler) recordRestart(ctx context.Context, nt *framev1beta1.NodeTuning, nodeName string, at metav1.Time) error {
+	key := client.ObjectKeyFromObject(nt)
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		fresh := &framev1beta1.NodeTuning{}
+		if err := r.reader().Get(ctx, key, fresh); err != nil {
+			return err
+		}
+		base := fresh.DeepCopy()
+		i := slices.IndexFunc(fresh.Status.Nodes, func(ns framev1beta1.NodeTuningNodeStatus) bool { return ns.Name == nodeName })
+		if i < 0 {
+			fresh.Status.Nodes = append(fresh.Status.Nodes, framev1beta1.NodeTuningNodeStatus{Name: nodeName})
+			i = len(fresh.Status.Nodes) - 1
+		}
+		fresh.Status.Nodes[i].RestartedAt = &at
+		fresh.Status.Nodes[i].RestartedGeneration = nt.Generation
+		return r.Status().Patch(ctx, fresh, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+	})
 }
 
 // drainAndRequest evicts what is left on the node and, once nothing blocks,

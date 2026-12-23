@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
@@ -989,14 +990,13 @@ var _ = Describe("NodeTuning rollout", func() {
 	// The third road to the same second restart, and the one an optimistic lock
 	// opened rather than closed.
 	//
-	// The verify pass is not atomic. continueRollout uncordons the node and
-	// deletes its rollout annotations — owner and baseline included — on the
-	// server, and only then sets RestartedAt/RestartedGeneration, which live
-	// nowhere but in that pass's memory until the status patch at the end of
-	// Reconcile. If a concurrent writer makes that patch conflict and the
-	// controller answers the conflict by giving up, the annotation clear has
-	// already landed: rolloutOwnedBy is false, continueRollout is never
-	// re-entered, RestartedAt is never recomputed, restartedForGeneration reads
+	// The verify pass is not atomic. continueRollout stores the record, then
+	// uncordons the node and deletes its rollout annotations — owner and
+	// baseline included — and the status patch at the end of Reconcile writes
+	// the record again. If a concurrent writer makes either write conflict and
+	// the controller answers by giving up or by writing a stale copy, the
+	// record is lost after the annotation clear has landed: rolloutOwnedBy is
+	// false, continueRollout is never re-entered, restartedForGeneration reads
 	// false, and the approval annotation is still on the node. The next pass
 	// falls straight through to startRollout — a second cordon, drain and
 	// restart of the same node on one approval.
@@ -1007,8 +1007,9 @@ var _ = Describe("NodeTuning rollout", func() {
 	//
 	// The racing client is wired as both the reconciler's Client and its
 	// APIReader, so an agent write lands after the top-level read AND after
-	// patchStatus's own read — covering the wide window and the narrow one in
-	// one pass. A version that requeues on conflict fails on RestartedAt and
+	// recordRestart's own read — covering the wide window and the narrow one in
+	// one pass (patchStatus's narrow window has its own specs in
+	// nodetuning_controller_test.go). A version that requeues on conflict fails on RestartedAt and
 	// again on the second cordon; a version that retries without re-reading
 	// conflicts until it exhausts its backoff and fails the same way.
 	It("records the restart even when the status patch conflicts on the verify pass", func() {
@@ -1054,6 +1055,104 @@ var _ = Describe("NodeTuning rollout", func() {
 		// The harm, asserted directly.
 		Consistently(cordonedAfterReconcile("a", "node-1"), "3s", "100ms").Should(BeFalse())
 		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRestartRequestedAnnotation))
+	})
+
+	// verifyPassReady drives node-1 under "a" up to the verify pass: cordoned,
+	// restart requested, and the unit reported back.
+	verifyPassReady := func() *framev1beta1.NodeTuning {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		agentReports("node-1", "k3s-agent", time.Now())
+		return nt
+	}
+
+	// statusPatchFailingOnce fails the first NodeTuning status patch with an
+	// error retry.RetryOnConflict does not retry: the apiserver going away
+	// mid-pass, which restarting k3s on the server node does by design.
+	statusPatchFailingOnce := func() (client.Client, *int) {
+		wc, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		failed := 0
+		return interceptor.NewClient(wc, interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object,
+				patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				if _, ok := obj.(*framev1beta1.NodeTuning); ok && failed == 0 {
+					failed++
+					return fmt.Errorf("simulated apiserver failure writing NodeTuning status")
+				}
+				return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
+			},
+		}), &failed
+	}
+
+	// The record has to be durable before the node is released. A verify pass
+	// that uncordons and clears the annotations first, then loses its status
+	// write to anything but a conflict, leaves an approved node with no record
+	// and nothing left to recompute one from: the next pass cordons, drains and
+	// restarts it a second time on one approval.
+	It("does not release the node before its restart record is stored", func() {
+		nt := verifyPassReady()
+
+		failing, failed := statusPatchFailingOnce()
+		reconcileWith(failing, "a")
+		Expect(*failed).To(Equal(1), "the status write must actually have failed, or this spec proves nothing")
+		stillHeld := getNode("node-1").Annotations
+		_, heldAfterFailure := stillHeld[framev1beta1.TuningRolloutStartedAnnotation]
+
+		reconcileNow("a")
+		n := getNode("node-1")
+		Expect(n.Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutStartedAnnotation),
+			"a second pass must finish the first restart, not start another one")
+		Expect(n.Spec.Unschedulable).To(BeFalse())
+		Expect(heldAfterFailure).To(BeTrue(), "with no record stored, the node must still hold its rollout")
+		after := nodeStatus("a", "node-1")
+		Expect(after.RestartedAt).NotTo(BeNil())
+		Expect(after.RestartedGeneration).To(Equal(nt.Generation))
+
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
+		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRestartRequestedAnnotation))
+	})
+
+	// The other half of the same ordering: the record is stored and the
+	// uncordon is what fails. The node still holds its rollout annotations, so
+	// the next pass re-enters the verify branch and finishes the release
+	// rather than leaving the node cordoned behind a record that says done.
+	It("uncordons on a later pass when the uncordon fails after the record is stored", func() {
+		nt := verifyPassReady()
+
+		reconcileWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}, "a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedGeneration).To(Equal(nt.Generation),
+			"the record is written before the uncordon is attempted")
+
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
+		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutStartedAnnotation))
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
+	})
+
+	// Same, with the node then going NotReady past the restart deadline. A
+	// failure there would halt the node with its record stored, and releasing
+	// the halt would land on "already restarted": nothing would uncordon it.
+	// The restart is recorded, so all that is owed is the uncordon, once Ready.
+	It("does not halt a recorded restart whose node goes NotReady before the uncordon", func() {
+		restartTimeout = time.Second
+		verifyPassReady()
+
+		reconcileWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}, "a")
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil())
+
+		setNodeReady("node-1", false)
+		time.Sleep(restartTimeout + 200*time.Millisecond)
+		Consistently(phaseAfterReconcile("a", "node-1"), "1s", "100ms").ShouldNot(Equal(framev1beta1.PhaseFailed))
+		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutFailedAnnotation))
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue(), "not Ready: not handed workloads back yet")
+
+		setNodeReady("node-1", true)
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
 	})
 
 	// The fourth road: the restart record is on the server, but the cache that
