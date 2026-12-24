@@ -34,9 +34,6 @@ Go (run what the change touches):
 
 UI (`src/`): `npm ci`, then `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
 
-Verified in a clean checkout: `make help`, `go build ./...`. The other targets above are taken from
-the Makefile and the CI workflows and were not run when this file was written.
-
 ## Commits and pull requests
 
 - Conventional Commits (`feat(ui): ...`, `fix(operator): ...`), one change per pull request,
