@@ -42,6 +42,10 @@ spec:
           args:
             - "--model-id"
             - "Alibaba-NLP/gte-multilingual-base"
+            # Pinned: a later commit of the model repository (2026-11) has a
+            # config.json that TEI cpu-1.8 refuses ("does not contain id2label").
+            - "--revision"
+            - "9bbca17d9273fd0d03d5725c7a4b0f6b45142062"
             - "--port"
             - "80"
             - "--auto-truncate"
