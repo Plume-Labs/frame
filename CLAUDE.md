@@ -40,8 +40,9 @@ UI (`src/`): `npm ci`, then `npm run lint`, `npm run typecheck`, `npm test`, `np
   a description that says why.
 - Every commit needs a `Signed-off-by` line: `git commit -s`. The DCO check fails otherwise.
   Do not add a `Co-Authored-By` trailer.
-- Work on a `claude/<topic>` branch cut from `main`. Never push to `main`, never merge a pull
-  request: the owner reviews and merges.
+- Work on a `claude/<topic>` branch cut from `main`. Never push to `main`. The main agent may
+  merge a pull request it opened once an independent review and CI are both green; other pull
+  requests are the owner's. Merging never authorises a deployment.
 - Stage files by name; never `git add -A` or `git add .`.
 
 ## Safety
