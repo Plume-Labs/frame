@@ -170,7 +170,7 @@ func setStrataMTP(spec *corev1.PodSpec, run settings, sizing provider.Sizing) {
 	// The image asks for every card, and the runtime gives them.
 	c.Env = []corev1.EnvVar{{Name: "NVIDIA_VISIBLE_DEVICES", Value: "void"}}
 	c.VolumeMounts = []corev1.VolumeMount{{Name: modelCacheVolumeName, MountPath: strataDataPath}}
-	setContainerResources(c, sizing) // the server's, so that the pod asks for no more
+	setContainerResources(c, sizing, run.Parameters[cpuRequestParam]) // the server's, so that the pod asks for no more
 	delete(c.Resources.Limits, gpuResource)
 	delete(c.Resources.Requests, gpuResource)
 	setStrataSecurityContext(c)
@@ -220,7 +220,7 @@ func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, s
 		c.Env = append(c.Env, corev1.EnvVar{Name: name, Value: run.Env[name]})
 	}
 	setContainerPort(c, containerPort)
-	setContainerResources(c, sizing)
+	setContainerResources(c, sizing, run.Parameters[cpuRequestParam])
 	setStrataSecurityContext(c)
 	setStrataMTP(spec, run, sizing)
 	c.Command = nil
