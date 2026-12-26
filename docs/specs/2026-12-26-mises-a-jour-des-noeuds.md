@@ -1,6 +1,6 @@
 # Mises à jour en attente des nœuds
 
-État : **proposée, à valider**.
+État : **validée** (26/12).
 
 ## But
 
