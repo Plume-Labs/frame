@@ -360,18 +360,28 @@ reads the node's dpkg and apt state from read-only mounts, simulates
 them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 
 - **Nothing is downloaded.** The answer is only as fresh as the node's last
-  `apt update`; the console shows the age of the indexes and says "unknown" past
-  seven days. The age counts from the publication of the newest index the node
-  holds, so it is never zero, even right after an update.
+  `apt update`. The lists age is the oldest `-security` index's, counted from its
+  publication (never zero, even right after an update); the console says
+  "unknown" past seven days, and when a security suite is enabled without an
+  index or none is enabled at all.
+- **Reboot required is worked out, not read from `/run`**: `/run` holds the
+  host's sockets and is not mounted. A newer installed kernel than the running
+  one, or `libc6`, `dbus`, a microcode or a kernel image installed since boot,
+  means a reboot; unreadable means unknown, and a node is never "up to date"
+  while a reboot is needed or unknown. A `/run/reboot-required` written by hand
+  is not seen.
 - **The image is Ubuntu 24.04**, the nodes' release. On a node of another
   release the reading fails (`read_success` 0) rather than answering with the
   wrong apt. Move `Dockerfile.node-updates`' `FROM` with the nodes.
 - **Phased updates are all counted**, as `apt list --upgradable` does; a held
   package is reported as held, not as pending. Host `apt.conf.d` options are not
   read; host pins (`preferences.d`) are.
-- **Not privileged**: no host namespace, no token, no egress (a NetworkPolicy),
-  read-only root, no capability, uid 65534. Its widest mount is `/run`, for
-  `/run/reboot-required`; every host mount is `recursiveReadOnly: Enabled`, which
+- **Not privileged**: no host namespace, no token, no egress and ingress only
+  from the `monitoring` namespace on port 9478 (a NetworkPolicy), read-only root,
+  no capability, uid 65534. Host mounts: `/var/lib/dpkg`, `/var/lib/apt`, and from
+  `/etc/apt` only `sources.list`, `sources.list.d` and `preferences.d`
+  (`sources.list` is re-read only when the pod restarts). Directory mounts are
+  `recursiveReadOnly: Enabled`, which
   needs Kubernetes 1.30+, containerd 2.0+ and Linux 5.12+. A runtime without it
   refuses the pod rather than mounting writable, but an API server before 1.30
   drops the field: check the version before applying. See the header of the DaemonSet.
@@ -381,8 +391,12 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 - **Watched packages**: create the ConfigMap `frame-node-updates-watched` in
   `kube-system` with one package name per line under the key `watched`. It is
   optional and not shipped.
-- The one-click updater does not move this image yet: set it like the agent's,
+- The one-click updater does not move this image yet. Both overlays list
+  `frame-node-updates` with no tag, like `cluster-control` and `frame-uiproxy`:
+  set it before syncing,
   `kustomize edit set image frame-node-updates=<registry>/frame-node-updates:<tag>`.
+- A Prometheus outside the `monitoring` namespace: change the namespace in
+  `node-updates/networkpolicy.yaml`.
 - `hack/node-updates-apt-check.sh` runs the real apt of the image's base against
   the test fixtures, read-only and without network (needs podman or docker).
 

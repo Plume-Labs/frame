@@ -15,8 +15,8 @@ limitations under the License.
 */
 
 // Command node-updates publishes, as Prometheus metrics, what waits to be
-// updated on the node it runs on: pending packages, held packages, the reboot
-// flag and the age of the apt indexes
+// updated on the node it runs on: pending packages, held packages, whether a
+// reboot is needed and the age of the security indexes
 // (docs/specs/2026-12-26-mises-a-jour-des-noeuds.md).
 //
 // It reads the host's dpkg and apt state from read-only mounts under /host and
@@ -92,7 +92,11 @@ func main() {
 		}
 		rctx, cancel := context.WithTimeout(ctx, readTimeout)
 		defer cancel()
-		r := nodeupdates.Collect(rctx, hostRoot, imageStatus, names, nodeupdates.AptGet)
+		k, kerr := nodeupdates.ReadKernel("/proc")
+		if kerr != nil {
+			slog.Warn("Could not read the running kernel, reboot need is unknown", "err", kerr)
+		}
+		r := nodeupdates.Collect(rctx, hostRoot, imageStatus, k, names, nodeupdates.AptGet)
 		if werr != nil {
 			// A watched package with no series reads as "not installed": fail instead.
 			r.Err = errors.Join(r.Err, werr)

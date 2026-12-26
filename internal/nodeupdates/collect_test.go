@@ -33,6 +33,9 @@ import (
 
 const imageStatusFixture = "testdata/image-status"
 
+// kernel is the clean tree's installed kernel, booted an hour ago.
+var kernel = Kernel{Release: "6.8.0-51-generic", Boot: time.Now().Add(-time.Hour)}
+
 // replayMixed answers a simulation with a captured `apt-get -s dist-upgrade` output
 // (testdata/simulate-*.txt were produced by AptGet's command line in an
 // ubuntu:24.04 container: read-only tree, no network, uid 65534).
@@ -73,8 +76,8 @@ func names(ps []Package) string {
 }
 
 func TestMixedTree(t *testing.T) {
-	r := Collect(context.Background(), "testdata/trees/mixed", imageStatusFixture, []string{"libfoo1", "notinstalled"},
-		replayMixed)
+	r := Collect(context.Background(), "testdata/trees/mixed", imageStatusFixture, kernel,
+		[]string{"libfoo1", "notinstalled"}, replayMixed)
 	if r.Err != nil {
 		t.Fatal(r.Err)
 	}
@@ -97,13 +100,10 @@ func TestMixedTree(t *testing.T) {
 	if len(r.Installed) != 1 || r.Installed["libfoo1"] != "1.0-1" {
 		t.Errorf("a watched package not installed must have no version: %v", r.Installed)
 	}
-	if r.Reboot == nil || !*r.Reboot {
-		t.Error("reboot-required is present in the tree")
-	}
 }
 
 func TestCleanTree(t *testing.T) {
-	r := Collect(context.Background(), "testdata/trees/clean", imageStatusFixture, nil,
+	r := Collect(context.Background(), "testdata/trees/clean", imageStatusFixture, kernel, nil,
 		func(context.Context, string) ([]byte, error) {
 			return []byte("Calculating upgrade...\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\n"), nil
 		})
@@ -111,7 +111,7 @@ func TestCleanTree(t *testing.T) {
 		t.Fatalf("err %v pending %v held %v", r.Err, r.Pending, r.Held)
 	}
 	if r.Reboot == nil || *r.Reboot {
-		t.Error("no reboot-required in the tree")
+		t.Errorf("the running kernel is the newest and nothing changed since boot: %v", r.Reboot)
 	}
 }
 
@@ -137,25 +137,63 @@ func TestRealUbuntuOutput(t *testing.T) {
 	}
 }
 
-func TestStaleListsAreReportedNotHidden(t *testing.T) {
-	root := copyTree(t, "testdata/trees/clean")
-	old := time.Now().Add(-30 * 24 * time.Hour)
-	lists, _ := filepath.Glob(filepath.Join(root, "var/lib/apt/lists/*_Release"))
-	for _, f := range lists {
-		if err := os.Chtimes(f, old, old); err != nil {
+func ageIndexes(t *testing.T, root, glob string, at time.Time) {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(root, "var/lib/apt/lists", glob))
+	if len(files) == 0 {
+		t.Fatalf("no index matches %s", glob)
+	}
+	for _, f := range files {
+		if err := os.Chtimes(f, at, at); err != nil {
 			t.Fatal(err)
 		}
 	}
-	r := Collect(context.Background(), root, imageStatusFixture, nil, replayMixed)
-	if r.ListsTime.Sub(old).Abs() > time.Second {
-		t.Errorf("lists time %v, want %v", r.ListsTime, old)
+}
+
+// A fresh -updates index must not hide a stale -security one (review of #298).
+func TestStaleSecurityIndexIsNotFresh(t *testing.T) {
+	root := copyTree(t, "testdata/trees/clean")
+	ageIndexes(t, root, "*noble-security_Release", time.Now().Add(-30*24*time.Hour))
+	ageIndexes(t, root, "*noble-updates_Release", time.Now())
+	r := Collect(context.Background(), root, imageStatusFixture, kernel, nil, replayMixed)
+	if age := time.Since(r.ListsTime); age < 7*24*time.Hour {
+		t.Errorf("security index is 30 days old but lists age is %v", age.Round(time.Second))
 	}
-	// A newer periodic stamp is a successful update: it wins.
-	stamp := filepath.Join(root, "var/lib/apt/periodic/update-success-stamp")
-	_ = os.MkdirAll(filepath.Dir(stamp), 0o755)
-	_ = os.WriteFile(stamp, nil, 0o644)
-	if r := Collect(context.Background(), root, imageStatusFixture, nil, replayMixed); time.Since(r.ListsTime) > time.Minute {
-		t.Errorf("the stamp is newer than the lists: %v", r.ListsTime)
+}
+
+func TestFreshSecurityIndexIsFreshWhateverTheOthers(t *testing.T) {
+	root := copyTree(t, "testdata/trees/clean")
+	ageIndexes(t, root, "*noble-updates_Release", time.Now().Add(-30*24*time.Hour))
+	ageIndexes(t, root, "*noble-security_Release", time.Now().Add(-time.Hour))
+	if age := time.Since(securityListsTime(root)); age > 2*time.Hour {
+		t.Errorf("age %v", age)
+	}
+}
+
+func TestSecurityAgeUnknown(t *testing.T) {
+	cases := map[string]string{
+		"no security suite":      "Types: deb\nURIs: http://fixture.invalid/ubuntu\nSuites: noble-updates\nComponents: main\n",
+		"security never fetched": "deb [trusted=yes arch=amd64] http://other.invalid/ubuntu jammy-security main\n",
+	}
+	for name, sources := range cases {
+		t.Run(name, func(t *testing.T) {
+			root := copyTree(t, "testdata/trees/clean")
+			file := filepath.Join(root, "etc/apt/sources.list.d/fixture.sources")
+			if strings.HasPrefix(sources, "deb ") {
+				file = filepath.Join(root, "etc/apt/sources.list.d/extra.list")
+			}
+			_ = os.WriteFile(file, []byte(sources), 0o644)
+			if got := securityListsTime(root); !got.IsZero() {
+				t.Errorf("age known: %v", got)
+			}
+		})
+	}
+	// A disabled deb822 stanza is not a source.
+	root := copyTree(t, "testdata/trees/clean")
+	_ = os.WriteFile(filepath.Join(root, "etc/apt/sources.list.d/off.sources"),
+		[]byte("Types: deb\nURIs: http://x.invalid/\nSuites: jammy-security\nComponents: main\nEnabled: no\n"), 0o644)
+	if securityListsTime(root).IsZero() {
+		t.Error("a disabled suite made the age unknown")
 	}
 }
 
@@ -207,7 +245,7 @@ func TestFailuresAreNeverUpToDate(t *testing.T) {
 			if c.image != "" {
 				img = c.image
 			}
-			r := Collect(context.Background(), root, img, []string{"libfoo1"}, sim)
+			r := Collect(context.Background(), root, img, kernel, []string{"libfoo1"}, sim)
 			if r.Err == nil {
 				t.Fatal("the reading succeeded")
 			}
@@ -270,7 +308,7 @@ func TestRealApt(t *testing.T) {
 	if _, err := exec.LookPath("/usr/bin/apt-get"); err != nil {
 		t.Fatal(err)
 	}
-	r := Collect(context.Background(), "testdata/trees/mixed", "/var/lib/dpkg/status", []string{"libfoo1"}, AptGet)
+	r := Collect(context.Background(), "testdata/trees/mixed", "/var/lib/dpkg/status", kernel, []string{"libfoo1"}, AptGet)
 	if r.Err != nil {
 		t.Fatal(r.Err)
 	}
@@ -280,7 +318,7 @@ func TestRealApt(t *testing.T) {
 	if strings.Join(r.Held, ",") != "heldpkg" {
 		t.Errorf("held = %v", r.Held)
 	}
-	r = Collect(context.Background(), "testdata/trees/clean", "/var/lib/dpkg/status", nil, AptGet)
+	r = Collect(context.Background(), "testdata/trees/clean", "/var/lib/dpkg/status", kernel, nil, AptGet)
 	if r.Err != nil || len(r.Pending) != 0 {
 		t.Errorf("clean: err %v pending %v", r.Err, r.Pending)
 	}

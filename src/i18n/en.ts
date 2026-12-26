@@ -190,6 +190,8 @@ export const en = {
   'updates.nodes.col.lists': 'Package lists age',
   'updates.nodes.upToDate': 'Up to date',
   'updates.nodes.pending': 'Updates pending',
+  'updates.nodes.reboot': 'Reboot required',
+  'updates.nodes.unknown.rebootUnknown': 'Unknown: reboot need not known',
   'updates.nodes.unknown.noReading': 'Unknown: no reading',
   'updates.nodes.unknown.readFailed': 'Unknown: the reading failed',
   'updates.nodes.unknown.staleLists': 'Unknown: package lists too old',

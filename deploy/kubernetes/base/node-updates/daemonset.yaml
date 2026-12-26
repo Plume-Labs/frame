@@ -7,22 +7,24 @@
 # Kept apart from the node-tuning agent on purpose: that one is privileged and
 # its boundary (internal/agent) does not move. This one is not privileged, has
 # no host namespace, no Kubernetes token, no outbound network
-# (networkpolicy.yaml), a read-only root filesystem and no capability. Its
-# mounts are the host directories the spec names, read-only, as directories:
-# dpkg replaces its status file by a rename and the reboot flag comes and goes,
-# so a file mount would keep showing an old inode.
+# (networkpolicy.yaml), a read-only root filesystem and no capability.
 #
-# /run is the widest mount, and the only way to see /run/reboot-required. Its
-# submounts (/run/lock is world-writable on Ubuntu) would stay writable under a
-# plain readOnly, hence recursiveReadOnly: Enabled on every host mount. Enabled,
-# not IfPossible: a runtime that cannot do it (containerd before 2.0, kernel
-# before 5.12) refuses the pod instead of quietly mounting writable, and the
-# console then says "unknown" for that node. An API server before 1.30 drops the
-# field altogether: check the version before applying. Read-only does not
-# stop connecting to a socket there; what stops it is the uid: nobody reaches
-# the root-only runtime sockets. A world-writable socket (D-Bus) is reachable as
-# it is to any local user, which is why the pod runs nothing but its fixed
-# apt-get command.
+# Its host mounts are the five apt needs, and nothing else
+# (test/manifests/node_updates_test.go pins the list): /var/lib/dpkg (status
+# and the per-package file lists), /var/lib/apt (the indexes), and from /etc/apt
+# only sources.list, sources.list.d and preferences.d. Directories rather than
+# files where the content is replaced by a rename (dpkg's status), since a file
+# mount keeps showing the old inode; sources.list is a file mount and is read
+# again only when the pod restarts. No host mount holds a socket: the host's
+# /run is not mounted (a read-only mount still lets a pod connect to the
+# sockets in it), so "reboot required" is worked out from dpkg and /proc
+# instead of /run/reboot-required (internal/nodeupdates/reboot.go).
+#
+# Directory mounts are recursiveReadOnly: Enabled, so a submount cannot stay
+# writable. Enabled, not IfPossible: a runtime that cannot do it (containerd
+# before 2.0, kernel before 5.12) refuses the pod instead of quietly mounting
+# writable, and the console then says "unknown" for that node. An API server
+# before 1.30 drops the field altogether: check the version before applying.
 #
 # The watched list (frame-node-updates-watched, optional) names the packages
 # whose installed version is published even with nothing pending. It is not
@@ -114,12 +116,15 @@ spec:
               mountPath: /host/var/lib/apt
               readOnly: true
               recursiveReadOnly: Enabled
-            - name: apt-etc
-              mountPath: /host/etc/apt
+            - name: apt-sources-list
+              mountPath: /host/etc/apt/sources.list
+              readOnly: true
+            - name: apt-sources-parts
+              mountPath: /host/etc/apt/sources.list.d
               readOnly: true
               recursiveReadOnly: Enabled
-            - name: run
-              mountPath: /host/run
+            - name: apt-preferences
+              mountPath: /host/etc/apt/preferences.d
               readOnly: true
               recursiveReadOnly: Enabled
             - name: watched
@@ -138,13 +143,17 @@ spec:
           hostPath:
             path: /var/lib/apt
             type: Directory
-        - name: apt-etc
+        - name: apt-sources-list
           hostPath:
-            path: /etc/apt
+            path: /etc/apt/sources.list
+            type: File
+        - name: apt-sources-parts
+          hostPath:
+            path: /etc/apt/sources.list.d
             type: Directory
-        - name: run
+        - name: apt-preferences
           hostPath:
-            path: /run
+            path: /etc/apt/preferences.d
             type: Directory
         - name: watched
           configMap:

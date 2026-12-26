@@ -71,7 +71,7 @@ export function NodeUpdatesCard({ rows, prometheus }: { rows: NodeUpdateRow[]; p
                       )}
                     </td>
                     <td className="py-1 pr-4">
-                      <Badge variant={r.state === 'upToDate' ? 'outline' : 'secondary'} className={r.state === 'unknown' ? 'text-warning' : undefined}>
+                      <Badge variant={r.state === 'upToDate' ? 'outline' : 'secondary'} className={r.state === 'unknown' || r.state === 'reboot' ? 'text-warning' : undefined}>
                         {r.state === 'unknown' ? t(`updates.nodes.unknown.${r.reason ?? 'noReading'}`) : t(`updates.nodes.${r.state}`)}
                       </Badge>
                     </td>

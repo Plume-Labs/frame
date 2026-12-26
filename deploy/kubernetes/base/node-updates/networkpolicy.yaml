@@ -1,7 +1,8 @@
 ---
 # node-updates downloads nothing (the spec's "no outbound network"): no egress at
-# all, not even DNS. Ingress is left open, like the other exporters, so whichever
-# Prometheus the site runs can scrape port 9478.
+# all, not even DNS. Ingress only from the monitoring namespace, where the
+# Prometheus of deploy/monitoring runs, and only on the metrics port; a site
+# whose Prometheus lives elsewhere changes the namespace name here.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,5 +12,13 @@ spec:
   podSelector:
     matchLabels:
       app: frame-node-updates
-  policyTypes: [Egress]
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9478
   egress: []

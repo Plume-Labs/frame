@@ -14,7 +14,7 @@ export type NodeUpdateSamples = Partial<Record<NodeUpdateKey, PromSample[]>> | n
 
 /**
  * Past this the node's view of the archive is too old to say "up to date". The age
- * counts from the publication of the newest index the node holds, so it is never
+ * is the oldest security index's, counted from its publication, so it is never
  * zero; a week leaves room for a node that updates its lists daily.
  */
 export const STALE_LISTS_SECONDS = 7 * 24 * 3600
@@ -26,9 +26,13 @@ export interface PendingPackage {
   security: boolean
 }
 
-/** unknown: no reading, a failed one, or lists too old (or not known) to trust. */
-export type NodeUpdateState = 'upToDate' | 'pending' | 'unknown'
-export type UnknownReason = 'noReading' | 'readFailed' | 'staleLists'
+/**
+ * upToDate only with nothing pending, no reboot needed and a reading to trust.
+ * unknown: no reading, a failed one, security lists too old (or not known), or
+ * nothing pending but the need for a reboot not known.
+ */
+export type NodeUpdateState = 'upToDate' | 'pending' | 'reboot' | 'unknown'
+export type UnknownReason = 'noReading' | 'readFailed' | 'staleLists' | 'rebootUnknown'
 
 export interface NodeUpdateRow {
   node: string
@@ -92,7 +96,9 @@ export function nodeUpdateRows(nodes: string[] | null, res: NodeUpdateSamples): 
       held: [...new Set((held.get(node) ?? []).map((s) => s.labels.package).filter(Boolean))].sort(),
     }
     if (listsAgeSeconds === null || !(listsAgeSeconds <= STALE_LISTS_SECONDS)) return { ...full, state: 'unknown', reason: 'staleLists' }
-    return { ...full, state: packages.length ? 'pending' : 'upToDate' }
+    if (packages.length) return { ...full, state: 'pending' }
+    if (full.reboot === null) return { ...full, state: 'unknown', reason: 'rebootUnknown' }
+    return { ...full, state: full.reboot ? 'reboot' : 'upToDate' }
   })
 }
 

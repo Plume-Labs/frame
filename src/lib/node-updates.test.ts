@@ -24,8 +24,17 @@ describe('nodeUpdateRows', () => {
     expect(r.reboot).toBe(false)
   })
 
-  it('says up to date only with a successful reading and fresh lists', () => {
+  it('says up to date only with a successful reading, fresh lists and no reboot needed', () => {
     expect(row(['a'], answer({ pending: [] })).state).toBe('upToDate')
+  })
+
+  it('never says up to date when a reboot is needed or its need is unknown', () => {
+    expect(row(['a'], answer({ pending: [], reboot: [s({ node: 'a' })] })).state).toBe('reboot')
+    for (const reboot of [[], undefined]) {
+      const r = row(['a'], answer({ pending: [], reboot }))
+      expect(r.state).toBe('unknown')
+      expect(r.reason).toBe('rebootUnknown')
+    }
   })
 
   it.each([
@@ -69,6 +78,7 @@ describe('nodeUpdateRows', () => {
     const rows = nodeUpdateRows(['a', 'b', 'c'], answer({
       success: [s({ node: 'a' }), s({ node: 'b' })],
       listsAge: [s({ node: 'a' }, fresh), s({ node: 'b' }, fresh)],
+      reboot: [s({ node: 'a' }, 0), s({ node: 'b' }, 0)],
     }))
     const [a, b, c] = rows.map(nodeUpdateRank)
     expect(a).toBeGreaterThan(c)

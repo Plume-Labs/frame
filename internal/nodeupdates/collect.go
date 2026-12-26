@@ -30,6 +30,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,9 +52,10 @@ type Report struct {
 	Pending   []Package
 	Held      []string
 	Installed map[string]string
-	// Reboot is nil when the flag could not be read.
+	// Reboot is nil when it could not be determined (see rebootRequired).
 	Reboot *bool
-	// ListsTime is the newest of the apt indexes and the last periodic update; zero when unknown.
+	// ListsTime is the publication of the oldest security index; zero when
+	// unknown, or when an enabled security suite has no index.
 	ListsTime time.Time
 }
 
@@ -61,15 +63,16 @@ type Report struct {
 type Simulator func(ctx context.Context, root string) ([]byte, error)
 
 // Collect reads the tree at root (the host's /, mounted read-only). imageStatus
-// is the dpkg status of the image that runs apt, to refuse a host apt does not match.
-func Collect(ctx context.Context, root, imageStatus string, watched []string, simulate Simulator) Report {
-	r := Report{Reboot: readReboot(root), ListsTime: listsTime(root)}
+// is the dpkg status of the image that runs apt, to refuse a host apt does not
+// match. k is the running kernel, read from the container's /proc, which is the host's.
+func Collect(ctx context.Context, root, imageStatus string, k Kernel, watched []string, simulate Simulator) Report {
+	r := Report{Reboot: rebootRequired(root, k), ListsTime: securityListsTime(root)}
 	r.Err = r.readPackages(ctx, root, imageStatus, watched, simulate)
 	return r
 }
 
 func (r *Report) readPackages(ctx context.Context, root, imageStatus string, watched []string, simulate Simulator) error {
-	if r.ListsTime.IsZero() {
+	if !hasIndex(root) {
 		// Without indexes apt sees no candidate and every node would look up to date.
 		return errors.New("no apt index found")
 	}
@@ -123,35 +126,110 @@ func (r *Report) readPackages(ctx context.Context, root, imageStatus string, wat
 	return nil
 }
 
-func readReboot(root string) *bool {
-	_, err := os.Stat(filepath.Join(root, "run/reboot-required"))
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	v := err == nil
-	return &v
+func hasIndex(root string) bool {
+	m, _ := filepath.Glob(filepath.Join(root, "var/lib/apt/lists/*Release"))
+	return len(m) > 0
 }
 
-// listsTime is the newest of the Release files and the periodic update stamp.
-// apt stamps an index with the archive's own modification time, so this is the
-// publication of the newest index the node holds: its view of the archive is
-// at least that old.
-func listsTime(root string) time.Time {
-	var newest time.Time
-	consider := func(p string) {
-		if st, err := os.Stat(p); err == nil && st.Mode().IsRegular() && st.ModTime().After(newest) {
-			newest = st.ModTime()
-		}
+// securityListsTime is the publication of the oldest security index the node
+// holds: apt stamps an index with the archive's modification time, and the
+// security suites are republished often, so an old one means the node stopped
+// refreshing them. A security suite the sources enable but no index for, or no
+// security suite at all, gives zero: unknown, never fresh.
+func securityListsTime(root string) time.Time {
+	suites := securitySuites(root)
+	if len(suites) == 0 {
+		return time.Time{}
 	}
 	lists := filepath.Join(root, "var/lib/apt/lists")
-	entries, _ := os.ReadDir(lists)
-	for _, e := range entries {
-		if strings.HasSuffix(e.Name(), "_InRelease") || strings.HasSuffix(e.Name(), "_Release") {
-			consider(filepath.Join(lists, e.Name()))
+	entries, err := os.ReadDir(lists)
+	if err != nil {
+		return time.Time{}
+	}
+	var oldest time.Time
+	for suite := range suites {
+		// The newer of InRelease and Release, per archive serving this suite.
+		perIndex := map[string]time.Time{}
+		for _, e := range entries {
+			n := e.Name()
+			base, ok := strings.CutSuffix(n, "_InRelease")
+			if !ok {
+				base, ok = strings.CutSuffix(n, "_Release")
+			}
+			if !ok || !strings.HasSuffix(base, "_dists_"+strings.ReplaceAll(suite, "/", "_")) {
+				continue
+			}
+			st, err := os.Stat(filepath.Join(lists, n))
+			if err != nil {
+				return time.Time{}
+			}
+			if st.ModTime().After(perIndex[base]) {
+				perIndex[base] = st.ModTime()
+			}
+		}
+		if len(perIndex) == 0 {
+			return time.Time{} // enabled and never fetched
+		}
+		for _, t := range perIndex {
+			if oldest.IsZero() || t.Before(oldest) {
+				oldest = t
+			}
 		}
 	}
-	consider(filepath.Join(root, "var/lib/apt/periodic/update-success-stamp"))
-	return newest
+	return oldest
+}
+
+// securitySuites are the enabled binary suites named *-security, from
+// sources.list, sources.list.d/*.list (one-line) and sources.list.d/*.sources (deb822).
+func securitySuites(root string) map[string]bool {
+	out := map[string]bool{}
+	add := func(suite string) {
+		if strings.HasSuffix(suite, "-security") {
+			out[suite] = true
+		}
+	}
+	oneLine := []string{filepath.Join(root, "etc/apt/sources.list")}
+	more, _ := filepath.Glob(filepath.Join(root, "etc/apt/sources.list.d/*.list"))
+	for _, p := range append(oneLine, more...) {
+		raw, _ := os.ReadFile(p)
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			f := strings.Fields(line)
+			if len(f) < 3 || f[0] != "deb" {
+				continue
+			}
+			f = f[1:]
+			if strings.HasPrefix(f[0], "[") { // [options] may hold spaces
+				for len(f) > 0 && !strings.HasSuffix(f[0], "]") {
+					f = f[1:]
+				}
+				if len(f) > 0 {
+					f = f[1:]
+				}
+			}
+			if len(f) >= 2 {
+				add(f[1])
+			}
+		}
+	}
+	deb822, _ := filepath.Glob(filepath.Join(root, "etc/apt/sources.list.d/*.sources"))
+	for _, p := range deb822 {
+		raw, _ := os.ReadFile(p)
+		for stanza := range strings.SplitSeq(string(raw), "\n\n") {
+			fields := map[string]string{}
+			for line := range strings.SplitSeq(stanza, "\n") {
+				if k, v, ok := strings.Cut(line, ":"); ok && !strings.HasPrefix(line, "#") {
+					fields[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(v)
+				}
+			}
+			if !slices.Contains(strings.Fields(fields["types"]), "deb") || strings.EqualFold(fields["enabled"], "no") {
+				continue
+			}
+			for suite := range strings.FieldsSeq(fields["suites"]) {
+				add(suite)
+			}
+		}
+	}
+	return out
 }
 
 func hasSources(root string) bool {

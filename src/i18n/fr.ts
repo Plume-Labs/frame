@@ -187,6 +187,8 @@ export const fr: Record<MessageKey, string> = {
   'updates.nodes.col.lists': 'Âge des listes de paquets',
   'updates.nodes.upToDate': 'À jour',
   'updates.nodes.pending': 'Mises à jour en attente',
+  'updates.nodes.reboot': 'Redémarrage requis',
+  'updates.nodes.unknown.rebootUnknown': 'Inconnu : besoin de redémarrage non déterminé',
   'updates.nodes.unknown.noReading': 'Inconnu : aucun relevé',
   'updates.nodes.unknown.readFailed': 'Inconnu : le relevé a échoué',
   'updates.nodes.unknown.staleLists': 'Inconnu : listes de paquets trop anciennes',

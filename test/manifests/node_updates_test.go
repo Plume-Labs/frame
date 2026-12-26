@@ -2,7 +2,6 @@ package manifests
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -33,13 +32,7 @@ func TestNodeUpdatesStaysUnprivilegedAndReadOnly(t *testing.T) {
 	if err := yaml.Unmarshal(docs(t, filepath.Join(dir, "networkpolicy.yaml"))[0], &np); err != nil {
 		t.Fatal(err)
 	}
-	egress := false
-	for _, p := range np.Spec.PolicyTypes {
-		egress = egress || p == networkingv1.PolicyTypeEgress
-	}
-	if !egress || len(np.Spec.Egress) != 0 {
-		t.Error("egress is not denied")
-	}
+	checkPolicy(t, np)
 	for k, v := range np.Spec.PodSelector.MatchLabels {
 		if ds.Spec.Template.Labels[k] != v {
 			t.Errorf("the NetworkPolicy does not select the DaemonSet's pods (%s=%s)", k, v)
@@ -77,22 +70,66 @@ func checkContainer(t *testing.T, sc *corev1.SecurityContext) {
 	}
 }
 
+// hostAllowlist is every host path node-updates may see, and where. Adding one
+// is a change to the spec's boundary, not a detail: it must fail here first.
+var hostAllowlist = map[string]string{
+	"/var/lib/dpkg":           "/host/var/lib/dpkg",
+	"/var/lib/apt":            "/host/var/lib/apt",
+	"/etc/apt/sources.list":   "/host/etc/apt/sources.list",
+	"/etc/apt/sources.list.d": "/host/etc/apt/sources.list.d",
+	"/etc/apt/preferences.d":  "/host/etc/apt/preferences.d",
+}
+
 func checkHostMounts(t *testing.T, spec corev1.PodSpec) {
 	t.Helper()
-	hostPaths := map[string]bool{}
+	hostPaths := map[string]*corev1.HostPathVolumeSource{}
 	for _, v := range spec.Volumes {
 		if v.HostPath != nil {
-			hostPaths[v.Name] = true
+			hostPaths[v.Name] = v.HostPath
 		}
 	}
-	if len(hostPaths) == 0 {
-		t.Error("no host mount found: the test no longer reads the DaemonSet")
-	}
+	seen := map[string]bool{}
 	for _, m := range spec.Containers[0].VolumeMounts {
-		rro := m.RecursiveReadOnly != nil && *m.RecursiveReadOnly == corev1.RecursiveReadOnlyEnabled
-		plain := m.ReadOnly && rro && m.MountPropagation == nil
-		if hostPaths[m.Name] && (!plain || !strings.HasPrefix(m.MountPath, "/host/")) {
-			t.Errorf("host mount %s is not a plain, recursively read-only mount under /host", m.Name)
+		hp := hostPaths[m.Name]
+		if hp == nil {
+			continue
 		}
+		seen[hp.Path] = true
+		if want, ok := hostAllowlist[hp.Path]; !ok || m.MountPath != want {
+			t.Errorf("host path %s mounted at %s is not in the allowlist", hp.Path, m.MountPath)
+		}
+		isDir := hp.Type != nil && *hp.Type == corev1.HostPathDirectory
+		rro := m.RecursiveReadOnly != nil && *m.RecursiveReadOnly == corev1.RecursiveReadOnlyEnabled
+		if !m.ReadOnly || m.MountPropagation != nil || (isDir && !rro) {
+			t.Errorf("host mount %s is not a plain read-only mount (recursively, for a directory)", hp.Path)
+		}
+	}
+	if len(hostPaths) != len(seen) || len(seen) != len(hostAllowlist) {
+		t.Errorf("host paths mounted %v, want exactly %v", seen, hostAllowlist)
+	}
+}
+
+// checkPolicy: no egress at all, ingress only from the monitoring namespace on the metrics port.
+func checkPolicy(t *testing.T, np networkingv1.NetworkPolicy) {
+	t.Helper()
+	types := map[networkingv1.PolicyType]bool{}
+	for _, p := range np.Spec.PolicyTypes {
+		types[p] = true
+	}
+	if !types[networkingv1.PolicyTypeEgress] || len(np.Spec.Egress) != 0 {
+		t.Error("egress is not denied")
+	}
+	if !types[networkingv1.PolicyTypeIngress] || len(np.Spec.Ingress) != 1 {
+		t.Fatal("ingress is not restricted to one rule")
+	}
+	rule := np.Spec.Ingress[0]
+	if len(rule.From) != 1 || rule.From[0].PodSelector != nil || rule.From[0].IPBlock != nil ||
+		rule.From[0].NamespaceSelector == nil ||
+		len(rule.From[0].NamespaceSelector.MatchLabels) != 1 ||
+		rule.From[0].NamespaceSelector.MatchLabels["kubernetes.io/metadata.name"] != "monitoring" {
+		t.Error("ingress is open to more than the monitoring namespace")
+	}
+	if len(rule.Ports) != 1 || rule.Ports[0].Port == nil || rule.Ports[0].Port.IntValue() != 9478 {
+		t.Error("ingress is open on more than the metrics port")
 	}
 }

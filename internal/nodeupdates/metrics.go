@@ -32,9 +32,9 @@ var (
 	descInstalled = prometheus.NewDesc("frame_node_package_installed",
 		"Installed version of a watched package (1 per package).", []string{"node", "package", "version"}, nil)
 	descReboot = prometheus.NewDesc("frame_node_reboot_required",
-		"1 when the node asks for a reboot (/run/reboot-required).", []string{"node"}, nil)
+		"1 when the node needs a reboot: a newer kernel installed, or libc6, dbus, a microcode or a kernel image upgraded since boot.", []string{"node"}, nil)
 	descListsAge = prometheus.NewDesc("frame_node_apt_lists_age_seconds",
-		"Age of the newest apt index or periodic update stamp on the node.", []string{"node"}, nil)
+		"Age of the oldest security index on the node, from its publication.", []string{"node"}, nil)
 	descSuccess = prometheus.NewDesc("frame_node_updates_read_success",
 		"1 when the last reading of pending updates succeeded, 0 otherwise.", []string{"node"}, nil)
 )
