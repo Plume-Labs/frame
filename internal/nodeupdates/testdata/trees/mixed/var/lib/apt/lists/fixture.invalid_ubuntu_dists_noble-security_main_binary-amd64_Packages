@@ -1,0 +1,10 @@
+Package: libfoo1
+Architecture: all
+Version: 1.0-1ubuntu0.1
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Filename: pool/main/libfoo1/libfoo1_1.0-1ubuntu0.1_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+

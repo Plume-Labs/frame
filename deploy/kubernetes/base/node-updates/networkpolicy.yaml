@@ -1,0 +1,15 @@
+---
+# node-updates downloads nothing (the spec's "no outbound network"): no egress at
+# all, not even DNS. Ingress is left open, like the other exporters, so whichever
+# Prometheus the site runs can scrape port 9478.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frame-node-updates
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      app: frame-node-updates
+  policyTypes: [Egress]
+  egress: []

@@ -1,0 +1,39 @@
+# Dockerfile for node-updates, the DaemonSet that publishes what waits to be
+# updated on each node (docs/specs/2026-12-26-mises-a-jour-des-noeuds.md).
+#
+# The runtime is ubuntu:24.04, not distroless: the binary runs this image's
+# apt-get against the host's dpkg and apt state, mounted read-only, and apt
+# reads that state the way its own release does. The base must therefore be the
+# nodes' release; on a node of another release the binary refuses to read
+# (internal/nodeupdates compares base-files) instead of answering wrongly. When
+# the nodes move to a new Ubuntu release, this FROM moves with them.
+#
+# Nothing is installed: apt-get is part of the base. The binary runs as nobody,
+# with a read-only root filesystem and a scratch /tmp (see the DaemonSet).
+FROM --platform=$BUILDPLATFORM golang:1.27 AS builder
+ARG TARGETOS
+ARG TARGETARCH
+
+WORKDIR /workspace
+COPY go.mod go.mod
+COPY go.sum go.sum
+RUN go mod download
+
+COPY cmd/ cmd/
+COPY api/ api/
+COPY internal/ internal/
+
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -a -o node-updates cmd/node-updates/main.go
+
+FROM ubuntu:24.04
+
+# apt-get upgrade, as Dockerfile.agent does: the tag can lag a fixed package.
+ARG CACHE_WEEK
+RUN : "${CACHE_WEEK}" && apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=builder /workspace/node-updates /node-updates
+USER 65534:65534
+
+ENTRYPOINT ["/node-updates"]

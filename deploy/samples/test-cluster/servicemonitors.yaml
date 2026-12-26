@@ -62,3 +62,13 @@ metadata: { name: tei, namespace: inference, labels: { release: kps } }
 spec:
   selector: { matchLabels: { app: tei } }
   podMetricsEndpoints: [{ port: http, path: /metrics, interval: 30s }]
+---
+# Pending node updates (deploy/kubernetes/base/node-updates). A PodMonitor: the
+# DaemonSet has no Service. The series carry their own node label. A reading
+# happens once an hour, so a slow scrape loses nothing.
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata: { name: frame-node-updates, namespace: kube-system, labels: { release: kps } }
+spec:
+  selector: { matchLabels: { app: frame-node-updates } }
+  podMetricsEndpoints: [{ port: metrics, path: /metrics, interval: 5m }]
