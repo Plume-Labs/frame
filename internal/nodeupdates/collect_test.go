@@ -33,11 +33,11 @@ import (
 
 const imageStatusFixture = "testdata/image-status"
 
-// replay answers a simulation with a captured `apt-get -s dist-upgrade` output
+// replayMixed answers a simulation with a captured `apt-get -s dist-upgrade` output
 // (testdata/simulate-*.txt were produced by AptGet's command line in an
 // ubuntu:24.04 container: read-only tree, no network, uid 65534).
-func replay(file string) Simulator {
-	return func(context.Context, string) ([]byte, error) { return os.ReadFile(file) }
+func replayMixed(context.Context, string) ([]byte, error) {
+	return os.ReadFile("testdata/simulate-mixed.txt")
 }
 
 // copyTree copies a fixture tree so a test can change it; mtimes are set by the test.
@@ -65,7 +65,7 @@ func copyTree(t *testing.T, src string) string {
 }
 
 func names(ps []Package) string {
-	var out []string
+	out := make([]string, 0, len(ps))
 	for _, p := range ps {
 		out = append(out, p.Name)
 	}
@@ -74,7 +74,7 @@ func names(ps []Package) string {
 
 func TestMixedTree(t *testing.T) {
 	r := Collect(context.Background(), "testdata/trees/mixed", imageStatusFixture, []string{"libfoo1", "notinstalled"},
-		replay("testdata/simulate-mixed.txt"))
+		replayMixed)
 	if r.Err != nil {
 		t.Fatal(r.Err)
 	}
@@ -146,7 +146,7 @@ func TestStaleListsAreReportedNotHidden(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r := Collect(context.Background(), root, imageStatusFixture, nil, replay("testdata/simulate-mixed.txt"))
+	r := Collect(context.Background(), root, imageStatusFixture, nil, replayMixed)
 	if r.ListsTime.Sub(old).Abs() > time.Second {
 		t.Errorf("lists time %v, want %v", r.ListsTime, old)
 	}
@@ -154,13 +154,13 @@ func TestStaleListsAreReportedNotHidden(t *testing.T) {
 	stamp := filepath.Join(root, "var/lib/apt/periodic/update-success-stamp")
 	_ = os.MkdirAll(filepath.Dir(stamp), 0o755)
 	_ = os.WriteFile(stamp, nil, 0o644)
-	if r := Collect(context.Background(), root, imageStatusFixture, nil, replay("testdata/simulate-mixed.txt")); time.Since(r.ListsTime) > time.Minute {
+	if r := Collect(context.Background(), root, imageStatusFixture, nil, replayMixed); time.Since(r.ListsTime) > time.Minute {
 		t.Errorf("the stamp is newer than the lists: %v", r.ListsTime)
 	}
 }
 
 func TestFailuresAreNeverUpToDate(t *testing.T) {
-	ok := replay("testdata/simulate-mixed.txt")
+	ok := replayMixed
 	jammy := filepath.Join(t.TempDir(), "status")
 	_ = os.WriteFile(jammy, []byte("Package: base-files\nStatus: install ok installed\nVersion: 12ubuntu4.7\n\n"), 0o644)
 	cases := map[string]struct {

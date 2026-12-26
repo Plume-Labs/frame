@@ -249,7 +249,7 @@ func parseSimulation(out []byte, host map[string]dpkgEntry, held map[string]bool
 		line := sc.Text()
 		if keptBack {
 			if strings.HasPrefix(line, " ") {
-				for _, n := range strings.Fields(line) {
+				for n := range strings.FieldsSeq(line) {
 					if held[n] {
 						continue
 					}
@@ -288,7 +288,7 @@ func parseSimulation(out []byte, host map[string]dpkgEntry, held map[string]bool
 
 // fromSecurity reads "Ubuntu:24.04/noble-updates, Ubuntu:24.04/noble-security ".
 func fromSecurity(origins string) bool {
-	for _, o := range strings.Split(origins, ",") {
+	for o := range strings.SplitSeq(origins, ",") {
 		o = strings.TrimSpace(o)
 		if strings.HasSuffix(o[strings.LastIndex(o, "/")+1:], "-security") {
 			return true
@@ -351,7 +351,7 @@ func ReadWatched(path string) (names, bad []string, err error) {
 		return nil, nil, err
 	}
 	seen := map[string]bool{}
-	for _, line := range strings.Split(string(raw), "\n") {
+	for line := range strings.SplitSeq(string(raw), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || seen[line] {
 			continue

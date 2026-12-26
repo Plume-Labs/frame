@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	"sigs.k8s.io/yaml"
 )
@@ -21,46 +22,12 @@ func TestNodeUpdatesStaysUnprivilegedAndReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := ds.Spec.Template.Spec
-	if spec.HostPID || spec.HostNetwork || spec.HostIPC {
-		t.Error("a host namespace is shared")
-	}
-	if spec.AutomountServiceAccountToken == nil || *spec.AutomountServiceAccountToken {
-		t.Error("the pod mounts a Kubernetes token")
-	}
-	if spec.SecurityContext == nil || spec.SecurityContext.RunAsNonRoot == nil || !*spec.SecurityContext.RunAsNonRoot {
-		t.Error("the pod may run as root")
-	}
-	hostPaths := map[string]bool{}
-	for _, v := range spec.Volumes {
-		if v.HostPath != nil {
-			hostPaths[v.Name] = true
-		}
-	}
+	checkPod(t, spec)
 	if len(spec.Containers) != 1 || len(spec.InitContainers) != 0 {
 		t.Fatalf("one container expected, got %d (+%d init)", len(spec.Containers), len(spec.InitContainers))
 	}
-	c := spec.Containers[0]
-	sc := c.SecurityContext
-	switch {
-	case sc == nil:
-		t.Fatal("no container securityContext")
-	case sc.Privileged != nil && *sc.Privileged:
-		t.Error("privileged")
-	case sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation:
-		t.Error("privilege escalation allowed")
-	case sc.ReadOnlyRootFilesystem == nil || !*sc.ReadOnlyRootFilesystem:
-		t.Error("root filesystem writable")
-	case sc.Capabilities == nil || len(sc.Capabilities.Add) > 0 || len(sc.Capabilities.Drop) != 1 || sc.Capabilities.Drop[0] != "ALL":
-		t.Error("capabilities not all dropped")
-	}
-	for _, m := range c.VolumeMounts {
-		if hostPaths[m.Name] && (!m.ReadOnly || !strings.HasPrefix(m.MountPath, "/host/") || m.MountPropagation != nil) {
-			t.Errorf("host mount %s is not a plain read-only mount under /host", m.Name)
-		}
-	}
-	if len(hostPaths) == 0 {
-		t.Error("no host mount found: the test no longer reads the DaemonSet")
-	}
+	checkContainer(t, spec.Containers[0].SecurityContext)
+	checkHostMounts(t, spec)
 
 	var np networkingv1.NetworkPolicy
 	if err := yaml.Unmarshal(docs(t, filepath.Join(dir, "networkpolicy.yaml"))[0], &np); err != nil {
@@ -76,6 +43,54 @@ func TestNodeUpdatesStaysUnprivilegedAndReadOnly(t *testing.T) {
 	for k, v := range np.Spec.PodSelector.MatchLabels {
 		if ds.Spec.Template.Labels[k] != v {
 			t.Errorf("the NetworkPolicy does not select the DaemonSet's pods (%s=%s)", k, v)
+		}
+	}
+}
+
+func checkPod(t *testing.T, spec corev1.PodSpec) {
+	t.Helper()
+	if spec.HostPID || spec.HostNetwork || spec.HostIPC {
+		t.Error("a host namespace is shared")
+	}
+	if spec.AutomountServiceAccountToken == nil || *spec.AutomountServiceAccountToken {
+		t.Error("the pod mounts a Kubernetes token")
+	}
+	if spec.SecurityContext == nil || spec.SecurityContext.RunAsNonRoot == nil || !*spec.SecurityContext.RunAsNonRoot {
+		t.Error("the pod may run as root")
+	}
+}
+
+func checkContainer(t *testing.T, sc *corev1.SecurityContext) {
+	t.Helper()
+	switch {
+	case sc == nil:
+		t.Fatal("no container securityContext")
+	case sc.Privileged != nil && *sc.Privileged:
+		t.Error("privileged")
+	case sc.AllowPrivilegeEscalation == nil || *sc.AllowPrivilegeEscalation:
+		t.Error("privilege escalation allowed")
+	case sc.ReadOnlyRootFilesystem == nil || !*sc.ReadOnlyRootFilesystem:
+		t.Error("root filesystem writable")
+	case sc.Capabilities == nil || len(sc.Capabilities.Add) > 0 ||
+		len(sc.Capabilities.Drop) != 1 || sc.Capabilities.Drop[0] != "ALL":
+		t.Error("capabilities not all dropped")
+	}
+}
+
+func checkHostMounts(t *testing.T, spec corev1.PodSpec) {
+	t.Helper()
+	hostPaths := map[string]bool{}
+	for _, v := range spec.Volumes {
+		if v.HostPath != nil {
+			hostPaths[v.Name] = true
+		}
+	}
+	if len(hostPaths) == 0 {
+		t.Error("no host mount found: the test no longer reads the DaemonSet")
+	}
+	for _, m := range spec.Containers[0].VolumeMounts {
+		if hostPaths[m.Name] && (!m.ReadOnly || !strings.HasPrefix(m.MountPath, "/host/") || m.MountPropagation != nil) {
+			t.Errorf("host mount %s is not a plain read-only mount under /host", m.Name)
 		}
 	}
 }
