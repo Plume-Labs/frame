@@ -35,6 +35,21 @@ The routes:
 | `GET /auth/credentials` | session (`?user=` for an admin) | The enrolled keys, without public-key material. |
 | `DELETE /auth/credentials/{id}` | own, or admin | 204; 409 if it would remove the account's last key, whatever `passwordAuth` says — a password is no way in (no route serves password sign-in, and nothing writes `status.passwordHash`). |
 
+**Sign-in throttling (`TRUSTED_PROXY_HOPS`).** `bootstrap`, `login/begin`,
+`login/finish`, `register/begin`, `register/finish` and `invite/accept` answer
+429 with `Retry-After` (seconds) once a client address has made 20 calls in a
+burst, then allow one every 3 seconds — per address, per authd replica.
+`/auth/token`, `/auth/logout` and the admin routes are never throttled, so an
+open tab keeps renewing its session. The address is read from
+`X-Forwarded-For`, which the console nginx extends with its own peer: authd
+takes the entry `TRUSTED_PROXY_HOPS` places from the right (default 1, the
+ingress), so whatever a client prepends is never read. Set it to the number of
+proxies in front of the console nginx: too low and every user shares one
+bucket, too high and a client can pick its own address. IPv6 is counted per
+/64. Under `externalTrafficPolicy: Cluster` the ingress sees a node address
+rather than the client's, and users reaching it through the same node share a
+bucket.
+
 **User verification (`WEBAUTHN_USER_VERIFICATION`).** WebAuthn user
 verification (UV) is the authenticator itself checking a PIN or a biometric.
 Without it, a security key with no PIN set signs in on a touch: possession

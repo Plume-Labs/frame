@@ -33,6 +33,7 @@ func (s *Server) setChallenge(w http.ResponseWriter, sealed string) {
 func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 	options, sealed, err := s.cfg.Auth.BeginLogin(r.Context())
 	if err != nil {
+		slog.Error("Could not begin passkey sign-in", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}

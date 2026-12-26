@@ -93,6 +93,14 @@ spec:
             # "Authentication".
             - name: WEBAUTHN_USER_VERIFICATION
               value: log
+            # How many proxies in front of the console nginx append to
+            # X-Forwarded-For: 1, the ingress. Sign-in is throttled per client
+            # address read at that depth. Too low and every user shares the
+            # ingress's bucket; too high and a client can pick its own. If the
+            # ingress itself only sees a masqueraded node address
+            # (externalTrafficPolicy: Cluster), so does authd.
+            - name: TRUSTED_PROXY_HOPS
+              value: "1"
           resources:
             requests:
               memory: "64Mi"

@@ -20,6 +20,7 @@
  */
 
 import { createFrameClient } from './frame-sdk'
+import { rateLimited } from './auth'
 
 /** One enrolled authenticator, as `GET /auth/credentials` returns it. */
 export interface CredentialSummary {
@@ -54,6 +55,8 @@ export interface Account {
 export type InvitableRole = 'operator' | 'viewer'
 
 async function failure(res: Response, fallback: string): Promise<Error> {
+  const limited = rateLimited(res)
+  if (limited) return limited
   const body = (await res.text()).trim()
   return new Error(body === '' ? `${fallback} (${res.status})` : body)
 }

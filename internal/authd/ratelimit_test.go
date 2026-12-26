@@ -1,0 +1,164 @@
+package authd
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Every request below reaches authd from the same peer, the console nginx, as
+// in production: only X-Forwarded-For tells clients apart, so a limiter keyed
+// on the peer would fail the per-client tests.
+const nginxPeer = "10.0.0.5:41234"
+
+// ingress is the proxy in front of nginx; nginx appends it to the chain.
+const ingress = "10.0.0.9"
+
+// noisy is the chain of the client every test exhausts.
+const noisy = "198.51.100.7, " + ingress
+
+func throttledServer(t *testing.T, burst int) *Server {
+	t.Helper()
+	srv := testServer(t)
+	srv.limit = newClientLimiter(burst, time.Hour, 100, 1)
+	return srv
+}
+
+func signInFrom(t *testing.T, srv *Server, path, xff string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, path, nil)
+	req.RemoteAddr = nginxPeer
+	if xff != "" {
+		req.Header.Set("X-Forwarded-For", xff)
+	}
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	return rec
+}
+
+func exhaust(t *testing.T, srv *Server, burst int) {
+	t.Helper()
+	for i := range burst {
+		if rec := signInFrom(t, srv, "/auth/login/begin", noisy); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d of the burst was throttled", i+1)
+		}
+	}
+	rec := signInFrom(t, srv, "/auth/login/begin", noisy)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("request past the burst: status %d, want 429", rec.Code)
+	}
+	if s, err := strconv.Atoi(rec.Header().Get("Retry-After")); err != nil || s < 1 {
+		t.Fatalf("Retry-After = %q, want a positive number of seconds", rec.Header().Get("Retry-After"))
+	}
+}
+
+func TestOneNoisyClientDoesNotThrottleAnother(t *testing.T) {
+	srv := throttledServer(t, 2)
+	exhaust(t, srv, 2)
+
+	if rec := signInFrom(t, srv, "/auth/login/begin", "198.51.100.8, "+ingress); rec.Code == http.StatusTooManyRequests {
+		t.Fatal("a second client behind the same ingress and nginx was throttled by the first")
+	}
+}
+
+// A client controls everything left of what the ingress appended: prepending
+// forged addresses must neither reset its bucket nor reach another one.
+func TestForgedForwardedForDoesNotEscapeTheThrottle(t *testing.T) {
+	srv := throttledServer(t, 2)
+	exhaust(t, srv, 2)
+
+	for _, forged := range []string{"203.0.113.1", "198.51.100.8", "203.0.113.1, 203.0.113.2", "garbage"} {
+		rec := signInFrom(t, srv, "/auth/login/begin", forged+", 198.51.100.7, "+ingress)
+		if rec.Code != http.StatusTooManyRequests {
+			t.Fatalf("forged X-Forwarded-For %q got status %d, want 429", forged, rec.Code)
+		}
+	}
+}
+
+// Every open tab renews its session on /auth/token: a throttled client must
+// keep the sessions it already has.
+func TestSessionRenewalIsNeverThrottled(t *testing.T) {
+	srv := throttledServer(t, 1)
+	exhaust(t, srv, 1)
+
+	for range 5 {
+		if rec := signInFrom(t, srv, "/auth/token", noisy); rec.Code == http.StatusTooManyRequests {
+			t.Fatal("/auth/token was throttled")
+		}
+	}
+}
+
+func TestEverySignInRouteIsThrottled(t *testing.T) {
+	for _, path := range []string{
+		"/auth/bootstrap", "/auth/login/begin", "/auth/login/finish",
+		"/auth/register/begin", "/auth/register/finish", "/auth/invite/accept",
+	} {
+		srv := throttledServer(t, 1)
+		exhaust(t, srv, 1)
+		if rec := signInFrom(t, srv, path, noisy); rec.Code != http.StatusTooManyRequests {
+			t.Errorf("%s: status %d, want 429", path, rec.Code)
+		}
+	}
+}
+
+func TestClientKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, xff string
+		hops      int
+		same      string // another chain that must land in the same bucket
+		other     string // and one that must not
+	}{
+		{name: "ipv6 hosts of one /64 share a bucket", hops: 0,
+			xff: "2001:db8:1:2::1", same: "2001:db8:1:2:ffff::9", other: "2001:db8:1:3::1"},
+		{name: "a v4-mapped address is the v4 address", hops: 0,
+			xff: "::ffff:198.51.100.7", same: "198.51.100.7", other: "198.51.100.8"},
+		{name: "a shorter chain than the hops falls back to its leftmost entry", hops: 3,
+			xff: "198.51.100.7, " + ingress, same: "198.51.100.7", other: ingress},
+		{name: "an unparsable entry falls back to the peer", hops: 1,
+			xff: "198.51.100.7, garbage, " + ingress, same: "", other: "198.51.100.7, " + ingress},
+		{name: "several header lines are one chain", hops: 1,
+			xff: "203.0.113.1\n198.51.100.7, " + ingress, same: "198.51.100.7, " + ingress, other: "203.0.113.1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := func(xff string) string {
+				req := httptest.NewRequest(http.MethodPost, "/", nil)
+				req.RemoteAddr = nginxPeer
+				for line := range strings.SplitSeq(xff, "\n") {
+					req.Header.Add("X-Forwarded-For", line)
+				}
+				return clientKey(req, tc.hops)
+			}
+			if a, b := key(tc.xff), key(tc.same); a != b {
+				t.Errorf("%q -> %q and %q -> %q, want one bucket", tc.xff, a, tc.same, b)
+			}
+			if a, b := key(tc.xff), key(tc.other); a == b {
+				t.Errorf("%q and %q both -> %q, want two buckets", tc.xff, tc.other, a)
+			}
+		})
+	}
+}
+
+// Many distinct addresses must neither grow the table past its cap nor be
+// refused for being new.
+func TestClientTableStaysBounded(t *testing.T) {
+	l := newClientLimiter(2, time.Hour, 50, 0)
+	now := time.Now()
+	for i := range 1000 {
+		if ok, _ := l.allow(fmt.Sprintf("198.51.%d.%d", i/256, i%256), now); !ok {
+			t.Fatalf("address %d, never seen before, was throttled", i)
+		}
+		if len(l.clients) > 50 {
+			t.Fatalf("table holds %d clients, cap is 50", len(l.clients))
+		}
+	}
+}
+
+func TestNegativeProxyHopsIsRefused(t *testing.T) {
+	if _, err := NewServer(ServerConfig{ProxyHops: -1}); err == nil {
+		t.Fatal("NewServer accepted a negative ProxyHops")
+	}
+}

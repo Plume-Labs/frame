@@ -11,6 +11,7 @@ import {
   logout,
   onSessionLost,
   PasskeyCancelledError,
+  RateLimitedError,
 } from '@/lib/auth'
 
 const REFRESH_MARGIN_MS = 120_000
@@ -138,6 +139,23 @@ describe('loginWithPasskey', () => {
     const body = JSON.parse(finishInit.body as string)
     expect(body.id).toBe('cred-id')
     expect(body.response.userHandle).toBeDefined()
+  })
+
+  it('rejects with RateLimitedError carrying Retry-After when authd throttles either step', async () => {
+    const throttled = () =>
+      new Response('too many sign-in attempts', { status: 429, headers: { 'Retry-After': '7', 'Content-Type': 'text/plain' } })
+    vi.stubGlobal('fetch', routedFetch({ 'POST /auth/login/begin': throttled }))
+    stubWebAuthnSupport()
+    await expect(loginWithPasskey()).rejects.toMatchObject({ name: 'RateLimitedError', retryAfter: 7 })
+
+    vi.stubGlobal(
+      'fetch',
+      routedFetch({
+        'POST /auth/login/begin': () => new Response(JSON.stringify({ publicKey: { challenge: '_w' } }), { status: 200 }),
+        'POST /auth/login/finish': throttled,
+      }),
+    )
+    await expect(loginWithPasskey()).rejects.toBeInstanceOf(RateLimitedError)
   })
 
   it('rejects with PasskeyCancelledError when the browser prompt is dismissed', async () => {
