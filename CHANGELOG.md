@@ -6,6 +6,14 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — `cpuRequest` on an inference FrameService
+
+- `parameters.cpuRequest` sets the CPU the pod asks the scheduler for, below its limit, on llama.cpp,
+  Strata (its MTP init container too) and CPU-placed models alike. The limit, threads, memory and the
+  card do not change, nor what Frame's admission and quota count (the limit). Without it, pods render
+  exactly as before, so upgrading the operator restarts no server; removing it puts the request back
+  to the limit (`100m` for `placement: cpu`).
+
 ### Changed — the console menu: twenty entries become eight
 
 - The side menu now has eight destinations, each opening onto its screens: **Home**, **Machines**

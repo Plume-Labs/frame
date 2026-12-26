@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -62,10 +63,15 @@ func newSettings(svc *servicesv1beta1.FrameService, image string, args []string,
 // fingerprint names settings on one object. Another object of the same name is not
 // the one they were tried on.
 func fingerprint(uid types.UID, s *settings) string {
+	fp := shortHash("%q %q %q %q %q", uid, s.Image, s.Args, s.CPU, s.Memory)
 	if len(s.Env) > 0 {
-		return shortHash("%q %q %q %q %q", uid, s.Image, s.CPU, s.Memory, s.Env)
+		fp = shortHash("%q %q %q %q %q", uid, s.Image, s.CPU, s.Memory, s.Env)
 	}
-	return shortHash("%q %q %q %q %q", uid, s.Image, s.Args, s.CPU, s.Memory)
+	// Only when set: the fingerprints stored before it existed must not move.
+	if request := s.Parameters[cpuRequestParam]; request != "" {
+		return shortHash("%q %q", fp, request)
+	}
+	return fp
 }
 
 func shortHash(format string, a ...any) string {
@@ -139,6 +145,9 @@ func changesBetween(from, to *settings) []string {
 	}
 	differ("image", from.Image, to.Image)
 	differ("cpu", from.CPU, to.CPU)
+	if from.Parameters[cpuRequestParam] != to.Parameters[cpuRequestParam] {
+		differ("cpu request", cmp.Or(from.Parameters[cpuRequestParam], "default"), cmp.Or(to.Parameters[cpuRequestParam], "default"))
+	}
 	differ("memory", from.Memory, to.Memory)
 	for _, name := range slices.Sorted(maps.Keys(to.Env)) {
 		differ(name, from.Env[name], to.Env[name])

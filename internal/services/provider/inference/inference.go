@@ -185,6 +185,9 @@ const (
 	threadsParam         = "threads"
 	reasoningBudgetParam = "reasoningBudget"
 	imagesParam          = "images"
+	// cpuRequestParam lowers what the pod asks the scheduler for, below its limit: the
+	// limit, threads and Frame's own admission and quota, which count the limit, stay.
+	cpuRequestParam = "cpuRequest"
 )
 
 // Provider serves models with llama.cpp, or Strata for those that say so (strata.go).
@@ -263,6 +266,13 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 				Type:        "string",
 				Description: "CPU threads. Defaults to the model's.",
 				Pattern:     `^([1-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-6])$`,
+			},
+			cpuRequestParam: {
+				Type: "string",
+				Description: "CPU the pod asks the scheduler for, in cores (\"2\", \"1.5\") or millicores (\"500m\"), " +
+					"at most its limit, which threads sets. Defaults to the limit, or 100m with placement. The limit, and what Frame's " +
+					"admission and quota count, stay the limit.",
+				Pattern: `^([0-9]{1,3}(\.[0-9]{1,3})?|[0-9]{1,6}m)$`,
 			},
 			reasoningBudgetParam: {
 				Type:        "string",
@@ -365,6 +375,37 @@ func tuned(m model, params map[string]string) model {
 // and the flags, so an edit between the two cannot give resources of one version
 // and arguments of another.
 func (p *Provider) sizeOf(params map[string]string, m model) (provider.Sizing, error) {
+	sizing, err := p.sizeModel(params, m)
+	if err == nil {
+		err = checkCPURequest(params, sizing.CPU)
+	}
+	if err != nil {
+		return provider.Sizing{}, err
+	}
+	return sizing, nil
+}
+
+// checkCPURequest refuses a parameters.cpuRequest the pod could not be given.
+func checkCPURequest(params map[string]string, limit string) error {
+	asked := params[cpuRequestParam]
+	if asked == "" {
+		return nil
+	}
+	if params[adoptParam] != "" {
+		return fmt.Errorf("parameters.%s is for an instance of our own: an adopted one keeps its resources", cpuRequestParam)
+	}
+	q, err := resource.ParseQuantity(asked)
+	if err != nil || q.Sign() <= 0 {
+		return fmt.Errorf("parameters.%s %q is not a positive CPU amount, such as \"2\" or \"500m\"", cpuRequestParam, asked)
+	}
+	if q.Cmp(resource.MustParse(limit)) > 0 {
+		return fmt.Errorf("parameters.%s %s is over the pod's CPU limit of %s, which threads sets", cpuRequestParam, asked, limit)
+	}
+	return nil
+}
+
+// sizeModel is sizeOf without parameters.cpuRequest, which only the limit it gives bounds.
+func (p *Provider) sizeModel(params map[string]string, m model) (provider.Sizing, error) {
 	name := params["model"]
 	if err := ValidateModel(servicesv1beta1.InferenceModelSpec(m)); err != nil {
 		return provider.Sizing{}, fmt.Errorf("model %q: %w", name, err)
@@ -890,9 +931,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		// than being recomputed here, so the resources a pod actually gets
 		// are the ones the operator's request was costed against.
 		setContainer(&deployment.Spec.Template.Spec, containerName,
-			run.Image, run.Args, containerPort, mounts, env, sizing)
+			run.Image, run.Args, containerPort, mounts, env, sizing, run.Parameters[cpuRequestParam])
 		if placed {
-			setPlaced(&deployment.Spec.Template.Spec.Containers[0], cpuOnly(run.Args))
+			setPlaced(&deployment.Spec.Template.Spec.Containers[0], cpuOnly(run.Args), run.Parameters[cpuRequestParam])
 		}
 		return controllerutil.SetControllerReference(svc, deployment, p.client.Scheme())
 	}); err != nil {
@@ -1232,7 +1273,7 @@ func containerBlockedMessage(cs corev1.ContainerStatus) string {
 // provider sets are byte-for-byte identical on every pass. There is nothing
 // here for a real apiserver to add that a wholesale replacement could then
 // drop.
-func setContainer(spec *corev1.PodSpec, name, image string, args []string, port int32, mounts []corev1.VolumeMount, env []corev1.EnvVar, sizing provider.Sizing) {
+func setContainer(spec *corev1.PodSpec, name, image string, args []string, port int32, mounts []corev1.VolumeMount, env []corev1.EnvVar, sizing provider.Sizing, request string) {
 	for i := range spec.Containers {
 		if spec.Containers[i].Name != name {
 			continue
@@ -1243,13 +1284,13 @@ func setContainer(spec *corev1.PodSpec, name, image string, args []string, port 
 		c.VolumeMounts = mounts
 		c.Env = env
 		setContainerPort(c, port)
-		setContainerResources(c, sizing)
+		setContainerResources(c, sizing, request)
 		setContainerSecurityContext(c)
 		return
 	}
 	c := corev1.Container{Name: name, Image: image, Args: args, VolumeMounts: mounts, Env: env}
 	setContainerPort(&c, port)
-	setContainerResources(&c, sizing)
+	setContainerResources(&c, sizing, request)
 	setContainerSecurityContext(&c)
 	spec.Containers = append(spec.Containers, c)
 }
@@ -1362,7 +1403,8 @@ func setContainerPort(c *corev1.Container, port int32) {
 
 // setContainerResources sets only the resource keys this provider computes —
 // CPU and memory in both Limits and Requests, and the GPU in Limits — leaving
-// any other key already present untouched.
+// any other key already present untouched. The CPU request is request, or
+// the limit: written on every pass, so removing the parameter puts it back.
 //
 // This matters for the same reason setContainerPort does: Kubernetes
 // defaults a missing Requests entry for an extended resource (such as
@@ -1374,7 +1416,7 @@ func setContainerPort(c *corev1.Container, port int32) {
 // ContainerPort.Protocol, just in a field the review's own test could not
 // see because the fake client does not model extended-resource defaulting
 // either.
-func setContainerResources(c *corev1.Container, sizing provider.Sizing) {
+func setContainerResources(c *corev1.Container, sizing provider.Sizing, request string) {
 	if c.Resources.Limits == nil {
 		c.Resources.Limits = corev1.ResourceList{}
 	}
@@ -1384,7 +1426,7 @@ func setContainerResources(c *corev1.Container, sizing provider.Sizing) {
 	c.Resources.Limits["nvidia.com/gpu"] = resource.MustParse("1")
 	c.Resources.Limits[corev1.ResourceCPU] = resource.MustParse(sizing.CPU)
 	c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse(sizing.Memory)
-	c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(sizing.CPU)
+	c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(cmp.Or(request, sizing.CPU))
 	c.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(sizing.Memory)
 }
 
