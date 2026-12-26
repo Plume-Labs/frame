@@ -27,11 +27,13 @@ export interface PendingPackage {
 }
 
 /**
- * upToDate only with nothing pending, no reboot needed and a reading to trust.
+ * upToDate only with nothing pending, nothing held, no reboot needed and a
+ * reading to trust. held: the updates of a held package are not computed, so
+ * the node cannot be called up to date.
  * unknown: no reading, a failed one, security lists too old (or not known), or
  * nothing pending but the need for a reboot not known.
  */
-export type NodeUpdateState = 'upToDate' | 'pending' | 'reboot' | 'unknown'
+export type NodeUpdateState = 'upToDate' | 'pending' | 'reboot' | 'held' | 'unknown'
 export type UnknownReason = 'noReading' | 'readFailed' | 'staleLists' | 'rebootUnknown'
 
 export interface NodeUpdateRow {
@@ -98,7 +100,8 @@ export function nodeUpdateRows(nodes: string[] | null, res: NodeUpdateSamples): 
     if (listsAgeSeconds === null || !(listsAgeSeconds <= STALE_LISTS_SECONDS)) return { ...full, state: 'unknown', reason: 'staleLists' }
     if (packages.length) return { ...full, state: 'pending' }
     if (full.reboot === null) return { ...full, state: 'unknown', reason: 'rebootUnknown' }
-    return { ...full, state: full.reboot ? 'reboot' : 'upToDate' }
+    if (full.reboot) return { ...full, state: 'reboot' }
+    return { ...full, state: full.held.length ? 'held' : 'upToDate' }
   })
 }
 
@@ -113,5 +116,5 @@ const toPackage = (s: PromSample): PendingPackage => ({
 export function nodeUpdateRank(r: NodeUpdateRow): number {
   if (r.security > 0) return 3
   if (r.reboot || r.packages.length > 0) return 2
-  return r.state === 'unknown' ? 1 : 0
+  return r.state === 'unknown' || r.state === 'held' ? 1 : 0
 }

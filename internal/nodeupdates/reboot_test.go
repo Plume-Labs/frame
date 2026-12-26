@@ -19,6 +19,7 @@ package nodeupdates
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,15 +28,24 @@ import (
 // written at listTime.
 func withLibc6(t *testing.T, listTime time.Time) string {
 	t.Helper()
+	return withPackage(t, "libc6", "libc6:amd64.list", listTime)
+}
+
+// withPackage installs name in a copy of the clean tree (unless it already is)
+// and writes info/<list> at listTime.
+func withPackage(t *testing.T, name, list string, listTime time.Time) string {
+	t.Helper()
 	root := copyTree(t, "testdata/trees/clean")
 	status := filepath.Join(root, "var/lib/dpkg/status")
-	f, err := os.OpenFile(status, os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		t.Fatal(err)
+	if raw, _ := os.ReadFile(status); !strings.Contains(string(raw), "Package: "+name+"\n") {
+		f, err := os.OpenFile(status, os.O_APPEND|os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = f.WriteString("Package: " + name + "\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.0-1\n\n")
+		_ = f.Close()
 	}
-	_, _ = f.WriteString("Package: libc6\nStatus: install ok installed\nArchitecture: amd64\nVersion: 2.39-0ubuntu8.14\n\n")
-	_ = f.Close()
-	list := filepath.Join(root, "var/lib/dpkg/info/libc6:amd64.list")
+	list = filepath.Join(root, "var/lib/dpkg/info", list)
 	_ = os.MkdirAll(filepath.Dir(list), 0o755)
 	_ = os.WriteFile(list, []byte("/.\n"), 0o644)
 	if err := os.Chtimes(list, listTime, listTime); err != nil {
@@ -56,6 +66,15 @@ func TestRebootRequired(t *testing.T) {
 		{"a newer kernel installed", "testdata/trees/clean", Kernel{"6.8.0-50-generic", boot}, new(true)},
 		{"a newer kernel of another flavour", "testdata/trees/clean", Kernel{"6.8.0-50-lowlatency", boot}, new(false)},
 		{"libc6 upgraded since boot", withLibc6(t, boot.Add(time.Minute)), Kernel{"6.8.0-51-generic", boot}, new(true)},
+		{"apparmor upgraded since boot", withPackage(t, "apparmor", "apparmor.list", boot.Add(time.Minute)),
+			Kernel{"6.8.0-51-generic", boot}, new(true)},
+		{"apparmor upgraded before boot", withPackage(t, "apparmor", "apparmor.list", boot.Add(-time.Minute)),
+			Kernel{"6.8.0-51-generic", boot}, new(false)},
+		// The running kernel's own image reinstalled since boot: a kernel image is
+		// checked even though it is not in rebootPackages.
+		{"running kernel image rewritten since boot",
+			withPackage(t, "linux-image-6.8.0-51-generic", "linux-image-6.8.0-51-generic.list", boot.Add(time.Minute)),
+			Kernel{"6.8.0-51-generic", boot}, new(true)},
 		{"running kernel unknown", "testdata/trees/clean", Kernel{"", boot}, nil},
 		{"boot time unknown", "testdata/trees/clean", Kernel{"6.8.0-51-generic", time.Time{}}, nil},
 	}

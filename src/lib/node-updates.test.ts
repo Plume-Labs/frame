@@ -28,6 +28,13 @@ describe('nodeUpdateRows', () => {
     expect(row(['a'], answer({ pending: [] })).state).toBe('upToDate')
   })
 
+  it('never says up to date with held packages', () => {
+    const r = row(['a'], answer({ pending: [], held: [s({ node: 'a', package: 'linux-image-generic' })] }))
+    expect(r.state).not.toBe('upToDate')
+    expect(r.state).toBe('held')
+    expect(r.held).toEqual(['linux-image-generic'])
+  })
+
   it('never says up to date when a reboot is needed or its need is unknown', () => {
     expect(row(['a'], answer({ pending: [], reboot: [s({ node: 'a' })] })).state).toBe('reboot')
     for (const reboot of [[], undefined]) {

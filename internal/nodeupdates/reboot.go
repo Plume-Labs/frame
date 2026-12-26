@@ -56,11 +56,18 @@ func ReadKernel(proc string) (Kernel, error) {
 	return Kernel{}, errors.New("no btime in stat")
 }
 
-// rebootPackages are those whose upgrade makes Ubuntu 24.04 write
-// /run/reboot-required: libc6 and dbus call notify-reboot-required from their
-// postinst, a kernel image does through unattended-upgrades' kernel hook, and
-// needrestart asks for one after a microcode update.
-var rebootPackages = map[string]bool{"libc6": true, "dbus": true, "intel-microcode": true, "amd64-microcode": true}
+// rebootPackages are those whose upgrade can make Ubuntu 24.04 write
+// /run/reboot-required (their maintainer scripts, read in the 24.04 packages):
+// libc6 and dbus on every upgrade; apparmor from before 4.0.1really4.0.1-0ubuntu0.24.04.7;
+// libpam0g during a release upgrade with a display manager installed; podman
+// from 4.9.3+ds1-1ubuntu0.1 or older with containers running. A kernel image does
+// it through unattended-upgrades' kernel hook, and needrestart after a microcode
+// update. Any upgrade of these since boot counts, without their conditions:
+// this over-asks for apparmor, libpam0g and podman, which is the safe side.
+var rebootPackages = map[string]bool{
+	"libc6": true, "dbus": true, "apparmor": true, "libpam0g": true, "podman": true,
+	"intel-microcode": true, "amd64-microcode": true,
+}
 
 // rebootRequired says whether the node needs a reboot, from what the DaemonSet
 // already mounts (the host's /run is not mounted: a read-only mount still lets

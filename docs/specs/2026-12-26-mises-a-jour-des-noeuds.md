@@ -24,9 +24,13 @@ contredirait « sans accès réseau ». Le relevé ne monte donc pas `/run` et d
 redémarrer de ce qu'il lit déjà : un noyau installé plus récent que celui qui tourne
 (`/proc/sys/kernel/osrelease`), ou un paquet dont la mise à jour fait demander un redémarrage à
 Ubuntu, installé ou mis à jour depuis le démarrage (date de `info/<paquet>.list` de dpkg comparée
-au `btime` de `/proc/stat`). Ces paquets, relevés dans Ubuntu 24.04 : `libc6` et `dbus` (leur
-postinst appelle `notify-reboot-required`), les images du noyau (crochet `/etc/kernel/postinst.d`
-d'unattended-upgrades) et les microcodes (needrestart). Écarts avec `update-notifier` : un noyau
+au `btime` de `/proc/stat`). Ces paquets, relevés dans les scripts des paquets d'Ubuntu 24.04 :
+`libc6` et `dbus` (à chaque mise à jour), `apparmor`, `libpam0g` et `podman` (sous conditions :
+version de départ, mise à niveau de version, conteneurs en marche), les images du noyau (crochet
+`/etc/kernel/postinst.d` d'unattended-upgrades) et les microcodes (needrestart). Toute mise à jour
+de l'un d'eux depuis le démarrage compte, sans ses conditions : pour `apparmor`, `libpam0g` et
+`podman`, le relevé demande un redémarrage plus souvent qu'Ubuntu, ce qui est le côté sûr. Écarts
+avec `update-notifier` : un noyau
 plus récent installé mais volontairement non démarré compte comme « redémarrage requis » ; un
 `/run/reboot-required` posé à la main ou par un autre outil n'est pas vu. Si le noyau, l'heure de
 démarrage ou les listes de dpkg ne se lisent pas, la valeur est « inconnu », et le nœud n'est

@@ -366,9 +366,11 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
   index or none is enabled at all.
 - **Reboot required is worked out, not read from `/run`**: `/run` holds the
   host's sockets and is not mounted. A newer installed kernel than the running
-  one, or `libc6`, `dbus`, a microcode or a kernel image installed since boot,
-  means a reboot; unreadable means unknown, and a node is never "up to date"
-  while a reboot is needed or unknown. A `/run/reboot-required` written by hand
+  one, or `libc6`, `dbus`, `apparmor`, `libpam0g`, `podman`, a microcode or a
+  kernel image installed since boot, means a reboot (Ubuntu asks for the middle
+  three only under conditions, so this over-asks); unreadable means unknown. A
+  node is never "up to date" while a reboot is needed or unknown, or while it
+  has held packages (their updates are not computed). A `/run/reboot-required` written by hand
   is not seen.
 - **The image is Ubuntu 24.04**, the nodes' release. On a node of another
   release the reading fails (`read_success` 0) rather than answering with the
