@@ -22,9 +22,11 @@ replicas:
 #   cd deploy/kubernetes/overlays/production
 #   kustomize edit set image cluster-control=<registry>/frame-ui:latest
 #   kustomize edit set image frame-uiproxy=<registry>/frame-uiproxy:latest
+#   kustomize edit set image frame-node-updates=<registry>/frame-node-updates:latest
 images:
   - name: cluster-control
   - name: frame-uiproxy
+  - name: frame-node-updates
 
 # No configMapGenerator. The base declares cluster-control-config deliberately
 # empty because the Settings screen owns its contents at runtime (see the

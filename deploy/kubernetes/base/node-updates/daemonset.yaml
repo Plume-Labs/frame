@@ -1,0 +1,161 @@
+---
+# node-updates: what waits to be updated on each node, as Prometheus metrics
+# (docs/specs/2026-12-26-mises-a-jour-des-noeuds.md). Read only: it simulates
+# `apt-get dist-upgrade` against the host's dpkg and apt state once an hour and
+# changes nothing.
+#
+# Kept apart from the node-tuning agent on purpose: that one is privileged and
+# its boundary (internal/agent) does not move. This one is not privileged, has
+# no host namespace, no Kubernetes token, no outbound network
+# (networkpolicy.yaml), a read-only root filesystem and no capability.
+#
+# Its host mounts are the five apt needs, and nothing else
+# (test/manifests/node_updates_test.go pins the list): /var/lib/dpkg (status
+# and the per-package file lists), /var/lib/apt (the indexes), and from /etc/apt
+# only sources.list, sources.list.d and preferences.d. Directories rather than
+# files where the content is replaced by a rename (dpkg's status), since a file
+# mount keeps showing the old inode; sources.list is a file mount and is read
+# again only when the pod restarts. No host mount holds a socket: the host's
+# /run is not mounted (a read-only mount still lets a pod connect to the
+# sockets in it), so "reboot required" is worked out from dpkg and /proc
+# instead of /run/reboot-required (internal/nodeupdates/reboot.go).
+#
+# Directory mounts are recursiveReadOnly: Enabled, so a submount cannot stay
+# writable. Enabled, not IfPossible: a runtime that cannot do it (containerd
+# before 2.0, kernel before 5.12) refuses the pod instead of quietly mounting
+# writable, and the console then says "unknown" for that node. An API server
+# before 1.30 drops the field altogether: check the version before applying.
+#
+# The watched list (frame-node-updates-watched, optional) names the packages
+# whose installed version is published even with nothing pending. It is not
+# shipped: a tool that follows security advisories creates it, one package per
+# line under the key `watched`.
+#
+# Prometheus finds the pods by the prometheus.io annotations
+# (deploy/monitoring/prometheus.yaml) or by a PodMonitor on app=frame-node-updates
+# (deploy/samples/test-cluster/servicemonitors.yaml). Every series carries the
+# node label itself, so neither scrape setup has to add it.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: frame-node-updates
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/component: node-updates
+spec:
+  selector:
+    matchLabels:
+      app: frame-node-updates
+  updateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+  template:
+    metadata:
+      labels:
+        app: frame-node-updates
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9478"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # Every node, tainted ones included: a node left out reads as unknown in
+      # the console, never as up to date, but it is still a node not watched.
+      tolerations:
+        - operator: Exists
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: node-updates
+          # Overridden per environment:
+          #   kustomize edit set image frame-node-updates=<registry>/frame-node-updates:<tag>
+          image: frame-node-updates:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          ports:
+            - name: metrics
+              containerPort: 9478
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            periodSeconds: 60
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            # apt builds its cache of the node's indexes in memory (no cache file
+            # is written), once an hour: between 64 and 128 MiB on a stock Ubuntu
+            # 24.04 with universe (measured), more with more indexes.
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: dpkg
+              mountPath: /host/var/lib/dpkg
+              readOnly: true
+              recursiveReadOnly: Enabled
+            - name: apt-state
+              mountPath: /host/var/lib/apt
+              readOnly: true
+              recursiveReadOnly: Enabled
+            - name: apt-sources-list
+              mountPath: /host/etc/apt/sources.list
+              readOnly: true
+            - name: apt-sources-parts
+              mountPath: /host/etc/apt/sources.list.d
+              readOnly: true
+              recursiveReadOnly: Enabled
+            - name: apt-preferences
+              mountPath: /host/etc/apt/preferences.d
+              readOnly: true
+              recursiveReadOnly: Enabled
+            - name: watched
+              mountPath: /etc/node-updates
+              readOnly: true
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: dpkg
+          hostPath:
+            path: /var/lib/dpkg
+            type: Directory
+        - name: apt-state
+          hostPath:
+            path: /var/lib/apt
+            type: Directory
+        - name: apt-sources-list
+          hostPath:
+            path: /etc/apt/sources.list
+            type: File
+        - name: apt-sources-parts
+          hostPath:
+            path: /etc/apt/sources.list.d
+            type: Directory
+        - name: apt-preferences
+          hostPath:
+            path: /etc/apt/preferences.d
+            type: Directory
+        - name: watched
+          configMap:
+            name: frame-node-updates-watched
+            optional: true

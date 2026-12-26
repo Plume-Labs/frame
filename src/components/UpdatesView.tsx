@@ -18,6 +18,8 @@ import {
   type UpdateRequestView,
 } from '@/lib/frame-sdk'
 import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
+import { NodeUpdatesCard } from '@/components/NodeUpdatesCard'
+import type { NodeUpdateRow } from '@/lib/node-updates'
 import { isTerminal as installTerminal } from '@/lib/installs'
 import { isTerminal as replacementTerminal } from '@/lib/osd-replacement'
 import {
@@ -53,6 +55,8 @@ interface UpdatesData {
   requests: UpdateRequestView[]
   /** Why the update CRs could not be read, other than "not installed". */
   updateError: string
+  /** Pending package updates per node; absent until read. */
+  nodeUpdates?: { rows: NodeUpdateRow[]; prometheus: boolean }
 }
 
 async function readApp(app: UpdateApp): Promise<AppReading> {
@@ -76,7 +80,7 @@ async function readUpdateCRs(): Promise<{ releases: ReleaseView[]; requests: Upd
 }
 
 async function load(): Promise<UpdatesData> {
-  const [components, jobs, installs, replacements, apps, cr, cephHealths] = await Promise.all([
+  const [components, jobs, installs, replacements, apps, cr, cephHealths, nodeUpdates] = await Promise.all([
     frame.updates.running(),
     frame.jobs.list(),
     frame.installs.list(),
@@ -84,6 +88,7 @@ async function load(): Promise<UpdatesData> {
     Promise.all(config().updates.apps.map(readApp)),
     readUpdateCRs(),
     frame.updates.cephHealths(),
+    frame.cluster.nodeUpdates(),
   ])
   return {
     components,
@@ -92,6 +97,7 @@ async function load(): Promise<UpdatesData> {
     requests: cr.requests,
     updateError: cr.error,
     cephHealths,
+    nodeUpdates,
     activity: {
       runningJobs: jobs.items.filter((j) => j.status === 'running').length,
       installsInProgress: installs.filter((i) => !installTerminal(i.phase)).length,
@@ -133,6 +139,8 @@ export function UpdatesView() {
       )}
 
       {state.phase === 'ready' && state.data.components.length > 0 && <Body data={state.data} onChanged={() => reload()} stale={isStaleRead(state)} />}
+
+      {state.phase === 'ready' && state.data.nodeUpdates && <NodeUpdatesCard {...state.data.nodeUpdates} />}
 
       {state.phase === 'ready' && <Manual data={state.data} />}
     </div>

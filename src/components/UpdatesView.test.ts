@@ -103,3 +103,35 @@ describe('other applications', () => {
     expect(details('Other applications').open).toBe(open)
   })
 })
+
+describe('nodes', () => {
+  const base = {
+    components: [],
+    apps: [],
+    activity: { runningJobs: 0, installsInProgress: 0, osdReplacementsActive: 0, unreadyComponents: 0 },
+  }
+  const row = (node: string, over: object) => ({ node, state: 'unknown', packages: [], security: 0, held: null, reboot: null, listsAgeSeconds: null, ...over })
+  const cells = (node: string) => [...document.querySelectorAll('tr')].find((tr) => tr.querySelector('td')?.textContent === node)!
+
+  it('shows an unread node as unknown, never as up to date', () => {
+    live.data = { ...base, nodeUpdates: { prometheus: false, rows: [row('node-a', { reason: 'noReading' })] } }
+    render(createElement(UpdatesView))
+    expect(document.body.textContent).toContain('Prometheus does not answer')
+    expect(cells('node-a').textContent).toContain('Unknown: no reading')
+    expect(cells('node-a').textContent).not.toContain('Up to date')
+  })
+
+  it('opens a node on its pending packages', () => {
+    const pkg = { name: 'libc6', installed: '1', candidate: '2', security: true }
+    live.data = {
+      ...base,
+      nodeUpdates: { prometheus: true, rows: [row('node-b', { state: 'pending', packages: [pkg], security: 1, held: [], reboot: true, listsAgeSeconds: 60 })] },
+    }
+    render(createElement(UpdatesView))
+    const toggle = document.querySelector<HTMLButtonElement>('button[aria-expanded]')!
+    expect(document.body.textContent).not.toContain('libc6 1 → 2')
+    act(() => toggle.click())
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(document.body.textContent).toContain('libc6 1 → 2')
+  })
+})

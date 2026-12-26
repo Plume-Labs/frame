@@ -135,7 +135,7 @@ jobs:
   # published the one image the chart does not use, under the name a reader
   # would take for the operator.
   #
-  # The legs are the same seven as the scan matrix below, which is what the
+  # The legs are the same eight as the scan matrix below, which is what the
   # release job gates on: an image is pushed only if it is also scanned.
   # Dockerfile.agent (the node-tuning DaemonSet) joined both matrices with the
   # chart publication, so every Dockerfile in the repository is published. The
@@ -176,6 +176,8 @@ jobs:
             dockerfile: Dockerfile.agent
           - name: updater
             dockerfile: Dockerfile.updater
+          - name: node-updates
+            dockerfile: Dockerfile.node-updates
 
     steps:
       - name: Clone the code
@@ -186,7 +188,7 @@ jobs:
       # arm64 (SiPearl/Neoverse sovereignty track) is built on release tags only:
       # QEMU emulation is slow and the two frame-ci runners must not be loaded
       # on every PR. Go stages cross-compile natively (BUILDPLATFORM); QEMU is
-      # only needed for the `apt-get` RUN of the agent and provisiond runtime
+      # only needed for the `apt-get` RUN of the agent, provisiond and node-updates runtime
       # stages.
       - name: Set up QEMU (arm64, release tags only)
         if: startsWith(github.ref, 'refs/tags/')
@@ -286,10 +288,10 @@ jobs:
             cosign sign --yes "${repo}@${DIGEST}"
           done
 
-  # ── 4. Supply-chain scan: SBOM + vulnerabilities for all seven images ──────
+  # ── 4. Supply-chain scan: SBOM + vulnerabilities for all eight images ──────
   #
-  # Hearthrack builds seven images, and the build job above pushes all seven on main
-  # and on tags. Scanning covers the same seven, because a CVE in the operator
+  # Hearthrack builds eight images, and the build job above pushes all eight on main
+  # and on tags. Scanning covers the same eight, because a CVE in the operator
   # is a CVE whether or not this workflow is what publishes it. The matrix names
   # each Dockerfile explicitly rather than deriving anything.
   #
@@ -303,9 +305,9 @@ jobs:
   # review) — added to `make docker-images`/`scan` but left out of this
   # matrix, the one that actually gates a release, and it is the one
   # non-distroless image in the fleet, running xorriso against input a
-  # BMC-adjacent network can influence. If an eighth Dockerfile appears, add it
+  # BMC-adjacent network can influence. If a ninth Dockerfile appears, add it
   # here; `make docker-images` and `make scan` are the local equivalents and
-  # they list all seven.
+  # they list all eight.
   scan:
     name: Scan (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -335,6 +337,8 @@ jobs:
             dockerfile: Dockerfile.agent
           - name: updater
             dockerfile: Dockerfile.updater
+          - name: node-updates
+            dockerfile: Dockerfile.node-updates
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

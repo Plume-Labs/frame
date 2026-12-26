@@ -16,7 +16,7 @@ Where `AGENTS.md` still carries generic kubebuilder text (multi-group conversion
 - Counts of CRDs, Go binaries and Dockerfiles in the headline docs are checked by
   `./hack/check-doc-scope.sh` (run by the lint and docs workflows). Adding a CRD, a `cmd/<name>/`
   or a `Dockerfile*` means updating the numbers in `README.md`, `AGENTS.md`, `docs/*.md`.
-- Nine binaries, not one: kubebuilder commands apply to the manager only. `cmd/agent` is a
+- Ten binaries, not one: kubebuilder commands apply to the manager only. `cmd/agent` is a
   privileged DaemonSet; `internal/agent/` (restartable-unit allowlist in `apply.go`, fixed
   `smartctl` command in `smart.go`) is security-critical. Widening either needs a human decision.
 - `v1beta1` API types are frozen: read `docs/upgrading.md` before touching them. A change to a
