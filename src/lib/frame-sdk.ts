@@ -19,6 +19,7 @@
 
 import { noteWrite } from '@/lib/k8s-watch'
 import { DCGM_QUERY, gpusFromSamples } from '@/lib/gpus'
+import { NODE_UPDATE_QUERIES, nodeUpdateRows, type NodeUpdateRow } from '@/lib/node-updates'
 import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
   addedDef,
@@ -1880,6 +1881,21 @@ class ClusterClient {
       }),
     )
     return promAnswered(out)
+  }
+
+  /**
+   * Pending package updates, one row per Node, from frame-node-updates' series in
+   * Prometheus (the nodes are never read directly). Never throws: Prometheus
+   * absent or a failed read gives rows that say unknown, never up to date.
+   */
+  async nodeUpdates(): Promise<{ rows: NodeUpdateRow[]; prometheus: boolean }> {
+    const [nodes, res] = await Promise.all([
+      k8sFetch<ListResponse<{ metadata: { name: string } }>>('/api/v1/nodes')
+        .then((l) => (l.items ?? []).map((n) => n.metadata.name))
+        .catch(() => null),
+      this.promInstant(NODE_UPDATE_QUERIES).catch(() => null),
+    ])
+    return { rows: nodeUpdateRows(nodes, res), prometheus: res !== null }
   }
 
   /**
