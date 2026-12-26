@@ -15,6 +15,20 @@ done
 [ -s "$work/grub.cfg" ] || { echo "check-iso-secrets: no grub.cfg in $iso" >&2; exit 1; }
 grep -q 'autoinstall' "$work/grub.cfg" || { echo "check-iso-secrets: grub.cfg carries no autoinstall argument: not one of our images" >&2; exit 1; }
 
+# The guided-installer image (build-installer-iso.sh) carries its seed inside the ISO: read it too, so
+# the "Secours" entry and the units that start it are checked like the installer's own.
+xorriso -osirrox on -indev "$iso" -extract /server/user-data "$work/iso-user-data" >/dev/null 2>&1 || true
+# The rescue entry must be a boot entry of its own and must never auto-install.
+if grep -q 'hearthrack.mode=rescue' "$work/grub.cfg"; then
+  [ "$(grep -c 'hearthrack.mode=rescue' "$work/grub.cfg")" = 1 ] || { echo "check-iso-secrets: more than one rescue entry in grub.cfg" >&2; exit 1; }
+  ! grep 'hearthrack.mode=rescue' "$work/grub.cfg" | grep -q autoinstall || { echo "check-iso-secrets: the rescue entry carries autoinstall" >&2; exit 1; }
+  grep -q 'frame-rescue.service' "$work/iso-user-data" 2>/dev/null || { echo "check-iso-secrets: a rescue entry but no frame-rescue service in the seed" >&2; exit 1; }
+  # The rescue menu is a console and nothing else: no listener, no remote shell, no download in its unit.
+  if sed -n '/frame-rescue.service/,/^runcmd:/p' "$work/iso-user-data" | grep -qEi 'curl|wget|sshd|--listen|nc -l'; then
+    echo "check-iso-secrets: the rescue unit opens a listener or fetches code" >&2; exit 1
+  fi
+fi
+
 targets=("$work"/*)
 if [ -n "$seed" ]; then
   [ -s "$seed/user-data" ] || { echo "check-iso-secrets: $seed/user-data missing or empty: refusing to call an unchecked seed clean" >&2; exit 1; }

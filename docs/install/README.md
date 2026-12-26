@@ -193,3 +193,38 @@ carries either. casper's "Check disk integrity" entry will call the image modifi
 Dry run of the assistant on any Linux machine, nothing is written to a disk:
 
     go run ./cmd/installer --autoinstall /tmp/autoinstall.yaml --restart-subiquity=false
+
+## Rescue entry "Secours Hearthrack" (R1, R2)
+
+The same installer ISO carries a second boot entry, **Secours Hearthrack (rescue)**, next to
+"Try or Install": the same live system started with `hearthrack.mode=rescue` and **no
+`autoinstall`**. Its service (`frame-rescue`) is a text menu on tty8, from the same binary
+(`frame-installer --mode rescue`): the menu itself opens no listener and no download (everything is in the image).
+**The live system underneath is the stock one**: its interactive installer on tty1 and the live-server's own SSH are not switched off by this entry (open point, to check on a real image; the stock installer asks its own confirmation before erasing).
+
+| Menu | What it does |
+|---|---|
+| 1 Inventory | reads the hardware and the disks (by-id, serial, size, what they hold); writes nothing |
+| 2 Repair the boot | mounts the node's root (and ESP), `grub-install` + `update-grub` in a chroot, unmounts; refuses a disk without an ext4 root |
+| 3 Reinstall | hands over to the installer's text assistant: same refusals, serial retyped, `ERASE` typed |
+| 4 Report | saves the inventory as JSON in `/run` (RAM: copy it out before restarting) |
+
+Every write to a disk needs its **serial retyped**; removable and mounted disks are refused. Each
+action is journalled (date, operator name asked at the start, action, disk by-id when there is one, result) in
+`/run/hearthrack-rescue.log`, without any secret. The journal is in RAM too. The binary accepts `--saved-config FILE` (answers JSON; the disks are never taken from it) to pre-fill the reinstall questions, but the ISO does not ship or pass such a file yet.
+
+Authenticity is **level 1**: check the SHA256 (and the cosign signature, once R3 signs the ISO) before
+burning. Secure Boot verifies shim, GRUB and kernel (Canonical's); it does **not** vouch for our edited
+`grub.cfg`. A signed kernel/initrd (UKI) is level 2, lot R3. `hack/check-iso-secrets.sh` now also
+reads the seed in the ISO and fails if the rescue entry carries `autoinstall`, appears twice, or its
+unit opens a listener or fetches code.
+
+Proven by `hack/qemu-rescue-test.sh` (QEMU, OVMF **with Secure Boot on**, software CPU, ~30 min):
+the entry boots with the right command line, the rescue service runs and the installer service does
+not, nothing listens on 8099, the inventory shows the test disk, a repair and a reinstall with a wrong
+serial are refused, the journal is complete, and the test disk is byte for byte unchanged.
+
+**Not proven**: the reinstall from the rescue entry (the kernel line has no `autoinstall`, so subiquity may ask its own "continue with autoinstall?" on tty1 while tty8 says the installation started); a mirror node is repaired one disk at a time (the other ESP needs its own run); boot repair on a real broken disk (the command sequence is unit-tested with a
+recorder, never run against a real system), the reinstall to its end from the rescue entry, a real
+node (R0), remote access with a one-time token (not built: the menu is console only), the journal
+surviving a restart, Tacos in BIOS mode (the entry exists in both, only UEFI was run).

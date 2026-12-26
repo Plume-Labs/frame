@@ -4,9 +4,11 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -18,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Plume-Labs/frame/internal/installer"
+	"github.com/Plume-Labs/frame/internal/rescue"
 )
 
 func main() {
@@ -28,7 +31,13 @@ func main() {
 	consoleTTY := flag.String("console", "",
 		"also run the text assistant on this terminal (e.g. /dev/tty8), for screens that cannot show a page")
 	root := flag.String("root", "/", "filesystem root to read the hardware from (tests)")
+	mode := flag.String("mode", "install", "install: the guided installer; rescue: the \"Secours\" menu (read-only inventory, boot repair, reinstall)")
+	saved := flag.String("saved-config", "", "rescue: a node configuration (answers as JSON) that pre-fills the reinstall questions; disks are never taken from it")
+	journal := flag.String("journal", "/run/hearthrack-rescue.log", "rescue: where actions are journalled")
 	flag.Parse()
+	if *mode != "install" && *mode != "rescue" {
+		log.Fatalf("installer: --mode %q: install or rescue", *mode)
+	}
 
 	run := func(ctx context.Context, name string, args ...string) ([]byte, error) {
 		return exec.CommandContext(ctx, name, args...).Output()
@@ -49,6 +58,10 @@ func main() {
 			_ = exec.CommandContext(ctx, "cloud-init", "status", "--wait").Run()
 			return exec.CommandContext(ctx, "systemctl", "restart", "snap.subiquity.subiquity-server").Run()
 		},
+	}
+	if *mode == "rescue" {
+		runRescue(*consoleTTY, srv, run, *journal, *saved)
+		return
 	}
 	ln, err := installer.ListenLoopback(*listen)
 	if err != nil {
@@ -129,4 +142,52 @@ func loadKeys(layout string) error {
 		return fmt.Errorf("loadkeys %s: %w: %s", name, err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// runRescue serves the "Secours" menu on its terminal, and nothing else: no HTTP
+// listener, no SSH, no write unless the person retypes a disk's serial.
+func runRescue(path string, srv *installer.Server, run rescue.Runner, journal, saved string) {
+	if path == "" {
+		log.Fatal("installer: --mode rescue needs --console")
+	}
+	if saved != "" {
+		a, err := loadSaved(saved)
+		if err != nil {
+			log.Fatalf("installer: --saved-config: %v", err)
+		}
+		srv.Defaults = a
+	}
+	tty, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		log.Fatalf("installer: rescue console %s: %v", path, err)
+	}
+	defer func() { _ = tty.Close() }()
+	if n, ok := strings.CutPrefix(path, "/dev/tty"); ok {
+		_ = exec.Command("chvt", n).Run()
+	}
+	env := rescue.Env{
+		Hardware: srv.Hardware, Run: run, Journal: &rescue.Journal{Path: journal},
+		ReportPath: rescue.ReportFile(),
+		Reinstall:  func(ctx context.Context) error { return installer.RunConsole(ctx, tty, tty, srv) },
+	}
+	if err := rescue.RunMenu(context.Background(), tty, tty, env); err != nil {
+		log.Printf("installer: rescue: %v", err)
+	}
+}
+
+// loadSaved reads a saved node configuration strictly (unknown fields refused)
+// and drops the disk choices: whatever the file says, the serial is retyped.
+func loadSaved(path string) (installer.Answers, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return installer.Answers{}, err
+	}
+	var a installer.Answers
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&a); err != nil {
+		return a, err
+	}
+	a.Disks = nil
+	return a, nil
 }
