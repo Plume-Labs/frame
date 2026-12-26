@@ -166,6 +166,11 @@ describe('acceptInvitation', () => {
     await expect(acceptInvitation('sealed')).rejects.toThrow(/already has a credential/)
   })
 
+  it('rejects with the wait authd asked for when it throttles', async () => {
+    stubFetch(new Response('too many sign-in attempts', { status: 429, headers: { 'Retry-After': '12' } }))
+    await expect(acceptInvitation('sealed')).rejects.toMatchObject({ name: 'RateLimitedError', retryAfter: 12 })
+  })
+
   it('rejects on an expired or forged link', async () => {
     stubFetch(new Response('this invitation link is invalid or has expired', { status: 401 }))
     await expect(acceptInvitation('sealed')).rejects.toThrow(/invalid or has expired/)

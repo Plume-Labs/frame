@@ -236,6 +236,15 @@ describe('enrolPasskey', () => {
     expect(body.id).toBe('cred-id')
   })
 
+  it('rejects with RateLimitedError when authd throttles enrolment', async () => {
+    vi.stubGlobal(
+      'fetch',
+      routedFetch({ 'POST /auth/register/begin': () => new Response('too many', { status: 429, headers: { 'Retry-After': '3' } }) }),
+    )
+    stubWebAuthnSupport()
+    await expect(enrolPasskey('k')).rejects.toMatchObject({ name: 'RateLimitedError', retryAfter: 3 })
+  })
+
   it('reports a clear error when there is no active session', async () => {
     vi.stubGlobal(
       'fetch',

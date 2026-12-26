@@ -162,3 +162,30 @@ func TestNegativeProxyHopsIsRefused(t *testing.T) {
 		t.Fatal("NewServer accepted a negative ProxyHops")
 	}
 }
+
+// A full table forgets the clients whose bucket has refilled, and keeps the
+// one still throttled: eviction must not hand a noisy client a fresh burst.
+func TestFullTableForgetsIdleClientsNotThrottledOnes(t *testing.T) {
+	l := newClientLimiter(1, time.Minute, 3, 0)
+	start := time.Now()
+	l.allow("198.51.100.1", start)
+	l.allow("198.51.100.2", start)
+	later := start.Add(30 * time.Second)
+	l.allow("198.51.100.7", later)
+	if ok, _ := l.allow("198.51.100.7", later); ok {
+		t.Fatal("second call within the minute was allowed")
+	}
+
+	now := start.Add(65 * time.Second) // .1 and .2 have refilled, .7 has not
+	if ok, _ := l.allow("198.51.100.9", now); !ok {
+		t.Fatal("a new client was refused by a full table")
+	}
+	for _, idle := range []string{"198.51.100.1", "198.51.100.2"} {
+		if _, kept := l.clients[idle]; kept {
+			t.Errorf("idle client %s was kept", idle)
+		}
+	}
+	if ok, _ := l.allow("198.51.100.7", now); ok {
+		t.Fatal("eviction reset the throttled client's bucket")
+	}
+}
