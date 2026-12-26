@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { acceptInvitation } from '@/lib/accounts'
-import { currentSession, enrolPasskey, PasskeyCancelledError, type Session } from '@/lib/auth'
+import { currentSession, enrolPasskey, PasskeyCancelledError, RateLimitedError, type Session } from '@/lib/auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -88,7 +88,11 @@ export function InviteAcceptView({
       }
     } catch (err) {
       if (!(err instanceof PasskeyCancelledError)) {
-        setError(err instanceof Error ? err.message : String(err))
+        setError(
+          err instanceof RateLimitedError
+            ? t('login.rateLimited', { seconds: err.retryAfter })
+            : err instanceof Error ? err.message : String(err),
+        )
       }
     } finally {
       setBusy(false)

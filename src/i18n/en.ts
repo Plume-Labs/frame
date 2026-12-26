@@ -277,6 +277,7 @@ export const en = {
   'login.waiting': 'Waiting for passkey…',
   'login.noSession': 'login succeeded but no session cookie was set',
   'login.cancelled': 'Passkey prompt closed or timed out. Try again.',
+  'login.rateLimited': 'Too many sign-in attempts from your network. Try again in {seconds} s.',
   'settings.intro.before': 'Where each cluster component lives, how its pods are labelled, and which port it answers on. Stored in the',
   'settings.intro.after': 'ConfigMap and read at page load.',
   'settings.source.configmap': 'loaded from ConfigMap',

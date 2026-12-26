@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { enrolPasskey, PasskeyCancelledError } from '@/lib/auth'
+import { enrolPasskey, PasskeyCancelledError, RateLimitedError } from '@/lib/auth'
 import { listCredentials, revokeCredential, type CredentialSummary } from '@/lib/accounts'
 import {
   AlertDialog,
@@ -69,7 +69,11 @@ export function PasskeysPanel() {
       // A dismissed prompt is the user changing their mind, not a failure —
       // leave the form quiet so they can just try again.
       if (!(err instanceof PasskeyCancelledError)) {
-        setError(err instanceof Error ? err.message : String(err))
+        setError(
+          err instanceof RateLimitedError
+            ? t('login.rateLimited', { seconds: err.retryAfter })
+            : err instanceof Error ? err.message : String(err),
+        )
       }
     } finally {
       setEnrolling(false)

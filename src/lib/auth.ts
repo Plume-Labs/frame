@@ -156,6 +156,26 @@ export class PasskeyCancelledError extends Error {
   }
 }
 
+/**
+ * Thrown when authd throttles sign-in from this address (429). Carries the
+ * wait authd asked for, so the screen can say how long instead of a status.
+ */
+export class RateLimitedError extends Error {
+  readonly retryAfter: number
+  constructor(retryAfter: number) {
+    super(`too many sign-in attempts, try again in ${retryAfter} s`)
+    this.name = 'RateLimitedError'
+    this.retryAfter = retryAfter
+  }
+}
+
+/** The RateLimitedError a 429 stands for, or undefined. */
+export function rateLimited(res: Response): RateLimitedError | undefined {
+  if (res.status !== 429) return undefined
+  const seconds = Number.parseInt(res.headers.get('Retry-After') ?? '', 10)
+  return new RateLimitedError(seconds > 0 ? seconds : 60)
+}
+
 function isCancellation(err: unknown): boolean {
   return err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'AbortError')
 }
@@ -193,6 +213,8 @@ export async function loginWithPasskey(): Promise<void> {
   ensurePasskeysSupported()
 
   const beginRes = await fetch('/auth/login/begin', { method: 'POST' })
+  const beginLimited = rateLimited(beginRes)
+  if (beginLimited) throw beginLimited
   if (!servedByAuthd(beginRes)) throw new AuthUnreachableError('/auth/login/begin', beginRes.status)
   if (!beginRes.ok) {
     throw new Error(`could not start passkey sign-in: ${beginRes.status} ${await beginRes.text()}`)
@@ -213,6 +235,8 @@ export async function loginWithPasskey(): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(authenticationResponseToJSON(credential as PublicKeyCredential)),
   })
+  const finishLimited = rateLimited(finishRes)
+  if (finishLimited) throw finishLimited
   if (!servedByAuthd(finishRes)) throw new AuthUnreachableError('/auth/login/finish', finishRes.status)
   if (!finishRes.ok) {
     // authd answers every failure here with a bare 401 (see handleLoginFinish)
@@ -236,6 +260,8 @@ export async function enrolPasskey(label: string): Promise<void> {
   ensurePasskeysSupported()
 
   const beginRes = await fetch('/auth/register/begin', { method: 'POST' })
+  const beginLimited = rateLimited(beginRes)
+  if (beginLimited) throw beginLimited
   if (!servedByAuthd(beginRes)) throw new AuthUnreachableError('/auth/register/begin', beginRes.status)
   if (beginRes.status === 401) {
     throw new Error('Enrolling a passkey requires an active session — sign in first.')
@@ -259,6 +285,8 @@ export async function enrolPasskey(label: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(registrationResponseToJSON(credential as PublicKeyCredential)),
   })
+  const finishLimited = rateLimited(finishRes)
+  if (finishLimited) throw finishLimited
   if (!servedByAuthd(finishRes)) throw new AuthUnreachableError('/auth/register/finish', finishRes.status)
   if (!finishRes.ok) {
     throw new Error(`passkey enrolment failed: ${finishRes.status} ${await finishRes.text()}`)

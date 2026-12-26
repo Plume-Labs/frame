@@ -33,6 +33,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,6 +121,7 @@ func run() error {
 		Namespace:           cfg.namespace,
 		TokenTTL:            cfg.tokenTTL,
 		ConsoleOrigin:       cfg.rpOrigin,
+		ProxyHops:           cfg.proxyHops,
 	})
 	if err != nil {
 		return fmt.Errorf("building server: %w", err)
@@ -152,6 +154,10 @@ type envConfig struct {
 	// userVerification is WEBAUTHN_USER_VERIFICATION: "log" (the default)
 	// or "required". See authd.UserVerificationMode.
 	userVerification authd.UserVerificationMode
+	// proxyHops is TRUSTED_PROXY_HOPS: how many proxies in front of the
+	// console nginx append to X-Forwarded-For. Unset or 0 turns sign-in
+	// throttling off, the default.
+	proxyHops int
 }
 
 func loadEnvConfig() (envConfig, error) {
@@ -190,6 +196,12 @@ func loadEnvConfig() (envConfig, error) {
 	cfg.userVerification, err = authd.ParseUserVerificationMode(os.Getenv("WEBAUTHN_USER_VERIFICATION"))
 	if err != nil {
 		return envConfig{}, fmt.Errorf("WEBAUTHN_USER_VERIFICATION: %w", err)
+	}
+
+	hops := envOrDefault("TRUSTED_PROXY_HOPS", "0")
+	cfg.proxyHops, err = strconv.Atoi(hops)
+	if err != nil || cfg.proxyHops < 0 {
+		return envConfig{}, fmt.Errorf("TRUSTED_PROXY_HOPS: invalid count %q", hops)
 	}
 	return cfg, nil
 }

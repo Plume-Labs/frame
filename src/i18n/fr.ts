@@ -275,6 +275,7 @@ export const fr: Record<MessageKey, string> = {
   'login.waiting': "En attente de la clé d'accès…",
   'login.noSession': "la connexion a réussi mais aucun cookie de session n'a été posé",
   'login.cancelled': "La fenêtre de la clé d'accès a été fermée ou a expiré. Réessayez.",
+  'login.rateLimited': 'Trop de tentatives de connexion depuis votre réseau. Réessayez dans {seconds} s.',
   'settings.intro.before': "Où se trouve chaque composant du cluster, comment ses pods sont étiquetés et sur quel port il répond. Stocké dans la ConfigMap",
   'settings.intro.after': 'et lu au chargement de la page.',
   'settings.source.configmap': 'chargé depuis la ConfigMap',
