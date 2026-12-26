@@ -461,7 +461,7 @@ func setPlaced(c *corev1.Container, cpu bool, request string) {
 	if cpu {
 		delete(c.Resources.Limits, gpuResource)
 		delete(c.Resources.Requests, gpuResource)
-		c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(cmp.Or(request, cpuRequest))
+		c.Resources.Requests[corev1.ResourceCPU] = requestWithin(cmp.Or(request, cpuRequest), c.Resources.Limits[corev1.ResourceCPU])
 		c.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(memoryRequest)
 	}
 }

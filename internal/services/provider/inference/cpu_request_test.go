@@ -2,8 +2,11 @@ package inference
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -132,5 +135,57 @@ func TestCPURequestChangeIsNamedAndTried(t *testing.T) {
 	}
 	if got := changesBetween(&plain, &lower); !slices.Contains(got, "cpu request: default, the model says 1") {
 		t.Fatalf("changes %q", got)
+	}
+}
+
+// A catalog edit that lowers threads under an admitted request stops neither the passes
+// nor the trial: the pod asks for its limit, and the status says so.
+func TestCPURequestOverALoweredLimitIsHeldAtIt(t *testing.T) {
+	a := newStrata(t)
+	a.svc.Spec.Parameters[cpuRequestParam] = "3"
+	a.reconcile(rolloutInProgressReason)
+	a.editModel(func(m *servicesv1beta1.InferenceModelSpec) { m.Threads = 2 })
+	got, err := a.p.Reconcile(context.Background(), a.svc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got.Message, "asks for the limit") {
+		t.Errorf("message %q", got.Message)
+	}
+	r := a.deployment().Spec.Template.Spec.Containers[0].Resources
+	if r.Limits.Cpu().String() != "2" || r.Requests.Cpu().Cmp(*r.Limits.Cpu()) != 0 {
+		t.Fatalf("asks %s of %s", r.Requests.Cpu(), r.Limits.Cpu())
+	}
+	if a.svc.Status.Rollout == nil || a.svc.Status.Rollout.Trying == nil {
+		t.Fatal("the trial is no longer followed")
+	}
+	// Admission still refuses it.
+	if _, err := a.p.Size(provider.Params(a.svc.Spec.Parameters)); err == nil {
+		t.Fatal("a request over the limit was admitted")
+	}
+}
+
+// A new request that does not start is undone with the settings it came with.
+func TestARolledBackRequestIsTheOneThatWorked(t *testing.T) {
+	r := newRollout(t, true)
+	r.reconcile(rolloutInProgressReason)
+	r.ready(1)
+	r.reconcile("Provisioned")
+	cpu := func() (request, limit resource.Quantity) {
+		res := r.deployment().Spec.Template.Spec.Containers[0].Resources
+		return *res.Requests.Cpu(), *res.Limits.Cpu()
+	}
+	r.svc.Spec.Parameters[cpuRequestParam] = "1500m"
+	r.answer = errors.New("no answer")
+	r.reconcile(reasonTrying)
+	if request, _ := cpu(); request.String() != "1500m" {
+		t.Fatalf("on trial, asks %s", request.String())
+	}
+	r.age(31 * time.Minute)
+	r.bumpGeneration()
+	r.reconcile("RollingBack")
+	r.reconcile("RolledBack")
+	if request, limit := cpu(); request.Cmp(limit) != 0 {
+		t.Fatalf("rolled back, asks %s of %s", request.String(), limit.String())
 	}
 }

@@ -701,7 +701,11 @@ func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameSer
 // nolint:gocyclo // the passes of one reconcile, in order
 func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (result provider.Result, err error) {
 	params := provider.Params(svc.Spec.Parameters)
+	var heldRequest string
 	defer func() {
+		if err == nil && heldRequest != "" {
+			result.Message += heldRequest
+		}
 		var foreign *foreignObject
 		if errors.As(err, &foreign) {
 			result, err = provider.Result{Reason: "ForeignObject", Message: foreign.Error()}, nil
@@ -724,7 +728,9 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return provider.Result{}, err
 	}
 	m = tuned(m, params)
-	sizing, err := p.sizeOf(params, m)
+	// Not sizeOf: a catalog edit that lowers threads under parameters.cpuRequest must not
+	// stop every pass, and with them the trial; the pod asks for its limit instead.
+	sizing, err := p.sizeModel(params, m)
 	if err != nil {
 		return provider.Result{}, err
 	}
@@ -826,6 +832,10 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		return provider.Result{}, err
 	}
 	sizing.CPU, sizing.Memory = run.CPU, run.Memory
+	if asked, err := resource.ParseQuantity(run.Parameters[cpuRequestParam]); err == nil && asked.Cmp(resource.MustParse(run.CPU)) > 0 {
+		heldRequest = fmt.Sprintf("; parameters.%s %s is over the CPU limit of %s the model's threads now set, so the pod asks for the limit",
+			cpuRequestParam, run.Parameters[cpuRequestParam], run.CPU)
+	}
 	fp := fingerprint(svc.UID, &want)
 	// A new model that did not start: nothing to go back to, so it is stopped.
 	stopped := placed && rolloutOf(svc).LastGood == nil && tried(rolloutOf(svc).Failed, fp)
@@ -1424,10 +1434,20 @@ func setContainerResources(c *corev1.Container, sizing provider.Sizing, request 
 		c.Resources.Requests = corev1.ResourceList{}
 	}
 	c.Resources.Limits["nvidia.com/gpu"] = resource.MustParse("1")
-	c.Resources.Limits[corev1.ResourceCPU] = resource.MustParse(sizing.CPU)
+	limit := resource.MustParse(sizing.CPU)
+	c.Resources.Limits[corev1.ResourceCPU] = limit
 	c.Resources.Limits[corev1.ResourceMemory] = resource.MustParse(sizing.Memory)
-	c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(cmp.Or(request, sizing.CPU))
+	c.Resources.Requests[corev1.ResourceCPU] = requestWithin(cmp.Or(request, sizing.CPU), limit)
 	c.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(sizing.Memory)
+}
+
+// requestWithin is the CPU request, held at the limit: admission refuses more, but a
+// catalog edit may lower the limit under a request already admitted.
+func requestWithin(request string, limit resource.Quantity) resource.Quantity {
+	if q := resource.MustParse(request); q.Cmp(limit) <= 0 {
+		return q
+	}
+	return limit
 }
 
 // setModelCacheVolume finds or appends the Volume backing the model cache
