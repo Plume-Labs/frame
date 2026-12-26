@@ -31,6 +31,8 @@ var (
 		"A package on hold in dpkg (1 per package).", []string{"node", "package"}, nil)
 	descInstalled = prometheus.NewDesc("frame_node_package_installed",
 		"Installed version of a watched package (1 per package).", []string{"node", "package", "version"}, nil)
+	descWatched = prometheus.NewDesc("frame_node_package_watched",
+		"A package of the watched list this reading looked up, installed or not (1 per package).", []string{"node", "package"}, nil)
 	descReboot = prometheus.NewDesc("frame_node_reboot_required",
 		"1 when the node needs a reboot: a newer kernel installed, or libc6, dbus, a microcode or a kernel image upgraded since boot.", []string{"node"}, nil)
 	descListsAge = prometheus.NewDesc("frame_node_apt_lists_age_seconds",
@@ -86,6 +88,13 @@ func (e *Exporter) Collect(ch chan<- prometheus.Metric) {
 	}
 	for _, n := range r.Held {
 		g(descHeld, 1, n)
+	}
+	seen := map[string]bool{} // a name listed twice must not give two identical series
+	for _, n := range r.Watched {
+		if !seen[n] {
+			seen[n] = true
+			g(descWatched, 1, n)
+		}
 	}
 	for n, v := range r.Installed {
 		g(descInstalled, 1, n, v)

@@ -251,7 +251,7 @@ func TestFailuresAreNeverUpToDate(t *testing.T) {
 			}
 			m := gather(t, r)
 			if v, ok := m["frame_node_updates_read_success"]; !ok || v != 0 || m["frame_node_update_pending"] != 0 ||
-				m["frame_node_update_held"] != 0 || m["frame_node_package_installed"] != 0 {
+				m["frame_node_update_held"] != 0 || m["frame_node_package_installed"] != 0 || m["frame_node_package_watched"] != 0 {
 				t.Errorf("a failed reading published %v", m)
 			}
 		})
@@ -321,6 +321,14 @@ func TestRealApt(t *testing.T) {
 	r = Collect(context.Background(), "testdata/trees/clean", "/var/lib/dpkg/status", kernel, nil, AptGet)
 	if r.Err != nil || len(r.Pending) != 0 {
 		t.Errorf("clean: err %v pending %v", r.Err, r.Pending)
+	}
+}
+
+// A watched package that is not installed is told apart from one nobody watches.
+func TestWatchedNamesArePublishedOnce(t *testing.T) {
+	m := gather(t, Report{Watched: []string{"openssl", "absent", "openssl"}, Installed: map[string]string{"openssl": "3.0"}})
+	if m["frame_node_package_watched"] != 2 || m["frame_node_package_installed"] != 1 {
+		t.Errorf("got %v", m)
 	}
 }
 
