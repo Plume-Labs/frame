@@ -54,6 +54,8 @@ type Report struct {
 	Installed map[string]string
 	// Reboot is nil when it could not be determined (see rebootRequired).
 	Reboot *bool
+	// Watched are the watched names this reading looked up, installed or not.
+	Watched []string
 	// ListsTime is the publication of the oldest security index; zero when
 	// unknown, or when an enabled security suite has no index.
 	ListsTime time.Time
@@ -108,6 +110,7 @@ func (r *Report) readPackages(ctx context.Context, root, imageStatus string, wat
 		return err
 	}
 	r.Installed = map[string]string{}
+	r.Watched = watched
 	for _, n := range watched {
 		if p, ok := host[n]; ok && p.installed {
 			r.Installed[n] = p.version

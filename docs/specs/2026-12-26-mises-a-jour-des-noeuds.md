@@ -61,6 +61,7 @@ maintenir hors du produit.
 
 - `frame_node_update_pending{package,installed,candidate,security}` (une série par paquet en attente)
 - `frame_node_update_held{package}`
+- `frame_node_package_watched{package}` : chaque nom de la liste surveillée que le relevé a cherché, installé ou non
 - `frame_node_package_installed{package,version}` : seulement pour les paquets d'une liste surveillée
 - `frame_node_reboot_required` (0 ou 1)
 - `frame_node_apt_lists_age_seconds`

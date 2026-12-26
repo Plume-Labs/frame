@@ -356,7 +356,7 @@ reads the node's dpkg and apt state from read-only mounts, simulates
 `apt-get dist-upgrade` once an hour and publishes what waits
 (`frame_node_update_pending`, `frame_node_update_held`, `frame_node_reboot_required`,
 `frame_node_apt_lists_age_seconds`, `frame_node_updates_read_success`, and
-`frame_node_package_installed` for the watched packages). The Updates screen reads
+`frame_node_package_watched` and, when installed, `frame_node_package_installed` for the watched packages). The Updates screen reads
 them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 
 - **Nothing is downloaded.** The answer is only as fresh as the node's last
