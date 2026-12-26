@@ -132,14 +132,14 @@ export function LogsTab({ pod }: { pod: WorkloadPod }) {
 
         <div className="flex items-center gap-2">
           <Switch id="log-follow" checked={follow} onCheckedChange={setFollow} disabled={previous} />
-          <Label htmlFor="log-follow" className="font-mono text-xs text-muted-foreground">
+          <Label htmlFor="log-follow" className="text-xs text-muted-foreground">
             {t('wl.logs.follow')}
           </Label>
         </div>
 
         <div className="flex items-center gap-2">
           <Switch id="log-previous" checked={previous} onCheckedChange={setPrevious} />
-          <Label htmlFor="log-previous" className="font-mono text-xs text-muted-foreground">
+          <Label htmlFor="log-previous" className="text-xs text-muted-foreground">
             {t('wl.logs.previous')}
           </Label>
         </div>
@@ -147,21 +147,21 @@ export function LogsTab({ pod }: { pod: WorkloadPod }) {
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto font-mono"
+          className="ml-auto"
           onClick={() => setLines([])}
         >
           {t('wl.logs.clear')}
         </Button>
       </div>
 
-      <p className="font-mono text-[10px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         {t('wl.logs.notRecorded')}
       </p>
 
-      {error && <p className="font-mono text-xs text-destructive">{error}</p>}
+      {error && <p className="text-xs text-destructive">{error}</p>}
 
       <ScrollArea className="h-96 border rounded-md bg-muted/20">
-        <pre className="p-3 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+        <pre className="p-3 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
           {lines.join('\n')}
         </pre>
         <div ref={bottom} />

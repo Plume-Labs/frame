@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 export function LanguageSwitcher({ className }: { className?: string }) {
   const { locale, setLocale, t } = useI18n()
   return (
-    <div role="group" aria-label={t('common.language')} className={cn('inline-flex rounded border border-border text-xs font-mono', className)}>
+    <div role="group" aria-label={t('common.language')} className={cn('inline-flex rounded border border-border text-xs', className)}>
       {LOCALES.map((l) => (
         <button
           key={l.code}

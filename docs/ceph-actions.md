@@ -1,6 +1,6 @@
 # Everyday Ceph gestures from the console
 
-Storage → **Ceph actions** sends one reversible Ceph gesture at a time:
+Storage → **Maintenance** sends one reversible Ceph gesture at a time:
 mark an OSD in or out, restart it, scrub or deep-scrub it, or set a cluster
 flag for a while. None destroys data. It is lot 2 of the storage spec
 (gestures part); pools, CRUSH rules, mons and mgrs come later.
@@ -51,8 +51,8 @@ A restart is done when the deployment has rolled and the OSD is up again
 `nodeep-scrub`, each for 5 minutes to 24 hours (2 hours by default). The
 others (`pause`, `noup`, `nodown`, `noin`…) are left to the command line.
 
-- While a flag is held, a banner says so on Storage → Ceph and Storage →
-  Ceph actions, with its end and a **Release now** button.
+- While a flag is held, a banner says so on Storage → Health → Ceph and Storage →
+  Maintenance, with its end and a **Release now** button.
 - At the end, or on release, Hearthrack unsets the flag. Unsetting is retried
   until Ceph accepts it.
 - A flag that was **already set** when the action started (by hand) is left
@@ -89,7 +89,7 @@ others (`pause`, `noup`, `nodown`, `noin`…) are left to the command line.
 ## Not here yet
 
 - Pools (create, size, min_size, CRUSH rule, quota, compression) and CRUSH
-  rules: the CephBlockPools and the CephCluster live in the Neura repository,
+  rules: the CephBlockPools and the CephCluster live in the repository that holds your cluster configuration,
   synchronised by Argo. A pool changed from the console would be put back at
   the next sync. This waits for the decision on question 6 of the spec
   (Argo `ignoreDifferences` on those fields, or a PR per change).

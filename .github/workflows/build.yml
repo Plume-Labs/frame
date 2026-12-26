@@ -6,6 +6,8 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
+    # Une PR de doc ne relance pas la CI (aucun check n'est requis sur le dépôt).
+    paths-ignore: [docs/**, "**/*.md"]
 
 # Deny by default, re-grant per job — the pattern lint.yml, test.yml and
 # test-e2e.yml already use. Without this, quality/iac/integration inherit the
@@ -133,7 +135,7 @@ jobs:
   # published the one image the chart does not use, under the name a reader
   # would take for the operator.
   #
-  # The legs are the same seven as the scan matrix below, which is what the
+  # The legs are the same eight as the scan matrix below, which is what the
   # release job gates on: an image is pushed only if it is also scanned.
   # Dockerfile.agent (the node-tuning DaemonSet) joined both matrices with the
   # chart publication, so every Dockerfile in the repository is published. The
@@ -147,6 +149,9 @@ jobs:
     name: Build (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Sur PR rien n'est poussé : le job scan construit déjà chaque image (même
+    # Dockerfile, mêmes build-args), la construire deux fois n'ajoute rien.
+    if: github.event_name != 'pull_request'
     permissions:
       contents: read
       packages: write
@@ -171,6 +176,8 @@ jobs:
             dockerfile: Dockerfile.agent
           - name: updater
             dockerfile: Dockerfile.updater
+          - name: node-updates
+            dockerfile: Dockerfile.node-updates
 
     steps:
       - name: Clone the code
@@ -181,7 +188,7 @@ jobs:
       # arm64 (SiPearl/Neoverse sovereignty track) is built on release tags only:
       # QEMU emulation is slow and the two frame-ci runners must not be loaded
       # on every PR. Go stages cross-compile natively (BUILDPLATFORM); QEMU is
-      # only needed for the `apt-get` RUN of the agent and provisiond runtime
+      # only needed for the `apt-get` RUN of the agent, provisiond and node-updates runtime
       # stages.
       - name: Set up QEMU (arm64, release tags only)
         if: startsWith(github.ref, 'refs/tags/')
@@ -221,12 +228,21 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,prefix=sha-
 
+      # Date du jour passée en build-arg (CACHE_WEEK, nom gardé) : les couches
+      # `apk/apt upgrade` sont reconstruites chaque jour au lieu d'être rejouées
+      # du cache GHA, sinon le gate Trivy lit des paquets périmés (libxml2 sur
+      # alpine ; openssl publié en cours de semaine, 04/12).
+      - name: Date for the upgrade layers
+        id: week
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Build and push
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          build-args: CACHE_WEEK=${{ steps.week.outputs.week }}
           # amd64 everywhere; amd64+arm64 on release tags only (see QEMU step).
           platforms: ${{ startsWith(github.ref, 'refs/tags/') && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
           push: ${{ github.event_name != 'pull_request' }}
@@ -272,10 +288,10 @@ jobs:
             cosign sign --yes "${repo}@${DIGEST}"
           done
 
-  # ── 4. Supply-chain scan: SBOM + vulnerabilities for all seven images ──────
+  # ── 4. Supply-chain scan: SBOM + vulnerabilities for all eight images ──────
   #
-  # Hearthrack builds seven images, and the build job above pushes all seven on main
-  # and on tags. Scanning covers the same seven, because a CVE in the operator
+  # Hearthrack builds eight images, and the build job above pushes all eight on main
+  # and on tags. Scanning covers the same eight, because a CVE in the operator
   # is a CVE whether or not this workflow is what publishes it. The matrix names
   # each Dockerfile explicitly rather than deriving anything.
   #
@@ -289,9 +305,9 @@ jobs:
   # review) — added to `make docker-images`/`scan` but left out of this
   # matrix, the one that actually gates a release, and it is the one
   # non-distroless image in the fleet, running xorriso against input a
-  # BMC-adjacent network can influence. If an eighth Dockerfile appears, add it
+  # BMC-adjacent network can influence. If a ninth Dockerfile appears, add it
   # here; `make docker-images` and `make scan` are the local equivalents and
-  # they list all seven.
+  # they list all eight.
   scan:
     name: Scan (${{ matrix.name }})
     runs-on: ubuntu-latest
@@ -321,6 +337,8 @@ jobs:
             dockerfile: Dockerfile.agent
           - name: updater
             dockerfile: Dockerfile.updater
+          - name: node-updates
+            dockerfile: Dockerfile.node-updates
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -330,16 +348,24 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      # Date du jour passée en build-arg (CACHE_WEEK, nom gardé) : les couches
+      # `apk/apt upgrade` sont reconstruites chaque jour au lieu d'être rejouées
+      # du cache GHA, sinon le gate Trivy lit des paquets périmés (libxml2 sur
+      # alpine ; openssl publié en cours de semaine, 04/12).
+      - name: Date for the upgrade layers
+        id: week
+        run: echo "week=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
       - name: Build image locally
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: ${{ matrix.dockerfile }}
+          build-args: CACHE_WEEK=${{ steps.week.outputs.week }}
           push: false
           load: true
           tags: frame-${{ matrix.name }}:scan
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=build-${{ matrix.name }}
 
       - name: Generate SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0

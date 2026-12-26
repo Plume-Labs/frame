@@ -10,7 +10,22 @@ export type LiveState<T> =
   // staleError is set when a refresh failed after data had been read: `data` is
   // then the last good read, not the current state of the cluster, and the view
   // must say so rather than drop it or pass it off as fresh.
-  | { phase: 'ready'; data: T; staleError?: string; lastRead?: number }
+  // refreshing is set while a manual reload reads; `data` is still the previous read.
+  | { phase: 'ready'; data: T; staleError?: string; lastRead?: number; live?: boolean; refreshing?: boolean }
+
+/**
+ * True when any of these reads shows data its last refresh could not confirm,
+ * or that a manual reload is re-reading (it may predate the write just made).
+ * A view must not offer a write on such data: disable it until a read succeeds.
+ */
+export function isStaleRead(...states: { phase: string; staleError?: string; refreshing?: boolean }[]): boolean {
+  return states.some((s) => s.phase === 'ready' && (!!s.staleError || !!s.refreshing))
+}
+
+/** A read the person is waiting on: the first one, or a manual reload. */
+export function isBusy(state: { phase: string; refreshing?: boolean }): boolean {
+  return state.phase === 'loading' || !!state.refreshing
+}
 
 /**
  * What a failed fetch does to the state. Before any data was read it is a plain
@@ -21,15 +36,15 @@ export type LiveState<T> =
 export function stateAfterFailure<T>(
   prev: LiveState<T>,
   message: string,
-  keepStale: boolean,
   status?: number,
 ): LiveState<T> {
-  if (keepStale && prev.phase === 'ready') return { ...prev, staleError: message }
+  // A refused read is not an outage: what this person may no longer see goes away.
+  if (prev.phase === 'ready' && status !== 401 && status !== 403) return { ...prev, staleError: message, refreshing: undefined }
   return status === undefined ? { phase: 'error', message } : { phase: 'error', message, status }
 }
 
-export function stateAfterSuccess<T>(data: T, now: number = Date.now()): LiveState<T> {
-  return { phase: 'ready', data, lastRead: now }
+export function stateAfterSuccess<T>(data: T, now: number = Date.now(), live = false): LiveState<T> {
+  return { phase: 'ready', data, lastRead: now, ...(live && { live }) }
 }
 
 /**
@@ -43,13 +58,17 @@ export function stateAfterSuccess<T>(data: T, now: number = Date.now()): LiveSta
  * silent: the view keeps rendering the data it has rather than flashing its
  * loading skeleton on every event.
  *
+ * A failed refresh keeps the last good read, marked `staleError`. Every view
+ * must therefore show it (`LiveStates` or `StaleNotice`) and disable its writes
+ * (`isStaleRead`).
+ *
  * Pass `pollMs` instead for a fetcher with nothing to watch — a Prometheus
  * query, a DCGM/node-exporter scrape, or anything else read through
  * `integrationProxy`. A metric is not a Kubernetes object, so the apiserver
  * has no change stream for it. Polling refreshes the same silent way watching
  * does. `pollMs` is floored at 5000ms by `pollInterval` itself; most screens
  * want 30000+, and only something that visibly changes second to second earns
- * a faster rate.
+ * a faster rate. `pauseHidden` skips the poll while the tab is hidden.
  *
  * Pick one or the other when the fetcher reads only one kind of thing — watch
  * for real objects, poll for a metric. Passing both is legitimate, not a
@@ -68,12 +87,8 @@ export function useLiveResource<T>(
   deps: unknown[] = [],
   watch: string[] = [],
   pollMs?: number,
-  options: { keepStaleOnError?: boolean } = {},
+  pauseHidden = false,
 ): { state: LiveState<T>; reload: () => void } {
-  // Opt-in: a view that shows `StaleNotice` can keep its last good read through
-  // a failed refresh. A view that does not must still turn into an error, or it
-  // would pass old data off as current.
-  const keepStale = options.keepStaleOnError === true
   const [state, setState] = useState<LiveState<T>>({ phase: 'loading' })
 
   // When the caller's deps change the data on screen belongs to the old deps:
@@ -102,9 +117,9 @@ export function useLiveResource<T>(
   // resource re-read itself when the caller's `deps` change is the effect
   // below, not this function's identity.
   const requestRef = useRef(0)
-  const keepStaleRef = useRef(keepStale)
+  const liveRef = useRef(watch.length > 0)
   useLayoutEffect(() => {
-    keepStaleRef.current = keepStale
+    liveRef.current = watch.length > 0
   })
 
   const load = useCallback(() => {
@@ -114,7 +129,7 @@ export function useLiveResource<T>(
     fetcherRef
       .current()
       .then((data) => {
-        if (!cancelledRef.current && mine === requestRef.current) setState(stateAfterSuccess(data))
+        if (!cancelledRef.current && mine === requestRef.current) setState(stateAfterSuccess(data, Date.now(), liveRef.current))
       })
       .catch((e: unknown) => {
         if (cancelledRef.current || mine !== requestRef.current) return
@@ -122,20 +137,16 @@ export function useLiveResource<T>(
         const status = typeof (e as { statusCode?: unknown })?.statusCode === 'number'
           ? (e as { statusCode: number }).statusCode
           : undefined
-        setState((prev) => stateAfterFailure(prev, message, keepStaleRef.current, status))
+        setState((prev) => stateAfterFailure(prev, message, status))
       })
   }, [])
 
-  // A silent refresh keeps what is on screen; a manual one shows loading.
-  const run = useCallback(
-    (silent: boolean) => {
-      if (!silent) setState({ phase: 'loading' })
-      load()
-    },
-    [load],
-  )
-
-  const reload = useCallback(() => run(false), [run])
+  // A manual reload keeps the data on screen too, marked `refreshing`. With
+  // nothing to keep (the first read failed) it shows loading again.
+  const reload = useCallback(() => {
+    setState((prev) => (prev.phase === 'ready' ? { ...prev, refreshing: true } : { phase: 'loading' }))
+    load()
+  }, [load])
 
   useEffect(() => {
     cancelledRef.current = false
@@ -153,13 +164,13 @@ export function useLiveResource<T>(
 
   useEffect(() => {
     if (!watchKey) return
-    return watchPaths(watchKey.split('|'), () => run(true))
-  }, [watchKey, run])
+    return watchPaths(watchKey.split('|'), load)
+  }, [watchKey, load])
 
   useEffect(() => {
     if (!pollMs) return
-    return pollInterval(pollMs, () => run(true))
-  }, [pollMs, run])
+    return pollInterval(pollMs, load, pauseHidden)
+  }, [pollMs, load, pauseHidden])
 
   return { state, reload }
 }

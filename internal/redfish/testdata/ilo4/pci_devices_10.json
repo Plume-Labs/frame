@@ -1,0 +1,8 @@
+{
+  "@odata.id": "/redfish/v1/Systems/1/PCIDevices/10/",
+  "Id": "10",
+  "Name": "Unreadable identifiers",
+  "DeviceType": "Other PCI Device",
+  "VendorID": "none",
+  "DeviceID": null
+}

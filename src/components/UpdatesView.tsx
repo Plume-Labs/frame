@@ -1,14 +1,13 @@
 import { useState } from 'react'
-import { ArrowClockwise, ArrowsClockwise, CheckCircle, Copy, Warning } from '@phosphor-icons/react'
+import { CheckCircle, Copy, Warning } from '@phosphor-icons/react'
 import { toast } from 'sonner'
 import { config, type UpdateApp } from '@/lib/frame-config'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { LiveStates } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
 import {
   FRAME_SYSTEM_NAMESPACE,
   UPDATE_WATCH_PATHS,
@@ -19,10 +18,14 @@ import {
   type UpdateRequestView,
 } from '@/lib/frame-sdk'
 import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
+import { NodeUpdatesCard } from '@/components/NodeUpdatesCard'
+import type { NodeUpdateRow } from '@/lib/node-updates'
 import { isTerminal as installTerminal } from '@/lib/installs'
 import { isTerminal as replacementTerminal } from '@/lib/osd-replacement'
 import {
   buildPreparation,
+  cephDisturbance,
+  cephRefusal,
   countUnready,
   disturbances,
   isCommitId,
@@ -31,6 +34,7 @@ import {
   summarizeVersions,
   type ActivityCounts,
 } from '@/lib/updates'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -45,10 +49,14 @@ interface UpdatesData {
   components: RunningComponent[]
   apps: AppReading[]
   activity: ActivityCounts
+  /** Every CephCluster's health; [] without Ceph, null when unreadable. */
+  cephHealths: string[] | null
   releases: ReleaseView[]
   requests: UpdateRequestView[]
   /** Why the update CRs could not be read, other than "not installed". */
   updateError: string
+  /** Pending package updates per node; absent until read. */
+  nodeUpdates?: { rows: NodeUpdateRow[]; prometheus: boolean }
 }
 
 async function readApp(app: UpdateApp): Promise<AppReading> {
@@ -72,13 +80,15 @@ async function readUpdateCRs(): Promise<{ releases: ReleaseView[]; requests: Upd
 }
 
 async function load(): Promise<UpdatesData> {
-  const [components, jobs, installs, replacements, apps, cr] = await Promise.all([
+  const [components, jobs, installs, replacements, apps, cr, cephHealths, nodeUpdates] = await Promise.all([
     frame.updates.running(),
     frame.jobs.list(),
     frame.installs.list(),
     frame.osdReplacements.list(),
     Promise.all(config().updates.apps.map(readApp)),
     readUpdateCRs(),
+    frame.updates.cephHealths(),
+    frame.cluster.nodeUpdates(),
   ])
   return {
     components,
@@ -86,6 +96,8 @@ async function load(): Promise<UpdatesData> {
     releases: cr.releases,
     requests: cr.requests,
     updateError: cr.error,
+    cephHealths,
+    nodeUpdates,
     activity: {
       runningJobs: jobs.items.filter((j) => j.status === 'running').length,
       installsInProgress: installs.filter((i) => !installTerminal(i.phase)).length,
@@ -106,127 +118,106 @@ export function UpdatesView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ArrowsClockwise className="text-primary" />
-            {t('updates.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={() => reload()}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('updates.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader
+        state={state}
+        onReload={() => reload()}
+        summary={state.phase === 'ready' && state.data.components.length > 0 && <VersionLine components={state.data.components} />}
+      >
         <CardContent>
           <p className="text-sm text-muted-foreground">{t('updates.intro', { ns })}</p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('updates.empty', { ns })} />
 
       {state.phase === 'ready' && state.data.components.length === 0 && (
         <Card>
-          <CardContent className="py-10 text-center font-mono text-sm text-muted-foreground">
+          <CardContent className="py-10 text-center text-sm text-muted-foreground">
             {t('updates.empty', { ns })}
           </CardContent>
         </Card>
       )}
 
-      {state.phase === 'ready' && state.data.components.length > 0 && <Body data={state.data} onChanged={() => reload()} />}
+      {state.phase === 'ready' && state.data.components.length > 0 && <Body data={state.data} onChanged={() => reload()} stale={isStaleRead(state)} />}
 
-      {state.phase === 'ready' &&
-        state.data.apps.map((r) => <AppSection key={r.app.namespace} reading={r} activity={state.data.activity} />)}
+      {state.phase === 'ready' && state.data.nodeUpdates && <NodeUpdatesCard {...state.data.nodeUpdates} />}
+
+      {state.phase === 'ready' && <Manual data={state.data} />}
     </div>
   )
 }
 
-function Body({ data, onChanged }: { data: UpdatesData; onChanged: () => void }) {
+function VersionLine({ components }: { components: RunningComponent[] }) {
   const { t } = useI18n()
-  const summary = summarizeVersions(data.components)
-  const reasons = disturbances(data.activity)
+  const summary = summarizeVersions(components)
+  return (
+    <p className="flex items-center gap-2">
+      {summary.mixed ? <Warning className="text-warning" /> : <CheckCircle className="text-primary" />}
+      {summary.mixed
+        ? t('updates.version.mixed', { versions: summary.versions.join(', ') })
+        : t('updates.version.single', { version: summary.dominant })}
+    </p>
+  )
+}
 
+/** The decision first; what runs is folded under it. */
+function Body({ data, onChanged, stale }: { data: UpdatesData; onChanged: () => void; stale: boolean }) {
+  const { t } = useI18n()
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-base">{t('updates.version.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <p className="flex items-center gap-2">
-            {summary.mixed ? (
-              <Warning className="text-warning" />
-            ) : (
-              <CheckCircle className="text-primary" />
-            )}
-            {summary.mixed
-              ? t('updates.version.mixed', { versions: summary.versions.join(', ') })
-              : t('updates.version.single', { version: summary.dominant })}
-          </p>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-base">{t('updates.moment.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          {reasons.length === 0 ? (
-            <p className="flex items-center gap-2">
-              <CheckCircle className="text-primary" />
-              {t('updates.moment.ok')}
-            </p>
-          ) : (
-            <>
-              <p className="flex items-center gap-2">
-                <Warning className="text-warning" />
-                {t('updates.moment.not')}
-              </p>
-              <ul className="list-disc pl-6">
-                {reasons.map((r) => (
-                  <li key={r.key}>{t(`updates.reason.${r.key}` as MessageKey, { count: r.count })}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-base">{t('updates.components.title')}</CardTitle>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <ComponentsTable components={data.components} />
-        </CardContent>
-      </Card>
       <OneClickUpdateCard
         releases={data.releases}
         requests={data.requests}
-        reasons={reasons}
+        reasons={disturbances(data.activity).concat(cephDisturbance(data.cephHealths) ?? cephRefusal(data.requests) ?? [])}
         runningImages={data.components.map((c) => c.image)}
         error={data.updateError}
         onChanged={onChanged}
+        stale={stale}
       />
-      <PrepareCard
-        components={data.components}
-        activity={data.activity}
-        gitopsUrl={config().updates.gitopsUrl}
-        template={config().updates.prepareCommands}
-      />
+      <details>
+        <summary className="cursor-pointer text-sm">
+          {t('updates.components.title')} ({data.components.length})
+        </summary>
+        <Card className="mt-2">
+          <CardContent className="overflow-x-auto">
+            <ComponentsTable components={data.components} />
+          </CardContent>
+        </Card>
+      </details>
     </>
+  )
+}
+
+/** Other applications and the by-hand preparation, folded unless a read failed or versions are mixed. */
+function Manual({ data }: { data: UpdatesData }) {
+  const { t } = useI18n()
+  const { gitopsUrl, prepareCommands } = config().updates
+  const own = data.components.length > 0 && Boolean(gitopsUrl || prepareCommands)
+  if (!own && data.apps.length === 0) return null
+  return (
+    <details open={data.apps.some((r) => r.error || summarizeVersions(r.components).mixed) || undefined}>
+      <summary className="cursor-pointer text-sm">{t('updates.manual.title')}</summary>
+      <div className="mt-2 space-y-6">
+        {own && (
+          <PrepareCard
+            components={data.components}
+            activity={data.activity}
+            gitopsUrl={gitopsUrl}
+            template={prepareCommands}
+          />
+        )}
+        {data.apps.map((r) => (
+          <AppSection key={r.app.namespace} reading={r} activity={data.activity} />
+        ))}
+      </div>
+    </details>
   )
 }
 
 function ComponentsTable({ components }: { components: RunningComponent[] }) {
   const { t } = useI18n()
   return (
-    <table className="w-full text-sm font-mono">
+    <table className="w-full text-sm">
       <thead>
         <tr className="text-left text-muted-foreground">
           <th className="py-1 pr-4">{t('updates.col.name')}</th>
@@ -240,8 +231,8 @@ function ComponentsTable({ components }: { components: RunningComponent[] }) {
           const img = parseImage(c.image)
           return (
             <tr key={`${c.kind}/${c.name}`} className="border-t border-border">
-              <td className="py-1 pr-4">{c.name}</td>
-              <td className="py-1 pr-4 break-all">{img.repository}</td>
+              <td className="font-mono py-1 pr-4">{c.name}</td>
+              <td className="font-mono py-1 pr-4 break-all">{img.repository}</td>
               <td className="py-1 pr-4">
                 <Badge variant="outline">{img.version || t('updates.untagged')}</Badge>
               </td>
@@ -355,7 +346,7 @@ function PrepareCard({
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base">
+        <CardTitle className="text-base">
           {name ? t('updates.prepare.titleFor', { name }) : t('updates.prepare.title')}
         </CardTitle>
       </CardHeader>
@@ -370,7 +361,7 @@ function PrepareCard({
             aria-label={allowVersionRef ? t('updates.prepare.targetRef') : t('updates.prepare.target')}
             spellCheck={false}
           />
-          <Button size="sm" className="font-mono" onClick={prepare} disabled={!valid || !prepareCommands}>
+          <Button size="sm" onClick={prepare} disabled={!valid || !prepareCommands}>
             {t('updates.prepare.button')}
           </Button>
           {gitopsUrl && (
@@ -387,7 +378,7 @@ function PrepareCard({
         {text && (
           <div className="space-y-2">
             <pre className="overflow-x-auto rounded-md border border-border bg-muted p-3 text-xs">{text}</pre>
-            <Button variant="outline" size="sm" className="gap-1.5 font-mono" onClick={copy}>
+            <Button variant="outline" size="sm" className="gap-1.5" onClick={copy}>
               <Copy />
               {t('updates.prepare.copy')}
             </Button>

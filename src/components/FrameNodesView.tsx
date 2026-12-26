@@ -14,11 +14,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { HardDrives, ArrowClockwise, Trash } from '@phosphor-icons/react'
+import { Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
+import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
+import { useListWindow } from '@/components/ListWindow'
 
 const frame = createFrameClient()
 
@@ -28,6 +31,8 @@ const STATUS_TONE: Record<string, string> = {
   degraded: 'text-warning',
   offline: 'text-destructive',
 }
+
+const STATUS_RANK: Record<string, number> = { offline: 2, degraded: 1 }
 
 const CLASS_TONE: Record<string, string> = {
   HIGH: 'text-accent',
@@ -56,6 +61,12 @@ export function FrameNodesView() {
   const [busy, setBusy] = useState<string | null>(null)
 
   const nodes = state.phase === 'ready' ? state.data.items : []
+  const stale = isStaleRead(state)
+  const list = useListWindow(nodes, {
+    label: 'list.filterNode',
+    text: (n) => [n.name, n.id, n.rackId, n.zone],
+    rank: (n) => STATUS_RANK[n.status] ?? 0,
+  })
 
   async function remove(node: FrameNode) {
     setBusy(node.id)
@@ -75,23 +86,7 @@ export function FrameNodesView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('fn.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('fn.desc'), {
@@ -100,12 +95,13 @@ export function FrameNodesView() {
             })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('fn.empty')} />
+      <LiveStates state={state} emptyLabel={t('fn.empty')} technical="FrameNode" />
 
+      {state.phase === 'ready' && list.filter}
       {state.phase === 'ready' &&
-        nodes.map((n) => (
+        list.rows.map((n) => (
           <Card key={n.id}>
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -120,21 +116,21 @@ export function FrameNodesView() {
                 <div className="flex items-center gap-2">
                   <Badge
                     variant="outline"
-                    className={`font-mono text-[10px] border-current ${CLASS_TONE[n.serviceClass] ?? 'text-foreground'}`}
+                    className={`text-xs border-current ${CLASS_TONE[n.serviceClass] ?? 'text-foreground'}`}
                   >
                     {n.serviceClass || t('fn.unclassified')}
                   </Badge>
                   <Badge
                     variant="outline"
-                    className={`font-mono border-current ${STATUS_TONE[n.status] ?? 'text-muted-foreground'}`}
+                    className={`border-current ${STATUS_TONE[n.status] ?? 'text-muted-foreground'}`}
                   >
                     {n.status}
                   </Badge>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="font-mono gap-1.5"
-                    disabled={busy === n.id}
+                    className="gap-1.5"
+                    disabled={busy === n.id || stale}
                     onClick={() => setDeleteTarget(n)}
                   >
                     <Trash />
@@ -143,14 +139,15 @@ export function FrameNodesView() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs font-mono">
+            <CardContent className="grid grid-cols-2 sm:grid-cols-4 gap-4 text-xs">
               <Field label={t('fn.cpu')} value={n.cpu ? t('fn.cores', { n: n.cpu }) : '—'} />
-              <Field label={t('fn.memory')} value={n.memory ? `${n.memory.toFixed(0)} GiB` : '—'} />
+              <Field label={t('fn.memory')} value={n.memory ? `${fixed(n.memory, 0)} GiB` : '—'} />
               <Field label={t('fn.gpus')} value={n.gpuCount ? `${n.gpuCount} × ${n.gpuModel}` : t('fn.none')} />
               <Field label={t('fn.rackLabel')} value={n.rackId || '—'} />
             </CardContent>
           </Card>
         ))}
+      {state.phase === 'ready' && list.more}
 
       <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
         <AlertDialogContent>
@@ -162,7 +159,7 @@ export function FrameNodesView() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => deleteTarget && remove(deleteTarget)}>
+            <AlertDialogAction disabled={stale} onClick={() => deleteTarget && remove(deleteTarget)}>
               {t('fn.deleteResource')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -175,7 +172,7 @@ export function FrameNodesView() {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div className="space-y-1">
-      <div className="text-[10px] text-muted-foreground uppercase tracking-wide">{label}</div>
+      <div className="text-xs text-muted-foreground uppercase tracking-wide">{label}</div>
       <div className="text-foreground">{value}</div>
     </div>
   )

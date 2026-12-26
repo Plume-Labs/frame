@@ -18,6 +18,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -158,6 +159,38 @@ func TestReconcileRevertsWhenTheHealthGateFails(t *testing.T) {
 	}
 }
 
+func cephErr(context.Context) (Activity, error) { return Activity{CephNotHealthy: "HEALTH_ERR"}, nil }
+
+func TestReconcileUnderHealthErrRefusesUnlessForced(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
+			updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0", Force: force}, framev1beta1.FrameUpdateStatus{}))
+		f.r.Activity = cephErr
+		if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
+			t.Fatal(err)
+		}
+		st, img := f.status(t), f.uiImage(t)
+		if force && (st.Phase != framev1beta1.UpdatePhaseSucceeded || img != "ui@1.1.0,proxy@1.1.0") {
+			t.Fatalf("forced: status = %+v, images = %s", st, img)
+		}
+		if !force && (st.Phase != framev1beta1.UpdatePhaseRefused || !strings.Contains(st.Message, RefusedCephNotHealthy) || img != "ui@1.0.0,proxy@1.0.0") {
+			t.Fatalf("unforced: status = %+v, images = %s", st, img)
+		}
+	}
+}
+
+func TestReconcileRetriesWhenTheActivityCannotBeRead(t *testing.T) {
+	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
+		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+	f.r.Activity = func(context.Context) (Activity, error) { return Activity{}, errors.New("connection refused") }
+	if _, err := f.r.Reconcile(context.Background(), "u1"); err == nil {
+		t.Fatal("an unreadable activity did not ask for a retry")
+	}
+	if st := f.status(t); st.Phase == framev1beta1.UpdatePhaseRefused || st.Phase == framev1beta1.UpdatePhaseFailed || f.uiImage(t) != "ui@1.0.0,proxy@1.0.0" {
+		t.Fatalf("status = %+v, images = %s", st, f.uiImage(t))
+	}
+}
+
 func TestReconcileWaitsBehindAnUpdateInProgress(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
 		updateReq("u0", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{Phase: framev1beta1.UpdatePhaseApplying}),
@@ -240,6 +273,8 @@ func TestReconcileResumesAnInterruptedUpdate(t *testing.T) {
 				{Name: "ui", From: "ui@1.0.0", To: "ui@1.1.0", State: "Ready"},
 			},
 		}))
+	// Ceph went bad after the start: it is checked once, before, so the update goes on.
+	f.r.Activity = cephErr
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}

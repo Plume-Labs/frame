@@ -19,17 +19,18 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { Calendar, ArrowClockwise, Plus, Trash } from '@phosphor-icons/react'
+import { Plus, Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
 const SCHEDULERS: SchedulerType[] = ['volcano', 'yunikorn', 'default']
 
-function NewPolicyDialog({ onCreated }: { onCreated: () => void }) {
+function NewPolicyDialog({ onCreated, stale }: { onCreated: () => void; stale: boolean }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -64,14 +65,14 @@ function NewPolicyDialog({ onCreated }: { onCreated: () => void }) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-mono gap-1.5">
+        <Button variant="outline" size="sm" className="gap-1.5" disabled={stale}>
           <Plus />
           {t('pol.new')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="font-mono">{t('pol.newTitle')}</DialogTitle>
+          <DialogTitle>{t('pol.newTitle')}</DialogTitle>
           <DialogDescription>{t('pol.newDesc')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -108,7 +109,7 @@ function NewPolicyDialog({ onCreated }: { onCreated: () => void }) {
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit} disabled={!name || saving} className="font-mono">
+          <Button onClick={submit} disabled={!name || saving || stale}>
             {saving ? t('pol.applying') : t('pol.apply')}
           </Button>
         </DialogFooter>
@@ -125,6 +126,7 @@ export function FrameSchedulerView() {
     [frameListPath('schedulingpolicies')],
   )
   const policies = state.phase === 'ready' ? state.data.items : []
+  const stale = isStaleRead(state)
   const [deleteTarget, setDeleteTarget] = useState<SchedulingPolicy | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
 
@@ -144,32 +146,13 @@ export function FrameSchedulerView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Calendar className="text-primary" />
-            {t('pol.title')}
-            <div className="ml-auto flex gap-2">
-              <NewPolicyDialog onCreated={reload} />
-              <Button
-                variant="outline"
-                size="sm"
-                className="font-mono gap-1.5"
-                onClick={reload}
-                disabled={state.phase === 'loading'}
-              >
-                <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-                {t('common.refresh')}
-              </Button>
-            </div>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload} actions={<NewPolicyDialog onCreated={reload} stale={stale} />}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('pol.desc'), { kind: <span className="font-mono">SchedulingPolicy</span> })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('pol.empty')} />
 
@@ -180,19 +163,19 @@ export function FrameSchedulerView() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <CardTitle className="font-mono text-lg">{p.name}</CardTitle>
-                  <p className="text-xs text-muted-foreground font-mono">
+                  <p className="text-xs text-muted-foreground">
                     {t('pol.schedulerOf', { name: p.scheduler })}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline" className="font-mono text-primary border-current">
+                  <Badge variant="outline" className="text-primary border-current">
                     {t('pol.queueOf', { name: p.queue })}
                   </Badge>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="font-mono gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
-                    disabled={busy === p.name}
+                    className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
+                    disabled={busy === p.name || stale}
                     onClick={() => setDeleteTarget(p)}
                   >
                     <Trash />
@@ -200,7 +183,7 @@ export function FrameSchedulerView() {
                 </div>
               </div>
             </CardHeader>
-            <CardContent className="flex flex-wrap gap-2 text-[10px] font-mono">
+            <CardContent className="flex flex-wrap gap-2 text-xs">
               <Badge variant="outline">{t('pol.weight', { n: p.queueWeight })}</Badge>
               <Badge variant="outline">{t('pol.priorityOf', { n: p.priority })}</Badge>
               <Badge variant="outline" className={p.preemption ? 'text-warning' : 'text-muted-foreground'}>
@@ -222,6 +205,7 @@ export function FrameSchedulerView() {
             <AlertDialogCancel>{t('pol.keep')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={stale}
               onClick={() => deleteTarget && doDelete(deleteTarget)}
             >
               {t('pol.deletePolicy')}

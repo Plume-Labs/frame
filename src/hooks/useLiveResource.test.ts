@@ -4,7 +4,7 @@ import { act, createElement, useEffect } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 
 import type { LiveState } from './useLiveResource'
-import { useLiveResource } from './useLiveResource'
+import { isBusy, isStaleRead, useLiveResource } from './useLiveResource'
 
 // React's act() only does its extra flushing/checks when it knows it is
 // running in a test environment.
@@ -70,7 +70,6 @@ function Harness({
   pollMs,
   deps,
   onReload,
-  keepStaleOnError,
 }: {
   onState: (s: LiveState<number>) => void
   fetcher: () => Promise<number>
@@ -78,9 +77,8 @@ function Harness({
   pollMs?: number
   deps?: unknown[]
   onReload?: (reload: () => void) => void
-  keepStaleOnError?: boolean
 }) {
-  const { state, reload } = useLiveResource<number>(fetcher, deps ?? [], watch ?? [], pollMs, { keepStaleOnError })
+  const { state, reload } = useLiveResource<number>(fetcher, deps ?? [], watch ?? [], pollMs)
   onState(state)
   useEffect(() => {
     onReload?.(reload)
@@ -118,32 +116,43 @@ describe('useLiveResource', () => {
     // The property this hook exists to guarantee: once the first load has
     // landed, neither refresh path may show 'loading' again — the view keeps
     // rendering what it has instead of flashing its skeleton. A future
-    // refactor that swapped either path's `run(true)` for `run(false)` would
+    // refactor that swapped either path's `load` for `reload` would
     // fail this silently without a test pinning it down.
     const firstReady = history.findIndex((s) => s.phase === 'ready')
     expect(history.slice(firstReady + 1).some((s) => s.phase === 'loading')).toBe(false)
   })
 
-  it('a manual reload does show loading — proving the assertion above is not vacuous', async () => {
-    let n = 0
-    const fetcher = vi.fn(async () => n++)
+  it('a manual reload keeps the data, unfit for writes until the read answers', async () => {
+    let failure: unknown
+    const fetcher = vi.fn(async () => {
+      if (failure) throw failure
+      return 7
+    })
     const history: LiveState<number>[] = []
     const reloads: Array<() => void> = []
-
     await step(() =>
       root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, onReload: (r) => reloads.push(r) })),
     )
-    expect(last(history)).toMatchObject({ phase: 'ready', data: 0 })
 
     act(() => last(reloads)())
-    // Synchronously after a manual reload, the state has already flipped to
-    // loading — this is the behaviour a watch/poll-triggered refresh must not
-    // have. If it started showing up in the history above, that test would
-    // now be exercising something real.
-    expect(last(history)).toEqual({ phase: 'loading' })
-
+    expect(last(history)).toMatchObject({ phase: 'ready', data: 7, refreshing: true })
+    expect(isStaleRead(last(history))).toBe(true)
     await step(() => {})
-    expect(last(history)).toMatchObject({ phase: 'ready', data: 1 })
+    expect(isBusy(last(history))).toBe(false)
+    expect(isStaleRead(last(history))).toBe(false)
+
+    failure = new Error('503')
+    await step(() => last(reloads)())
+    expect(last(history)).toMatchObject({ phase: 'ready', data: 7, staleError: '503' })
+    expect(isBusy(last(history))).toBe(false)
+
+    failure = Object.assign(new Error('forbidden'), { statusCode: 403 })
+    await step(() => last(reloads)())
+    expect(last(history)).toEqual({ phase: 'error', message: 'forbidden', status: 403 })
+
+    // Nothing to keep: retrying from an error shows loading.
+    act(() => last(reloads)())
+    expect(last(history)).toEqual({ phase: 'loading' })
   })
 
   it('shows loading in the render that changes deps, then reads again', async () => {
@@ -172,7 +181,7 @@ describe('useLiveResource', () => {
     expect(fetcher).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps the last good data and marks it stale when a refresh fails, if the view opts in', async () => {
+  it('keeps the last good data and marks it stale when a refresh fails', async () => {
     let fail = false
     const fetcher = vi.fn(async () => {
       if (fail) throw new Error('503')
@@ -181,7 +190,7 @@ describe('useLiveResource', () => {
     const history: LiveState<number>[] = []
     await step(() =>
       root.render(
-        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000, keepStaleOnError: true }),
+        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 }),
       ),
     )
     expect(last(history)).toMatchObject({ phase: 'ready', data: 7 })
@@ -197,18 +206,18 @@ describe('useLiveResource', () => {
     expect((recovered as { staleError?: string }).staleError).toBeUndefined()
   })
 
-  it('still turns into an error on a failed refresh when the view does not opt in', async () => {
-    let fail = false
-    const fetcher = vi.fn(async () => {
-      if (fail) throw new Error('503')
-      return 7
-    })
+  it('is an error when the first read fails, with nothing to keep', async () => {
     const history: LiveState<number>[] = []
     await step(() =>
-      root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 })),
+      root.render(
+        createElement(Harness, {
+          onState: (s) => history.push(s),
+          fetcher: async (): Promise<number> => {
+            throw new Error('503')
+          },
+        }),
+      ),
     )
-    fail = true
-    await step(() => pollCallbacks[0]())
     expect(last(history)).toEqual({ phase: 'error', message: '503' })
   })
 
@@ -223,7 +232,7 @@ describe('useLiveResource', () => {
     const history: LiveState<number>[] = []
     await step(() =>
       root.render(
-        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000, keepStaleOnError: true }),
+        createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 }),
       ),
     )
     await step(() => pending[0].resolve(1)) // initial read
@@ -234,5 +243,37 @@ describe('useLiveResource', () => {
     const final = last(history)
     expect(final).toMatchObject({ phase: 'ready', data: 2 })
     expect((final as { staleError?: string }).staleError).toBeUndefined()
+  })
+
+  it('marks a watched read live, and a polled one not', async () => {
+    const history: LiveState<number>[] = []
+    const fetcher = async () => 1
+    await step(() =>
+      root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, watch: ['/api/v1/nodes'] })),
+    )
+    expect(last(history)).toMatchObject({ phase: 'ready', live: true })
+
+    act(() => root.unmount())
+    root = createRoot(container)
+    await step(() =>
+      root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000 })),
+    )
+    expect(last(history)).not.toHaveProperty('live')
+  })
+
+  it('a read started before a manual reload cannot end the reload with older data', async () => {
+    const pending: Array<(n: number) => void> = []
+    const fetcher = vi.fn(() => new Promise<number>((resolve) => { pending.push(resolve) }))
+    const history: LiveState<number>[] = []
+    const reloads: Array<() => void> = []
+    await step(() => root.render(createElement(Harness, { onState: (s) => history.push(s), fetcher, pollMs: 30_000, onReload: (r) => reloads.push(r) })))
+    await step(() => pending[0](1))
+    await step(() => pollCallbacks[0]())
+    await step(() => last(reloads)())
+    await step(() => pending[1](1))
+    expect(isStaleRead(last(history))).toBe(true)
+    await step(() => pending[2](2))
+    expect(last(history)).toMatchObject({ phase: 'ready', data: 2 })
+    expect(isStaleRead(last(history))).toBe(false)
   })
 })

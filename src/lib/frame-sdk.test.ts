@@ -977,7 +977,20 @@ describe('FrameTask reads', () => {
 
     await createFrameClient().tasks.list()
 
-    expect(urls).toEqual([`${FRAMETASKS_PATH}?limit=200`])
+    expect(urls).toEqual([`${FRAMETASKS_PATH}?limit=500`])
+  })
+
+  it('returns the newest tasks, however late their page comes by name', async () => {
+    vi.stubGlobal('window', globalThis)
+    const task = (name: string, startedAt: string) => ({ metadata: { name }, spec: { target: { resource: 'nodes', name } }, status: { startedAt } })
+    vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) => {
+      const second = String(url).includes('continue=more')
+      return new Response(JSON.stringify(second
+        ? { items: [task('b', '2026-02-01T00:00:00Z')] }
+        : { items: [task('a', '2026-01-01T00:00:00Z')], metadata: { continue: 'more' } }))
+    }))
+
+    expect((await createFrameClient().tasks.list(1)).map((t) => t.name)).toEqual(['b'])
   })
 })
 
@@ -1635,6 +1648,13 @@ describe('promInstant', () => {
     expect(snap).not.toBeNull()
     expect(Object.keys(snap!)).toEqual(['b'])
   })
+
+  it('volumeFill is null unless both of its readings came back', async () => {
+    stubPrometheus((q) => (q.includes('capacity') ? 503 : 200))
+    expect(await createFrameClient().cluster.volumeFill()).toBeNull()
+    stubPrometheus(() => 200)
+    expect(await createFrameClient().cluster.volumeFill()).not.toBeNull()
+  })
 })
 
 // llama.cpp resets its `*_tokens_seconds` gauges on every /metrics scrape, so
@@ -1737,6 +1757,55 @@ describe('DatabaseClient', () => {
     expect((calls[0].init?.headers as Record<string, string>)['X-Frame-Action']).toBe('set database b-db')
   })
 
+  it('changes an inference instance only as it was read', async () => {
+    stubBrowser()
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    await createFrameClient().inference.patch({ metadata: { name: 'chat', namespace: 'x', resourceVersion: '9' }, spec: {} }, { threads: '8' })
+    expect(calls[0].url).toBe('/apis/services.plume-labs.io/v1beta1/namespaces/x/frameservices/chat')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ metadata: { resourceVersion: '9' }, spec: { parameters: { threads: '8' } } })
+  })
+
+  it('removes a model that was added, and no other', async () => {
+    stubBrowser()
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const { inference } = createFrameClient()
+    const metadata = { name: 'a', namespace: 'x', uid: 'u' }
+    await expect(inference.remove({ metadata, spec: { parameters: { adopt: 'true' } } })).rejects.toThrow()
+    await expect(inference.remove({ metadata, spec: { parameters: { model: 'm' } } })).rejects.toThrow()
+    expect(calls).toHaveLength(0)
+    await inference.remove({ metadata, spec: { parameters: { model: 'm', placement: 'cpu' } } })
+    expect(calls[0].url).toBe('/apis/services.plume-labs.io/v1beta1/namespaces/x/frameservices/a')
+    expect(calls[0].init?.method).toBe('DELETE')
+    expect(JSON.parse(String(calls[0].init?.body)).preconditions).toEqual({ uid: 'u' })
+  })
+
+  it('adds a model with a POST of its own: it patches nothing that serves', async () => {
+    stubBrowser()
+    const calls: Array<{ url: string; init?: RequestInit }> = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), init })
+      return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+    }))
+    const a = { namespace: 'models', name: 'a', serviceClass: 'LOW', parameters: { model: 'm', placement: 'cpu' } }
+    const { inference, inferenceModels } = createFrameClient()
+    await inference.tryAdd(a)
+    await inference.add(a)
+    await inferenceModels.tryModel('m', {}, a)
+    const list = '/apis/services.plume-labs.io/v1beta1/namespaces/models/frameservices'
+    expect(calls.map((c) => [c.init?.method, c.url])).toEqual([
+      ['POST', `${list}?dryRun=All`], ['POST', list], ['POST', '/apis/services.plume-labs.io/v1beta1/inferencemodels?dryRun=All'],
+    ])
+    expect(JSON.parse(String(calls[2].init?.body)).metadata.annotations).toEqual({ 'services.plume-labs.io/try-as': 'models/LOW/cpu' })
+  })
+
   it('writes the inference catalog at cluster scope, with the action the proxy traces', async () => {
     stubBrowser()
     const calls: Array<{ url: string; init?: RequestInit }> = []
@@ -1798,5 +1867,73 @@ describe('retryJobSpec', () => {
   })
   it('refuses a job that names neither', () => {
     expect(retryJobSpec({ ...base } as never, 'j-2')).toBeNull()
+  })
+})
+
+describe('posture', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const answer = (status: number) =>
+  {
+    vi.stubGlobal('window', {})
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status })))
+  }
+
+  it('is null only when trivy is not installed: any other error is a failed read', async () => {
+    answer(404)
+    expect(await createFrameClient().cluster.posture()).toBeNull()
+    for (const status of [403, 500]) {
+      answer(status)
+      await expect(createFrameClient().cluster.posture()).rejects.toMatchObject({ statusCode: status })
+    }
+  })
+})
+
+describe('InferenceClient.list() vision', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('marks a card whose instance names a catalog model that reads images, and no other', async () => {
+    const instance = (name: string, model: string) => ({
+      metadata: { name, namespace: 'x' },
+      spec: { type: 'inference', parameters: { model, placement: 'cpu' } },
+    })
+    stubBrowser()
+    vi.stubGlobal('fetch', async (url: string) => {
+      const items = String(url).includes('/frameservices')
+        ? [instance('a', 'sees'), instance('b', 'blind')]
+        : String(url).includes('/inferencemodels')
+          ? [{ metadata: { name: 'sees' }, spec: { strata: { vision: true } } }, { metadata: { name: 'blind' }, spec: {} }]
+          : []
+      return new Response(JSON.stringify({ items }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const views = await createFrameClient().inference.list()
+    expect(views.filter((v) => v.vision).map((v) => v.added?.metadata.name)).toEqual(['a'])
+  })
+
+  it('reads the parameters that run: images off means no vision, a failed rollout its last good model', async () => {
+    const instance = (name: string, parameters: Record<string, string>, rollout?: object) => ({
+      metadata: { name, namespace: 'x' },
+      spec: { type: 'inference', parameters: { placement: 'cpu', ...parameters } },
+      status: { rollout },
+    })
+    const failed = (model: string) => ({ failed: { settings: 'x', since: '' }, lastGood: { parameters: { model } } })
+    stubBrowser()
+    vi.stubGlobal('fetch', async (url: string) => {
+      const items = String(url).includes('/frameservices')
+        ? [
+            instance('off', { model: 'sees', images: 'false' }),
+            instance('back-to-seeing', { model: 'blind' }, failed('sees')),
+            instance('back-to-blind', { model: 'sees' }, failed('blind')),
+          ]
+        : String(url).includes('/inferencemodels')
+          ? [{ metadata: { name: 'sees' }, spec: { mmproj: 'm' } }, { metadata: { name: 'blind' }, spec: {} }]
+          : []
+      return new Response(JSON.stringify({ items }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const views = (await createFrameClient().inference.list()).filter((v) => v.added)
+    expect(views.map((v) => [v.added!.metadata.name, v.model, !!v.vision])).toEqual([
+      ['off', 'sees', false],
+      ['back-to-seeing', 'sees', true],
+      ['back-to-blind', 'blind', false],
+    ])
   })
 })

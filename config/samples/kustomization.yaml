@@ -7,6 +7,7 @@ resources:
 - frame_v1beta1_frameuser.yaml
 - services_v1beta1_frameservice.yaml
 - services_v1beta1_inferencemodel.yaml
+- services_v1beta1_inferencemodel_laya.yaml
 - frame_v1beta1_framemachine.yaml
 - frame_v1beta1_storagehealthpolicy.yaml
 - frame_v1beta1_networkhealthpolicy.yaml

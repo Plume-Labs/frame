@@ -1,0 +1,81 @@
+Package: base-files
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 13ubuntu10.3
+Description: fixture package
+
+Package: libfoo1
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 1.0-1ubuntu0.1
+Description: fixture package
+
+Package: bar
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 2.1-1
+Description: fixture package
+
+Package: heldpkg
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 1.1-1
+Description: fixture package
+
+Package: linux-generic
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 6.8.0.51.51
+Depends: linux-image-6.8.0-51-generic
+Description: fixture package
+
+Package: linux-image-6.8.0-51-generic
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 6.8.0-51.52
+Description: fixture package
+
+Package: phasedpkg
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 1.1-1
+Description: fixture package
+
+Package: pinnedpkg
+Status: install ok installed
+Priority: optional
+Section: misc
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Architecture: all
+Version: 1.1-1
+Description: fixture package
+

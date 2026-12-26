@@ -416,3 +416,17 @@ func TestClearLogReturnsErrUnsupportedWhenTheActionIsAbsent(t *testing.T) {
 // Finding 2's GracefulShutdown-resolution tests live in
 // reset_resolution_test.go; Findings 1, 3 and 4's real-hardware tests live
 // in real_hardware_test.go.
+
+// A missing log is not an empty log: the controller keeps its last reading.
+func TestProbeFlagsAnUnreadableLog(t *testing.T) {
+	routes := fullRoutes()
+	delete(routes, "/redfish/v1/Systems/1/LogServices/IML/Entries/")
+	srv := serveFixtures(t, routes)
+	snap, err := insecureClient(srv.URL).Probe(context.Background())
+	if err != nil {
+		t.Fatalf("Probe: %v", err)
+	}
+	if !snap.LogUnavailable {
+		t.Error("LogUnavailable = false on a 404 log, want true")
+	}
+}

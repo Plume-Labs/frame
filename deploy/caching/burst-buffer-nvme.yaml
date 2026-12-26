@@ -128,8 +128,10 @@ spec:
             name: alluxio-worker-config
         - name: nvme-burst
           hostPath:
+            # on a dedicated cache SSD: create it there; never auto-created,
+            # which would land on the system disk
             path: /mnt/nvme0n1/alluxio-burst
-            type: DirectoryOrCreate
+            type: Directory
         - name: ceph-drain
           persistentVolumeClaim:
             claimName: ceph-alluxio-drain-pvc

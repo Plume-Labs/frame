@@ -1,6 +1,6 @@
 # Replacing an OSD's disk from the console
 
-Storage → **Replace OSD** swaps the disk behind one Ceph OSD for a new one,
+Storage → Disks → **Replace OSD** swaps the disk behind one Ceph OSD for a new one,
 end to end, one OSD at a time. It is the procedure written for the R320
 swap of 13/11 (drain, purge, physical swap, wipe, declaration to Rook,
 backfill), with the same checks, run by the manager and shown step by step.
@@ -48,7 +48,7 @@ once the old disk is out of the device list. A pause or a resume that goes
 back before the purge, and a cancel before it, restart it by themselves.
 The operator is assumed to have one replica, Rook's default. Hearthrack sets it to 0 once, at the purge: if a GitOps tool (Argo) resyncs Rook's replicas meanwhile, it can come back before the declaration, so the Rook application must not self-heal that Deployment during a replacement.
 
-After it succeeds, update `k8s/storage/cephcluster.yaml` in the Neura
+After it succeeds, update `k8s/storage/cephcluster.yaml` in your cluster configuration
 repository to the new by-id path (the replacement says which entry), and
 keep the old disk labelled for a week.
 

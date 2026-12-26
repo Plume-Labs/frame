@@ -1,0 +1,72 @@
+Package: libfoo1
+Architecture: all
+Version: 1.0-1ubuntu0.1
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Filename: pool/main/libfoo1/libfoo1_1.0-1ubuntu0.1_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+
+Package: bar
+Architecture: all
+Version: 2.1-1
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Filename: pool/main/bar/bar_2.1-1_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+
+Package: heldpkg
+Architecture: all
+Version: 1.1-1
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Filename: pool/main/heldpkg/heldpkg_1.1-1_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+
+Package: linux-image-6.8.0-51-generic
+Architecture: all
+Version: 6.8.0-51.52
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Filename: pool/main/linux-image-6.8.0-51-generic/linux-image-6.8.0-51-generic_6.8.0-51.52_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+
+Package: linux-generic
+Architecture: all
+Version: 6.8.0.51.51
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Depends: linux-image-6.8.0-51-generic
+Filename: pool/main/linux-generic/linux-generic_6.8.0.51.51_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+
+Package: phasedpkg
+Architecture: all
+Version: 1.1-1
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Phased-Update-Percentage: 0
+Filename: pool/main/phasedpkg/phasedpkg_1.1-1_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+
+Package: pinnedpkg
+Architecture: all
+Version: 1.1-1
+Installed-Size: 1
+Maintainer: Fixture <fixture@example.invalid>
+Description: fixture package
+Filename: pool/main/pinnedpkg/pinnedpkg_1.1-1_all.deb
+Size: 1000
+SHA256: 0000000000000000000000000000000000000000000000000000000000000000
+

@@ -34,7 +34,7 @@ describe('summarizeTops', () => {
   })
   it('keeps used within peak even on an out-of-range reading', () => {
     const s = summarizeTops([{ model: 'Tesla T4', utilPct: 400 }])
-    expect(s.used).toBeLessThanOrEqual(s.peak)
+    expect(s.used!).toBeLessThanOrEqual(s.peak)
   })
 })
 

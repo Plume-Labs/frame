@@ -12,7 +12,7 @@
 // value it cannot vouch for. The consequence here: a machine with no sensors
 // is the normal case, not an error, and the screen must be able to say why.
 
-import type { Message } from '@/i18n'
+import type { Message, MessageKey } from '@/i18n'
 import type { NamespaceNode } from './workloads'
 import type { DiskDivergence } from './storage'
 
@@ -608,4 +608,33 @@ export function sensorAvailability(machine: Machine): SensorAvailability {
   }
 
   return { kind: 'available' }
+}
+
+const POWER_STATE_KEYS: Record<string, MessageKey> = {
+  On: 'hw.power.on',
+  Off: 'hw.power.off',
+  PoweringOn: 'hw.power.poweringOn',
+  PoweringOff: 'hw.power.poweringOff',
+}
+
+const POST_STATE_KEYS: Record<string, MessageKey> = {
+  Reset: 'hw.post.reset',
+  PowerOff: 'hw.post.powerOff',
+  InPost: 'hw.post.inPost',
+  InPostDiscoveryComplete: 'hw.post.discoveryComplete',
+  FinishedPost: 'hw.post.finished',
+}
+
+// A BMC value we do not know is shown as it came: an unknown key translates to itself.
+export function powerStateLabel(state: string): Message {
+  return { key: Object.prototype.hasOwnProperty.call(POWER_STATE_KEYS, state) ? POWER_STATE_KEYS[state] : (state as MessageKey) }
+}
+
+export function postStateLabel(state: string): Message {
+  return { key: Object.prototype.hasOwnProperty.call(POST_STATE_KEYS, state) ? POST_STATE_KEYS[state] : (state as MessageKey) }
+}
+
+/** "Power on" is pointless for a machine known to be on now; an old reading proves nothing. */
+export function canOfferPowerOn(machine: Pick<Machine, 'powerState' | 'lastProbeAt'>, readStale: boolean, now: Date): boolean {
+  return machine.powerState !== 'On' || readStale || isStale(machine.lastProbeAt, now)
 }

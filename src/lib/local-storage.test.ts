@@ -44,7 +44,7 @@ describe('localStackItems', () => {
 
   it('nomme la feuille en erreur avec son chemin dans l-arbre', () => {
     const item = localStackItems(machine()).find((i) => i.code === 'zfs-vdev')
-    expect(txt(item)).toContain('raidz1-0 / /dev/disk/by-id/wwn-0x5000c500deadbe03-part1 FAULTED — 12 read, 0 write, 1200 checksum')
+    expect(txt(item)).toContain('raidz1-0 / /dev/disk/by-id/wwn-0x5000c500deadbe03-part1 FAULTED — errors: 12 read, 0 write, 1200 checksum')
   })
 
   it('signale un scrub qui a trouvé des erreurs', () => {
@@ -165,7 +165,7 @@ describe('réserves du réaudit', () => {
     const l = g9Local()
     l.md.arraysOmitted = 3
     expect(localStackItems(machine(l)).map((i) => txt(i))).toContain(
-      'srv-hw md: 3 array(s) not listed (status size limit) — their state is unknown',
+      'srv-hw md: 3 arrays not listed (status size limit) — their state is unknown',
     )
   })
 

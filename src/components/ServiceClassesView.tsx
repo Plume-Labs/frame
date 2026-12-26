@@ -7,11 +7,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { ShieldCheck, ArrowClockwise, PencilSimple } from '@phosphor-icons/react'
+import { PencilSimple } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -27,10 +28,12 @@ function EditQuotaDialog({
   serviceClass,
   quota,
   onSaved,
+  stale,
 }: {
   serviceClass: ServiceClass
   quota?: ResourceQuota
   onSaved: () => void
+  stale: boolean
 }) {
   const { t } = useI18n()
   const [open, setOpen] = useState(false)
@@ -38,6 +41,16 @@ function EditQuotaDialog({
   const [maxCPU, setMaxCPU] = useState(quota?.maxCPU ?? '')
   const [maxMemory, setMaxMemory] = useState(quota?.maxMemory ?? '')
   const [maxGPUs, setMaxGPUs] = useState(String(quota?.maxGPUs ?? 0))
+
+  // Seeded on each opening: the card outlives a reload, so the quota may have moved.
+  function onOpenChange(next: boolean) {
+    if (next) {
+      setMaxCPU(quota?.maxCPU ?? '')
+      setMaxMemory(quota?.maxMemory ?? '')
+      setMaxGPUs(String(quota?.maxGPUs ?? 0))
+    }
+    setOpen(next)
+  }
 
   async function submit() {
     setSaving(true)
@@ -59,16 +72,16 @@ function EditQuotaDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm" className="font-mono gap-1.5 w-full">
+        <Button variant="outline" size="sm" className="gap-1.5 w-full" disabled={stale}>
           <PencilSimple />
           {t('sc.edit')}
         </Button>
       </DialogTrigger>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle className="font-mono">{t('sc.dialogTitle', { cls: serviceClass })}</DialogTitle>
+          <DialogTitle>{t('sc.dialogTitle', { cls: serviceClass })}</DialogTitle>
           <DialogDescription>{t('sc.dialogDesc')}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4">
@@ -86,7 +99,7 @@ function EditQuotaDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit} disabled={saving} className="font-mono">
+          <Button onClick={submit} disabled={saving || stale}>
             {saving ? t('common.saving') : t('common.save')}
           </Button>
         </DialogFooter>
@@ -113,23 +126,7 @@ export function ServiceClassesView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ShieldCheck className="text-primary" />
-            {t('sc.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('sc.desc'), {
@@ -138,9 +135,9 @@ export function ServiceClassesView() {
             })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('sc.empty')} />
+      <LiveStates state={state} emptyLabel={t('sc.empty')} technical="FrameNode, FrameResourceQuota" />
 
       {data && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -149,11 +146,11 @@ export function ServiceClassesView() {
             return (
               <Card key={c.serviceClass}>
                 <CardHeader>
-                  <CardTitle className={`font-mono text-lg ${CLASS_TONE[c.serviceClass]}`}>
+                  <CardTitle className={`text-lg ${CLASS_TONE[c.serviceClass]}`}>
                     {c.serviceClass}
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-2 text-xs font-mono">
+                <CardContent className="space-y-2 text-xs">
                   <Row label={t('sc.nodes')} value={`${c.nodeCount}`} />
                   <Row label={t('sc.gpus')} value={`${c.totalGPUs}`} />
                   {quota && (
@@ -164,7 +161,7 @@ export function ServiceClassesView() {
                     </>
                   )}
                   <div className="pt-2">
-                    <EditQuotaDialog serviceClass={c.serviceClass} quota={quota} onSaved={reload} />
+                    <EditQuotaDialog serviceClass={c.serviceClass} quota={quota} onSaved={reload} stale={isStaleRead(state)} />
                   </div>
                 </CardContent>
               </Card>
@@ -180,7 +177,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">{label}</span>
-      <Badge variant="outline" className="font-mono text-[10px]">
+      <Badge variant="outline" className="text-xs">
         {value}
       </Badge>
     </div>

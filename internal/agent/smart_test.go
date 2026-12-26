@@ -364,12 +364,12 @@ func TestRetriesAreCountedPerDisk(t *testing.T) {
 	clock := time.Now()
 	r.now = func() time.Time { return clock }
 	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda"), ssd("/dev/sdb")}
-	for range 3 {
+	for range 2 { // two retries fit inside one interval
 		r.Annotate(disks)
 		waitFor(t, r, disks)
 		clock = clock.Add(smartRetry)
 	}
-	if x.calls["/dev/sda"] != 3 || x.calls["/dev/sdb"] != 1 {
+	if x.calls["/dev/sda"] != 2 || x.calls["/dev/sdb"] != 1 {
 		t.Fatalf("%+v", x.calls)
 	}
 }
@@ -468,7 +468,7 @@ func TestADiskThatLeftIsForgotten(t *testing.T) {
 	if back[0].SMART != nil {
 		t.Fatalf("%+v", back[0].SMART)
 	}
-	clock = clock.Add(smartRetry) // not its six hours: it is a new disk
+	clock = clock.Add(smartRetry) // not its hour: it is a new disk
 	r.Annotate(back)
 	waitFor(t, r, back)
 	if len(x.calls) != 2 {

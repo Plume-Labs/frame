@@ -4,10 +4,10 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { scoreTone } from '@/lib/thresholds'
-import { Archive } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -30,7 +30,7 @@ const TREND_LABEL: Record<string, MessageKey> = {
 
 export function KsmView() {
   const { t, tn, locale } = useI18n()
-  // node-exporter's own /metrics, not a Kubernetes object — nothing to watch.
+  // node-exporter metrics (Prometheus, else each exporter), not a Kubernetes object — nothing to watch.
   // Page-sharing counts move slowly, so this stays at the default 30s cadence.
   const { state, reload } = useLiveResource<KsmStats>(() => frame.cluster.ksm(), [], [], 30_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
@@ -48,8 +48,6 @@ export function KsmView() {
 
   return (
     <TuningDashboard
-      title={t('ksm.title')}
-      icon={<Archive className="text-primary" />}
       state={state}
       onReload={reload}
       emptyLabel={t('ksm.empty')}
@@ -61,11 +59,12 @@ export function KsmView() {
                 value: `${s.enabledNodes} / ${s.nodes.length}`,
                 tone: scoreTone(coverage, 100, 50),
               },
-              { label: t('ksm.stat.saved'), value: `${s.totalSavedMiB.toFixed(1)} MiB` },
+              { label: t('ksm.stat.saved'), value: `${fixed(s.totalSavedMiB, 1)} MiB` },
               { label: t('ksm.stat.sharing'), value: s.totalPagesSharing.toLocaleString(locale) },
             ]
           : []
       }
+      trendState={trendState}
       trend={
         trend && (
           <>
@@ -100,16 +99,16 @@ export function KsmView() {
           badge={
             <Badge
               variant="outline"
-              className={`text-[10px] font-mono ${n.run ? 'text-accent' : 'text-muted-foreground'}`}
+              className={`text-xs ${n.run ? 'text-accent' : 'text-muted-foreground'}`}
             >
               {n.run ? t('ksm.on') : t('ksm.off')}
             </Badge>
           }
           className={n.run ? undefined : 'opacity-60'}
         >
-          <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
+          <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
             <div>
-              <div className="text-foreground font-bold">{n.savedMiB.toFixed(1)} MiB</div>
+              <div className="text-foreground font-bold">{fixed(n.savedMiB, 1)} MiB</div>
               {t('ksm.saved')}
             </div>
             <div>

@@ -468,6 +468,36 @@ type MachineInventory struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=16
 	NetworkAdapters []NetworkAdapterInfo `json:"networkAdapters,omitempty"`
+
+	// PCIDevices are the devices the BMC lists under the system's PCIDevices
+	// (a GPU, a RAID card, a NIC), empty when it lists none.
+	// +optional
+	// +kubebuilder:validation:MaxItems=64
+	PCIDevices []PCIDeviceInfo `json:"pciDevices,omitempty"`
+}
+
+// PCIDeviceInfo is one PCI device as the BMC reports it. A BMC may name a GPU
+// generically ("Video Controller"): match on the identifiers, not the name.
+type PCIDeviceInfo struct {
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Name string `json:"name,omitempty"`
+
+	// DeviceType is the BMC's own word for it.
+	// +optional
+	// +kubebuilder:validation:MaxLength=64
+	DeviceType string `json:"deviceType,omitempty"`
+
+	// VendorID is the PCI vendor number as an integer: 4318 is 0x10DE, NVIDIA.
+	VendorID int32 `json:"vendorId"`
+
+	// DeviceID is the PCI device number as an integer: 7091 is 0x1BB3, a Tesla P4.
+	DeviceID int32 `json:"deviceId"`
+
+	// Path is the UEFI device path, when the BMC gives one.
+	// +optional
+	// +kubebuilder:validation:MaxLength=256
+	Path string `json:"path,omitempty"`
 }
 
 // TemperatureReading is one temperature sensor.

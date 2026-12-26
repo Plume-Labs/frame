@@ -1,9 +1,8 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
 import { createFrameClient } from '@/lib/frame-sdk'
 import {
-  actionLabel,
   activeFlags,
   DEFAULT_FLAG_MINUTES,
   describeAction,
@@ -13,29 +12,21 @@ import {
   SETTABLE_FLAGS,
   type CephAction,
   type CephActionKind,
+  shownPhase,
   type SettableFlag,
 } from '@/lib/ceph-action'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
+import { ConfirmAction } from '@/components/ConfirmAction'
+import { StatusBadge } from '@/components/StatusBadge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { Flag } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
-import type { Message, MessageKey } from '@/i18n'
+import type { MessageKey } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -48,33 +39,28 @@ const ACTIONS: { value: CephActionKind; label: MessageKey }[] = [
   { value: 'SetFlag', label: 'cax.act.flag' },
 ]
 
-function errText(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
+const REVERSIBLE: Record<CephActionKind, MessageKey> = {
+  OSDOut: 'cax.rev.out',
+  OSDIn: 'cax.rev.in',
+  OSDRestart: 'cax.rev.restart',
+  OSDScrub: 'cax.rev.scrub',
+  OSDDeepScrub: 'cax.rev.scrub',
+  SetFlag: 'cax.rev.flag',
 }
 
-function isAdmin(): boolean {
-  // Hides the controls only: the apiserver is what refuses a non-admin write.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  return typeof token === 'string' ? isAdminToken(token) : false
+function errText(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
 }
 
 function when(iso: string | null, locale?: string): string {
   return iso ? new Date(iso).toLocaleString(locale) : '—'
 }
 
-function phaseBadge(a: CephAction, text: (x: string | Message) => string) {
-  const phase = a.phase
-  if (phase === 'Done') return <Badge variant="secondary">{text(actionLabel(a))}</Badge>
-  if (phase === 'Refused' || phase === 'Failed') return <Badge variant="destructive">{text(actionLabel(a))}</Badge>
-  if (phase === 'Active') return <Badge>{text(actionLabel(a))}</Badge>
-  return <Badge variant="outline">{text(actionLabel(a))}</Badge>
-}
-
 /**
  * The cluster flags Hearthrack set and still holds, each with its end. Shown on
  * the Ceph screens while one is active: a forgotten noout hides failures.
  */
-export function ActiveFlagsBanner({ items, admin }: { items: CephAction[]; admin: boolean }) {
+export function ActiveFlagsBanner({ items, admin, stale }: { items: CephAction[]; admin: boolean; stale?: boolean }) {
   const { t, locale } = useI18n()
   const flags = activeFlags(items)
   if (flags.length === 0) return null
@@ -108,6 +94,7 @@ export function ActiveFlagsBanner({ items, admin }: { items: CephAction[]; admin
             <Button
               size="sm"
               variant="outline"
+              disabled={stale}
               onClick={async () => {
                 try {
                   await frame.cephActions.release(a)
@@ -128,22 +115,22 @@ export function ActiveFlagsBanner({ items, admin }: { items: CephAction[]; admin
 
 /** The banner on its own, for the other Ceph screens. */
 export function LiveActiveFlags() {
+  const { admin } = useSession()
   const { state } = useLiveResource<CephAction[]>(
     () => frame.cephActions.list(),
     [],
     [frame.cephActions.watchPath()],
     60_000,
-    { keepStaleOnError: true },
   )
   return (
     <>
       <StaleNotice state={state} />
-      <ActiveFlagsBanner items={state.phase === 'ready' ? state.data : []} admin={isAdmin()} />
+      <ActiveFlagsBanner items={state.phase === 'ready' ? state.data : []} admin={admin} stale={isStaleRead(state)} />
     </>
   )
 }
 
-function NewAction() {
+function NewAction({ stale }: { stale: boolean }) {
   const { t, tm } = useI18n()
   const [action, setAction] = useState<CephActionKind>('OSDOut')
   const [osd, setOsd] = useState('')
@@ -153,6 +140,7 @@ function NewAction() {
   const error = newActionError(action, osd, minutes)
   const isFlag = action === 'SetFlag'
   const osdNum = isFlag ? null : Number(osd.trim())
+  const label = t(ACTIONS.find((a) => a.value === action)!.label)
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -210,48 +198,43 @@ function NewAction() {
               <Input id="act-osd" inputMode="numeric" placeholder="8" value={osd} onChange={(e) => setOsd(e.target.value)} />
             </div>
           )}
-          <Button disabled={error !== null} onClick={() => setOpen(true)}>
+          <Button disabled={error !== null || stale} onClick={() => setOpen(true)}>
             {t('cax.send')}
           </Button>
         </div>
         {(osd !== '' || isFlag) && error && <p className="text-xs text-muted-foreground">{tm(error)}</p>}
-        <AlertDialog open={open} onOpenChange={setOpen}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t('cax.confirmTitle', { what: t(ACTIONS.find((a) => a.value === action)!.label) })}</AlertDialogTitle>
-              <AlertDialogDescription>{tm(describeAction(action, osdNum, flag, Number(minutes)))}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('cax.back')}</AlertDialogCancel>
-              <AlertDialogAction
-                onClick={async () => {
-                  try {
-                    await frame.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
-                    setOsd('')
-                    toast.success(t('cax.sent'))
-                  } catch (e) {
-                    toast.error(t('cax.notSent', { error: errText(e) }))
-                  }
-                }}
-              >
-                {t('cax.send')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+        <ConfirmAction
+          open={open}
+          onClose={() => setOpen(false)}
+          level={isFlag ? 2 : 1}
+          title={t('cax.confirmTitle', { what: label })}
+          effect={tm(describeAction(action, osdNum, flag, Number(minutes)))}
+          touched={t('confirm.touches', { what: isFlag ? t('cax.wholeCluster') : `osd.${osdNum}` })}
+          reversible={t(REVERSIBLE[action])}
+          confirmLabel={label}
+          ready={!stale}
+          onConfirm={async () => {
+            try {
+              await frame.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
+              setOsd('')
+              toast.success(t('cax.sent'))
+            } catch (e) {
+              toast.error(t('cax.notSent', { error: errText(e) }))
+            }
+          }}
+        />
       </CardContent>
     </Card>
   )
 }
 
 function ActionRow({ a }: { a: CephAction }) {
-  const { t, tm, locale } = useI18n()
-  const text = (x: string | Message) => (typeof x === 'string' ? x : tm(x))
+  const { t, locale } = useI18n()
   const what = a.action === 'SetFlag' ? `${a.flag} (${t('cax.min', { n: a.durationMinutes })})` : `osd.${a.osdID}`
   return (
     <li className="border-t border-border py-2 text-sm space-y-0.5">
       <div className="flex flex-wrap items-center gap-2">
-        {phaseBadge(a, text)}
+        <StatusBadge domain="cephAction" phase={shownPhase(a)} />
         <span className="font-semibold">{a.action}</span>
         <span className="font-mono">{what}</span>
         <span className="text-xs text-muted-foreground">{when(a.createdAt, locale)}</span>
@@ -269,23 +252,21 @@ export function CephActionsView() {
     [],
     [frame.cephActions.watchPath()],
     30_000,
-    { keepStaleOnError: true },
   )
-  const admin = isAdmin()
+  const { admin } = useSession()
   const items = state.phase === 'ready' ? state.data : []
   const pending = items.filter((a) => !isTerminalAction(a.phase) && a.phase !== 'Active' && !a.sentAt)
   const running = items.filter((a) => a.phase === 'Pending' && a.sentAt)
   return (
     <div className="space-y-4">
-      <ActiveFlagsBanner items={items} admin={admin} />
+      <ActiveFlagsBanner items={items} admin={admin} stale={isStaleRead(state)} />
       {admin ? (
-        <NewAction />
+        <NewAction stale={isStaleRead(state)} />
       ) : (
         <p className="text-sm text-muted-foreground">{t('cax.adminOnly')}</p>
       )}
       {pending.length > 0 && <p className="text-sm">{tn('cax.waiting', pending.length)}</p>}
       {running.length > 0 && <p className="text-sm">{tn('cax.running', running.length)}</p>}
-      <StaleNotice state={state} />
       <LiveStates state={state} emptyLabel={t('cax.none')} />
       {items.length > 0 && (
         <Card>

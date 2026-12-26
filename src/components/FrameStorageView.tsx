@@ -2,12 +2,11 @@ import { StorageEntry, createFrameClient } from '@/lib/frame-sdk'
 import { capacityLine, claimGapLine } from '@/lib/storage'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { TONE_TEXT, Tone } from '@/lib/thresholds'
 import { useI18n } from '@/i18n/context'
-import { Database, ArrowClockwise } from '@phosphor-icons/react'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -40,31 +39,9 @@ export function FrameStorageView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Database className="text-primary" />
-            {t('fst.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-sm text-muted-foreground">
-            {t('fst.intro')}
-          </p>
-        </CardContent>
-      </Card>
+      <PageHeader state={state} onReload={reload} summary={<p className="text-muted-foreground">{t('fst.intro')}</p>} />
 
-      <LiveStates state={state} emptyLabel={t('fst.none')} />
+      <LiveStates state={state} emptyLabel={t('fst.none')} technical="FrameStorage" />
 
       {entries.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -73,28 +50,28 @@ export function FrameStorageView() {
               <CardHeader className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <CardTitle className="font-mono text-lg">{e.name}</CardTitle>
-                  <Badge variant="outline" className={`font-mono text-[10px] border-current ${TONE_TEXT[phaseTone(e.phase)]}`}>
+                  <Badge variant="outline" className={`text-xs border-current ${TONE_TEXT[phaseTone(e.phase)]}`}>
                     {e.phase}
                   </Badge>
                 </div>
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="outline" className="text-xs">
                     {e.type}
                   </Badge>
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="outline" className="text-xs">
                     {e.storageClassName}
                   </Badge>
-                  <Badge variant="outline" className="font-mono text-[10px]">
+                  <Badge variant="outline" className="text-xs">
                     {t(e.shared ? 'fst.shared' : 'fst.local')}
                   </Badge>
                   {e.adopted && (
-                    <Badge variant="outline" className="font-mono text-[10px] text-muted-foreground">
+                    <Badge variant="outline" className="text-xs text-muted-foreground">
                       {t('fst.adopted')}
                     </Badge>
                   )}
                 </div>
               </CardHeader>
-              <CardContent className="space-y-2 text-xs font-mono">
+              <CardContent className="space-y-2 text-xs">
                 <div className="text-foreground">{tm(capacityLine(e.capacity))}</div>
                 <div className="text-muted-foreground">{tm(claimGapLine(e.storageClassName, e.claims))}</div>
                 <div className="text-muted-foreground">

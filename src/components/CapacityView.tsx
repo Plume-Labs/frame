@@ -1,15 +1,16 @@
 import { CapacityResource, ForecastStatus, coreListPath, createFrameClient } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreClass, inverseScoreTone } from '@/lib/thresholds'
-import { ChartLine, ArrowClockwise, TrendUp } from '@phosphor-icons/react'
+import { TrendUp } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -41,29 +42,13 @@ export function CapacityView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ChartLine className="text-primary" />
-            {t('cap.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {t('cap.desc')}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('cap.empty')} />
 
@@ -75,9 +60,9 @@ export function CapacityView() {
             <Card key={r.name}>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <CardTitle className="font-mono text-lg">{RESOURCE_LABEL[r.name] ? t(RESOURCE_LABEL[r.name]) : r.name}</CardTitle>
-                  <Badge variant="outline" className={`font-mono ${tone(reqPct)} border-current`}>
-                    {t('cap.reserved', { pct: reqPct.toFixed(0) })}
+                  <CardTitle className="text-lg">{RESOURCE_LABEL[r.name] ? t(RESOURCE_LABEL[r.name]) : r.name}</CardTitle>
+                  <Badge variant="outline" className={`${tone(reqPct)} border-current`}>
+                    {t('cap.reserved', { pct: fixed(reqPct, 0) })}
                   </Badge>
                 </div>
               </CardHeader>
@@ -85,17 +70,17 @@ export function CapacityView() {
                 <Bar
                   label={t('cap.used')}
                   value={usedPct}
-                  detail={`${r.used.toFixed(1)} / ${r.allocatable.toFixed(1)} ${r.unit}`}
+                  detail={`${fixed(r.used, 1)} / ${fixed(r.allocatable, 1)} ${r.unit}`}
                 />
                 <Bar
                   label={t('cap.requested')}
                   value={reqPct}
-                  detail={`${r.requested.toFixed(1)} / ${r.allocatable.toFixed(1)} ${r.unit}`}
+                  detail={`${fixed(r.requested, 1)} / ${fixed(r.allocatable, 1)} ${r.unit}`}
                 />
-                <div className="text-xs text-muted-foreground font-mono">
+                <div className="text-xs text-muted-foreground">
                   {t('cap.headroom', {
-                    unreserved: `${(r.allocatable - r.requested).toFixed(1)} ${r.unit}`,
-                    unused: `${(r.allocatable - r.used).toFixed(1)} ${r.unit}`,
+                    unreserved: `${fixed(r.allocatable - r.requested, 1)} ${r.unit}`,
+                    unused: `${fixed(r.allocatable - r.used, 1)} ${r.unit}`,
                   })}
                 </div>
               </CardContent>
@@ -117,7 +102,7 @@ function ForecastCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <TrendUp size={16} className="text-primary" /> {t('cap.forecast.title')}
         </CardTitle>
       </CardHeader>
@@ -134,7 +119,7 @@ function ForecastCard() {
               caption={
                 s.projectedFullDays == null
                   ? t('cap.caption.flat', { hours: fc.windowHours })
-                  : t('cap.caption.days', { hours: fc.windowHours, days: s.projectedFullDays.toFixed(1) })
+                  : t('cap.caption.days', { hours: fc.windowHours, days: fixed(s.projectedFullDays, 1) })
               }
             />
           ))}
@@ -146,12 +131,12 @@ function ForecastCard() {
 function Bar({ label, value, detail }: { label: string; value: number; detail: string }) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs font-mono">
+      <div className="flex justify-between text-xs">
         <span className="text-muted-foreground">{label}</span>
-        <span className={tone(value)}>{value.toFixed(0)}%</span>
+        <span className={tone(value)}>{fixed(value, 0)}%</span>
       </div>
       <Progress value={Math.min(100, value)} className="h-2" />
-      <div className="text-[10px] text-muted-foreground font-mono">{detail}</div>
+      <div className="text-xs text-muted-foreground">{detail}</div>
     </div>
   )
 }

@@ -54,6 +54,7 @@ step1_gpu_operator() {
   fi
 
   helm upgrade --install gpu-operator nvidia/gpu-operator \
+    --version v26.3.3 \
     --namespace gpu-operator \
     --create-namespace \
     --set migManager.enabled=true \
@@ -65,10 +66,10 @@ step1_gpu_operator() {
     --timeout "$DEPLOY_TIMEOUT" \
     --wait || warn "GPU Operator install failed — continuing (may not have GPU nodes)"
 
-  # The driver itself: one NVIDIADriver, pinned, Ubuntu 24.04 GPU nodes only
+  # The driver itself: one NVIDIADriver, branch 580, Ubuntu 24.04 GPU nodes only
   # (see the manifest's comment). deployDefaultCR=false above is what makes
   # it the only one.
-  kubectl apply -f "$DEPLOY_DIR/kubernetes/base/nvidiadriver-580.yaml" || warn "NVIDIADriver not applied"
+  kubectl apply -f "$DEPLOY_DIR/kubernetes/base/nvidiadriver-580.yaml" || warn "NVIDIADriver not applied: an existing gpu-580 keeps its old settings (see the manifest)"
 
   ok "GPU Operator deployed"
 }

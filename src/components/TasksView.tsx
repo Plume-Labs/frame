@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import { TaskRecord, createFrameClient, taskListPath } from '@/lib/frame-sdk'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -10,12 +9,11 @@ import { useI18n } from '@/i18n/context'
 import { LiveStates } from '@/components/LiveStates'
 import { formatAge } from '@/lib/thresholds'
 import {
-  ArrowClockwise,
   CheckCircle,
-  ListChecks,
   Spinner,
   XCircle,
 } from '@phosphor-icons/react'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -47,30 +45,14 @@ export function TasksView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ListChecks className="text-primary" />
-            {tr('tasks.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {tr('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && tasks.length > 0 && (
           <CardContent className="space-y-3">
             <Input
               placeholder={tr('tasks.filter')}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              className="max-w-xs font-mono text-xs"
+              className="max-w-xs text-xs"
             />
             <Table>
               <TableHeader>
@@ -88,18 +70,18 @@ export function TasksView() {
                   return (
                     <TableRow key={t.name}>
                       <TableCell className="font-mono text-xs">{t.user}</TableCell>
-                      <TableCell className="font-mono text-xs">{t.action}</TableCell>
+                      <TableCell className="text-xs">{t.action}</TableCell>
                       <TableCell className="font-mono text-xs text-muted-foreground">
                         {t.target}
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline" className={`gap-1 font-mono text-[10px] border-current ${phase.tone}`}>
+                        <Badge variant="outline" className={`gap-1 text-xs border-current ${phase.tone}`}>
                           {phase.icon}
                           {tr(`tasks.phase.${t.phase}`)}
                           {t.httpCode ? ` · ${t.httpCode}` : ''}
                         </Badge>
                       </TableCell>
-                      <TableCell className="font-mono text-[10px] text-muted-foreground">
+                      <TableCell className="text-xs text-muted-foreground">
                         {t.startedAt ? formatAge(new Date(t.startedAt).getTime()) : '—'}
                       </TableCell>
                     </TableRow>
@@ -116,7 +98,7 @@ export function TasksView() {
             </Table>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={tr('tasks.empty')} />
     </div>

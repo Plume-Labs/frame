@@ -35,9 +35,10 @@ rules:
   - apiGroups: ["frame.plume-labs.io"]
     resources: ["nodetunings/status"]
     verbs: ["patch", "update"]
-  # FrameMachine is the storage lot's addition: the agent lists it to find
-  # the one whose spec.nodeRef names this node (there is no field selector
-  # for that), and patches only status.storage on it — never spec, and
+  # FrameMachine is the storage lot's addition: the agent lists it once to
+  # find the one whose spec.nodeRef names this node, then reads that one by
+  # name (internal/agent/diskstatus.go, OwnMachine), and patches only
+  # status.storage and status.network on it — never spec, and
   # never any other status field. The machine controller (inventory,
   # sensors, power state, event log) is the other writer of this same
   # status; internal/agent/diskstatus.go documents the two mechanisms that

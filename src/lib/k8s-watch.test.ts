@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { pollInterval, watchPaths } from './k8s-watch'
+import { MIN_REFRESH_MS, noteWrite, pollInterval, watchPaths } from './k8s-watch'
 
 const PATH = '/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs'
 
@@ -94,6 +94,41 @@ describe('watchPaths', () => {
     stop()
   })
 
+  it('holds a steady stream of changes to one refresh per window, and keeps the last one', async () => {
+    vi.useFakeTimers()
+    const encoder = new TextEncoder()
+    let send!: () => void
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        send = () => c.enqueue(encoder.encode(event('MODIFIED')))
+      },
+    })
+    let call = 0
+    vi.stubGlobal('fetch', vi.fn(async () => (++call === 1 ? listResponse() : new Response(body))))
+    const onChange = vi.fn()
+    const stop = watchPaths([PATH], onChange)
+    await vi.advanceTimersByTimeAsync(0)
+
+    send()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    for (let i = 0; i < 4; i++) {
+      send()
+      await vi.advanceTimersByTimeAsync(1_000)
+    }
+    expect(onChange).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(MIN_REFRESH_MS)
+    expect(onChange).toHaveBeenCalledTimes(2)
+
+    // After a write of one's own, its change shows without waiting.
+    noteWrite()
+    send()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(onChange).toHaveBeenCalledTimes(3)
+    stop()
+  })
+
   it('ignores bookmarks, which carry no change', async () => {
     vi.stubGlobal('fetch', fetchOnce([event('BOOKMARK')]))
     const onChange = vi.fn()
@@ -183,7 +218,7 @@ describe('pollInterval', () => {
     // either: starting a poll must not itself produce an extra refresh on top
     // of the initial fetch a screen already did on mount. This is a distinct
     // property from "a refresh does not flash the loading skeleton" — that
-    // one lives in useLiveResource's `run(true)` path and is covered in
+    // one lives in useLiveResource's silent load path and is covered in
     // useLiveResource.test.ts, not here.
     expect(onChange).not.toHaveBeenCalled()
   })
@@ -211,5 +246,37 @@ describe('pollInterval', () => {
 
     expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 5_000)
     stop()
+  })
+})
+
+describe('pollInterval with pauseHidden', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reads nothing while hidden, and once on return if a tick was missed', () => {
+    vi.useFakeTimers()
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    vi.stubGlobal('document', doc)
+    const show = (state: string) => {
+      doc.visibilityState = state
+      doc.dispatchEvent(new Event('visibilitychange'))
+    }
+    const onChange = vi.fn()
+    const stop = pollInterval(5_000, onChange, true)
+
+    show('hidden')
+    show('visible')
+    expect(onChange).not.toHaveBeenCalled()
+
+    show('hidden')
+    vi.advanceTimersByTime(20_000)
+    expect(onChange).not.toHaveBeenCalled()
+    show('visible')
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    show('hidden')
+    vi.advanceTimersByTime(5_000)
+    stop()
+    show('visible')
+    expect(onChange).toHaveBeenCalledTimes(1)
   })
 })

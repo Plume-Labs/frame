@@ -121,7 +121,7 @@ var _ = Describe("FrameMachine controller", func() {
 
 		res, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: types.NamespacedName{Name: "fm-probed", Namespace: "default"}})
 		Expect(err).NotTo(HaveOccurred())
-		Expect(res.RequeueAfter).To(Equal(60 * time.Second))
+		expectProbeInterval(res.RequeueAfter, 60*time.Second)
 
 		var got framev1beta1.FrameMachine
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "fm-probed", Namespace: "default"}, &got)).To(Succeed())

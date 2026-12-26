@@ -60,4 +60,23 @@ spec:
       annotations:
         summary: Hearthrack admission webhook is returning errors
         description: The webhooks fail closed, so writes of Hearthrack kinds are being refused while this fires. Conversion errors are not counted by this metric.
+  - name: frame-gpu
+    rules:
+    # A node whose driver stack did not come back after a reboot stays Ready:
+    # only the GPU resource is zero or gone. 30m covers a driver that is being
+    # compiled. Needs kube-state-metrics.
+    - alert: FrameNodeGPUNotAdvertised
+      expr: |
+        (
+          max by (node) (kube_node_status_allocatable{resource="nvidia_com_gpu"}) == 0
+          or
+          (max by (node) (max_over_time(kube_node_status_allocatable{resource="nvidia_com_gpu"}[24h])) > 0
+            unless max by (node) (kube_node_status_allocatable{resource="nvidia_com_gpu"}))
+        ) and on (node) kube_node_info
+      for: 30m
+      labels:
+        severity: warning
+      annotations:
+        summary: 'Node {{ "{{ $labels.node }}" }} no longer advertises its GPU'
+        description: nvidia.com/gpu is zero or missing, so GPU pods stay Pending while the node looks Ready. Look at the pods of the gpu-operator namespace on that node (see docs/runbook.md).
 {{- end }}

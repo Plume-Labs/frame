@@ -15,12 +15,13 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
-import { Queue, ArrowClockwise, CheckCircle, Spinner, XCircle, Clock, ArrowCounterClockwise, Prohibit } from '@phosphor-icons/react'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
+import { Queue, CheckCircle, Spinner, XCircle, Clock, ArrowCounterClockwise, Prohibit } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -46,6 +47,7 @@ export function FrameJobsView() {
     [frameListPath('framejobs')],
   )
   const jobs = state.phase === 'ready' ? state.data.items : []
+  const stale = isStaleRead(state)
   // sandboxJobs() lists real Pods (sandbox pods, cluster-wide by
   // selector) through k8sFetch — the same kind of read jobs.list() above
   // watches, and it predates this mechanism only because it predates the
@@ -97,52 +99,37 @@ export function FrameJobsView() {
       {ns && (ns.recent.length > 0 || Object.keys(ns.byPhase).length > 0) && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <Queue className="text-primary" size={18} /> {t('jobs.sandbox')}
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-2">
-            <div className="flex flex-wrap gap-2 text-[11px] font-mono">
+            <div className="flex flex-wrap gap-2 text-xs">
               {Object.entries(ns.byPhase).map(([p, n]) => (
                 <Badge key={p} variant="outline" className={`border-current ${p === 'Running' ? 'text-primary' : p === 'Failed' ? 'text-destructive' : p === 'Succeeded' ? 'text-accent' : 'text-muted-foreground'}`}>{n} {p}</Badge>
               ))}
               {ns.recent.length === 0 && <span className="text-muted-foreground">{t('jobs.noSandbox')}</span>}
             </div>
             {ns.recent.map((r) => (
-              <div key={r.name} className="flex items-center gap-2 text-[11px] font-mono">
+              <div key={r.name} className="flex items-center gap-2 text-xs font-mono">
                 <span className="flex-1 truncate">{r.name}</span>
                 <span className="text-muted-foreground">{r.node}</span>
-                <Badge variant="secondary" className="text-[10px]">{r.phase}</Badge>
+                <Badge variant="secondary" className="text-xs">{r.phase}</Badge>
               </div>
             ))}
           </CardContent>
         </Card>
       )}
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Queue className="text-primary" />
-            {t('jobs.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('jobs.desc'), { kind: <span className="font-mono">FrameJob</span> })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('jobs.empty')} />
+      <LiveStates state={state} emptyLabel={t('jobs.empty')} technical="FrameJob" />
+      <StaleNotice state={nsState} />
 
       {state.phase === 'ready' &&
         jobs.map((j) => {
@@ -153,17 +140,17 @@ export function FrameJobsView() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="min-w-0">
                     <CardTitle className="font-mono text-lg truncate">{j.name}</CardTitle>
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       {j.pipeline || (j.container ? t('jobs.container', { image: j.container.image }) : t('jobs.unknownWorkload'))} · {j.namespace}
                     </p>
                   </div>
-                  <Badge variant="outline" className={`font-mono ${s.tone} border-current gap-1`}>
+                  <Badge variant="outline" className={`${s.tone} border-current gap-1`}>
                     {s.icon}
                     {t(STATUS_LABEL[j.status])}
                   </Badge>
                 </div>
               </CardHeader>
-              <CardContent className="flex flex-wrap items-center gap-2 text-[10px] font-mono">
+              <CardContent className="flex flex-wrap items-center gap-2 text-xs">
                 <Badge variant="outline">{t('jobs.class', { name: j.serviceClass })}</Badge>
                 <Badge variant="outline">{t('jobs.priority', { n: j.priority })}</Badge>
                 <Badge variant="outline">{t('jobs.gpu', { n: j.gpuCount })}</Badge>
@@ -175,8 +162,8 @@ export function FrameJobsView() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="font-mono gap-1.5"
-                      disabled={busy === j.id}
+                      className="gap-1.5"
+                      disabled={busy === j.id || stale}
                       onClick={() => doRetry(j)}
                     >
                       <ArrowCounterClockwise className={busy === j.id ? 'animate-spin' : ''} />
@@ -187,8 +174,8 @@ export function FrameJobsView() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="font-mono gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
-                      disabled={busy === j.id}
+                      className="gap-1.5 text-destructive border-destructive/40 hover:bg-destructive/10"
+                      disabled={busy === j.id || stale}
                       onClick={() => setCancelTarget(j)}
                     >
                       <Prohibit />
@@ -213,6 +200,7 @@ export function FrameJobsView() {
             <AlertDialogCancel>{t('jobs.keep')}</AlertDialogCancel>
             <AlertDialogAction
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              disabled={stale}
               onClick={() => cancelTarget && doCancel(cancelTarget)}
             >
               {t('jobs.cancelJob')}

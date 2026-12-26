@@ -44,6 +44,7 @@ func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	c, err := r.Cookie(challengeCookie)
 	if err != nil {
+		logRefusal("login: no challenge cookie", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -70,10 +71,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, ErrUserNotVerified) {
 			slog.Warn("Refused passkey sign-in without user verification", "error", err)
 		}
-		// Debug only: an unauthenticated caller can reach this line, so it must
-		// not be able to fill the default log. Enable it to learn why a key's
-		// first attempt fails (expired challenge, bad signature, unknown key).
-		slog.Debug("passkey sign-in refused", "error", err)
+		logRefusal("login: assertion", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
@@ -82,6 +80,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	// to ask about: the login is usernameless and the assertion is what names
 	// the holder. Same bare 401 as every other failure here.
 	if err := requireIssuable(u); err != nil {
+		logRefusal("login: account", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

@@ -131,6 +131,12 @@ rules:
   - apiGroups: [frame.plume-labs.io]
     resources: [framejobs, frameinstalls, frameosdreplacements]
     verbs: [list]
+  # "Is Ceph healthy": an update does not start while a CephCluster is not
+  # HEALTH_OK (internal/updater/activity.go). Without this grant the read is
+  # forbidden and every unforced update is refused as "health could not be read".
+  - apiGroups: [ceph.rook.io]
+    resources: [cephclusters]
+    verbs: [list]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

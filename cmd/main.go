@@ -40,6 +40,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
+	crcache "sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -60,6 +61,7 @@ import (
 	"github.com/Plume-Labs/frame/internal/services/provider"
 	"github.com/Plume-Labs/frame/internal/services/provider/cache"
 	"github.com/Plume-Labs/frame/internal/services/provider/inference"
+	"github.com/Plume-Labs/frame/internal/services/provider/objects"
 	"github.com/Plume-Labs/frame/internal/services/provider/postgres"
 	webhookcorev1 "github.com/Plume-Labs/frame/internal/webhook/core/v1"
 	webhookv1beta1 "github.com/Plume-Labs/frame/internal/webhook/frame/v1beta1"
@@ -304,6 +306,68 @@ func init() {
 	// +kubebuilder:scaffold:scheme
 }
 
+// managerCache is what the manager keeps in memory, and what it reads live.
+// The test builds a real cache from these same options, so the two cannot drift.
+//
+// No label selector narrows any type: each one the manager caches holds objects
+// it must see without having marked them. An adopted Deployment and its Service
+// carry nothing of ours, a StatefulSet another tool made must be seen to be
+// refused, and the Jobs come from two producers under two different labels.
+func managerCache() (crcache.Options, client.Options) {
+	return crcache.Options{
+			// Nothing in the manager reads managedFields, often the largest
+			// part of an object. An Update sent without them keeps the server's.
+			DefaultTransform: crcache.TransformStripManagedFields(),
+			ByObject: map[client.Object]crcache.ByObject{
+				// A per-type transform replaces the default one, so this strips
+				// managedFields too. The image list grows with what a node has
+				// pulled and nothing here reads it; Nodes are only merge-patched,
+				// and a merge patch from a copy without it leaves it alone.
+				&corev1.Node{}: {Transform: stripNode},
+			},
+		}, client.Options{
+			Cache: &client.CacheOptions{
+				// Secrets are read through the live apiserver, never the cache.
+				// By default controller-runtime serves a client Get from an
+				// informer, and starting an informer over a type is a
+				// cluster-wide List+Watch of it — so a single by-name Get of one
+				// Secret would silently require, and then continuously exercise,
+				// the right to read every Secret in the cluster, holding them all
+				// in memory besides.
+				//
+				// Every Secret this manager touches is named: a FrameMachine's
+				// BMC credentials, the API-key Secret the inference provider
+				// owns, and the binding coordinates in
+				// internal/controller/services/binding.go. None of them is
+				// enumerated, so none of them needs a cache. Disabling it here is
+				// what lets the rbac markers on those controllers drop list and
+				// watch on secrets; putting Secrets back in the cache would break
+				// the manager at startup with a Forbidden on the initial List,
+				// not silently degrade.
+				//
+				// This is the same reasoning already applied one level down to
+				// PersistentVolumeClaims, which the inference provider reaches
+				// through mgr.GetAPIReader() for exactly this reason.
+				//
+				// Pods are read live too: one cached read anywhere would hold
+				// every pod of the cluster in memory, and the manager watches
+				// none. Every read is by namespace, label or node, except the
+				// GPU and placement checks of the inference provider, which
+				// must see every pod: they run at admission only, and now pay
+				// one LIST there.
+				DisableFor: []client.Object{&corev1.Secret{}, &corev1.Pod{}},
+			},
+		}
+}
+
+func stripNode(in any) (any, error) {
+	if n, ok := in.(*corev1.Node); ok {
+		n.ManagedFields = nil
+		n.Status.Images = nil
+	}
+	return in, nil
+}
+
 // nolint:gocyclo
 func main() {
 	var metricsAddr string
@@ -347,9 +411,14 @@ func main() {
 			"FrameInstall fails until this is set: there is no address a BMC could safely default to.")
 	var machineProbeInterval time.Duration
 	flag.DurationVar(&machineProbeInterval, "machine-probe-interval", controller.DefaultProbeInterval,
-		"Delay between two successful Redfish probes of a FrameMachine's BMC. Values under "+
+		"Delay between two successful Redfish probes of a FrameMachine's BMC, stretched by up to 10% at random "+
+			"so machines do not probe in step. Values under "+
 			controller.MinProbeInterval.String()+" are raised to it: every probe is a full walk of a slow BMC. "+
 			"A failed probe backs off from 5m, doubling up to 30m.")
+	var machineProbeWorkers int
+	flag.IntVar(&machineProbeWorkers, "machine-probe-workers", controller.DefaultProbeWorkers,
+		"How many FrameMachines are probed at once. One BMC is never probed by two workers at once; "+
+			"an iLO 4 probe takes about 13s, so each worker keeps up with roughly interval/13s machines.")
 	var alertReceiverAddr, alertNamespace, alertTokenSecret string
 	var alertRetentionDays int
 	flag.StringVar(&alertReceiverAddr, "alert-receiver-bind-address", ":8445",
@@ -458,33 +527,13 @@ func main() {
 		metricsServerOptions.KeyName = metricsCertKey
 	}
 
+	cacheOptions, clientOptions := managerCache()
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
 		Scheme:  scheme,
 		Metrics: metricsServerOptions,
-		// Secrets are read through the live apiserver, never the cache. By
-		// default controller-runtime serves a client Get from an informer, and
-		// starting an informer over a type is a cluster-wide List+Watch of it —
-		// so a single by-name Get of one Secret would silently require, and
-		// then continuously exercise, the right to read every Secret in the
-		// cluster, holding them all in memory besides.
-		//
-		// Every Secret this manager touches is named: a FrameMachine's BMC
-		// credentials, the API-key Secret the inference provider owns, and
-		// the binding coordinates in internal/controller/services/binding.go.
-		// None of them is enumerated, so none of them needs a cache. Disabling
-		// it here is what lets the rbac markers on those controllers drop
-		// list and watch on secrets; putting Secrets back in the cache would
-		// break the manager at startup with a Forbidden on the initial List,
-		// not silently degrade.
-		//
-		// This is the same reasoning already applied one level down to
-		// PersistentVolumeClaims, which the inference provider reaches through
-		// mgr.GetAPIReader() for exactly this reason.
-		Client: client.Options{
-			Cache: &client.CacheOptions{
-				DisableFor: []client.Object{&corev1.Secret{}},
-			},
-		},
+		// What is cached and what is read live: see managerCache below.
+		Cache:                  cacheOptions,
+		Client:                 clientOptions,
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
@@ -520,10 +569,12 @@ func main() {
 	// every reconcile, and the webhook (when enabled) validates admission
 	// against the same set, so the two can never disagree on what a valid
 	// type is.
+	inferenceProvider := inference.New(inferenceGPUMemoryMiB, mgr.GetClient(), mgr.GetAPIReader())
 	serviceRegistry := provider.NewRegistry(
-		inference.New(inferenceGPUMemoryMiB, mgr.GetClient(), mgr.GetAPIReader()),
+		inferenceProvider,
 		postgres.New(mgr.GetClient()),
 		cache.New(mgr.GetClient(), mgr.GetAPIReader()),
+		objects.New(mgr.GetClient()),
 	)
 
 	// Before the first reconcile, so an instance never meets an empty catalog.
@@ -619,6 +670,7 @@ func main() {
 		Recorder:      mgr.GetEventRecorderFor("framemachine"), //nolint:staticcheck
 		NewClient:     controller.BuildRedfishClient,
 		ProbeInterval: machineProbeInterval,
+		Workers:       machineProbeWorkers,
 		Alerts:        &alerting.Receiver{Client: mgr.GetClient(), Namespace: alertNamespace, Now: time.Now},
 		PolicyReader:  mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {
@@ -803,7 +855,7 @@ func main() {
 		os.Exit(1)
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookservicesv1beta1.SetupInferenceModelWebhookWithManager(mgr); err != nil {
+		if err := webhookservicesv1beta1.SetupInferenceModelWebhookWithManager(mgr, inferenceProvider); err != nil {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "InferenceModel")
 			os.Exit(1)
 		}

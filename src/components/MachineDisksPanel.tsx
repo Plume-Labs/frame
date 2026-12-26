@@ -9,12 +9,12 @@ import { MdLvmCard, ZfsCard } from '@/components/storage/LocalStacksCards'
 import { OSD_STATE_LABEL, osdDiskLabel } from '@/lib/storage-labels'
 import type { Machine } from '@/lib/machines'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { useListWindow } from '@/components/ListWindow'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useNow } from '@/hooks/useNow'
-import { ArrowClockwise, HardDrives, Warning } from '@phosphor-icons/react'
+import { Warning } from '@phosphor-icons/react'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -48,14 +48,15 @@ export function MachineDisksPanel() {
   const machines = useMemo(() => (state.phase === 'ready' ? state.data : []), [state])
   const claims = claimsState.phase === 'ready' ? claimsState.data : []
 
-  const [query, setQuery] = useState('')
   const [selectedName, setSelectedName] = useState<string | undefined>()
 
-  const q = query.trim().toLowerCase()
-  const visible = useMemo(
-    () => machines.filter((m) => !q || m.name.toLowerCase().includes(q)),
-    [machines, q],
-  )
+  const list = useListWindow(machines, {
+    label: 'mdp.filter',
+    always: true,
+    className: 'w-64 max-w-full text-xs',
+    text: (m) => [m.name],
+    rank: (m) => ((m.storage?.divergences.length ?? 0) > 0 ? 2 : !m.storage ? 1 : 0),
+  })
   const selected = useMemo(() => machines.find((m) => m.name === selectedName), [machines, selectedName])
   const selectedClaims = selected ? claims.filter((c) => c.machineName === selected.name) : []
   const diag = useStorageDiagnostic(null)
@@ -68,57 +69,44 @@ export function MachineDisksPanel() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('mdp.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader
+        state={state}
+        onReload={reload}
+        summary={
+          state.phase === 'ready' && list.filter
+        }
+      >
         {state.phase === 'ready' && (
-          <CardContent className="space-y-3">
-            <Input
-              placeholder={t('mdp.filter')}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="max-w-xs font-mono text-xs"
-            />
+          <CardContent>
             <div className="border rounded-md divide-y">
-              {visible.map((m) => (
+              {list.rows.map((m) => (
                 <button
                   key={m.name}
                   type="button"
                   onClick={() => setSelectedName(m.name)}
-                  className={`w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 font-mono text-xs ${
+                  className={`w-full flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 text-xs ${
                     selectedName === m.name ? 'bg-muted/50' : ''
                   }`}
                 >
-                  <span className="flex-1 truncate">{m.name}</span>
+                  <span className="font-mono flex-1 truncate">{m.name}</span>
                   <span className="text-muted-foreground">
                     {(m.storage?.divergences.length ?? 0) > 0
                       ? tn('mdp.divergences', m.storage!.divergences.length)
-                      : m.storage
-                        ? t('mdp.noDivergence')
-                        : t('mdp.neverReported')}
+                      : !m.storage
+                        ? t('mdp.neverReported')
+                        : t(m.inventory?.drives?.length ? 'mdp.noDivergence' : 'mdp.noBmcDisk')}
                   </span>
                 </button>
               ))}
             </div>
+            {list.more}
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('mdp.noMachines')} />
+      <StaleNotice state={claimsState} />
+      <StaleNotice state={diag.read} />
 
       {selected && (
         <Card>
@@ -126,7 +114,7 @@ export function MachineDisksPanel() {
             <CardTitle className="font-mono text-lg">{selected.name}</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs font-mono">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
               <span>{t('mdp.node', { node: selected.nodeRef || '—' })}</span>
               <span className={selected.reachable ? 'text-accent' : 'text-warning'}>
                 {t(selected.reachable ? 'mdp.bmcReachable' : 'mdp.bmcUnreachable')}
@@ -151,7 +139,7 @@ export function MachineDisksPanel() {
                   </span>
                 ))}
             </div>
-            <div className="text-xs font-mono">
+            <div className="text-xs">
               {controllerLines(selected).length === 0 ? (
                 <span className="text-muted-foreground">{t('mdp.noController')}</span>
               ) : (
@@ -159,7 +147,7 @@ export function MachineDisksPanel() {
               )}
             </div>
             {diskRows.length === 0 ? (
-              <p className="text-xs text-muted-foreground font-mono">{t('mdp.noDisk')}</p>
+              <p className="text-xs text-muted-foreground">{t('mdp.noDisk')}</p>
             ) : (
               <MachineDiskTable rows={diskRows} claims={selectedClaims} />
             )}
@@ -170,11 +158,13 @@ export function MachineDisksPanel() {
                 {t('mdp.divergencesTitle')}
               </div>
               {(selected.storage?.divergences ?? []).length === 0 ? (
-                <p className="text-xs text-muted-foreground font-mono">
-                  {selected.storage ? t('mdp.noDivergenceDetail') : t('mdp.nothingToCompare')}
+                <p className="text-xs text-muted-foreground">
+                  {!selected.storage
+                    ? t('mdp.nothingToCompare')
+                    : t(selected.inventory?.drives?.length ? 'mdp.noDivergenceDetail' : 'mdp.noBmcDiskDetail')}
                 </p>
               ) : (
-                <ul className="text-xs font-mono space-y-1 list-disc list-inside">
+                <ul className="text-xs space-y-1 list-disc list-inside">
                   {selected.storage!.divergences.map((d, i) => (
                     <li key={`${d.serialNumber}-${i}`}>{tm(describeDivergence(d))}</li>
                   ))}
@@ -185,7 +175,7 @@ export function MachineDisksPanel() {
             {selectedClaims.length > 0 && (
               <div className="space-y-2">
                 <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('mdp.claims')}</div>
-                <ul className="text-xs font-mono space-y-1">
+                <ul className="text-xs space-y-1">
                   {selectedClaims.map((c) => (
                     <li key={c.name} className="flex items-center justify-between gap-2">
                       <span className="truncate">
@@ -214,13 +204,14 @@ export function MachineDisksPanel() {
       {vmOsds.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg">{t('mdp.vmNodes')}</CardTitle>
+            <CardTitle className="text-lg">{t('mdp.vmNodes')}</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-2 text-xs font-mono">
+          <CardContent className="space-y-2 text-xs">
             <p className="text-muted-foreground">
               {t('mdp.vmNodesHint')}
             </p>
-            <table className="w-full">
+            <div className="overflow-x-auto">
+            <table className="w-full whitespace-nowrap">
               <thead className="text-muted-foreground text-left">
                 <tr>
                   <th className="pr-3">{t('osd.col.node')}</th>
@@ -242,6 +233,7 @@ export function MachineDisksPanel() {
                 ))}
               </tbody>
             </table>
+            </div>
           </CardContent>
         </Card>
       )}

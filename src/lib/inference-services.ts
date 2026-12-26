@@ -15,19 +15,20 @@
  * embedded in a component could not be pinned by a test.
  */
 import type { FrameConfig, Integration } from './frame-config'
+import type { EngineMetrics } from './inference-manager'
 import type { TaskRecord } from './frame-sdk'
 import type { Message, MessageKey } from '@/i18n'
 
 /** The integrations the panel may act on. Anything absent here gets no button. */
-export type InferenceServiceKey = 'llamacpp' | 'llamacppVision' | 'tei'
+export type InferenceServiceKey = 'llamacpp' | 'llamacppVision' | 'tei' | 'whisper' | 'piper'
 
 export interface InferenceServiceDef {
   key: InferenceServiceKey & keyof FrameConfig['integrations']
   label: MessageKey
-  role: 'chat' | 'vision' | 'embeddings'
+  role: 'chat' | 'vision' | 'embeddings' | 'hearing' | 'speech' | 'added'
   /** Holds a GPU: may run 0 or 1 replica, never more (one card). */
   gpu: boolean
-  engine: 'llamacpp' | 'tei'
+  engine: 'llamacpp' | 'tei' | 'whisper' | 'piper'
   /** Typical model load when nothing better has been measured, in seconds. */
   typicalLoadSeconds: number
 }
@@ -38,7 +39,7 @@ export interface InferenceServiceDef {
  * gateway controller's server-side apply, Helm), so a console write there would
  * be undone by — or fight — whoever owns them. Keeping them off this list is
  * the first exclusion; {@link foreignManager} is the second, for a
- * configuration that points one of these three at such an object anyway.
+ * configuration that points one of these at such an object anyway.
  */
 export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
   { key: 'llamacpp', label: 'inf.svc.chat', role: 'chat', gpu: true, engine: 'llamacpp', typicalLoadSeconds: 360 },
@@ -51,7 +52,14 @@ export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
     typicalLoadSeconds: 60,
   },
   { key: 'tei', label: 'inf.svc.embeddings', role: 'embeddings', gpu: false, engine: 'tei', typicalLoadSeconds: 180 },
+  { key: 'whisper', label: 'inf.svc.hearing', role: 'hearing', gpu: false, engine: 'whisper', typicalLoadSeconds: 60 },
+  { key: 'piper', label: 'inf.svc.speech', role: 'speech', gpu: false, engine: 'piper', typicalLoadSeconds: 30 },
 ]
+
+/** A model added beside those: an inference FrameService that made its own server. */
+export function addedDef(gpu: boolean): InferenceServiceDef {
+  return { key: 'llamacpp', label: gpu ? 'mgr.added.gpu' : 'mgr.added.cpu', role: 'added', gpu, engine: 'llamacpp', typicalLoadSeconds: 360 }
+}
 
 // ── Kubernetes shapes (only the fields read here) ────────────────────────────
 
@@ -100,6 +108,47 @@ export interface PodLike {
 export const RESTARTED_AT = 'kubectl.kubernetes.io/restartedAt'
 const LAST_APPLIED = 'kubectl.kubernetes.io/last-applied-configuration'
 const CLIENT_SIDE_APPLY = 'kubectl-client-side-apply'
+
+/**
+ * Whether a Deployment runs Strata: its container carries that name (the
+ * manager names it so, `strataContainerName` in the inference provider). The
+ * page cannot ask the engine, whose `/metrics` wants a key only the manager holds.
+ */
+export function servedByStrata(d: DeploymentLike): boolean {
+  return !!d.spec?.template?.spec?.containers?.some((c) => c.name === 'strata')
+}
+
+// ── Load read by the manager ─────────────────────────────────────────────────
+
+/** Figures older than this are shown as not measured: the manager reads every 30 s. */
+export const METRICS_MAX_AGE_MS = 2 * 60 * 1000
+
+export interface EngineLoad {
+  gpu?: { usedGiB: number; totalGiB: number }
+  queue?: { queued: number; running: number; parallel?: number }
+}
+
+/**
+ * The load a card shows, from `status.metrics`, or undefined (not measured) when it is absent,
+ * has no readable time, or is more than two minutes old. A figure the engine did not give stays
+ * out rather than reading as zero, and used memory above the total is not a reading.
+ */
+export function engineLoad(m: EngineMetrics | undefined, now: number): EngineLoad | undefined {
+  if (!m?.observedAt) return undefined
+  const at = Date.parse(m.observedAt)
+  if (!Number.isFinite(at) || now - at > METRICS_MAX_AGE_MS) return undefined
+  const num = (n: number | undefined) => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined)
+  const out: EngineLoad = {}
+  const used = num(m.gpuMemoryUsedMiB)
+  const total = num(m.gpuMemoryTotalMiB)
+  if (used !== undefined && total !== undefined && total > 0 && used <= total) {
+    out.gpu = { usedGiB: used / 1024, totalGiB: total / 1024 }
+  }
+  const queued = num(m.queued)
+  const running = num(m.running)
+  if (queued !== undefined && running !== undefined) out.queue = { queued, running, parallel: num(m.parallel) }
+  return out.gpu || out.queue ? out : undefined
+}
 
 // ── Selector → Deployment name ───────────────────────────────────────────────
 
@@ -152,7 +201,8 @@ export function foreignManager(d: DeploymentLike): Message | undefined {
 
 export type Resolution =
   | { ok: true; deployment: DeploymentLike }
-  | { ok: false; reason: Message }
+  /** `seen`: there, and someone else's to write into. Its state may still be shown. */
+  | { ok: false; reason: Message; seen?: DeploymentLike }
 
 /**
  * The Deployment behind an integration.
@@ -190,7 +240,9 @@ export function resolveDeployment(i: Integration, deployments: DeploymentLike[])
     found = matches[0]
   }
   const foreign = foreignManager(found)
-  if (foreign) return { ok: false, reason: { key: 'inf.res.foreign', params: { name: found.metadata.name, why: foreign } } }
+  if (foreign) {
+    return { ok: false, seen: found, reason: { key: 'inf.res.foreign', params: { name: found.metadata.name, why: foreign } } }
+  }
   return { ok: true, deployment: found }
 }
 
@@ -468,7 +520,7 @@ export function confirmationFor(
         { key: 'inf.confirm.restartEffect', params: { annotation: RESTARTED_AT } },
         { key: def.gpu ? 'inf.confirm.restartGpu' : 'inf.confirm.restartPlain' },
       ]
-      if (ctx.inFlight) effect.push({ key: 'inf.confirm.inFlight', params: { n: ctx.inFlight } })
+      if (ctx.inFlight) effect.push({ key: 'inf.confirm.inFlight', params: { count: ctx.inFlight } })
       return {
         title: { key: 'inf.confirm.restartTitle', params: { service, ref } },
         effect,

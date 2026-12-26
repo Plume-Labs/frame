@@ -4,13 +4,13 @@ import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone, scoreTone } from '@/lib/thresholds'
-import { Clock } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
-const usFmt = (s: number) => `${(s * 1e6).toFixed(2)} µs`
+const usFmt = (s: number) => `${fixed(s * 1e6, 2)} µs`
 
 const WINDOW_HOURS = 3
 
@@ -55,9 +55,8 @@ export function PtpView() {
 
   return (
     <TuningDashboard
-      title={t('ptp.title')}
-      icon={<Clock className="text-primary" />}
       state={state}
+      summary={nodes.length > 0 && t('ptp.source')}
       onReload={reload}
       emptyLabel={t('ptp.empty')}
       stats={[
@@ -65,6 +64,7 @@ export function PtpView() {
         { label: t('ptp.stat.maxOffset'), value: usFmt(maxOff), tone: inverseScoreTone(maxOff, OFFSET_GOOD_S, OFFSET_OK_S) },
         { label: t('ptp.stat.source'), value: 'ptp_kvm PHC', size: 'sm' },
       ]}
+      trendState={trendState}
       trend={
         trend && (
           <>
@@ -74,7 +74,7 @@ export function PtpView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(2)}
+                format={(v) => fixed(v, 2)}
               />
             ))}
           </>
@@ -83,25 +83,26 @@ export function PtpView() {
       entitiesTitle={t('ptp.perNode')}
       entities={nodes}
       entityKey={(n) => n.node}
+      entityRank={(n) => (n.synced ? 0 : 1)}
       renderEntity={(n) => (
         <EntityTile
           name={n.node}
           badge={
             <Badge
               variant="outline"
-              className={`text-[10px] font-mono ${n.synced ? 'text-accent' : 'text-destructive'}`}
+              className={`text-xs ${n.synced ? 'text-accent' : 'text-destructive'}`}
             >
               {n.synced ? t('ptp.synced') : t('ptp.unsynced')}
             </Badge>
           }
         >
-          <div className="grid grid-cols-3 gap-2 text-[10px] text-muted-foreground font-mono">
+          <div className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
             <div>
               <div className="text-foreground font-bold">{usFmt(n.offsetSeconds)}</div>
               {t('ptp.offset')}
             </div>
             <div>
-              <div className="text-foreground font-bold">{n.freqPpm.toFixed(1)}</div>
+              <div className="text-foreground font-bold">{fixed(n.freqPpm, 1)}</div>
               {t('ptp.ppmAdj')}
             </div>
             <div>

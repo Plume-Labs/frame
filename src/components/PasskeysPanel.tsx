@@ -2,14 +2,6 @@ import { FormEvent, useEffect, useState } from 'react'
 import { enrolPasskey, PasskeyCancelledError } from '@/lib/auth'
 import { listCredentials, revokeCredential, type CredentialSummary } from '@/lib/accounts'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -36,7 +28,7 @@ import { useI18n } from '@/i18n/context'
  * still asks first, since even a non-last key is a working sign-in method
  * removed with no undo.
  */
-export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+export function PasskeysPanel() {
   const { t } = useI18n()
   const [label, setLabel] = useState('')
   const [enrolling, setEnrolling] = useState(false)
@@ -60,8 +52,8 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
   }
 
   useEffect(() => {
-    if (open) refreshKeys()
-  }, [open])
+    refreshKeys()
+  }, [])
 
   async function handleEnrol(e: FormEvent) {
     e.preventDefault()
@@ -96,17 +88,14 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
 
   return (
     <>
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="font-mono flex items-center gap-2">
-            <Fingerprint className="text-primary" />
+    <section className="max-w-md space-y-4 rounded-lg border border-border p-4">
+        <div className="space-y-1">
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <Fingerprint className="text-primary" aria-hidden="true" />
             {t('passkeys.title')}
-          </DialogTitle>
-          <DialogDescription>
-            {t('passkeys.intro')}
-          </DialogDescription>
-        </DialogHeader>
+          </h2>
+          <p className="text-sm text-muted-foreground">{t('passkeys.intro')}</p>
+        </div>
 
         <form className="space-y-3" onSubmit={handleEnrol}>
           <div className="space-y-1.5">
@@ -117,23 +106,22 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               value={label}
               onChange={(e) => setLabel(e.target.value)}
               disabled={enrolling}
-              autoFocus
               required
             />
           </div>
           {error && (
-            <p role="alert" className="text-xs font-mono text-destructive break-words">
+            <p role="alert" className="text-xs text-destructive break-words">
               {error}
             </p>
           )}
-          <Button type="submit" className="w-full font-mono gap-1.5" disabled={enrolling || !label.trim()}>
+          <Button type="submit" className="w-full gap-1.5" disabled={enrolling || !label.trim()}>
             <Plus />
             {enrolling ? t('passkeys.waiting') : t('passkeys.add')}
           </Button>
         </form>
 
         <div className="space-y-1.5 pt-2 border-t border-border">
-          <p className="text-[10px] font-mono uppercase tracking-widest text-muted-foreground">
+          <p className="text-xs uppercase tracking-widest text-muted-foreground">
             {t('passkeys.yours')}
           </p>
           {keys.length === 0 ? (
@@ -143,7 +131,7 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
               {keys.map((key) => (
                 <li
                   key={key.id}
-                  className="flex items-center justify-between rounded border border-border bg-secondary/30 px-2 py-1.5 text-xs font-mono"
+                  className="flex items-center justify-between rounded border border-border bg-secondary/30 px-2 py-1.5 text-xs"
                 >
                   <span className="truncate">{key.label || key.id}</span>
                   <Button
@@ -161,18 +149,12 @@ export function PasskeysDialog({ open, onOpenChange }: { open: boolean; onOpenCh
           )}
         </div>
 
-        <DialogFooter>
-          <Button variant="outline" className="font-mono" onClick={() => onOpenChange(false)}>
-            {t('ui.close')}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    </section>
 
     <AlertDialog open={!!pendingRevoke} onOpenChange={(next) => !next && setPendingRevoke(undefined)}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle className="font-mono">
+          <AlertDialogTitle>
             {t('passkeys.revokeTitle', { name: pendingRevoke?.label || pendingRevoke?.id || '' })}
           </AlertDialogTitle>
           <AlertDialogDescription>

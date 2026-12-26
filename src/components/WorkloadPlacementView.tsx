@@ -1,11 +1,10 @@
 import { NodePlacement, coreListPath, createFrameClient } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { HardDrives, ArrowClockwise } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -24,29 +23,13 @@ export function WorkloadPlacementView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <HardDrives className="text-primary" />
-            {t('place.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {t('place.desc', { count: totalPods })}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('place.empty')} />
 
@@ -56,7 +39,7 @@ export function WorkloadPlacementView() {
             <CardHeader>
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <CardTitle className="font-mono text-lg">{n.node}</CardTitle>
-                <Badge variant="outline" className="font-mono text-accent border-current">
+                <Badge variant="outline" className="text-accent border-current">
                   {t('place.running', { running: n.running, total: n.total })}
                 </Badge>
               </div>
@@ -70,11 +53,11 @@ export function WorkloadPlacementView() {
                   >
                     <div className="min-w-0">
                       <div className="font-mono text-xs truncate">{p.name}</div>
-                      <div className="text-[10px] text-muted-foreground font-mono">
+                      <div className="text-xs text-muted-foreground font-mono">
                         {p.app ?? p.namespace}
                       </div>
                     </div>
-                    <span className={`text-[10px] font-mono shrink-0 ${phaseTone(p.phase)}`}>
+                    <span className={`text-xs shrink-0 ${phaseTone(p.phase)}`}>
                       {p.phase}
                     </span>
                   </div>

@@ -17,17 +17,23 @@
  * ```
  */
 
+import { noteWrite } from '@/lib/k8s-watch'
+import { DCGM_QUERY, gpusFromSamples } from '@/lib/gpus'
+import { NODE_UPDATE_QUERIES, nodeUpdateRows, type NodeUpdateRow } from '@/lib/node-updates'
 import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
+  addedDef,
   INFERENCE_SERVICES,
   resolveDeployment,
   sanitizeReason,
   serviceState,
+  servedByStrata,
   type DeploymentLike,
   type InferenceServiceDef,
   type PodLike,
   type ServiceState,
 } from './inference-services'
+import { addedBody, isAdded, runningParameters, type AddedModel, type InferenceInstanceCR } from './inference-manager'
 import { currentSession } from './auth'
 import type { Message } from '@/i18n'
 import {
@@ -82,7 +88,22 @@ import {
 import type { ClaimCounts as StorageClaimCounts, StorageCapacity } from './storage'
 import type { CephPlacement } from './ceph-placement'
 import { DECODE_RATE_QUERY, PROMPT_RATE_QUERY, rateFromSamples } from './inference-rates'
-import { POD_TRAFFIC_QUERIES, toPodTraffic, type PodTraffic } from './network-bottlenecks'
+import {
+  averageQueries,
+  bySeries,
+  interfaceAverages,
+  missingWanted,
+  INTERFACE_SELECTOR,
+  interfacesOf,
+  podLoads,
+  podQueries,
+  trafficQueries,
+  trafficStep,
+  type IfaceSeries,
+  type NetIface,
+  type PodLoad,
+  type RangeSample,
+} from './network-interfaces'
 import {
   VOLUME_LOAD_QUERIES,
   toAttachmentInfo,
@@ -104,6 +125,7 @@ import {
   type VolumeLoadRaw,
   type VolumeLoadSnapshot,
 } from './volume-load'
+import { parseExposition, samplesByNode, valueOf } from './node-exporter'
 import { CEPH_DIAG_QUERIES, promAnswered, toOsdPod, type OsdPod, type OsdPodCR, type PromSample, type PromSnapshot } from './ceph-diagnostic'
 import { projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
 
@@ -271,6 +293,8 @@ export interface ClusterNodeInfo {
   memUsedGiB?: number
   createdAt?: string
   unschedulable: boolean
+  /** The scheduling class that leads pods to it. */
+  serviceClass?: string
 }
 
 /** One Alluxio tiered-storage layer (MEM/SSD/HDD). Bytes. */
@@ -304,23 +328,14 @@ export interface KsmStats {
   totalPagesSharing: number
 }
 
-/** One network interface's live counters (node-exporter netdev). */
-export interface NetIface {
-  device: string
-  rxBytes: number
-  txBytes: number
-  rxPackets: number
-  txPackets: number
-  rxErrs: number
-  txErrs: number
-  rxDrop: number
-  txDrop: number
-}
-
-/** Per-node network detail across the k3s stack (physical NIC / VXLAN overlay / pod bridge). */
+/** One node's interfaces, as its node-exporter reports them. */
 export interface NetNode {
   node: string
   ifaces: NetIface[]
+  /** Interface names Settings asked for that this node does not have. */
+  missing: string[]
+  /** Its node-exporter did not answer: nothing below is known, not zero. */
+  unread: boolean
 }
 
 /** Live cluster capacity for one resource: allocatable vs live-used vs reserved (requests). */
@@ -438,16 +453,25 @@ export interface Rack {
 
 /** Live GPU telemetry per device, from DCGM-exporter. */
 export interface GpuInfo {
+  /** The physical card: MIG instances of one card share it. */
+  card: string
+  /** A MIG instance, not a whole card. */
+  mig?: boolean
   index: string
   model: string
   node: string
-  utilPct: number
-  memUsedMB: number
-  memTotalMB: number
-  tempC: number
-  powerW: number
-  encUtil: number
-  decUtil: number
+  utilPct?: number
+  memUsedMB?: number
+  memTotalMB?: number
+  tempC?: number
+  powerW?: number
+  encUtil?: number
+  decUtil?: number
+  /** The pod holding the card, when the exporter maps it. */
+  namespace?: string
+  pod?: string
+  /** Read from a single exporter, Prometheus giving nothing: other nodes are missing. */
+  oneNode?: boolean
 }
 
 /** A Falco runtime-security detection, aggregated by rule + workload. */
@@ -792,17 +816,6 @@ function integrationProxy(i: Integration, pod: string, path: string): string {
   return `/api/v1/namespaces/${i.namespace}/pods/${pod}:${i.port}/proxy${path}`
 }
 
-/**
- * Escape a value interpolated into a metrics-matching RegExp.
- *
- * Interface names and mount paths come from the config now, so they are
- * arbitrary user input: an unescaped `+` or `(` builds a regex that throws
- * instead of a match that fails, taking the whole screen down.
- */
-function escapeRegExp(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 function bearerToken(): string | undefined {
   return (window as unknown as Record<string, string>).__FRAME_TOKEN__
 }
@@ -984,7 +997,9 @@ async function k8sFetch<T>(
     inFlightGets.set(path, p)
     return p
   }
-  return k8sFetchUncached<T>(path, opts)
+  noteWrite()
+  // A read started before the write ended may predate it: nobody may join it.
+  return k8sFetchUncached<T>(path, opts).finally(() => inFlightGets.clear())
 }
 
 async function k8sFetchUncached<T>(
@@ -1016,6 +1031,24 @@ async function k8sFetchUncached<T>(
   const token = await refreshTokenForRetry()
   if (!token) return parseApiserverResponse<T>(res)
   return parseApiserverResponse<T>(await sendToApiserver(path, opts))
+}
+
+/** A dry run's answer: the apiserver's warnings, or why it refused. */
+export interface DryRunAnswer {
+  warning?: string | null
+  error?: string
+}
+
+async function dryRun(path: string, opts: K8sFetchOptions): Promise<DryRunAnswer> {
+  try {
+    const send = () => sendToApiserver(`${path}?dryRun=All`, opts)
+    let res = await send()
+    if (res.status === 401 && (await refreshTokenForRetry())) res = await send()
+    await parseApiserverResponse(res)
+    return { warning: res.headers.get('Warning') }
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
 }
 
 /** Force a fresh token before retrying a 401 — see the comment above. */
@@ -1639,6 +1672,7 @@ class ClusterClient {
           memUsedGiB: usage ? memToGiB(usage.memory) : undefined,
           createdAt: n.metadata.creationTimestamp,
           unschedulable: n.spec?.unschedulable ?? false,
+          serviceClass: n.metadata.labels?.['frame.plume-labs.io/service-class'],
         }
       })
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -1811,10 +1845,94 @@ class ClusterClient {
     return promAnswered(out)
   }
 
-  /** The pods moving the most, from cAdvisor's counters. Null when Prometheus does not answer. */
-  async podTraffic(): Promise<{ tx: PodTraffic[] | null; rx: PodTraffic[] | null } | null> {
-    const res = await this.promInstant(POD_TRAFFIC_QUERIES)
-    return res && { tx: toPodTraffic(res.tx), rx: toPodTraffic(res.rx) }
+  /**
+   * Range PromQL, several labelled series per query, by key. Same contract as
+   * `promInstant`: null when Prometheus is not there or answered nothing, a
+   * failed query's key absent.
+   */
+  async promRange<K extends string>(
+    queries: Record<K, string>,
+    hours: number,
+    step: number,
+  ): Promise<Partial<Record<K, RangeSample[]>> | null> {
+    const prom = config().integrations.prometheus
+    const pods = await k8sFetch<ListResponse<{ metadata: { name: string } }>>(integrationPods(prom))
+    const name = servingPod(pods.items)?.metadata.name
+    if (!name) return null
+    const base = integrationProxy(prom, name, '/api/v1/query_range')
+    const end = Math.floor(Date.now() / 1000)
+    const start = end - hours * 3600
+    const out: Partial<Record<K, RangeSample[]>> = {}
+    await Promise.all(
+      (Object.entries(queries) as Array<[K, string]>).map(async ([key, q]) => {
+        try {
+          const res = await proxyFetch(`${base}?query=${encodeURIComponent(q)}&start=${start}&end=${end}&step=${step}`)
+          if (!res.ok) return
+          const json = (await res.json()) as {
+            data?: { result?: Array<{ metric?: Record<string, string>; values?: Array<[number, string]> }> }
+          }
+          out[key] = (json.data?.result ?? []).map((r) => ({
+            labels: r.metric ?? {},
+            points: (r.values ?? []).map(([t, v]) => [t * 1000, Number(v)] as [number, number]),
+          }))
+        } catch {
+          // Left absent: unknown, never zero.
+        }
+      }),
+    )
+    return promAnswered(out)
+  }
+
+  /**
+   * Pending package updates, one row per Node, from frame-node-updates' series in
+   * Prometheus (the nodes are never read directly). Never throws: Prometheus
+   * absent or a failed read gives rows that say unknown, never up to date.
+   */
+  async nodeUpdates(): Promise<{ rows: NodeUpdateRow[]; prometheus: boolean }> {
+    const [nodes, res] = await Promise.all([
+      k8sFetch<ListResponse<{ metadata: { name: string } }>>('/api/v1/nodes')
+        .then((l) => (l.items ?? []).map((n) => n.metadata.name))
+        .catch(() => null),
+      this.promInstant(NODE_UPDATE_QUERIES).catch(() => null),
+    ])
+    return { rows: nodeUpdateRows(nodes, res), prometheus: res !== null }
+  }
+
+  /**
+   * Each interface's traffic over the last `hours`, by `node/device`; errors
+   * and drops only over the last hour, the one period that shows them. Null
+   * when Prometheus does not answer.
+   */
+  async networkTraffic(hours: number): Promise<Map<string, IfaceSeries> | null> {
+    const step = trafficStep(hours)
+    const res = await this.promRange(trafficQueries(step, hours === 1) as Record<keyof IfaceSeries, string>, hours, step)
+    return res && bySeries(res)
+  }
+
+  /**
+   * Each interface's average (rx + tx) over the last `hours`, and each pod's.
+   * `pods` is null when they could not be read (see `networkPods`).
+   */
+  async networkAverages(hours: number): Promise<{ ifaces: Map<string, number>; pods: PodLoad[] | null } | null> {
+    const [res, pods] = await Promise.all([this.promInstant(averageQueries(hours)), this.networkPods(`${hours}h`)])
+    if (!res) return null
+    return { ifaces: interfaceAverages(res.ifRx, res.ifTx), pods: pods?.pods ?? null }
+  }
+
+  /**
+   * Each pod's average traffic over `window` (a PromQL duration). Host-network
+   * pods are read from the pod specs and left out; `pods` is null when that
+   * list or the pod queries could not be read. Null when Prometheus does not answer.
+   */
+  async networkPods(window: string): Promise<{ pods: PodLoad[] | null } | null> {
+    const [res, hostNet] = await Promise.all([
+      this.promInstant(podQueries(window)),
+      k8sFetch<ListResponse<{ metadata: { name: string; namespace?: string } }>>(
+        `/api/v1/pods?fieldSelector=${encodeURIComponent('spec.hostNetwork=true')}`,
+      ).catch(() => null),
+    ])
+    const hostNetwork = hostNet && new Set(hostNet.items.map((p) => `${p.metadata.namespace ?? ''}/${p.metadata.name}`))
+    return res && { pods: hostNetwork ? podLoads(res.podRx, res.podTx, hostNetwork) : null }
   }
 
   /**
@@ -1901,9 +2019,11 @@ class ClusterClient {
     }
   }
 
-  /** Just the kubelet fill figures, for the Overview's findings. Null when Prometheus does not answer. */
+  /** Just the kubelet fill figures, for the findings. Null when either could not be read or has no sample. */
   async volumeFill(): Promise<Pick<VolumeLoadSnapshot, 'volUsed' | 'volCapacity'> | null> {
-    return this.promInstant({ volUsed: VOLUME_LOAD_QUERIES.volUsed, volCapacity: VOLUME_LOAD_QUERIES.volCapacity })
+    const read = await this.promInstant({ volUsed: VOLUME_LOAD_QUERIES.volUsed, volCapacity: VOLUME_LOAD_QUERIES.volCapacity })
+    // Half a reading judges no volume: that is "not monitored", not "none full".
+    return read?.volUsed?.length && read.volCapacity?.length ? read : null
   }
 
   /**
@@ -1975,42 +2095,56 @@ class ClusterClient {
     }
   }
 
-  /** Fetch node-exporter metrics text per node (pod-proxy), keyed by node name. */
-  private async nodeExporterMetrics(): Promise<Array<{ node: string; text: string }>> {
+  /**
+   * Each node-exporter pod's node and its samples matching `selector`; `samples`
+   * is null where that node could not be read. Prometheus first: two queries
+   * whatever the number of nodes, where reading the exporters is one scrape of
+   * megabytes per node, per tab, per poll. A node is read from its exporter
+   * when Prometheus holds no series of `selector` for it: absent, a failed
+   * query, another node name, or a collector it does not scrape. An empty list
+   * would read as zeros ("KSM off", "clock unsynced"), never as unknown.
+   */
+  private async nodeExporterSamples(selector: string): Promise<Array<{ node: string; samples: PromSample[] | null }>> {
     const nodeExporter = config().integrations.nodeExporter
-    const pods = await k8sFetch<
-      ListResponse<{ metadata: { name: string }; spec?: { nodeName?: string } }>
-    >(integrationPods(nodeExporter))
-    const results = await Promise.all(
-      (pods.items ?? []).map(async (p) => {
+    const [pods, prom] = await Promise.all([
+      k8sFetch<ListResponse<{ metadata: { name: string }; spec?: { nodeName?: string } }>>(integrationPods(nodeExporter)),
+      this.promInstant({ series: selector, uname: 'node_uname_info' }).catch(() => null),
+    ])
+    const nodes = (pods.items ?? []).map((p) => ({ pod: p.metadata.name, node: p.spec?.nodeName ?? p.metadata.name }))
+    const byNode = prom?.series && prom.uname ? samplesByNode(prom.series, prom.uname) : null
+    return Promise.all(
+      nodes.map(async ({ pod, node }) => {
+        const fromProm = byNode?.get(node)
+        if (fromProm?.length) return { node, samples: fromProm }
         try {
-          const res = await proxyFetch(integrationProxy(nodeExporter, p.metadata.name, '/metrics'))
-          return { node: p.spec?.nodeName ?? p.metadata.name, text: res.ok ? await res.text() : '' }
+          const res = await proxyFetch(integrationProxy(nodeExporter, pod, '/metrics'))
+          return { node, samples: res.ok ? parseExposition(await res.text()) : null }
         } catch {
-          return { node: p.spec?.nodeName ?? p.metadata.name, text: '' }
+          return { node, samples: null }
         }
       }),
     )
-    return results.filter((r) => r.text)
+  }
+
+  /** The nodes whose samples could be read. */
+  private async nodeExporterRead(selector: string): Promise<Array<{ node: string; samples: PromSample[] }>> {
+    return (await this.nodeExporterSamples(selector)).filter((r): r is { node: string; samples: PromSample[] } => !!r.samples)
   }
 
   /** Live KSM stats aggregated across nodes (node-exporter ksmd collector). */
   async ksm(): Promise<KsmStats> {
-    const metrics = await this.nodeExporterMetrics()
+    const metrics = await this.nodeExporterRead('{__name__=~"node_ksmd_(run|pages_shared|pages_sharing|full_scans_total)"}')
     if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-    const g = (text: string, key: string) => {
-      const m = text.match(new RegExp(`^${key}\\s+([0-9.e+-]+)`, 'm'))
-      return m ? Number(m[1]) : 0
-    }
-    const nodes: KsmNode[] = metrics.map(({ node, text }) => {
-      const sharing = g(text, 'node_ksmd_pages_sharing')
+    const g = (samples: PromSample[], key: string) => valueOf(samples, key) ?? 0
+    const nodes: KsmNode[] = metrics.map(({ node, samples }) => {
+      const sharing = g(samples, 'node_ksmd_pages_sharing')
       return {
         node,
-        run: g(text, 'node_ksmd_run') === 1,
-        pagesShared: g(text, 'node_ksmd_pages_shared'),
+        run: g(samples, 'node_ksmd_run') === 1,
+        pagesShared: g(samples, 'node_ksmd_pages_shared'),
         pagesSharing: sharing,
         savedMiB: (sharing * 4096) / 1024 ** 2,
-        fullScans: g(text, 'node_ksmd_full_scans_total'),
+        fullScans: g(samples, 'node_ksmd_full_scans_total'),
       }
     })
     return {
@@ -2022,39 +2156,21 @@ class ClusterClient {
   }
 
   /**
-   * Per-node network detail across the k3s stack: the physical NIC (eth0),
-   * the flannel VXLAN overlay (flannel.1) and the pod bridge (cni0), with
-   * bytes/packets/errors/drops each.
+   * Each node's interfaces, found in its node-exporter metrics: bonds,
+   * physical ports and the devices the cluster's network adds.
    */
   async network(): Promise<NetNode[]> {
-    const devices = config().network.devices
-    const metrics = await this.nodeExporterMetrics()
-    if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-
-    const g = (text: string, key: string, dev: string) => {
-      const m = text.match(
-        new RegExp(`^${key}\\{device="${escapeRegExp(dev)}"\\}\\s+([0-9.e+-]+)`, 'm'),
-      )
-      return m ? Number(m[1]) : 0
-    }
-
-    return metrics
-      .map(({ node, text }) => ({
-        node,
-        ifaces: devices
-          .map((dev) => ({
-            device: dev,
-            rxBytes: g(text, 'node_network_receive_bytes_total', dev),
-            txBytes: g(text, 'node_network_transmit_bytes_total', dev),
-            rxPackets: g(text, 'node_network_receive_packets_total', dev),
-            txPackets: g(text, 'node_network_transmit_packets_total', dev),
-            rxErrs: g(text, 'node_network_receive_errs_total', dev),
-            txErrs: g(text, 'node_network_transmit_errs_total', dev),
-            rxDrop: g(text, 'node_network_receive_drop_total', dev),
-            txDrop: g(text, 'node_network_transmit_drop_total', dev),
-          }))
-          .filter((i) => i.rxBytes > 0 || i.txBytes > 0),
-      }))
+    const wanted = config().network.devices
+    const { namespace, selector } = config().integrations.nodeExporter
+    const reads = await this.nodeExporterSamples(INTERFACE_SELECTOR)
+    // Name the source and where it was looked for: an empty page says nothing.
+    if (!reads.length) throw new FrameAPIError(404, `node-exporter: no pod in ${namespace} matching ${selector}`)
+    if (!reads.some((r) => r.samples)) throw new FrameAPIError(502, 'node-exporter: no pod answered on /metrics')
+    return reads
+      .map(({ node, samples }) => {
+        const ifaces = interfacesOf(samples ?? [])
+        return { node, ifaces, missing: missingWanted(ifaces, wanted), unread: !samples }
+      })
       .sort((a, b) => a.node.localeCompare(b.node))
   }
 
@@ -2063,9 +2179,9 @@ class ClusterClient {
    * and requested (sum of pod container requests) for CPU and memory.
    *
    * The requested half asks Prometheus for two scalars and only falls back to
-   * summing the pod list itself when that is unavailable. HeaderStats calls
-   * this on every screen with a 30 s poll, and the pod list is 432 KB on this
-   * cluster: it was 105 reads and 45 MB in one measured session, sixty percent
+   * summing the pod list itself when that is unavailable. When every screen
+   * polled this every 30 s, the pod list being 432 KB on this
+   * cluster, it was 105 reads and 45 MB in one measured session, sixty percent
    * of all API traffic the console generated, to compute two numbers.
    */
   async capacity(): Promise<CapacityResource[]> {
@@ -2328,18 +2444,14 @@ class ClusterClient {
   /** Burst-buffer SSD tier: capacity/used of the configured scratch mount per node. */
   async burstBuffer(): Promise<BurstNode[]> {
     const mount = config().burstBuffer.mount
-    const metrics = await this.nodeExporterMetrics()
+    // JSON's string escapes are PromQL's: a mount path is config, arbitrary text.
+    const metrics = await this.nodeExporterRead(`{__name__=~"node_filesystem_(size|avail)_bytes",mountpoint=${JSON.stringify(mount)}}`)
     if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-    const g = (text: string, key: string) => {
-      const m = text.match(
-        new RegExp(`^${key}\\{[^}]*mountpoint="${escapeRegExp(mount)}"[^}]*\\}\\s+([0-9.e+-]+)`, 'm'),
-      )
-      return m ? Number(m[1]) : 0
-    }
+    const g = (samples: PromSample[], key: string) => valueOf(samples, key, { mountpoint: mount }) ?? 0
     return metrics
-      .map(({ node, text }) => {
-        const size = g(text, 'node_filesystem_size_bytes')
-        const avail = g(text, 'node_filesystem_avail_bytes')
+      .map(({ node, samples }) => {
+        const size = g(samples, 'node_filesystem_size_bytes')
+        const avail = g(samples, 'node_filesystem_avail_bytes')
         return { node, totalBytes: size, usedBytes: Math.max(0, size - avail) }
       })
       .filter((b) => b.totalBytes > 0)
@@ -2348,19 +2460,18 @@ class ClusterClient {
 
   /** Per-node clock sync (kernel timex; a ptp_kvm PHC disciplines it to the host). */
   async ptp(): Promise<PtpNode[]> {
-    const metrics = await this.nodeExporterMetrics()
+    const metrics = await this.nodeExporterRead(
+      '{__name__=~"node_timex_(offset_seconds|sync_status|frequency_adjustment_ratio|maxerror_seconds)"}',
+    )
     if (!metrics.length) throw new FrameAPIError(404, 'node-exporter not deployed')
-    const g = (text: string, key: string) => {
-      const m = text.match(new RegExp(`^${key}\\s+([0-9.e+-]+)`, 'm'))
-      return m ? Number(m[1]) : 0
-    }
+    const g = (samples: PromSample[], key: string) => valueOf(samples, key) ?? 0
     return metrics
-      .map(({ node, text }) => ({
+      .map(({ node, samples }) => ({
         node,
-        offsetSeconds: g(text, 'node_timex_offset_seconds'),
-        synced: g(text, 'node_timex_sync_status') === 1,
-        freqPpm: (g(text, 'node_timex_frequency_adjustment_ratio') - 1) * 1e6,
-        maxErrorSeconds: g(text, 'node_timex_maxerror_seconds'),
+        offsetSeconds: g(samples, 'node_timex_offset_seconds'),
+        synced: g(samples, 'node_timex_sync_status') === 1,
+        freqPpm: (g(samples, 'node_timex_frequency_adjustment_ratio') - 1) * 1e6,
+        maxErrorSeconds: g(samples, 'node_timex_maxerror_seconds'),
       }))
       .sort((a, b) => a.node.localeCompare(b.node))
   }
@@ -2430,53 +2541,42 @@ class ClusterClient {
     return Array.from(byRack.values()).sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  /** Live GPU telemetry from DCGM-exporter (NVIDIA GPU operator). */
+  /**
+   * Live GPU telemetry (DCGM) of every node, through Prometheus. Without it,
+   * or when it holds no DCGM series, one exporter pod is read and every card
+   * is flagged `oneNode`.
+   */
   async gpus(): Promise<GpuInfo[]> {
     const dcgm = config().integrations.dcgm
-    const pods = await k8sFetch<ListResponse<{ metadata: { name: string } }>>(
-      integrationPods(dcgm),
-    )
+    const listPods = () => k8sFetch<ListResponse<{
+      metadata: { name: string }
+      spec?: { nodeName?: string }
+      status?: { phase?: string; podIP?: string }
+    }>>(integrationPods(dcgm))
+    const nodesOf = (items: Awaited<ReturnType<typeof listPods>>['items'] | undefined) =>
+      new Map((items ?? []).flatMap((p) =>
+        [p.metadata.name, p.status?.podIP].flatMap((k) => (k && p.spec?.nodeName ? [[k, p.spec.nodeName] as const] : []))))
+
+    const [read, exporters] = await Promise.all([
+      this.promInstant({ gpus: DCGM_QUERY }).catch(() => null),
+      listPods().catch(() => null),
+    ])
+    if (read?.gpus?.length) return gpusFromSamples(read.gpus, nodesOf(exporters?.items))
+
+    const pods = exporters ?? await listPods()
     const name = servingPod(pods.items)?.metadata.name
     if (!name) throw new FrameAPIError(404, 'DCGM exporter not deployed')
     const res = await proxyFetch(integrationProxy(dcgm, name, '/metrics'))
     if (!res.ok) throw new FrameAPIError(res.status, 'cannot read DCGM metrics')
     const text = await res.text()
-
-    // Group every DCGM_FI_DEV_* sample by its gpu="N" label.
-    const gpus = new Map<string, Partial<GpuInfo> & { fbFree?: number }>()
-    const re = /^(DCGM_FI_DEV_\w+)\{([^}]*)\}\s+([0-9.e+-]+)/gm
-    let m: RegExpExecArray | null
-    const lbl = (labels: string, k: string) => labels.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? ''
-    while ((m = re.exec(text))) {
-      const [, metric, labels, valStr] = m
-      const idx = lbl(labels, 'gpu')
-      const v = Number(valStr)
-      const g = gpus.get(idx) ?? { index: idx }
-      g.model = lbl(labels, 'modelName')
-      g.node = lbl(labels, 'Hostname')
-      if (metric === 'DCGM_FI_DEV_GPU_UTIL') g.utilPct = v
-      else if (metric === 'DCGM_FI_DEV_FB_USED') g.memUsedMB = v
-      else if (metric === 'DCGM_FI_DEV_FB_FREE') g.fbFree = v
-      else if (metric === 'DCGM_FI_DEV_GPU_TEMP') g.tempC = v
-      else if (metric === 'DCGM_FI_DEV_POWER_USAGE') g.powerW = v
-      else if (metric === 'DCGM_FI_DEV_ENC_UTIL') g.encUtil = v
-      else if (metric === 'DCGM_FI_DEV_DEC_UTIL') g.decUtil = v
-      gpus.set(idx, g)
-    }
-    return Array.from(gpus.values())
-      .map((g) => ({
-        index: g.index ?? '0',
-        model: g.model ?? 'GPU',
-        node: g.node ?? '',
-        utilPct: g.utilPct ?? 0,
-        memUsedMB: g.memUsedMB ?? 0,
-        memTotalMB: (g.memUsedMB ?? 0) + (g.fbFree ?? 0),
-        tempC: g.tempC ?? 0,
-        powerW: g.powerW ?? 0,
-        encUtil: g.encUtil ?? 0,
-        decUtil: g.decUtil ?? 0,
-      }))
-      .sort((a, b) => a.index.localeCompare(b.index))
+    const samples = Array.from(text.matchAll(/^(DCGM_FI_DEV_\w+)\{([^}]*)\}\s+([0-9.e+-]+)/gm), ([, metric, labels, value]) => ({
+      labels: {
+        ...Object.fromEntries(Array.from(labels.matchAll(/(\w+)="([^"]*)"/g), ([, k, v]) => [k, v])),
+        __name__: metric,
+      },
+      value: Number(value),
+    }))
+    return gpusFromSamples(samples, nodesOf(pods.items)).map((g) => ({ ...g, oneNode: true }))
   }
 
   /**
@@ -2623,7 +2723,7 @@ class ClusterClient {
    * Security posture from trivy-operator: image CVEs (VulnerabilityReport) and
    * workload misconfigs (ConfigAuditReport), aggregated cluster-wide.
    */
-  async posture(): Promise<PostureStatus | null> {
+  async posture({ configAudit = true } = {}): Promise<PostureStatus | null> {
     type Report = {
       report: {
         summary?: { criticalCount?: number; highCount?: number; mediumCount?: number; lowCount?: number }
@@ -2632,9 +2732,15 @@ class ClusterClient {
       }
     }
     const base = '/apis/aquasecurity.github.io/v1alpha1'
+    // A 404 is trivy-operator not installed. Anything else is a failed read, never "no CVE".
+    const read = (kind: string) =>
+      k8sFetch<ListResponse<Report>>(`${base}/${kind}`).catch((e: unknown) => {
+        if (e instanceof FrameAPIError && e.statusCode === 404) return null
+        throw e
+      })
     const [vulnRes, confRes] = await Promise.all([
-      k8sFetch<ListResponse<Report>>(`${base}/vulnerabilityreports`).catch(() => null),
-      k8sFetch<ListResponse<Report>>(`${base}/configauditreports`).catch(() => null),
+      read('vulnerabilityreports'),
+      configAudit ? read('configauditreports') : null,
     ])
     if (!vulnRes && !confRes) return null
 
@@ -3204,8 +3310,20 @@ export interface InferenceServiceView {
   model?: string
   contextSize?: number
   slots?: number
+  /** What its pod uses now, from metrics-server; absent when that does not answer. */
+  use?: { cpu: number; memGiB: number }
   /** A read that failed for this one service; the others still render. */
   error?: string
+  /** Set when what it serves reads images. */
+  vision?: boolean
+  /** A model added beside the others. */
+  added?: InferenceInstanceCR
+  /** Set when the server runs Strata: llama.cpp's tuning does not apply to it. */
+  engine?: 'strata'
+  /** An inference FrameService no card of the integrations stands for; shown, never written. */
+  other?: InferenceInstanceCR
+  /** The Deployment read for this card, even when the page may not act on it. */
+  seen?: string
 }
 
 /**
@@ -3215,24 +3333,61 @@ export interface InferenceServiceView {
  */
 class InferenceServiceClient {
   async list(): Promise<InferenceServiceView[]> {
-    return Promise.all(INFERENCE_SERVICES.map((def) => this.one(def)))
+    const [instances, seeing] = await Promise.all([this.instances().catch(() => []), this.visionModels()])
+    const views = await Promise.all([
+      ...INFERENCE_SERVICES.map((def) => this.one(def)),
+      ...instances.filter(isAdded).map((i) => this.added(i)),
+    ])
+    // A FrameService that is neither added here nor behind an integration (the chat
+    // served by Strata, once llamacpp is off): read-only, its Deployment goes by its name.
+    const seen = new Set(views.map((v) => `${v.namespace}/${v.deployment ?? v.seen}`))
+    const others = instances.filter((i) => !isAdded(i) && !seen.has(`${i.metadata.namespace}/${i.metadata.name}`))
+    const all = [...views, ...(await Promise.all(others.map((i) => this.otherView(i))))]
+    // Strata answers no `/props` here, so its vision is read from the model the instance names.
+    for (const v of all) {
+      const i = instances.find((i) => `${i.metadata.namespace}/${i.metadata.name}` === `${v.namespace}/${v.deployment ?? v.seen}`)
+      const p = i ? runningParameters(i) : {}
+      if (p.images !== 'false' && seeing.has(p.model ?? '')) v.vision = true
+    }
+    return all
   }
 
-  private async one(def: InferenceServiceDef): Promise<InferenceServiceView> {
-    const i = config().integrations[def.key]
+  /** The catalog models that read images; none when the catalog cannot be read. */
+  private async visionModels(): Promise<Set<string>> {
+    const res = await k8sFetch<ListResponse<{ metadata: { name: string }; spec?: { mmproj?: string; strata?: { vision?: boolean } } }>>(
+      crdListPath('services.plume-labs.io', 'v1beta1', 'inferencemodels'),
+    ).catch(() => undefined)
+    return new Set((res?.items ?? []).filter((m) => m.spec?.mmproj || m.spec?.strata?.vision).map((m) => m.metadata.name))
+  }
+
+  private async otherView(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+    const { name, namespace } = i.metadata
+    const view = await this.one(addedDef(true), { namespace, selector: `app=${name}`, deployment: name })
+    return { ...view, model: view.model ?? runningParameters(i).model, other: i }
+  }
+
+  private async added(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+    const { name, namespace } = i.metadata
+    const p = runningParameters(i)
+    const view = await this.one(addedDef(p.placement === 'gpu'), { namespace, selector: `app=${name}`, deployment: name })
+    // Its server goes by the instance's name, and answers only with its key.
+    return { ...view, deployment: name, unresolved: undefined, model: p.model, added: i }
+  }
+
+  private async one(def: InferenceServiceDef, i: Integration = config().integrations[def.key]): Promise<InferenceServiceView> {
     const view: InferenceServiceView = { def, namespace: i.namespace }
     try {
       const deployments = await k8sFetch<ListResponse<DeploymentLike>>(workloadPath('Deployment', i.namespace))
       const r = resolveDeployment(i, deployments.items ?? [])
-      if (!r.ok) {
-        view.unresolved = r.reason
-        return view
-      }
-      view.deployment = r.deployment.metadata.name
+      if (r.ok) view.deployment = r.deployment.metadata.name
+      else view.unresolved = r.reason
+      const deployment = r.ok ? r.deployment : r.seen
+      if (!deployment) return view
+      view.seen = deployment.metadata.name
       // The Deployment's own selector, not the configured one: when
       // `deployment` is set explicitly the two may differ, and the pods that
       // matter are the ones this Deployment actually owns.
-      const sel = Object.entries(r.deployment.spec?.selector?.matchLabels ?? {})
+      const sel = Object.entries(deployment.spec?.selector?.matchLabels ?? {})
         .map(([k, v]) => `${k}=${v}`)
         .join(',')
       const pods = sel
@@ -3242,8 +3397,10 @@ class InferenceServiceClient {
             )
           ).items ?? []
         : []
-      view.state = serviceState(r.deployment, pods)
-      if (view.state.pod === 'ready' && view.state.podName && i.port) {
+      view.state = serviceState(deployment, pods)
+      if (servedByStrata(deployment)) view.engine = 'strata'
+      if (view.state.podName) view.use = await this.podUse(i.namespace, view.state.podName)
+      if (view.state.pod === 'ready' && view.state.podName && i.port && view.engine !== 'strata') {
         await this.readModel(def, i, view.state.podName, view)
       }
     } catch (e) {
@@ -3252,8 +3409,84 @@ class InferenceServiceClient {
     return view
   }
 
+  private async podUse(namespace: string, pod: string): Promise<InferenceServiceView['use']> {
+    try {
+      const m = await k8sFetch<ListResponse<{ metadata: { name: string }; containers?: { usage?: { cpu?: string; memory?: string } }[] }>>(
+        `/apis/metrics.k8s.io/v1beta1/namespaces/${namespace}/pods`,
+      )
+      const c = m.items?.find((p) => p.metadata.name === pod)?.containers
+      return c && {
+        cpu: c.reduce((n, x) => n + cpuToCores(x.usage?.cpu), 0),
+        memGiB: c.reduce((n, x) => n + memToGiB(x.usage?.memory), 0),
+      }
+    } catch {
+      return undefined
+    }
+  }
+
+  /** The instances the operator manages, in every namespace. */
+  async instances(): Promise<InferenceInstanceCR[]> {
+    const res = await k8sFetch<ListResponse<InferenceInstanceCR>>(this.instancesPath())
+    return (res.items ?? []).filter((cr) => cr.spec?.type === 'inference')
+  }
+
+  instancesPath(namespace?: string, name?: string): string {
+    const list = crdListPath('services.plume-labs.io', 'v1beta1', 'frameservices', namespace)
+    return name ? `${list}/${name}` : list
+  }
+
+  async get(namespace: string, name: string): Promise<InferenceInstanceCR> {
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(namespace, name))
+  }
+
+  async patch(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<InferenceInstanceCR> {
+    const { namespace, name, resourceVersion } = i.metadata
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(namespace, name), {
+      action: boundedActionLabel(`set inference ${namespace}/${name}`),
+      method: 'PATCH',
+      contentType: 'application/merge-patch+json',
+      body: { metadata: { resourceVersion }, spec: { parameters: params } },
+    })
+  }
+
+  /** What admission says of these parameters, without storing them. */
+  async tryParameters(i: InferenceInstanceCR, params: Record<string, string | null>): Promise<DryRunAnswer> {
+    return dryRun(this.instancesPath(i.metadata.namespace, i.metadata.name), {
+      method: 'PATCH',
+      contentType: 'application/merge-patch+json',
+      body: { spec: { parameters: params } },
+    })
+  }
+
+  /** What admission says of adding a model, without doing it. */
+  async tryAdd(a: AddedModel): Promise<DryRunAnswer> {
+    return dryRun(this.instancesPath(a.namespace), { method: 'POST', body: addedBody(a) })
+  }
+
+  /** Adds a model beside the others: an instance of its own. */
+  async add(a: AddedModel): Promise<InferenceInstanceCR> {
+    return k8sFetch<InferenceInstanceCR>(this.instancesPath(a.namespace), {
+      action: boundedActionLabel(`add model ${a.namespace}/${a.name}`),
+      method: 'POST',
+      body: addedBody(a),
+    })
+  }
+
+  /** Removes a model that was added, its weights included. Never one that was there. */
+  async remove(i: InferenceInstanceCR): Promise<void> {
+    if (!isAdded(i)) throw new Error(`${i.metadata.name} was not added here`)
+    const { namespace, name, uid } = i.metadata
+    await k8sFetch<unknown>(this.instancesPath(namespace, name), {
+      action: boundedActionLabel(`delete model ${namespace}/${name}`),
+      method: 'DELETE',
+      body: { apiVersion: 'v1', kind: 'DeleteOptions', preconditions: { uid } },
+    })
+  }
+
   /** Best effort: a server that answers nothing here still gets its buttons. */
   private async readModel(def: InferenceServiceDef, i: Integration, pod: string, view: InferenceServiceView) {
+    // The voice servers speak a protocol of their own, which says no model over HTTP.
+    if (def.engine === 'whisper' || def.engine === 'piper') return
     try {
       if (def.engine === 'tei') {
         const info = await (await proxyFetch(integrationProxy(i, pod, '/info'))).json()
@@ -3266,6 +3499,7 @@ class InferenceServiceClient {
       view.model = alias || path || undefined
       view.contextSize = p.default_generation_settings?.n_ctx ?? p.n_ctx ?? undefined
       view.slots = p.total_slots ?? undefined
+      if (p.modalities?.vision) view.vision = true
     } catch {
       /* props optional — a key-protected server answers 401 here */
     }
@@ -4194,6 +4428,27 @@ class InferenceModelClient {
     })
   }
 
+  /** What admission says of a model, without adding it. */
+  async tryModel(name: string, spec: Record<string, unknown>, as?: AddedModel): Promise<DryRunAnswer> {
+    const body = this.body(name, spec)
+    if (!as) return dryRun(this.path, { method: 'POST', body })
+    const annotations = { 'services.plume-labs.io/try-as': `${as.namespace}/${as.serviceClass}/${as.parameters.placement}` }
+    return dryRun(this.path, { method: 'POST', body: { ...body, metadata: { name, annotations } } })
+  }
+
+  /** Adds a model, unless it is there: the same file has the same name. */
+  async add(name: string, spec: Record<string, unknown>): Promise<void> {
+    try {
+      await k8sFetch<undefined>(this.path, { action: boundedActionLabel(`add inference model ${name}`), method: 'POST', body: this.body(name, spec) })
+    } catch (e) {
+      if (!(e instanceof FrameAPIError && e.statusCode === 409)) throw e
+    }
+  }
+
+  private body(name: string, spec: Record<string, unknown>) {
+    return { apiVersion: 'services.plume-labs.io/v1beta1', kind: 'InferenceModel', metadata: { name }, spec }
+  }
+
   async save(name: string, settings: ModelSettings): Promise<void> {
     await k8sFetch<undefined>(`${this.path}/${name}`, {
       action: `set inference model ${name}`,
@@ -4561,7 +4816,7 @@ class UpdateClient {
     return (res.items ?? []).map(crToUpdateRequest).sort((a, b) => b.createdAt.localeCompare(a.createdAt))
   }
 
-  /** Ask the updater to move to `version`. `force` only lifts "work in flight". */
+  /** Ask the updater to move to `version`. `force` lifts "work in flight" and "Ceph not healthy", never a disk replacement. */
   async requestUpdate(version: string, force: boolean): Promise<void> {
     await k8sFetch<unknown>(frameListPath('frameupdates', FRAME_SYSTEM_NAMESPACE), {
       action: boundedActionLabel(`update Hearthrack to ${version}`),
@@ -4587,6 +4842,20 @@ class UpdateClient {
         spec: { rollback: true },
       },
     })
+  }
+
+  /**
+   * The health of every CephCluster, in every namespace, as the updater reads it
+   * (internal/updater/activity.go): [] when Rook is not installed (404) or there
+   * is no CephCluster, null when it cannot be read. Never throws.
+   */
+  async cephHealths(): Promise<string[] | null> {
+    try {
+      const res = await k8sFetch<ListResponse<{ status?: { ceph?: { health?: string } } }>>('/apis/ceph.rook.io/v1/cephclusters')
+      return (res.items ?? []).map((c) => c.status?.ceph?.health ?? '')
+    } catch (e) {
+      return e instanceof FrameAPIError && e.statusCode === 404 ? [] : null
+    }
   }
 
   async running(namespace: string = FRAME_SYSTEM_NAMESPACE): Promise<RunningComponent[]> {
@@ -4669,10 +4938,20 @@ export class FrameClient {
   /** Who did what through the UI proxy, and how each write ended. */
   tasks = {
     list: async (limit = 200): Promise<TaskRecord[]> => {
-      const res = await k8sFetch<{ items: FrameTaskCR[] }>(`${taskListPath()}?limit=${limit}`)
-      return res.items
+      // The apiserver pages by name, not by age: read every page, then keep the newest.
+      const items: FrameTaskCR[] = []
+      let next = ''
+      do {
+        const res = await k8sFetch<{ items: FrameTaskCR[]; metadata?: { continue?: string } }>(
+          `${taskListPath()}?limit=500${next && `&continue=${encodeURIComponent(next)}`}`,
+        )
+        items.push(...res.items)
+        next = res.metadata?.continue ?? ''
+      } while (next)
+      return items
         .map(crToTask)
         .sort((a, b) => (b.startedAt ?? '').localeCompare(a.startedAt ?? ''))
+        .slice(0, limit)
     },
   }
 }

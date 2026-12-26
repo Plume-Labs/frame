@@ -16,18 +16,19 @@ import { OsdTable } from '@/components/storage/OsdTable'
 import { LiveActiveFlags } from '@/components/CephActionsView'
 import { CapacityByClass, PoolsTable } from '@/components/storage/PoolsTable'
 import { pgLine } from '@/lib/storage-labels'
+import { osdHasWarning } from '@/lib/ceph-diagnostic'
 import { cephCapacityEntry } from '@/lib/ceph-placement'
 import { config } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
-import { Stat } from '@/components/Primitives'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
+import { Stat, PageHeader } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
 import { Tone, TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
-import { Database, ArrowClockwise, Stack, Lightning, TrendUp } from '@phosphor-icons/react'
+import { Stack, Lightning, TrendUp } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -46,10 +47,16 @@ const TREND_LABEL: Record<string, MessageKey> = {
   'OSD commit latency': 'cst.trend.commit',
 }
 
-function healthTone(h: string): Tone {
+function healthTone(h: string): Extract<Tone, 'accent' | 'warning' | 'destructive'> {
   if (h === 'HEALTH_OK') return 'accent'
   if (h === 'HEALTH_WARN') return 'warning'
   return 'destructive'
+}
+
+const SUMMARY: Record<ReturnType<typeof healthTone>, MessageKey> = {
+  accent: 'cst.summary.ok',
+  warning: 'cst.summary.warn',
+  destructive: 'cst.summary.err',
 }
 
 /** Alluxio stacked cache tiers (MEM -> SSD -> HDD) + cache hit-rate. Silent if absent. */
@@ -61,37 +68,40 @@ function AlluxioTiersCard() {
   const a = state.data
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
-          <Stack className="text-primary" />
-          {t('cst.alluxio')}
-          <Badge variant="outline" className="ml-auto font-mono text-accent border-current gap-1">
-            <Lightning size={12} />
-            {t('cst.cacheHit', { pct: a.cacheHitRate.toFixed(0) })}
-          </Badge>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {a.tiers.map((tier) => {
-          const pct = tier.totalBytes ? (tier.usedBytes / tier.totalBytes) * 100 : 0
-          return (
-            <div key={tier.name} className="space-y-1">
-              <div className="text-xs text-muted-foreground uppercase tracking-wide">
-                {t('cst.tierName', { name: tier.name })}
+    <>
+      <StaleNotice state={state} />
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Stack className="text-primary" />
+            {t('cst.alluxio')}
+            <Badge variant="outline" className="ml-auto text-accent border-current gap-1">
+              <Lightning size={12} />
+              {t('cst.cacheHit', { pct: fixed(a.cacheHitRate, 0) })}
+            </Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {a.tiers.map((tier) => {
+            const pct = tier.totalBytes ? (tier.usedBytes / tier.totalBytes) * 100 : 0
+            return (
+              <div key={tier.name} className="space-y-1">
+                <div className="text-xs text-muted-foreground uppercase tracking-wide">
+                  {t('cst.tierName', { name: tier.name })}
+                </div>
+                <div className="text-2xl font-bold text-foreground">
+                  {fixed(tier.totalBytes / GiB, 1)} GiB
+                </div>
+                <Progress value={pct} className="h-1" />
+                <div className="text-xs text-muted-foreground">
+                  {t('cst.tierUsed', { used: fixed(tier.usedBytes / GiB, 1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
+                </div>
               </div>
-              <div className="font-mono text-2xl font-bold text-foreground">
-                {(tier.totalBytes / GiB).toFixed(1)} GiB
-              </div>
-              <Progress value={pct} className="h-1" />
-              <div className="text-[10px] text-muted-foreground font-mono">
-                {t('cst.tierUsed', { used: (tier.usedBytes / GiB).toFixed(1) })} · {TIER_DETAIL[tier.name] ? t(TIER_DETAIL[tier.name]) : ''}
-              </div>
-            </div>
-          )
-        })}
-      </CardContent>
-    </Card>
+            )
+          })}
+        </CardContent>
+      </Card>
+    </>
   )
 }
 
@@ -167,26 +177,21 @@ export function ClusterStorageView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Database className="text-primary" />
-            {t('cst.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={() => {
+      <PageHeader
+        state={state}
+        summary={
+          c && (
+            <>
+              {t(SUMMARY[healthTone(c.health)])}
+              {c.bytesTotal > 0 && ` ${t('cst.summary.used', { pct: fixed(usedPct, 0) })}`}
+            </>
+          )
+        }
+        onReload={() => {
                 reload()
                 diag.reload()
               }}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      >
         {c && (
           <CardContent className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
@@ -205,7 +210,7 @@ export function ClusterStorageView() {
             </div>
 
             {c.health !== 'HEALTH_OK' && (
-              <ul className={`text-xs font-mono space-y-0.5 list-disc list-inside ${TONE_TEXT[healthTone(c.health)]}`}>
+              <ul className={`text-xs space-y-0.5 list-disc list-inside ${TONE_TEXT[healthTone(c.health)]}`}>
                 {cephWarningReasons({ health: c.health, details: c.details }).map((reason) => {
                   const text = typeof reason === 'string' ? reason : tm(reason)
                   return <li key={text}>{text}</li>
@@ -215,7 +220,7 @@ export function ClusterStorageView() {
 
             <div className="space-y-1">
               <Progress value={usedPct} className="h-3" />
-              <div className="text-xs text-muted-foreground font-mono">
+              <div className="text-xs text-muted-foreground">
                 {tm(
                   capacityLine(
                     cephEntry
@@ -227,14 +232,18 @@ export function ClusterStorageView() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       {c && <AttentionBanner items={diag.attention} />}
+
+      <StaleNotice state={diag.read} />
+      <StaleNotice state={storageState} />
+      <StaleNotice state={trendState} />
 
       {trend && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <TrendUp size={16} className="text-primary" /> {t('cst.trendTitle', { hours: WINDOW_HOURS })}
             </CardTitle>
           </CardHeader>
@@ -245,7 +254,7 @@ export function ClusterStorageView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(1)}
+                format={(v) => fixed(v, 1)}
                 tone={
                   series.metric === 'Raw used'
                     ? inverseScoreTone(series.current, USED_GOOD_PCT, USED_OK_PCT)
@@ -260,13 +269,15 @@ export function ClusterStorageView() {
       <LiveStates state={state} emptyLabel={t('cst.noRook')} />
       {c && <LiveActiveFlags />}
 
+      {/* A warning cell must be readable without a click. */}
       {c && (
-        <>
+        <details className="space-y-6" open={diag.osds.some(osdHasWarning)}>
+          <summary className="cursor-pointer text-sm">{t('stg.technical')}</summary>
           <Card>
             <CardHeader>
-              <CardTitle className="font-mono text-base">{t('cst.pgTitle')}</CardTitle>
+              <CardTitle className="text-base">{t('cst.pgTitle')}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-3 text-xs font-mono">
+            <CardContent className="space-y-3 text-xs">
               {diag.promAvailable ? (
                 <>
                   <div>
@@ -276,7 +287,7 @@ export function ClusterStorageView() {
                   <div>
                     {t('cst.objects', {
                       degraded: diag.objects.degraded ?? '—',
-                      pct: diag.objects.degradedPct !== null ? ` (${diag.objects.degradedPct.toFixed(1)} %)` : '',
+                      pct: diag.objects.degradedPct !== null ? ` (${fixed(diag.objects.degradedPct, 1)} %)` : '',
                       misplaced: diag.objects.misplaced ?? '—',
                       recovery: formatIec(diag.objects.recoveryBytesPerSec),
                     })}
@@ -298,7 +309,7 @@ export function ClusterStorageView() {
 
           <OsdTable osds={diag.osds} />
           <PoolsTable pools={diag.pools} />
-        </>
+        </details>
       )}
 
       <AlluxioTiersCard />

@@ -3,12 +3,12 @@ import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard } from '@/components/TuningDashboard'
-import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
 import { TrendRow } from '@/components/Sparkline'
 import { inverseScoreTone } from '@/lib/thresholds'
-import { Lightning, Database } from '@phosphor-icons/react'
+import { Database } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -49,12 +49,7 @@ export function InferenceView() {
 
   return (
     <div className="space-y-6">
-    {/* Outside the dashboard, which renders only an empty state when the chat
-        server is down — exactly when its Start button is needed. */}
-    <InferenceServicesPanel inFlight={inf?.requestsProcessing} />
     <TuningDashboard
-      title={t('inf.title')}
-      icon={<Lightning className="text-primary" />}
       state={state}
       onReload={reload}
       emptyLabel={t('inf.empty')}
@@ -70,7 +65,7 @@ export function InferenceView() {
                 // Anything deferred means requests are queueing behind the slots.
                 tone: inverseScoreTone(inf.requestsDeferred, 0, 0),
               },
-              { label: t('inf.busySlots'), value: inf.busySlotsPerDecode.toFixed(2), size: 'sm' },
+              { label: t('inf.busySlots'), value: fixed(inf.busySlotsPerDecode, 2), size: 'sm' },
             ]
           : []
       }
@@ -79,10 +74,11 @@ export function InferenceView() {
           ? {
               value: Math.max(0, Math.min(100, inf.kvUsePct)),
               captionLeft: t('inf.kvCaption', { used: inf.kvTokens, ctx: inf.nCtx }),
-              captionRight: t('inf.kvPct', { pct: inf.kvUsePct.toFixed(1) }),
+              captionRight: t('inf.kvPct', { pct: fixed(inf.kvUsePct, 1) }),
             }
           : undefined
       }
+      trendState={trendState}
       trend={
         trend && (
           <>
@@ -92,7 +88,7 @@ export function InferenceView() {
                 series={series}
                 label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined}
                 windowHours={WINDOW_HOURS}
-                format={(v) => v.toFixed(1)}
+                format={(v) => fixed(v, 1)}
               />
             ))}
           </>
@@ -108,10 +104,10 @@ export function InferenceView() {
             <Badge variant="outline" className="font-mono">
               {inf.node}
             </Badge>
-            <Badge variant="outline" className="font-mono">
+            <Badge variant="outline">
               {t('inf.slots', { n: inf.slots })}
             </Badge>
-            <Badge variant="outline" className="font-mono">
+            <Badge variant="outline">
               {t('inf.ctx', { n: inf.nCtx })}
             </Badge>
           </div>
@@ -122,7 +118,7 @@ export function InferenceView() {
       entityKey={() => 'totals'}
       entityColumns={2}
       renderEntity={(i) => (
-        <div className="grid grid-cols-2 gap-4 text-xs font-mono">
+        <div className="grid grid-cols-2 gap-4 text-xs">
           <div>
             <div className="text-muted-foreground">{t('inf.promptTokens')}</div>
             <div className="text-foreground font-bold">{i.promptTokensTotal.toLocaleString()}</div>

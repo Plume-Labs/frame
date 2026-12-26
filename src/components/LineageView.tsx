@@ -2,18 +2,19 @@ import { WorkflowTrace, createFrameClient, crdListPath } from '@/lib/frame-sdk'
 import { config } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { GitBranch, ArrowClockwise, ArrowRight } from '@phosphor-icons/react'
+import { ArrowRight } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
 const phaseTone = (p: string) =>
   p === 'Succeeded' ? 'text-accent' : p === 'Running' ? 'text-primary' : p === 'Failed' || p === 'Error' ? 'text-destructive' : 'text-warning'
 
-const dur = (ms: number) => (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`)
+const dur = (ms: number) => (ms >= 1000 ? `${fixed(ms / 1000, 1)}s` : `${ms}ms`)
 
 export function LineageView() {
   const { t, tn } = useI18n()
@@ -26,29 +27,13 @@ export function LineageView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <GitBranch className="text-primary" />
-            {t('lineage.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {t('lineage.desc')}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('lineage.empty')} />
 
@@ -61,11 +46,11 @@ export function LineageView() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <CardTitle className="font-mono text-lg">{tr.name}</CardTitle>
-                    <p className="text-xs text-muted-foreground font-mono">
+                    <p className="text-xs text-muted-foreground">
                       {tn('lineage.steps', tr.spans.length)} · {t('lineage.total', { duration: dur(tr.totalDurationMs) })}
                     </p>
                   </div>
-                  <Badge variant="outline" className={`font-mono ${phaseTone(tr.phase)} border-current`}>
+                  <Badge variant="outline" className={`${phaseTone(tr.phase)} border-current`}>
                     {tr.phase}
                   </Badge>
                 </div>
@@ -75,7 +60,7 @@ export function LineageView() {
                 <div className="flex flex-wrap items-center gap-1">
                   {tr.spans.map((s, i) => (
                     <span key={s.name} className="flex items-center gap-1">
-                      <Badge variant="outline" className={`font-mono text-[10px] ${phaseTone(s.phase)} border-current`}>
+                      <Badge variant="outline" className={`font-mono text-xs ${phaseTone(s.phase)} border-current`}>
                         {s.name}
                       </Badge>
                       {i < tr.spans.length - 1 && <ArrowRight size={11} className="text-muted-foreground" />}
@@ -92,7 +77,7 @@ export function LineageView() {
                     const width = (s.durationMs / total) * 100
                     return (
                       <div key={s.name} className="flex items-center gap-2">
-                        <span className="font-mono text-[10px] w-40 truncate text-muted-foreground">{s.name}</span>
+                        <span className="font-mono text-xs w-40 truncate text-muted-foreground">{s.name}</span>
                         <div className="flex-1 h-3 bg-secondary/40 rounded overflow-hidden relative">
                           <div
                             className={`h-full rounded absolute ${
@@ -101,7 +86,7 @@ export function LineageView() {
                             style={{ left: `${Math.min(98, Math.max(0, offset))}%`, width: `${Math.max(2, Math.min(100 - offset, width))}%` }}
                           />
                         </div>
-                        <span className="font-mono text-[10px] w-14 text-right text-muted-foreground">{dur(s.durationMs)}</span>
+                        <span className="text-xs w-14 text-right text-muted-foreground">{dur(s.durationMs)}</span>
                       </div>
                     )
                   })}

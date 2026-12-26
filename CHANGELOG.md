@@ -6,6 +6,180 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added — `cpuRequest` on an inference FrameService
+
+- `parameters.cpuRequest` sets the CPU the pod asks the scheduler for, below its limit, on llama.cpp,
+  Strata (its MTP init container too) and CPU-placed models alike. The limit, threads, memory and the
+  card do not change, nor what Frame's admission and quota count (the limit). Without it, pods render
+  exactly as before, so upgrading the operator restarts no server; removing it puts the request back
+  to the limit (`100m` for `placement: cpu`).
+
+### Changed — the console menu: twenty entries become eight
+
+- The side menu now has eight destinations, each opening onto its screens: **Home**, **Machines**
+  (List, Installs), **Storage** (Health, Volumes, Disks, Backups, Maintenance), **Services**
+  (Inference, Databases, Caches and queues), **Applications** (Applications, All workloads, Jobs),
+  **Activity** (Alerts, Operations, Events), **Advanced** (fleet-wide tools, below) and **System**
+  (Updates, Accounts and access, Security, Settings). One destination is open at a time; the menu is a rail of icons below
+  1024 px and a sheet on a phone, and works from the keyboard.
+- Moved: Alerts and Events from Security to Activity; Tasks is Activity › Operations; Resilience
+  (backups) from Capacity to Storage › Backups; Ceph actions to Storage › Maintenance; Disks and
+  Replace OSD to Storage › Disks; Volumes and Entries to Storage › Volumes. Nodes and Hardware,
+  which showed the same machine list, are one entry, Machines › List.
+- Fleet-wide tools are under Advanced: Scheduling, Node tuning, Burst buffer, Racks,
+  Placement, Lineage, Network, GPU, Node classes and Capacity. An entry the cluster definitely does
+  not use (its integration or CRD absent, or nothing declared) is listed as "Not used on this
+  cluster" instead; one with a finding, or whose use cannot be read, always shows. This is checked
+  once per page load, for Scheduling, Lineage and Node classes only; the other entries always show.
+- Passkeys moved from a dialog to System › Accounts and access, open to every user; the user menu
+  goes there. The Accounts panel stays admin-only.
+- Every old link (`#/screen` or `#/screen/tab`) still opens the same panel.
+
+### Added — a FrameService type `objects`: one S3 bucket through an ObjectBucketClaim
+
+- `spec.type: objects` asks for one Rook `ObjectBucketClaim` on `ceph-bucket`. Like `postgres`, the
+  claim is data: never owned, never deleted by Hearthrack, adopted only by `adoptUID`, created only
+  with `create: "true"` and never again once it served. The binding carries the claim's own keys.
+  `claimName` names the claim when it differs from the FrameService, which the default binding Secret
+  name requires: with both defaults the instance degrades with `BindingNameClash`.
+  A claim seen Bound counts as served, `claimName` and `binding` are immutable, a claim is not
+  created over an existing ConfigMap or Secret of its name, and incomplete claim data degrades.
+  See docs/crd-reference.md. The bucket-claim code `postgres` used moved to a shared package.
+
+### Added — a pinned model added beside the others is downloaded slowly, before it starts
+
+- An added model (`parameters.placement: cpu`) may use an InferenceModel with `hfRevision` and
+  `hfFile`: a Job fetches the files before its server is made or changed, at
+  `parameters.downloadMiBps` (15 MiB/s by default), and checks their size and SHA-256. A failed
+  download is tried again only on approval. See "Pinning a model's files" in docs/crd-reference.md.
+- One download at a time writes an instance's volume. A failed one is kept in the new
+  `status.rollout.failedDownload`, so deleting its Job does not try it again. The volume of a pinned
+  added model has room for a second commit; an existing claim is only ever grown.
+- `--cache-reuse` is admitted in `extraArgs`.
+- Nothing changes for a model without `hfRevision`. For an adopted server, approving a download now
+  first deletes its other unfinished one.
+
+### Changed — authd says why it refused a sign-in
+
+- A refused passkey sign-in or session cookie is logged (`Sign-in refused`, with the step and the
+  reason), ten lines at once then one per second. It was at debug level, so nothing showed in production.
+
+### Changed — GPU nodes come back from a reboot without compiling the driver
+
+- `deploy/kubernetes/base/nvidiadriver-580.yaml` uses the precompiled driver images (branch 580), so a
+  reboot needs neither a build nor an apt mirror. The image follows the running kernel: check that
+  `driver:580-<kernel>-ubuntu24.04` exists before a kernel upgrade, and hold the kernel against automatic
+  updates. The point release is no longer pinned to 580.178.04. **On an existing cluster the field
+  is immutable**: delete the `gpu-580` NVIDIADriver and apply again, in a maintenance window, then reboot the node.
+- Chart alert `FrameNodeGPUNotAdvertised`, with its runbook entry.
+- `deploy/scripts/gpu-kernel-check.sh` and the runbook procedure to update a GPU node.
+  `hpc-bootstrap.sh` now pins the GPU operator to v26.3.3.
+
+### Added — decision models (Laya, Kev) in the inference provider
+
+- `decision: true` on an InferenceModel: the instance is tried on `/v1/systemone`, which a decision
+  model answers, and not on `/completion`, which it refuses (500, checked on llama.cpp b11382).
+  Nothing changes for a model that does not set it. Needs llama.cpp b11382 or later: the image pinned
+  by default (b11277) predates `/v1/systemone`, so the model names its own `image`.
+  Sample: `config/samples/services_v1beta1_inferencemodel_laya.yaml`.
+
+### Added — Strata: its load in the status of the FrameService (#242)
+
+- `status.metrics` of a FrameService: GPU use and memory, requests queued and running, tokens per second,
+  read by the manager from Strata's `/metrics` every 30 seconds (the key never leaves the manager), and the
+  condition `MetricsAvailable` when it cannot. `Ready` is not affected. The console's Inference page reads it.
+
+### Added — the PCI devices a machine's BMC lists
+
+- `status.inventory.pciDevices[]` on a FrameMachine: `name`, `deviceType`, `vendorId`, `deviceId` (the PCI
+  numbers as integers, as the BMC gives them: 4318 is 0x10DE, NVIDIA) and `path`. Read from the
+  system's `PCIDevices`, so a GPU the BMC names generically (a "Video Controller") shows up; match it
+  on the identifiers. A BMC without the collection leaves the list empty. Nothing changes for anything
+  that does not read the field. Frame#247.
+
+### Added — Strata: a limit on thinking
+
+- `reasoningBudget` on a Strata model or instance, for the requests that do not set their own.
+  Nothing changes for a model that does not set it.
+
+### Added — Strata: several requests at once, MTP, and the image's own engine
+
+- `parallel` on a Strata model or instance, up to 8, and `mtp`, `prefill` and `conversationCacheMiB`
+  in its `strata` block. With any of them the engine of the pinned image runs, where Strata's own
+  launcher downloads the newest. See "Several requests at once" in docs/crd-reference.md.
+- Nothing changes for a Strata model that sets none of them, nor for llama.cpp.
+
+### Added — model files pinned to a version
+
+- `hfRevision` and `hfFile` on an InferenceModel: an adopted server loads that Hugging Face commit
+  from its volume, so a restart no longer downloads whatever was published since. Another commit is
+  fetched by a Job once approved, if there is room for it, then loaded on a second approval, with
+  the usual return to what worked. See "Pinning a model's files" in docs/crd-reference.md.
+- Nothing changes for a model that does not set them.
+
+### Added — Strata, a second inference engine
+
+- An InferenceModel with a `strata` block runs on Strata; every other one stays on llama.cpp,
+  with the pods it had. See "Strata" in docs/crd-reference.md for switching, and back.
+- The API key of an inference instance may be a Secret of yours, on which the manager needs only `get`.
+
+### Added — a model beside those that serve
+
+- Adding a model on the Inference screen makes an instance of its own, on the processor alone.
+  It replaces another only as a choice of its own, which names it.
+- `parameters.placement: cpu`: an instance with its own volume and name, no
+  priority, and held at admission to what the node has left, in a namespace labelled
+  `services.plume-labs.io/added-models=true`. See "Adding models" in docs/deployment.md.
+- The manager may now read node and pod metrics, and, where an administrator binds
+  `frame-manager-models`, create PersistentVolumeClaims.
+
+### Added — a model manager on the Inference screen
+
+- What each model takes of the card, the memory and the processor, against the machine's
+  own readings, and the model servers as cards.
+- Tuning of a model an inference FrameService runs, adopted ones included: the sliders'
+  verdict is admission's own, and confirming approves that one change.
+- Changing that model in three steps: from the catalog, or from a search of Hugging Face
+  that the browser makes itself. An adopted llama.cpp instance only.
+- Whisper and Piper servers on the Inference screen, with their state, restart and stop.
+  A server that Helm or a controller manages shows its state, and why it has no button.
+
+### Added — an inference FrameService returns to the settings that worked
+
+- New settings that do not start, or do not answer a one-token request, within
+  `parameters.startMinutes` are replaced by the last that did: once, by the controller,
+  from `status.rollout`. Unset, it is 30 minutes, after a model's download at 2 MiB/s.
+  The clock counts only while a manager watches, and pausing an adoption ends the trial.
+
+### Added — an inference instance's own settings, and its estimate
+
+- `parameters.parallel`, `threads`, `reasoningBudget` and `images` override the model's.
+- A dry run of a FrameService or an InferenceModel answers with the sizing admission uses.
+
+### Changed — only administrators choose what an inference instance runs
+
+- **Breaking for operators:** writing an `InferenceModel`, and creating or changing the
+  spec of a FrameService of type `inference`, now takes the right to update
+  `inferencemodels`, which only `frame-admin` aggregates. Both choose an image, arguments
+  and a file that the manager runs. Operators still restart, stop and start servers.
+  The console's operators lose that right in `deploy/kubernetes/base/rbac.yaml`, which the
+  chart does not hold: apply it along with the chart.
+
+### Added — a FrameService can adopt a llama.cpp server that already runs
+
+- `parameters.adopt` manages an existing Deployment by name without recreating it, and
+  `paused`, or deleting the FrameService, hands it back running. Nothing changes the
+  server until `parameters.acceptChanges` approves that change.
+- `InferenceModel` gains `image`, `hfRepo`, `mmproj`, `imageMinTokens`, `specType`,
+  `specDraftMax`, `batchSize`, `ubatchSize`, `threadsBatch` and `extraArgs`, whose flags
+  the webhook holds to a list.
+- An inference FrameService that does not adopt no longer writes a Deployment, Service or
+  API-key Secret it did not make: `ForeignObject`. One pre-created, or orphaned by an
+  earlier FrameService, must be deleted first.
+- Adoption takes the Deployment's consent, the annotation
+  `services.plume-labs.io/allow-adoption: "true"`, and never strips an API key, TLS or
+  a narrower `--host` off a server.
+
 ### Added — text assistant covers the whole configuration
 
 - installer: the text assistant now asks the keyboard layout first (switches the live

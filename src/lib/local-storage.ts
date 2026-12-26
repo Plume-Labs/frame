@@ -95,14 +95,14 @@ function poolItems(machine: string, p: ZPool): AttentionItem[] {
     }
   })
   if ((p.scrubErrors ?? 0) > 0) {
-    out.push({ severity: 'critical', code: 'zfs-scrub-errors', text: { key: 'lst.scrub', params: { ...at, when: p.lastScrub ?? '?', n: p.scrubErrors ?? 0 } } })
+    out.push({ severity: 'critical', code: 'zfs-scrub-errors', text: { key: 'lst.scrub', params: { ...at, when: p.lastScrub ?? '?', count: p.scrubErrors ?? 0 } } })
   }
   // "Permanent errors have been detected…": files already lost or damaged.
   if (p.errors && !/^No known data errors/i.test(p.errors)) {
     out.push({ severity: 'critical', code: 'zfs-data-errors', text: { key: 'lst.dataErrors', params: { ...at, errors: p.errors } } })
   }
   if ((p.vdevsOmitted ?? 0) > 0) {
-    out.push({ severity: 'info', code: 'zfs-vdevs-omitted', text: { key: 'lst.vdevsOmitted', params: { ...at, n: p.vdevsOmitted ?? 0 } } })
+    out.push({ severity: 'info', code: 'zfs-vdevs-omitted', text: { key: 'lst.vdevsOmitted', params: { ...at, count: p.vdevsOmitted ?? 0 } } })
   }
   return out
 }
@@ -126,7 +126,7 @@ export function localStackItems(machine: Machine): AttentionItem[] {
   }
   for (const p of local.zfs.pools ?? []) out.push(...poolItems(m, p))
   if ((local.zfs.poolsOmitted ?? 0) > 0) {
-    out.push({ severity: 'warning', code: 'zfs-pools-omitted', text: { key: 'lst.poolsOmitted', params: { machine: m, n: local.zfs.poolsOmitted ?? 0 } } })
+    out.push({ severity: 'warning', code: 'zfs-pools-omitted', text: { key: 'lst.poolsOmitted', params: { machine: m, count: local.zfs.poolsOmitted ?? 0 } } })
   }
   for (const a of local.md.arrays ?? []) {
     if (!a.degraded) continue
@@ -150,7 +150,7 @@ export function localStackItems(machine: Machine): AttentionItem[] {
     })
   }
   if ((local.md.arraysOmitted ?? 0) > 0) {
-    out.push({ severity: 'warning', code: 'md-arrays-omitted', text: { key: 'lst.arraysOmitted', params: { machine: m, n: local.md.arraysOmitted ?? 0 } } })
+    out.push({ severity: 'warning', code: 'md-arrays-omitted', text: { key: 'lst.arraysOmitted', params: { machine: m, count: local.md.arraysOmitted ?? 0 } } })
   }
   for (const vg of local.lvm.vgs ?? []) {
     // vg_attr's 4th character: 'p' = partial, a PV is missing.

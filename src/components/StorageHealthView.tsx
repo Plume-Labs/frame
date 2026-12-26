@@ -1,30 +1,22 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import type { RegistryAlert } from '@/lib/alert-registry'
-import { isAdminToken } from '@/lib/auth'
+import { useSession } from '@/hooks/useSession'
 import { alertRegistryPath, createFrameClient } from '@/lib/frame-sdk'
 import type { Machine } from '@/lib/machines'
-import { checkVerdicts, heldDevices, mirrorRows, readingNotes, StorageThresholds, validThreshold, VERDICT_WORD } from '@/lib/storage-health'
+import { checkVerdicts, heldDevices, mirrorRows, readingNotes, StorageThresholds, toneRank, validThreshold, VERDICT_WORD } from '@/lib/storage-health'
 import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
 import { TONE_TEXT } from '@/lib/thresholds'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { useListWindow } from '@/components/ListWindow'
+import { ConfirmAction } from '@/components/ConfirmAction'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useNow } from '@/hooks/useNow'
 import { Heartbeat } from '@phosphor-icons/react'
 
@@ -75,7 +67,7 @@ function ThresholdsCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
+        <CardTitle className="text-lg flex items-center gap-2">
           <Heartbeat className="text-primary" />
           {t('hlt.thresholds')}
         </CardTitle>
@@ -101,7 +93,7 @@ function ThresholdsCard() {
                 </div>
               ))}
             </div>
-            <Button onClick={save} disabled={!valid || !changed || busy}>
+            <Button onClick={save} disabled={!valid || !changed || busy || isStaleRead(state)}>
               {t('common.save')}
             </Button>
           </>
@@ -112,11 +104,10 @@ function ThresholdsCard() {
 }
 
 /** Admin only: says what no read can, and the alert closes for the subscribers too. */
-function ReleaseDevice({ machine, device, checks }: { machine: Machine; device: string; checks: string[] }) {
+function ReleaseDevice({ machine, device, checks, stale }: { machine: Machine; device: string; checks: string[]; stale: boolean }) {
   const { t } = useI18n()
   const [confirming, setConfirming] = useState(false)
   async function release() {
-    setConfirming(false)
     try {
       await frame.machines.releaseAlert(machine, device)
       toast.success(t('hlt.released', { device }))
@@ -128,28 +119,26 @@ function ReleaseDevice({ machine, device, checks }: { machine: Machine; device: 
     <div className="flex flex-wrap items-center gap-3 rounded-md border border-border p-2">
       <span className="font-bold">{device}</span>
       <span className="text-muted-foreground">{t('hlt.held', { checks: checks.join(', ') })}</span>
-      <Button variant="outline" size="sm" className="ml-auto" onClick={() => setConfirming(true)}>
+      <Button variant="outline" size="sm" className="ml-auto" disabled={stale} onClick={() => setConfirming(true)}>
         {t('hlt.removedOnPurpose')}
       </Button>
-      <AlertDialog open={confirming} onOpenChange={setConfirming}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t('hlt.confirmTitle', { device })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t('hlt.confirmBody')}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={release}>{t('hlt.closeAlerts')}</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmAction
+        open={confirming}
+        onClose={() => setConfirming(false)}
+        level={1}
+        title={t('hlt.confirmTitle', { device })}
+        effect={t('hlt.confirmBody')}
+        touched={t('confirm.touches', { what: `${device} (${machine.nodeRef || machine.name})` })}
+        reversible={t('hlt.irreversible')}
+        confirmLabel={t('hlt.closeAlerts')}
+        ready={!stale}
+        onConfirm={release}
+      />
     </div>
   )
 }
 
-function MachineHealthCard({ machine, alerts, admin }: { machine: Machine; alerts: RegistryAlert[]; admin: boolean }) {
+function MachineHealthCard({ machine, alerts, admin, stale }: { machine: Machine; alerts: RegistryAlert[]; admin: boolean; stale: boolean }) {
   const { t, tm } = useI18n()
   const text = (x: string | Message) => (typeof x === 'string' ? x : tm(x))
   const now = useNow()
@@ -161,13 +150,13 @@ function MachineHealthCard({ machine, alerts, admin }: { machine: Machine; alert
         <CardTitle className="font-mono text-base">{machine.nodeRef || machine.name}</CardTitle>
         <div className="flex flex-wrap gap-2">
           {checkVerdicts(machine).map((v) => (
-            <Badge key={v.type} variant="outline" className={`font-mono text-[10px] border-current ${TONE_TEXT[v.tone]}`}>
+            <Badge key={v.type} variant="outline" className={`text-xs border-current ${TONE_TEXT[v.tone]}`}>
               {t(v.label)}: {VERDICT_WORD[v.word] ? t(VERDICT_WORD[v.word]) : v.word}
             </Badge>
           ))}
         </div>
       </CardHeader>
-      <CardContent className="space-y-2 text-xs font-mono">
+      <CardContent className="space-y-2 text-xs">
         {rows.length === 0 && <p className="text-muted-foreground">{t('hlt.noRows')}</p>}
         {rows.map((r) => (
           <div key={r.key} className="flex flex-wrap gap-x-4 rounded-md border border-border p-2">
@@ -183,7 +172,7 @@ function MachineHealthCard({ machine, alerts, admin }: { machine: Machine; alert
           </p>
         ))}
         {admin &&
-          heldDevices(machine, alerts).map((h) => <ReleaseDevice key={h.device} machine={machine} device={h.device} checks={h.checks} />)}
+          heldDevices(machine, alerts).map((h) => <ReleaseDevice key={h.device} machine={machine} device={h.device} checks={h.checks} stale={stale} />)}
         {attention.map((v) => (
           <p key={v.type} className={TONE_TEXT[v.tone]}>
             {t(v.label)}: {v.detail}
@@ -200,19 +189,27 @@ export function StorageHealthView() {
   const { state } = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
   const { state: alertState } = useLiveResource<RegistryAlert[]>(() => frame.cluster.alertRegistry(), [], [alertRegistryPath()])
   const alerts = alertState.phase === 'ready' ? alertState.data : []
-  // Hides the button only: patch on framemachines is what is admin-only.
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' ? isAdminToken(token) : false
+  const { admin } = useSession()
+  const list = useListWindow(state.phase === 'ready' ? state.data : [], {
+    label: 'list.filterNode',
+    text: (m) => [m.nodeRef, m.name],
+    rank: (m) => toneRank([...checkVerdicts(m), ...mirrorRows(m)].map((x) => x.tone)),
+  })
   return (
     <div className="space-y-6">
       <ThresholdsCard />
-      <LiveStates state={state} emptyLabel={t('hlt.noMachines')} />
+      <LiveStates state={state} emptyLabel={t('hlt.noMachines')} technical="FrameMachine" />
+      <StaleNotice state={alertState} />
       {state.phase === 'ready' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {state.data.map((m) => (
-            <MachineHealthCard key={`${m.namespace}/${m.name}`} machine={m} alerts={alerts} admin={admin} />
-          ))}
-        </div>
+        <>
+          {list.filter}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {list.rows.map((m) => (
+              <MachineHealthCard key={`${m.namespace}/${m.name}`} machine={m} alerts={alerts} admin={admin} stale={isStaleRead(state, alertState)} />
+            ))}
+          </div>
+          {list.more}
+        </>
       )}
     </div>
   )

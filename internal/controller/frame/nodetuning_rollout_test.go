@@ -31,6 +31,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
@@ -69,6 +70,21 @@ func (c staleNodeListClient) List(ctx context.Context, list client.ObjectList, o
 		return nil
 	}
 	return c.Client.List(ctx, list, opts...)
+}
+
+// staleNodeTuningClient answers NodeTuning Gets from a snapshot taken earlier,
+// standing in for the manager's cache not yet holding a status write.
+type staleNodeTuningClient struct {
+	client.Client
+	snapshot *framev1beta1.NodeTuning
+}
+
+func (c staleNodeTuningClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	if nt, ok := obj.(*framev1beta1.NodeTuning); ok && key.Name == c.snapshot.Name {
+		c.snapshot.DeepCopyInto(nt)
+		return nil
+	}
+	return c.Client.Get(ctx, key, obj, opts...)
 }
 
 // Like the Task 4/5 suite next door, this one calls Reconcile directly: no
@@ -714,6 +730,50 @@ var _ = Describe("NodeTuning rollout", func() {
 		Expect(statusMessage("b", "node-2")).To(ContainSubstring("node-1"))
 	})
 
+	// A pass whose node cache predates this object's own cordon must still
+	// drive that node, not report over it and drop the finalizer that keeps
+	// a deletion from stranding it.
+	It("keeps driving its own cordoned node when the node cache predates the cordon", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+
+		stale := &corev1.NodeList{}
+		Expect(k8sClient.List(ctx, stale)).To(Succeed())
+
+		approve(nt, "node-1")
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+
+		reconcileWith(staleNodeListClient{Client: k8sClient, snapshot: stale}, "a")
+
+		got := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, got)).To(Succeed())
+		Expect(got.Finalizers).To(ContainElement(nodeTuningFinalizer))
+		n := getNode("node-1")
+		Expect(n.Spec.Unschedulable).To(BeTrue())
+		Expect(n.Annotations).To(HaveKeyWithValue(framev1beta1.TuningRolloutOwnerAnnotation, "a"))
+		Expect(nodeStatus("a", "node-1").Phase).To(Equal(framev1beta1.PhaseApplying))
+	})
+
+	// The cordon write failing is retried, and nothing else would retry it:
+	// the failure changes nothing the controller's event filters pass.
+	It("requeues an approved node whose cordon failed", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+
+		res, err := recWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}).
+			Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse())
+		Expect(res.RequeueAfter).To(BeNumerically(">", 0))
+
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+	})
+
 	// The baseline has to be read when the restart is asked for, not when the
 	// node was cordoned: a drain can take minutes, and a restart of the unit
 	// during it would otherwise sit between an old baseline and the first
@@ -930,14 +990,13 @@ var _ = Describe("NodeTuning rollout", func() {
 	// The third road to the same second restart, and the one an optimistic lock
 	// opened rather than closed.
 	//
-	// The verify pass is not atomic. continueRollout uncordons the node and
-	// deletes its rollout annotations — owner and baseline included — on the
-	// server, and only then sets RestartedAt/RestartedGeneration, which live
-	// nowhere but in that pass's memory until the status patch at the end of
-	// Reconcile. If a concurrent writer makes that patch conflict and the
-	// controller answers the conflict by giving up, the annotation clear has
-	// already landed: rolloutOwnedBy is false, continueRollout is never
-	// re-entered, RestartedAt is never recomputed, restartedForGeneration reads
+	// The verify pass is not atomic. continueRollout stores the record, then
+	// uncordons the node and deletes its rollout annotations — owner and
+	// baseline included — and the status patch at the end of Reconcile writes
+	// the record again. If a concurrent writer makes either write conflict and
+	// the controller answers by giving up or by writing a stale copy, the
+	// record is lost after the annotation clear has landed: rolloutOwnedBy is
+	// false, continueRollout is never re-entered, restartedForGeneration reads
 	// false, and the approval annotation is still on the node. The next pass
 	// falls straight through to startRollout — a second cordon, drain and
 	// restart of the same node on one approval.
@@ -948,8 +1007,9 @@ var _ = Describe("NodeTuning rollout", func() {
 	//
 	// The racing client is wired as both the reconciler's Client and its
 	// APIReader, so an agent write lands after the top-level read AND after
-	// patchStatus's own read — covering the wide window and the narrow one in
-	// one pass. A version that requeues on conflict fails on RestartedAt and
+	// recordRestart's own read — covering the wide window and the narrow one in
+	// one pass (patchStatus's narrow window has its own specs in
+	// nodetuning_controller_test.go). A version that requeues on conflict fails on RestartedAt and
 	// again on the second cordon; a version that retries without re-reading
 	// conflicts until it exhausts its backoff and fails the same way.
 	It("records the restart even when the status patch conflicts on the verify pass", func() {
@@ -995,5 +1055,498 @@ var _ = Describe("NodeTuning rollout", func() {
 		// The harm, asserted directly.
 		Consistently(cordonedAfterReconcile("a", "node-1"), "3s", "100ms").Should(BeFalse())
 		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRestartRequestedAnnotation))
+	})
+
+	mustWatchClient := func() client.WithWatch {
+		wc, err := client.NewWithWatch(cfg, client.Options{Scheme: k8sClient.Scheme()})
+		Expect(err).NotTo(HaveOccurred())
+		return wc
+	}
+
+	// verifyPassReady drives node-1 under "a" up to the verify pass: cordoned,
+	// restart requested, and the unit reported back.
+	verifyPassReady := func() *framev1beta1.NodeTuning {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		agentReports("node-1", "k3s-agent", time.Now())
+		return nt
+	}
+
+	// statusPatchFailingOnce fails the first NodeTuning status patch with an
+	// error retry.RetryOnConflict does not retry: the apiserver going away
+	// mid-pass, which restarting k3s on the server node does by design.
+	statusPatchFailingOnce := func() (client.Client, *int) {
+		failed := 0
+		return interceptor.NewClient(mustWatchClient(), interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object,
+				patch client.Patch, opts ...client.SubResourcePatchOption) error {
+				if _, ok := obj.(*framev1beta1.NodeTuning); ok && failed == 0 {
+					failed++
+					return fmt.Errorf("simulated apiserver failure writing NodeTuning status")
+				}
+				return c.SubResource(sub).Patch(ctx, obj, patch, opts...)
+			},
+		}), &failed
+	}
+
+	// nodePatchFailingAfter lets the first `allowed` patches of node-1 through
+	// and fails every later one: on the verify pass, allowed=1 lets the
+	// verified marker land and fails the uncordon.
+	nodePatchFailingAfter := func(allowed int) client.Client {
+		seen := 0
+		return interceptor.NewClient(mustWatchClient(), interceptor.Funcs{
+			Patch: func(ctx context.Context, c client.WithWatch, obj client.Object, patch client.Patch, opts ...client.PatchOption) error {
+				if n, ok := obj.(*corev1.Node); ok && n.Name == "node-1" {
+					seen++
+					if seen > allowed {
+						return fmt.Errorf("simulated apiserver failure patching node %s", n.Name)
+					}
+				}
+				return c.Patch(ctx, obj, patch, opts...)
+			},
+		})
+	}
+
+	hasMarker := func() bool {
+		_, ok := getNode("node-1").Annotations[framev1beta1.TuningRestartVerifiedAnnotation]
+		return ok
+	}
+
+	released := func() {
+		n := getNode("node-1")
+		Expect(n.Spec.Unschedulable).To(BeFalse(), "a verified restart must release the node")
+		Expect(n.Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutStartedAnnotation))
+		Expect(n.Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutFailedAnnotation))
+		Expect(n.Annotations).NotTo(HaveKey(framev1beta1.TuningRestartVerifiedAnnotation))
+		Expect(nodeStatus("a", "node-1").Phase).NotTo(Equal(framev1beta1.PhaseFailed))
+	}
+
+	// The record has to be durable before the node is released. A verify pass
+	// that uncordons and clears the annotations first, then loses its status
+	// write to anything but a conflict, leaves an approved node with no record
+	// and nothing left to recompute one from: the next pass cordons, drains and
+	// restarts it a second time on one approval.
+	It("does not release the node before its restart record is stored", func() {
+		nt := verifyPassReady()
+
+		failing, failed := statusPatchFailingOnce()
+		reconcileWith(failing, "a")
+		Expect(*failed).To(Equal(1), "the status write must actually have failed, or this spec proves nothing")
+		stillHeld := getNode("node-1").Annotations
+		_, heldAfterFailure := stillHeld[framev1beta1.TuningRolloutStartedAnnotation]
+		_, markedAfterFailure := stillHeld[framev1beta1.TuningRestartVerifiedAnnotation]
+
+		reconcileNow("a")
+		n := getNode("node-1")
+		Expect(n.Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutStartedAnnotation),
+			"a second pass must finish the first restart, not start another one")
+		Expect(heldAfterFailure).To(BeTrue(), "with no record stored, the node must still hold its rollout")
+		Expect(markedAfterFailure).To(BeTrue(), "the verification itself is durable before the record")
+		released()
+		after := nodeStatus("a", "node-1")
+		Expect(after.RestartedAt).NotTo(BeNil())
+		Expect(after.RestartedGeneration).To(Equal(nt.Generation))
+
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
+		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRestartRequestedAnnotation))
+	})
+
+	// The first write of verification failing: nothing is recorded or
+	// released, and the next pass verifies again from the unit's timestamp.
+	It("verifies again on a later pass when the verified marker cannot be written", func() {
+		nt := verifyPassReady()
+
+		reconcileWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}, "a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue())
+		Expect(hasMarker()).To(BeFalse())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
+
+		reconcileNow("a")
+		released()
+		Expect(nodeStatus("a", "node-1").RestartedGeneration).To(Equal(nt.Generation))
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
+	})
+
+	// The last write failing: marker and record are stored, the node is still
+	// cordoned, and the marker brings the next pass back to finish the release
+	// rather than leave the node cordoned behind a record that says done.
+	It("uncordons on a later pass when the uncordon fails after the record is stored", func() {
+		nt := verifyPassReady()
+
+		reconcileWith(nodePatchFailingAfter(1), "a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue())
+		Expect(hasMarker()).To(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedGeneration).To(Equal(nt.Generation),
+			"the record is written before the uncordon is attempted")
+
+		reconcileNow("a")
+		released()
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
+	})
+
+	// verifiedButCordoned leaves node-1 verified (marker and record stored)
+	// but still cordoned and annotated: the uncordon of the verify pass failed.
+	verifiedButCordoned := func() *framev1beta1.NodeTuning {
+		nt := verifyPassReady()
+		reconcileWith(nodePatchFailingAfter(1), "a")
+		Expect(hasMarker()).To(BeTrue())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue())
+		return nt
+	}
+
+	// Every deadline below the verify step would otherwise halt a node whose
+	// restart is already verified, and releasing that halt lands on "already
+	// restarted": nothing would ever uncordon it. A verified restart is done;
+	// all that is owed is the record and the release, whatever the node
+	// reports now.
+	It("releases a verified restart even when the unit timestamp became unreadable past the deadline", func() {
+		restartTimeout = time.Second
+		verifiedButCordoned()
+		annotateNode("node-1", map[string]string{framev1beta1.TuningUnitActiveEnterAnnotation: "garbage"})
+		time.Sleep(restartTimeout + 200*time.Millisecond)
+
+		reconcileNow("a")
+		released()
+	})
+
+	It("releases a verified restart even when the node went NotReady past the deadline", func() {
+		restartTimeout = time.Second
+		verifiedButCordoned()
+		setNodeReady("node-1", false)
+		time.Sleep(restartTimeout + 200*time.Millisecond)
+
+		reconcileNow("a")
+		released()
+	})
+
+	// The marker is on the node, read live: a pass on a cached NodeTuning that
+	// predates the record must not halt the node.
+	It("releases a verified restart when the cached NodeTuning predates the record", func() {
+		restartTimeout = time.Second
+		nt := verifyPassReady()
+		before := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, before)).To(Succeed())
+		reconcileWith(nodePatchFailingAfter(1), "a")
+		Expect(hasMarker()).To(BeTrue())
+		setNodeReady("node-1", false)
+		time.Sleep(restartTimeout + 200*time.Millisecond)
+
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: before}, "a")
+		released()
+		Expect(nodeStatus("a", "node-1").RestartedGeneration).To(Equal(nt.Generation))
+	})
+
+	// A spec edit between verification and release must not strand the node;
+	// the record keeps the generation the marker carries.
+	It("releases a verified restart after a generation change, recording the verified generation", func() {
+		nt := verifiedButCordoned()
+		Eventually(func() error {
+			fresh := &framev1beta1.NodeTuning{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, fresh); err != nil {
+				return err
+			}
+			fresh.Spec.TunedProfile = "throughput-performance"
+			return k8sClient.Update(ctx, fresh)
+		}, "5s", "50ms").Should(Succeed())
+
+		reconcileNow("a")
+		released()
+		Expect(nodeStatus("a", "node-1").RestartedGeneration).To(Equal(nt.Generation))
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"the new generation is not approved yet")
+	})
+
+	// A marker nobody can read is no verification: the node stays held until
+	// its unit actually moves.
+	It("ignores an unreadable verified marker", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+
+		annotateNode("node-1", map[string]string{framev1beta1.TuningRestartVerifiedAnnotation: "not-a-marker"})
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
+	})
+
+	It("ignores a marker left on the node before the rollout started", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		annotateNode("node-1", map[string]string{framev1beta1.TuningRestartVerifiedAnnotation: fmt.Sprintf("%d@%s", nt.Generation, time.Now().UTC().Format(time.RFC3339))})
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
+	})
+
+	It("ignores a marker written during the drain, before the request", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		createPodOnNode("blocker", "node-1", nil)
+		approve(nt, "node-1")
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		annotateNode("node-1", map[string]string{framev1beta1.TuningRestartVerifiedAnnotation: fmt.Sprintf("%d@%s", nt.Generation, time.Now().UTC().Format(time.RFC3339))})
+		p := &corev1.Pod{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "blocker", Namespace: "default"}, p)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, p, client.GracePeriodSeconds(0))).To(Succeed())
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "10s", "100ms").Should(BeTrue())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeTrue())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil())
+	})
+
+	// A second rollout must be verified by its own restart. Neither an old
+	// record nor the unit's clock decides it: the unit not having moved since
+	// the first rollout, or its timestamp having gone backwards below the old
+	// record, both leave the node held.
+	secondRollout := func(activeEnter func(r1 time.Time) time.Time) {
+		nt := verifyPassReady()
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
+		first := nodeStatus("a", "node-1")
+		Expect(first.RestartedAt).NotTo(BeNil(), "the first rollout must have recorded its restart")
+		r1 := first.RestartedAt.Time
+		fresh := &framev1beta1.NodeTuning{}
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, fresh); err != nil {
+				return err
+			}
+			fresh.Spec.TunedProfile = "throughput-performance"
+			return k8sClient.Update(ctx, fresh)
+		}, "5s", "50ms").Should(Succeed())
+		Expect(fresh.Generation).NotTo(Equal(nt.Generation))
+		agentReports("node-1", "k3s-agent", activeEnter(r1))
+		approve(fresh, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeTrue(),
+			"released without a restart after the request")
+	}
+
+	It("holds a second rollout whose unit has not moved since the first", func() {
+		secondRollout(func(r1 time.Time) time.Time { return r1 })
+	})
+
+	It("holds a second rollout when the unit's clock went back below the old record", func() {
+		secondRollout(func(r1 time.Time) time.Time { return r1.Add(-time.Hour) })
+	})
+
+	// The fourth road: the restart record is on the server, but the cache that
+	// serves Reconcile's Get has not caught up. A node event (the uncordon
+	// itself) re-runs Reconcile on the pre-record object, which reads "approved,
+	// not yet restarted" and would cordon the node again on one approval.
+	It("does not cordon again when the cached NodeTuning predates the restart record", func() {
+		baseline := time.Now().Add(-time.Hour)
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", baseline)
+
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+
+		cached := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, cached)).To(Succeed())
+		Expect(nodeStatus("a", "node-1").RestartedAt).To(BeNil(),
+			"the snapshot must genuinely predate the restart record, or this spec proves nothing")
+
+		agentReports("node-1", "k3s-agent", time.Now())
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil())
+
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse(),
+			"one approval, one cordon: the stale pass must not start a second rollout")
+		Expect(getNode("node-1").Annotations).NotTo(HaveKey(framev1beta1.TuningRolloutStartedAnnotation))
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil(),
+			"and the stale pass must not erase the restart record it was stopped by")
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse())
+	})
+
+	// The spec above is stopped by the live re-check in startRollout. Most
+	// stale passes never reach it: they are refused earlier, or never enter
+	// startRollout at all, and still write their whole computed status back.
+	// The restart record in that write has to be the server's, or the stale
+	// pass erases it and the next fresh pass restarts the node again on the
+	// same approval.
+
+	// restartOnce runs one full rollout of node-1 under "a" and returns the
+	// object as it stood before the restart record existed: the stale cache.
+	restartOnce := func(nt *framev1beta1.NodeTuning) *framev1beta1.NodeTuning {
+		approve(nt, "node-1")
+		Eventually(restartRequestedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue())
+		cached := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, cached)).To(Succeed())
+		Expect(existingNodeStatus(cached.Status.Nodes, "node-1").RestartedAt).To(BeNil(),
+			"the snapshot must genuinely predate the restart record, or this spec proves nothing")
+		agentReports("node-1", "k3s-agent", time.Now())
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeFalse())
+		Expect(nodeStatus("a", "node-1").RestartedAt).NotTo(BeNil())
+		return cached
+	}
+
+	// The record and the realization written next to it must agree: Pending
+	// means "never restarted", which is false while a record exists.
+	expectRecordKept := func(nt *framev1beta1.NodeTuning) {
+		after := nodeStatus("a", "node-1")
+		Expect(after.RestartedAt).NotTo(BeNil(), "a stale pass erased the restart record")
+		Expect(after.RestartedGeneration).To(Equal(nt.Generation))
+		Expect(after.Realization).NotTo(Equal(framev1beta1.RealizationPending),
+			"realization must follow the restart record actually written")
+	}
+
+	It("keeps the restart record when a stale pass is refused on a NotReady node", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		cached := restartOnce(nt)
+
+		createReadyNode("node-x", map[string]string{"role": "other"})
+		setNodeReady("node-x", false)
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		expectRecordKept(nt)
+
+		setNodeReady("node-x", true)
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"one approval, one cordon")
+	})
+
+	It("keeps the restart record when a stale pass sees the approval changed", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		cached := restartOnce(nt)
+
+		// An approval for some other generation: the pass stops at the gate
+		// and never enters startRollout.
+		annotateNode("node-1", map[string]string{framev1beta1.ApprovalAnnotation: "999"})
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		expectRecordKept(nt)
+
+		approve(nt, "node-1")
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"re-approving the generation already restarted must not restart it again")
+	})
+
+	It("keeps the restart record of a finished node while the campaign moves on", func() {
+		createReadyNode("node-1", worker)
+		createReadyNode("node-2", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		setObservedNeedingRestart("a", "node-2")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		agentReports("node-2", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-2")
+		cached := restartOnce(nt)
+		Expect(getNode("node-2").Spec.Unschedulable).To(BeTrue(), "the campaign moved on to node-2")
+
+		// node-2 holds the lock: the stale pass is refused for node-1.
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: cached}, "a")
+		expectRecordKept(nt)
+
+		Eventually(restartRequestedAfterReconcile("a", "node-2"), "5s", "100ms").Should(BeTrue())
+		agentReports("node-2", "k3s-agent", time.Now().Add(time.Second))
+		Eventually(cordonedAfterReconcile("a", "node-2"), "5s", "100ms").Should(BeFalse())
+		Consistently(cordonedAfterReconcile("a", "node-1"), "2s", "100ms").Should(BeFalse(),
+			"node-1 was restarted once for this generation; the lock going free must not restart it again")
+	})
+
+	// The documented retry is clearing status.nodes[].restartedAt. A stale
+	// cache still holding the record must not write it back.
+	It("does not resurrect a restart record a human cleared", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		restartOnce(nt)
+
+		withRecord := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, withRecord)).To(Succeed())
+		Eventually(func() error {
+			fetched := &framev1beta1.NodeTuning{}
+			if err := k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, fetched); err != nil {
+				return err
+			}
+			for i := range fetched.Status.Nodes {
+				if fetched.Status.Nodes[i].Name == "node-1" {
+					fetched.Status.Nodes[i].RestartedAt = nil
+				}
+			}
+			return k8sClient.Status().Update(ctx, fetched)
+		}, "5s", "50ms").Should(Succeed())
+
+		reconcileWith(staleNodeTuningClient{Client: k8sClient, snapshot: withRecord}, "a")
+		after := nodeStatus("a", "node-1")
+		Expect(after.RestartedAt).To(BeNil(), "a stale pass resurrected a cleared restart record")
+		Expect(after.Realization).To(Equal(framev1beta1.RealizationPending))
+
+		Eventually(cordonedAfterReconcile("a", "node-1"), "5s", "100ms").Should(BeTrue(),
+			"clearing the record is the documented way to retry")
+	})
+
+	// A pass on a cache that predates both the cordon and the finalizer sees
+	// nothing it owns, and must not take that as leave to drop the finalizer:
+	// the object it writes is the server's, which has it. Losing it lets a
+	// deletion strand the cordoned node.
+	It("keeps the finalizer when a stale pass sees no node it owns", func() {
+		createReadyNode("node-1", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+
+		cachedNT := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, cachedNT)).To(Succeed())
+		Expect(cachedNT.Finalizers).NotTo(ContainElement(nodeTuningFinalizer))
+		cachedNodes := &corev1.NodeList{}
+		Expect(k8sClient.List(ctx, cachedNodes)).To(Succeed())
+
+		approve(nt, "node-1")
+		reconcileNow("a")
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeTrue())
+
+		reconcileWith(staleNodeListClient{
+			Client:   staleNodeTuningClient{Client: k8sClient, snapshot: cachedNT},
+			snapshot: cachedNodes,
+		}, "a")
+		got := &framev1beta1.NodeTuning{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: "a"}, got)).To(Succeed())
+		Expect(got.Finalizers).To(ContainElement(nodeTuningFinalizer),
+			"node-1 is still cordoned by this object")
+	})
+
+	// A refusal waits on something that produces its own event (a node
+	// becoming Ready, the lock going free, the agent reporting); polling it
+	// every few seconds only costs a live node list each time. A failed
+	// write produces no event and is retried sooner.
+	It("retries a failed cordon sooner than it re-checks a refusal", func() {
+		createReadyNode("node-1", worker)
+		createReadyNode("node-2", worker)
+		nt := createNodeTuning("a", worker)
+		setObservedNeedingRestart("a", "node-1")
+		agentReports("node-1", "k3s-agent", time.Now().Add(-time.Hour))
+		approve(nt, "node-1")
+
+		setNodeReady("node-2", false)
+		refused, err := rec().Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse())
+		Expect(refused.RequeueAfter).To(BeNumerically(">", 0))
+
+		setNodeReady("node-2", true)
+		failed, err := recWith(patchFailingClient{Client: k8sClient, failNode: "node-1"}).
+			Reconcile(ctx, reconcile.Request{NamespacedName: types.NamespacedName{Name: "a"}})
+		Expect(err).NotTo(HaveOccurred())
+		Expect(getNode("node-1").Spec.Unschedulable).To(BeFalse())
+		Expect(failed.RequeueAfter).To(BeNumerically(">", 0))
+		Expect(refused.RequeueAfter).To(BeNumerically(">", failed.RequeueAfter))
 	})
 })

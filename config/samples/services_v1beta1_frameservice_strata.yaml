@@ -1,0 +1,35 @@
+# A model served by Strata instead of llama.cpp, on a volume of its own. See "Strata" in
+# docs/crd-reference.md, for switching to it and back.
+# The claim, writable and kept for it, is yours to create first, and to give it:
+#   kubectl -n models annotate pvc chat-strata-data services.plume-labs.io/strata-volume-of=chat-strata
+# Not in kustomization.yaml.
+apiVersion: services.plume-labs.io/v1beta1
+kind: InferenceModel
+metadata:
+  name: qwen4-strata
+spec:
+  image: ghcr.io/niko1221/strata@sha256:5a42b106116abdaaf482f0b039eaa2561c42238478029cfd8cc44a486c1f875b
+  strata:
+    family: qwen4-35b-a3b
+    model: UD-Q4_K_XL
+    vision: true
+  weightsMiB: 7600 # all it takes of the card
+  hostMemoryMiB: 43008 # the pod's memory limit
+  threads: 16 # the pod's CPU
+  contextLength: 131072
+  # Required of every model, and not read for this one.
+  layers: 1
+  kvHeads: 1
+  headDim: 1
+---
+apiVersion: services.plume-labs.io/v1beta1
+kind: FrameService
+metadata:
+  name: chat-strata
+  namespace: models
+spec:
+  type: inference
+  serviceClass: LOW # the class of the node that has the card
+  parameters:
+    model: qwen4-strata
+    modelCache: chat-strata-data

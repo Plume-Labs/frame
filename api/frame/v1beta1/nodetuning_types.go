@@ -62,7 +62,7 @@ const ApprovalAnnotation = "frame.plume-labs.io/tuning-approved"
 // must be readable and clearable by a human with kubectl on the node alone.
 //
 // The controller writes TuningRolloutStarted/Owner/Baseline/RestartRequested/
-// RolloutFailed; the node agent writes TuningUnit/TuningUnitActiveEnter.
+// RestartVerified/RolloutFailed; the node agent writes TuningUnit/TuningUnitActiveEnter.
 // Neither trusts the other's values blindly: the controller passes
 // TuningUnitAnnotation through the agent package's compile-time allowlist
 // before acting on it, and the agent detects its own unit rather than
@@ -115,6 +115,14 @@ const (
 	// before, so a retry must re-issue it with a new value rather than leave
 	// a stale one in place.
 	TuningRestartRequestedAnnotation = "frame.plume-labs.io/tuning-restart-requested"
+
+	// TuningRestartVerifiedAnnotation is "<generation>@<restartedAt RFC3339>",
+	// written on the node the moment the controller verifies the requested
+	// restart and before anything else. It makes "verified" a durable fact of
+	// this rollout: while it is there, every later pass stores that restart
+	// record and releases the node, whatever the node or its unit report by
+	// then. Cleared with the other rollout annotations, and by a new request.
+	TuningRestartVerifiedAnnotation = "frame.plume-labs.io/tuning-restart-verified"
 
 	// TuningUnitAnnotation is the systemd unit (base name, no ".service")
 	// that owns containerd on this node, as detected by the agent. The

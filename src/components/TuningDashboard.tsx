@@ -1,14 +1,13 @@
 import { ReactNode } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { LiveStates } from '@/components/LiveStates'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { LiveState } from '@/hooks/useLiveResource'
-import { Stat, StatGrid } from '@/components/Primitives'
+import { PageHeader, Stat, StatGrid } from '@/components/Primitives'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
-import { useI18n } from '@/i18n/context'
-import { ArrowClockwise } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
+import { useListWindow } from '@/components/ListWindow'
 
 /**
  * Shared shell for the tuning dashboards (KV-Cache, MPS, PTP Sync, Burst
@@ -33,11 +32,10 @@ export interface StatTile {
 }
 
 export interface TuningDashboardProps<T> {
-  /** Summary card heading, e.g. "KSM — Kernel Same-Page Merging". */
-  title: string
-  icon: ReactNode
-  /** Optional right-aligned badge on the summary card (backend, strategy…). */
+  /** Optional badge on the summary card (backend, strategy…). */
   badge?: ReactNode
+  /** One sentence in the header, e.g. where the readings come from. */
+  summary?: ReactNode
   stats: StatTile[]
   /** Full-width bar under the stat grid, with a caption row beneath it. */
   progress?: {
@@ -56,11 +54,15 @@ export interface TuningDashboardProps<T> {
    * which is the difference between a number and a reading.
    */
   trend?: ReactNode
+  /** Its read, so a chart kept through a failed refresh says so. */
+  trendState?: LiveState<unknown>
 
   entitiesTitle: string
   entities: T[]
   renderEntity: (entity: T, index: number) => ReactNode
   entityKey: (entity: T, index: number) => string
+  /** Above 0 is a problem; such entities come first once the list is long enough to filter. */
+  entityRank?: (entity: T) => number
   /** `grid` (default) tiles side by side; `stack` is one full-width row each. */
   entityLayout?: 'grid' | 'stack'
   /** Widest breakpoint column count for the grid layout. */
@@ -87,9 +89,8 @@ const COLUMN_CLASS: Record<2 | 3 | 4, string> = {
 }
 
 export function TuningDashboard<T>({
-  title,
-  icon,
   badge,
+  summary,
   stats,
   progress,
   note,
@@ -97,69 +98,63 @@ export function TuningDashboard<T>({
   entities,
   renderEntity,
   entityKey,
+  entityRank,
   entityLayout = 'grid',
   entityColumns = 3,
   configTitle,
   config,
   trend,
+  trendState,
   state,
   onReload,
   emptyLabel,
 }: TuningDashboardProps<T>) {
-  const { t } = useI18n()
+  // The original index travels with the entity: renderEntity and entityKey are given it.
+  const list = useListWindow(entities.map((entity, i) => ({ entity, i })), {
+    label: 'list.filterNode',
+    text: ({ entity, i }) => [entityKey(entity, i)],
+    rank: entityRank && (({ entity }) => entityRank(entity)),
+  })
   return (
     <div className="space-y-6">
       {/* ── Summary ─────────────────────────────────────────────────────── */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            {icon}
-            {title}
-            {badge && <span className="ml-auto">{badge}</span>}
-            {onReload && (
-              <Button
-                variant="outline"
-                size="sm"
-                className={cn('font-mono gap-1.5', badge ? '' : 'ml-auto')}
-                onClick={onReload}
-                disabled={state?.phase === 'loading'}
-              >
-                <ArrowClockwise className={state?.phase === 'loading' ? 'animate-spin' : ''} />
-                {t('common.refresh')}
-              </Button>
+      <PageHeader state={state} onReload={onReload} actions={badge} summary={summary}>
+        {(stats.length > 0 || progress || trend || note) && (
+          <CardContent className="space-y-4">
+            {stats.length > 0 && (
+              <StatGrid count={stats.length}>
+                {stats.map((stat) => (
+                  <Stat
+                    key={stat.label}
+                    label={stat.label}
+                    value={stat.value}
+                    tone={stat.tone}
+                    size={stat.size === 'sm' ? 'sm' : 'lg'}
+                  />
+                ))}
+              </StatGrid>
             )}
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <StatGrid count={stats.length}>
-            {stats.map((stat) => (
-              <Stat
-                key={stat.label}
-                label={stat.label}
-                value={stat.value}
-                tone={stat.tone}
-                size={stat.size === 'sm' ? 'sm' : 'lg'}
-              />
-            ))}
-          </StatGrid>
 
-          {progress && (
-            <div className="space-y-1">
-              <Progress value={progress.value} className="h-3" />
-              {(progress.captionLeft || progress.captionRight) && (
-                <div className="flex justify-between text-xs text-muted-foreground">
-                  <span>{progress.captionLeft}</span>
-                  <span>{progress.captionRight}</span>
-                </div>
-              )}
-            </div>
-          )}
+            {progress && (
+              <div className="space-y-1">
+                <Progress value={progress.value} className="h-3" />
+                {(progress.captionLeft || progress.captionRight) && (
+                  <div className="flex justify-between text-xs text-muted-foreground">
+                    <span>{progress.captionLeft}</span>
+                    <span>{progress.captionRight}</span>
+                  </div>
+                )}
+              </div>
+            )}
 
-          {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
+            {trendState && <StaleNotice state={trendState} />}
 
-          {note}
-        </CardContent>
-      </Card>
+            {trend && <div className="space-y-4 pt-2 border-t border-border">{trend}</div>}
+
+            {note}
+          </CardContent>
+        )}
+      </PageHeader>
 
       {state && emptyLabel && <LiveStates state={state} emptyLabel={emptyLabel} />}
 
@@ -167,14 +162,16 @@ export function TuningDashboard<T>({
       {entities.length > 0 && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg">{entitiesTitle}</CardTitle>
+            <CardTitle className="text-lg">{entitiesTitle}</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {list.filter}
             <div className={entityLayout === 'stack' ? 'space-y-3' : COLUMN_CLASS[entityColumns]}>
-              {entities.map((entity, i) => (
+              {list.rows.map(({ entity, i }) => (
                 <div key={entityKey(entity, i)}>{renderEntity(entity, i)}</div>
               ))}
             </div>
+            {list.more}
           </CardContent>
         </Card>
       )}
@@ -183,10 +180,10 @@ export function TuningDashboard<T>({
       {config && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-lg">{configTitle}</CardTitle>
+            <CardTitle className="text-lg">{configTitle}</CardTitle>
           </CardHeader>
           <CardContent>
-            <pre className="text-[11px] font-mono bg-secondary/40 rounded-lg p-4 overflow-x-auto text-muted-foreground leading-relaxed">
+            <pre className="text-xs font-mono bg-secondary/40 rounded-lg p-4 overflow-x-auto text-muted-foreground leading-relaxed">
               {config}
             </pre>
           </CardContent>
@@ -229,7 +226,7 @@ export function EntityTile({
   )
 }
 
-/** The `grid-cols-3 text-[10px]` micro-stat triplet under most entity tiles. */
+/** The `grid-cols-3 text-xs` micro-stat triplet under most entity tiles. */
 export function MicroStats({
   items,
 }: {
@@ -238,13 +235,13 @@ export function MicroStats({
   return (
     <div
       className={cn(
-        'grid gap-2 text-[10px] text-muted-foreground',
+        'grid gap-2 text-xs text-muted-foreground',
         items.length === 4 ? 'grid-cols-4' : items.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
       )}
     >
       {items.map((item) => (
         <div key={item.label}>
-          <span className={cn('font-mono font-bold', TONE_TEXT[item.tone ?? 'foreground'])}>
+          <span className={cn('font-bold', TONE_TEXT[item.tone ?? 'foreground'])}>
             {item.value}
           </span>
           <div>{item.label}</div>
@@ -272,8 +269,8 @@ export function TileMeter({
     <div className="space-y-1">
       <div className="flex justify-between text-xs">
         <span className="text-muted-foreground">{label}</span>
-        <span className={cn('font-mono font-bold', TONE_TEXT[tone])}>
-          {display ?? `${value.toFixed(0)}%`}
+        <span className={cn('font-bold', TONE_TEXT[tone])}>
+          {display ?? `${fixed(value, 0)}%`}
         </span>
       </div>
       <Progress value={Math.max(0, Math.min(100, value))} className="h-1" />

@@ -82,18 +82,18 @@ export function LoginView({ onSignedIn }: { onSignedIn: (session: Session) => vo
         </CardHeader>
         <CardContent className="space-y-4">
           {error && (
-            <p role="alert" className="text-xs font-mono text-destructive break-words">
+            <p role="alert" className="text-xs text-destructive break-words">
               {error === NO_SESSION ? t(NO_SESSION) : error}
             </p>
           )}
           {notice && (
-            <p role="status" className="text-xs font-mono text-muted-foreground">
+            <p role="status" className="text-xs text-muted-foreground">
               {t(notice)}
             </p>
           )}
           <Button
             type="button"
-            className="w-full font-mono gap-1.5"
+            className="w-full gap-1.5"
             disabled={passkeySubmitting}
             onClick={() => void handlePasskeySignIn()}
             autoFocus

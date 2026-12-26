@@ -54,8 +54,8 @@ const (
 // without bouncing the kubelet out from under the test cluster.
 const e2eUnit = "k3s"
 
-// e2eUnitFile is written into the node's systemd tree so DetectKSMUnit finds
-// a unit to work with.
+// e2eUnitFile is written into the node's systemd tree and started, so
+// DetectKSMUnit, which asks systemd for the active unit, finds one.
 const e2eUnitFile = `[Unit]
 Description=Frame e2e stand-in for k3s.service
 [Service]

@@ -52,6 +52,7 @@ export interface OSDReplacement {
   newDisk: ReplacementDisk | null
   pgs: string
   purgeRequested: boolean
+  purged: boolean
   /** The step waiting for an approval has cleared any earlier one: an approval typed now counts. */
   approvalArmed: boolean
   events: ReplacementEvent[]
@@ -80,6 +81,7 @@ export interface FrameOSDReplacementCR {
     newDisk?: RawDisk
     pgs?: string
     purgeRequestedAt?: string
+    purgedAt?: string
     approvalArmedGeneration?: number
     events?: { at?: string; phase?: string; message?: string }[]
   }
@@ -134,6 +136,7 @@ export function crToReplacement(cr: FrameOSDReplacementCR): OSDReplacement {
     newDisk: toDisk(s.newDisk),
     pgs: s.pgs ?? '',
     purgeRequested: !!s.purgeRequestedAt,
+    purged: !!s.purgedAt,
     approvalArmed: (s.approvalArmedGeneration ?? 0) > 0,
     events: (s.events ?? []).map((e) => ({ at: e.at ?? '', phase: e.phase ?? '', message: e.message ?? '' })),
   }
@@ -159,25 +162,19 @@ export function isTerminal(phase: string): boolean {
   return TERMINAL_PHASES.includes(phase)
 }
 
-/** The step the replacement is at (a paused one: the step it paused in). */
+const stepOf = (phase: string) => REPLACEMENT_STEPS.findIndex((s) => s.phase === phase)
+
+/** The step the replacement is at (a paused one: the step it paused in; a failed or cancelled one: the last it reached). */
 export function currentStepIndex(r: OSDReplacement): number {
   if (r.phase === 'Succeeded') return REPLACEMENT_STEPS.length
-  const phase = r.phase === 'Paused' ? r.pausedPhase : r.phase
-  const i = REPLACEMENT_STEPS.findIndex((s) => s.phase === phase)
-  return i < 0 ? 0 : i
-}
-
-export type StepState = 'done' | 'current' | 'paused' | 'pending' | 'stopped'
-
-export function stepStates(r: OSDReplacement): StepState[] {
-  const cur = currentStepIndex(r)
-  return REPLACEMENT_STEPS.map((_, i) => {
-    if (i < cur) return 'done'
-    if (i > cur) return 'pending'
-    if (r.phase === 'Paused') return 'paused'
-    if (r.phase === 'Cancelled' || r.phase === 'Failed') return 'stopped'
-    return 'current'
-  })
+  if (r.phase === 'Failed' || r.phase === 'Cancelled') {
+    const last = r.events.map((e) => stepOf(e.phase)).filter((i) => i >= 0).pop() ?? 0
+    // A sent purge cannot be taken back, whatever the journal still holds.
+    // A finished one is done even if the replacement stopped while still in Purging.
+    if (r.purged) return Math.max(last, stepOf('Purging') + 1)
+    return Math.max(last, r.purgeRequested ? stepOf('Purging') : 0)
+  }
+  return Math.max(0, stepOf(r.phase === 'Paused' ? r.pausedPhase : r.phase))
 }
 
 /**

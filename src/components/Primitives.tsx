@@ -1,15 +1,18 @@
 import { ReactNode } from 'react'
-import { Card, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardHeader } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Progress } from '@/components/ui/progress'
-import { LiveState } from '@/hooks/useLiveResource'
-import { Tone, TONE_TEXT } from '@/lib/thresholds'
+import { isBusy, LiveState } from '@/hooks/useLiveResource'
+import { useNow } from '@/hooks/useNow'
+import { useI18n } from '@/i18n/context'
+import { Tone, TONE_TEXT, formatAge } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'
 import { ArrowClockwise } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 /**
  * The three blocks every screen draws and each one had redefined: a labelled
- * number, a labelled bar, and the title/refresh row.
+ * number, a labelled bar, and the refresh row.
  *
  * There were six private `Stat`s and three `Meter`s, differing only in which
  * font size and which subset of the colour ladder they happened to support —
@@ -43,7 +46,7 @@ export function Stat({
         {icon}
         {label}
       </div>
-      <div className={cn('font-mono font-bold', SIZE_CLASS[size], TONE_TEXT[tone])}>{value}</div>
+      <div className={cn('tabular-nums font-bold', SIZE_CLASS[size], TONE_TEXT[tone])}>{value}</div>
     </div>
   )
 }
@@ -81,60 +84,72 @@ export function Meter({
 }) {
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-xs font-mono">
+      <div className="flex justify-between text-xs tabular-nums">
         <span className="text-muted-foreground">{label}</span>
-        <span className={tone ? TONE_TEXT[tone] : 'text-foreground'}>{detail ?? `${pct.toFixed(0)}%`}</span>
+        <span className={tone ? TONE_TEXT[tone] : 'text-foreground'}>{detail ?? `${fixed(pct, 0)}%`}</span>
       </div>
       <Progress value={Math.max(0, Math.min(100, pct))} className="h-2" />
     </div>
   )
 }
 
+/** "read 12s ago", ticking on its own so only this line re-renders. */
+function ReadAgo({ at }: { at: number }) {
+  const { t } = useI18n()
+  const now = useNow()
+  return (
+    <span className="text-xs text-muted-foreground">
+      {t('common.readAgo', { age: formatAge(at, Math.max(at, now)) })}
+    </span>
+  )
+}
+
 /**
- * Title row with the refresh button. Passing `state` disables the button and
- * spins the icon while a fetch is in flight, which every screen was wiring by
- * hand against its own loading phase.
+ * Top card of a screen: what state it is in, how old the reading is, and the
+ * refresh button. No title: the shell already prints the screen name. Passing
+ * `state` disables the button while a fetch is in flight and dates the reading.
  */
-export function ScreenHeader({
-  icon,
-  title,
+export function PageHeader({
   state,
   onReload,
   actions,
+  summary,
   children,
 }: {
-  icon?: ReactNode
-  title: ReactNode
   state?: LiveState<unknown>
   onReload?: () => void
   /** Extra controls, placed before the refresh button. */
   actions?: ReactNode
-  /** Body under the title — a description, badges, a stat grid. */
+  /** One sentence on the state of what the screen shows. */
+  summary?: ReactNode
+  /** Body under the row: a description, badges, a stat grid. */
   children?: ReactNode
 }) {
+  const { t } = useI18n()
+  const loading = !!state && isBusy(state)
+  // A watched read is current until the next change, so its age would mislead.
+  const lastRead = state?.phase === 'ready' && !state.live ? state.lastRead : undefined
+  const hasRow = Boolean(summary || lastRead || actions || onReload)
+  if (!hasRow && !children) return null
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="font-mono text-xl flex items-center gap-2">
-          {icon}
-          {title}
-          <span className="ml-auto flex items-center gap-2">
-            {actions}
-            {onReload && (
-              <Button
-                variant="outline"
-                size="sm"
-                className="font-mono gap-1.5"
-                onClick={onReload}
-                disabled={state?.phase === 'loading'}
-              >
-                <ArrowClockwise className={state?.phase === 'loading' ? 'animate-spin' : ''} />
-                Refresh
-              </Button>
-            )}
-          </span>
-        </CardTitle>
-      </CardHeader>
+      {hasRow && (
+        <CardHeader>
+          <div className="flex flex-wrap items-center gap-2">
+            {summary && <div className="text-sm">{summary}</div>}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {lastRead && <ReadAgo at={lastRead} />}
+              {actions}
+              {onReload && (
+                <Button variant="outline" size="sm" className="gap-1.5" onClick={onReload} disabled={loading}>
+                  <ArrowClockwise className={loading ? 'animate-spin' : ''} />
+                  {t('common.refresh')}
+                </Button>
+              )}
+            </div>
+          </div>
+        </CardHeader>
+      )}
       {children}
     </Card>
   )

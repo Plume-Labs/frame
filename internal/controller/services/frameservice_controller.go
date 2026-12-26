@@ -17,6 +17,7 @@ limitations under the License.
 package services
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -59,7 +60,7 @@ const degradedRequeue = 2 * time.Minute
 // instead of within half a day.
 //
 // Why 10 minutes. The floor is cost: Secrets are read uncached now (see the
-// Cache.DisableFor comment in cmd/main.go), so every pass costs one live
+// Cache.DisableFor comment on managerCache in cmd/main.go), so every pass costs one live
 // apiserver Get per projected coordinate plus one for the API-key Secret.
 // At 10 minutes that is a handful of reads per instance per 10 minutes, which
 // is nothing; below about 5 minutes it starts being real traffic for no gain.
@@ -185,10 +186,14 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 		return ctrl.Result{}, fmt.Errorf("provisioning %s: %w", svc.Spec.Type, err)
 	}
 
+	if result.Reason == provider.ReasonRollingBack {
+		r.Recorder.Event(&svc, corev1.EventTypeWarning, result.Reason, result.Message)
+	}
+
 	if !result.Ready {
 		// Degrading is not an error. Returning one would back off and bury the
 		// reason in controller-runtime's retry logging instead of status.
-		return ctrl.Result{RequeueAfter: degradedRequeue}, r.setStatus(ctx, &svc,
+		return ctrl.Result{RequeueAfter: cmp.Or(result.RequeueAfter, degradedRequeue)}, r.setStatus(ctx, &svc,
 			metav1.ConditionFalse, result.Reason, result.Message,
 			&sizing, result.Provisioned)
 	}
@@ -207,7 +212,7 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if binding.None {
 		svc.Status.Binding.Endpoint = binding.Endpoint
 		frameServiceReady.Inc()
-		return ctrl.Result{RequeueAfter: readyRequeue}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
+		return ctrl.Result{RequeueAfter: r.readyAfter(ctx, &svc, prov, result)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
 			result.Reason, result.Message, &sizing, result.Provisioned)
 	}
 
@@ -239,8 +244,20 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	// Ready still requeues: see readyRequeue. This is the only thing that
 	// converges a binding Secret someone deleted or overwrote out of band,
 	// because this controller does not watch Secrets.
-	return ctrl.Result{RequeueAfter: readyRequeue}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
+	return ctrl.Result{RequeueAfter: r.readyAfter(ctx, &svc, prov, result)}, r.setStatus(ctx, &svc, metav1.ConditionTrue,
 		result.Reason, result.Message, &sizing, result.Provisioned)
+}
+
+// readyAfter is when a Ready instance is looked at again: see readyRequeue, or sooner while
+// its load is being read (see observe). The load is read before the status is written, so
+// that this pass's write carries it.
+func (r *FrameServiceReconciler) readyAfter(ctx context.Context, svc *servicesv1beta1.FrameService,
+	prov provider.Provisioner, result provider.Result) time.Duration {
+	after := cmp.Or(result.RequeueAfter, readyRequeue)
+	if again := r.observe(ctx, svc, prov); again > 0 {
+		after = min(after, again)
+	}
+	return after
 }
 
 // setStatus re-fetches the FrameService and writes the outcome of this
@@ -272,6 +289,7 @@ func (r *FrameServiceReconciler) setStatus(
 	}
 
 	fresh.Status.Binding = svc.Status.Binding
+	fresh.Status.Rollout = svc.Status.Rollout
 	// Provisioned is sticky, the same way Sizing is below: it is the
 	// controller's only handle on data objects (see reconcileDelete's own
 	// comment), so a degrade that has nothing new to report — UnknownType,
@@ -283,7 +301,10 @@ func (r *FrameServiceReconciler) setStatus(
 	if provisioned != nil {
 		fresh.Status.Provisioned = provisioned
 	}
-	fresh.Status.ObservedGeneration = fresh.Generation
+	// The generation this pass read, not the one stored by now: an edit made
+	// meanwhile would read as seen, and whoever waits for that edit's verdict
+	// would take the previous one's for it.
+	fresh.Status.ObservedGeneration = svc.Generation
 	if sizing != nil {
 		fresh.Status.Sizing = servicesv1beta1.Sizing{
 			GPU:       sizing.GPU,
@@ -297,7 +318,7 @@ func (r *FrameServiceReconciler) setStatus(
 		Status:             status,
 		Reason:             reason,
 		Message:            message,
-		ObservedGeneration: fresh.Generation,
+		ObservedGeneration: svc.Generation,
 	})
 
 	return r.Status().Update(ctx, &fresh)
@@ -346,7 +367,7 @@ func (r *FrameServiceReconciler) reconcileDelete(ctx context.Context, svc *servi
 		return ctrl.Result{}, fmt.Errorf("deleting projected Secrets for %s/%s: %w", svc.Namespace, svc.Name, err)
 	}
 
-	if svc.Spec.DeletionPolicy == "Delete" {
+	if svc.Spec.DeletionPolicy == "Delete" && svc.Spec.Parameters[provider.AdoptParameter] == "" {
 		for _, ref := range svc.Status.Provisioned {
 			obj := &unstructured.Unstructured{}
 			obj.SetAPIVersion(ref.APIVersion)

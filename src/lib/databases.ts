@@ -86,7 +86,7 @@ export function changeWarnings(db: Database, next: DatabaseSettings): Message[] 
   if (next.instances !== db.instances) {
     out.push(
       Number(next.instances) < Number(db.instances)
-        ? { key: 'db.warn.down', params: { count: next.instances } }
+        ? { key: 'db.warn.down', params: { count: Number(next.instances) } }
         : { key: 'db.warn.up', params: { count: next.instances } },
     )
   }

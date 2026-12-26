@@ -1,0 +1,109 @@
+# A llama.cpp server as an operator sets one up by hand: the shape of one that
+# runs, with every name replaced.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: chat
+  namespace: models
+  labels: {app: chat}
+  annotations: {services.plume-labs.io/allow-adoption: "true"}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: chat}}
+  strategy: {type: Recreate}
+  template:
+    metadata:
+      labels: {app: chat, engine: llamacpp}
+    spec:
+      nodeSelector: {example.com/gpu: "yes"}
+      runtimeClassName: nvidia
+      containers:
+      - name: server
+        image: ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+        imagePullPolicy: IfNotPresent
+        args:
+        - -hf
+        - example-org/example-moe-GGUF:Q4_K_M
+        - --host
+        - 0.0.0.0
+        - --port
+        - "8080"
+        - -ngl
+        - "99"
+        - -cmoe
+        - --jinja
+        - --metrics
+        - -c
+        - "131072"
+        - --threads
+        - "16"
+        - --threads-batch
+        - "18"
+        - -b
+        - "2048"
+        - -ctk
+        - q8_0
+        - -ctv
+        - q8_0
+        - --parallel
+        - "4"
+        - --kv-unified
+        - --reasoning-budget
+        - "2000"
+        - --reasoning-budget-message
+        - I must stop thinking now and write the answer.
+        - --image-min-tokens
+        - "1024"
+        - -lm
+        - mmap
+        - -lzm
+        - "on"
+        - -ot
+        - per_layer_token_embd=CPU
+        - -ub
+        - "512"
+        - --spec-type
+        - draft-mtp
+        - --spec-draft-n-max
+        - "1"
+        - --temp
+        - "1.0"
+        - --top-p
+        - "0.95"
+        - --top-k
+        - "20"
+        - --min-p
+        - "0"
+        env:
+        - {name: LLAMA_CACHE, value: /models}
+        ports:
+        - {containerPort: 8080, name: http, protocol: TCP}
+        readinessProbe:
+          httpGet: {path: /health, port: 8080, scheme: HTTP}
+          initialDelaySeconds: 20
+          periodSeconds: 10
+          failureThreshold: 120
+        resources:
+          limits: {cpu: "16", nvidia.com/gpu: "1"}
+          requests: {cpu: "8", memory: 32Gi}
+        volumeMounts:
+        - {mountPath: /models, name: models}
+      volumes:
+      - name: models
+        persistentVolumeClaim: {claimName: chat-models}
+status: {observedGeneration: 1, replicas: 1, readyReplicas: 1, updatedReplicas: 1}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: chat, namespace: models}
+spec:
+  selector: {app: chat}
+  ports:
+  - {name: http, port: 8080, targetPort: 8080, protocol: TCP}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: chat-models, namespace: models}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 80Gi}}

@@ -106,7 +106,9 @@ func Join(ctx context.Context, sess Session, t ClusterTarget, nodeAddress string
 	case ClusterInit:
 		if err := installK3s(ctx, sess,
 			"INSTALL_K3S_VERSION="+shellQuote(t.K3sVersion),
-			"server --cluster-init --node-ip "+shellQuote(nodeAddress)); err != nil {
+			// local-storage off: application data goes on Ceph, never on
+			// the system disk beside etcd (deploy/ceph/no-local-path.yaml).
+			"server --cluster-init --disable local-storage --node-ip "+shellQuote(nodeAddress)); err != nil {
 			return nil, fmt.Errorf("k3s server --cluster-init: %w", err)
 		}
 		// sudo, not Session.ReadFile. ReadFile is `cat` as the frame user,

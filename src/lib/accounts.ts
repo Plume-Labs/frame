@@ -6,7 +6,7 @@
  * one reason: vitest runs with `environment: 'node'` and collects only
  * `.test.ts` files under `src/`, so a `.tsx` spec never executes. Logic that
  * matters lives where a test can reach it, and `AccountsView`,
- * `InviteAcceptView` and `PasskeysDialog` only call it.
+ * `InviteAcceptView` and `PasskeysPanel` only call it.
  *
  * Errors carry authd's own message rather than a status code, forwarded
  * verbatim — never rewritten here. Each of these routes has exactly one

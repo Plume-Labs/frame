@@ -3,13 +3,16 @@ import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { isBusy, isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, OneNodeNotice, StaleNotice } from '@/components/LiveStates'
+import { cardsOf, max, mean, memoryOf, sum } from '@/lib/gpus'
 import { Stat, Meter } from '@/components/Primitives'
 import { TrendRow } from '@/components/Sparkline'
+import { InferenceServicesPanel } from '@/components/InferenceServicesPanel'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { Lightning, ArrowClockwise, Database, Gauge, Speedometer, Thermometer, TrendUp } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -53,7 +56,7 @@ export function InferenceOverviewView() {
   )
   const trend = trendState.phase === 'ready' ? trendState.data : null
 
-  const loading = gpuState.state.phase === 'loading' || llamaState.state.phase === 'loading' || teiState.state.phase === 'loading'
+  const loading = [gpuState, llamaState, teiState].some((r) => isBusy(r.state))
 
   function reloadAll() {
     gpuState.reload()
@@ -63,72 +66,76 @@ export function InferenceOverviewView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <Lightning className="text-primary" />
-            {t('ovi.title')}
-            <Button variant="outline" size="sm" className="ml-auto font-mono gap-1.5" onClick={reloadAll} disabled={loading}>
-              <ArrowClockwise className={loading ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          <p className="text-xs text-muted-foreground font-mono">
-            {t('ovi.desc')}
-          </p>
-        </CardContent>
-      </Card>
+      <InferenceServicesPanel
+        // An old count would understate what a restart interrupts; say nothing instead.
+        inFlight={llamaState.state.phase === 'ready' && !isStaleRead(llamaState.state) ? llamaState.state.data?.requestsProcessing : undefined}
+      />
 
+      <details className="space-y-4 border-t pt-2">
+      <summary className="flex min-h-11 cursor-pointer items-center font-bold">{t('mgr.measures')}</summary>
+      <Button variant="outline" size="sm" className="gap-1.5" onClick={reloadAll} disabled={loading}>
+        <ArrowClockwise className={loading ? 'animate-spin' : ''} />
+        {t('common.refresh')}
+      </Button>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <GpuCard state={gpuState.state} />
         <LlamaCppCard state={llamaState.state} />
         <TeiCard state={teiState.state} />
       </div>
 
+      <StaleNotice state={trendState} />
+
       {trend && (
         <Card>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <TrendUp size={16} className="text-primary" /> {t('ovi.trendTitle', { hours: WINDOW_HOURS })}
             </CardTitle>
           </CardHeader>
           <CardContent className="grid grid-cols-1 sm:grid-cols-3 gap-6">
             {trend.map((series) => (
-              <TrendRow key={series.metric} series={series} label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined} windowHours={WINDOW_HOURS} format={(v) => v.toFixed(1)} />
+              <TrendRow key={series.metric} series={series} label={TREND_LABEL[series.metric] ? t(TREND_LABEL[series.metric]) : undefined} windowHours={WINDOW_HOURS} format={(v) => fixed(v, 1)} />
             ))}
           </CardContent>
         </Card>
       )}
+      </details>
     </div>
   )
 }
 
 function GpuCard({ state }: { state: ReturnType<typeof useLiveResource<GpuInfo[]>>['state'] }) {
   const { t } = useI18n()
-  const gpu = state.phase === 'ready' ? state.data[0] : undefined
-  const memPct = gpu?.memTotalMB ? (gpu.memUsedMB / gpu.memTotalMB) * 100 : 0
+  // The whole cluster in one card; the GPU screen has the detail.
+  const gpus = state.phase === 'ready' ? state.data : []
+  const cards = cardsOf(gpus)
+  const mem = memoryOf(cards)
+  const temp = max(cards.map((g) => g.tempC))
+  const power = sum(cards.map((g) => g.powerW))
+  const util = mean(cards.map((g) => g.utilPct))
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Speedometer size={16} className="text-primary" />
           {t('gpu.title')}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
         <LiveStates state={state} emptyLabel={t('ovi.gpu.empty')} />
-        {gpu && (
+        <OneNodeNotice gpus={gpus} />
+        {gpus.length > 0 && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="font-mono text-[10px]">{gpu.model} #{gpu.index}</Badge>
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Thermometer size={11} />{gpu.tempC}°C</Badge>
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Lightning size={11} />{gpu.powerW.toFixed(0)}W</Badge>
+              <Badge variant="outline" className="text-xs">
+                {cards.length === 1 ? `${cards[0].model} #${cards[0].index}` : t('gpu.summary', { count: cards.length, nodes: new Set(cards.map((g) => g.node)).size })}
+              </Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Thermometer size={11} />{temp ?? '—'}°C</Badge>
+              <Badge variant="outline" className="text-xs gap-1"><Lightning size={11} />{power === undefined ? '—' : fixed(power, 0)}W</Badge>
             </div>
-            <Meter label={t('ovi.utilisation')} pct={gpu.utilPct} detail={`${gpu.utilPct}%`} />
-            <Meter label={t('gpu.meter.memory')} pct={memPct} detail={`${(gpu.memUsedMB / 1024).toFixed(1)} / ${(gpu.memTotalMB / 1024).toFixed(1)} GiB`} />
+            <Meter label={t('ovi.utilisation')} pct={util ?? 0} detail={util === undefined ? '—' : `${Math.round(util)}%`} />
+            <Meter label={t('gpu.meter.memory')} pct={mem.total ? (mem.used! / mem.total) * 100 : 0} detail={mem.total ? `${fixed(mem.used! / 1024, 1)} / ${fixed(mem.total / 1024, 1)} GiB` : '—'} />
           </>
         )}
       </CardContent>
@@ -143,10 +150,10 @@ function LlamaCppCard({ state }: { state: ReturnType<typeof useLiveResource<Infe
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Lightning size={16} className="text-accent" />
           llama.cpp
-          <Badge variant="outline" className="ml-auto font-mono text-[10px]">GPU</Badge>
+          <Badge variant="outline" className="ml-auto text-xs">GPU</Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -154,11 +161,11 @@ function LlamaCppCard({ state }: { state: ReturnType<typeof useLiveResource<Infe
         {inf && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Database size={11} />{inf.model}</Badge>
-              <Badge variant="outline" className="font-mono text-[10px]">{t('inf.slots', { n: inf.slots })}</Badge>
+              <Badge variant="outline" className="font-mono text-xs gap-1"><Database size={11} />{inf.model}</Badge>
+              <Badge variant="outline" className="text-xs">{t('inf.slots', { n: inf.slots })}</Badge>
             </div>
             <Meter label={t('ovi.kv')} pct={inf.kvUsePct} detail={`${inf.kvTokens} / ${inf.nCtx}`} />
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <Stat icon={<Gauge size={12} />} label={t('inf.prompt')} value={formatRate(inf.promptTokensPerSec)} />
               <Stat icon={<Gauge size={12} />} label={t('inf.decode')} value={formatRate(inf.predictedTokensPerSec)} />
               <Stat label={t('inf.processing')} value={`${inf.requestsProcessing}`} />
@@ -179,10 +186,10 @@ function TeiCard({ state }: { state: ReturnType<typeof useLiveResource<TeiStatus
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Database size={16} className="text-muted-foreground" />
           TEI
-          <Badge variant="outline" className="ml-auto font-mono text-[10px]">CPU</Badge>
+          <Badge variant="outline" className="ml-auto text-xs">CPU</Badge>
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -190,13 +197,13 @@ function TeiCard({ state }: { state: ReturnType<typeof useLiveResource<TeiStatus
         {tei && (
           <>
             <div className="flex flex-wrap gap-2">
-              <Badge variant="outline" className="font-mono text-[10px] gap-1"><Database size={11} />{tei.model}</Badge>
-              {tei.dtype && <Badge variant="outline" className="font-mono text-[10px]">{tei.dtype}</Badge>}
+              <Badge variant="outline" className="font-mono text-xs gap-1"><Database size={11} />{tei.model}</Badge>
+              {tei.dtype && <Badge variant="outline" className="text-xs">{tei.dtype}</Badge>}
             </div>
             <Meter label={t('ovi.success')} pct={successPct} detail={`${tei.successCount} / ${tei.requestCount}`} />
-            <div className="grid grid-cols-2 gap-2 text-[11px] font-mono">
+            <div className="grid grid-cols-2 gap-2 text-xs">
               <Stat label={t('ovi.queue')} value={`${tei.queueSize}`} />
-              <Stat label={t('ovi.avgInference')} value={`${tei.avgInferenceMs.toFixed(1)} ms`} />
+              <Stat label={t('ovi.avgInference')} value={`${fixed(tei.avgInferenceMs, 1)} ms`} />
             </div>
           </>
         )}

@@ -7,7 +7,7 @@
  * the screen shows.
  */
 
-import type { Message, MessageKey } from '@/i18n'
+import type { Message } from '@/i18n'
 
 export type CephActionKind = 'OSDIn' | 'OSDOut' | 'OSDRestart' | 'OSDScrub' | 'OSDDeepScrub' | 'SetFlag'
 
@@ -65,22 +65,12 @@ export function isTerminalAction(phase: string): boolean {
 }
 
 /**
- * What the list shows for a gesture: "Pending" only while nothing went out;
- * a sent gesture still waiting for its outcome (a restart rolling) is "In
- * progress", so nobody takes it for one that can still be withdrawn.
+ * The phase the list shows: "Pending" only while nothing went out; a sent
+ * gesture still waiting for its outcome (a restart rolling) is "InProgress",
+ * so nobody takes it for one that can still be withdrawn.
  */
-export function actionLabel(a: CephAction): Message | string {
-  if (a.phase === 'Pending' && a.sentAt) return { key: 'cax.phase.inProgress' }
-  const key = PHASE_LABEL[a.phase]
-  return key ? { key } : a.phase
-}
-
-const PHASE_LABEL: Record<string, MessageKey> = {
-  Pending: 'cax.phase.pending',
-  Active: 'cax.phase.active',
-  Done: 'cax.phase.done',
-  Refused: 'cax.phase.refused',
-  Failed: 'cax.phase.failed',
+export function shownPhase(a: CephAction): string {
+  return a.phase === 'Pending' && a.sentAt ? 'InProgress' : a.phase
 }
 
 /** Grace after a flag's end before the banner calls it overdue. */

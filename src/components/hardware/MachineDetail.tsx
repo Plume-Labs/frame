@@ -8,8 +8,8 @@ import { InventoryTab } from '@/components/hardware/InventoryTab'
 import { MachineActions } from '@/components/hardware/MachineActions'
 import { MachineEventLog } from '@/components/hardware/MachineEventLog'
 import { SensorsTab } from '@/components/hardware/SensorsTab'
-import { isAdminToken } from '@/lib/auth'
-import { isStale, stalenessLabel, type Machine } from '@/lib/machines'
+import { useSession } from '@/hooks/useSession'
+import { isStale, postStateLabel, powerStateLabel, stalenessLabel, type Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 
 /**
@@ -39,34 +39,38 @@ import { useI18n } from '@/i18n/context'
 export function MachineDetail({
   machine,
   onClose,
+  stale: readStale,
+  installRunning,
 }: {
   machine: Machine
   onClose: () => void
+  /** The machine list could not be refreshed: power actions wait. */
+  stale?: boolean
+  installRunning?: boolean
 }) {
   const { t, tm } = useI18n()
   const now = new Date()
   const stale = isStale(machine.lastProbeAt, now)
-  const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-  const admin = typeof token === 'string' ? isAdminToken(token) : false
+  const { admin } = useSession()
 
   return (
     <Card>
       <CardHeader>
         <CardTitle className="font-mono text-lg flex items-center gap-2">
           <span className="truncate">{machine.name}</span>
-          <Badge variant="outline" className="font-mono text-[10px]">
-            {machine.powerState || t('hw.unknown')}
+          <Badge variant="outline" className="text-xs">
+            {machine.powerState ? tm(powerStateLabel(machine.powerState)) : t('hw.unknown')}
           </Badge>
           {machine.postState && (
-            <Badge variant="outline" className="font-mono text-[10px]">
-              {machine.postState}
+            <Badge variant="outline" className="text-xs">
+              {tm(postStateLabel(machine.postState))}
             </Badge>
           )}
           <Button variant="ghost" size="sm" className="ml-auto" onClick={onClose} aria-label={t('common.close')}>
             <X />
           </Button>
         </CardTitle>
-        <div className="font-mono text-[10px] text-muted-foreground flex flex-wrap gap-x-4">
+        <div className="font-mono text-xs text-muted-foreground flex flex-wrap gap-x-4">
           <span>{t('hw.address', { v: machine.address || '—' })}</span>
           <span>{t('hw.node', { v: machine.nodeRef || '—' })}</span>
           <span className={stale ? 'text-warning font-medium' : undefined}>
@@ -77,7 +81,7 @@ export function MachineDetail({
           <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs">
             <Warning className="text-destructive shrink-0 mt-0.5" />
             <div>
-              <div className="font-mono font-medium text-destructive">
+              <div className="font-medium text-destructive">
                 {t('hw.unreachable', { reason: machine.reachableReason || t('hw.unknownReason') })}
               </div>
               {machine.reachableMessage && (
@@ -86,18 +90,18 @@ export function MachineDetail({
             </div>
           </div>
         )}
-        <MachineActions machine={machine} admin={admin} />
+        <MachineActions machine={machine} admin={admin} stale={readStale} installRunning={installRunning} />
       </CardHeader>
       <CardContent className={stale ? 'opacity-60' : undefined}>
         <Tabs defaultValue="inventory" className="gap-4">
           <TabsList>
-            <TabsTrigger value="inventory" className="font-mono text-xs">
+            <TabsTrigger value="inventory" className="text-xs">
               {t('hw.tab.inventory')}
             </TabsTrigger>
-            <TabsTrigger value="sensors" className="font-mono text-xs">
+            <TabsTrigger value="sensors" className="text-xs">
               {t('hw.tab.sensors')}
             </TabsTrigger>
-            <TabsTrigger value="events" className="font-mono text-xs">
+            <TabsTrigger value="events" className="text-xs">
               {t('hw.tab.events')}
             </TabsTrigger>
           </TabsList>

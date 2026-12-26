@@ -15,12 +15,13 @@ import {
   type VolumeRow,
 } from '@/lib/volume-load'
 import { useStorageDiagnostic } from '@/components/storage/useStorageDiagnostic'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { LiveStates } from '@/components/LiveStates'
+import { isBusy, useLiveResource } from '@/hooks/useLiveResource'
+import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { TONE_TEXT } from '@/lib/thresholds'
 import { ArrowClockwise, HardDrives, WarningCircle } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
 
 const frame = createFrameClient()
 
@@ -65,9 +66,12 @@ export function StorageLoadView() {
 
   return (
     <div className="space-y-6">
+      <StaleNotice state={state} />
+      <StaleNotice state={diag.read} />
+      <StaleNotice state={storageState} />
       {raw.unreadable.length > 0 && (
         <Card className="border-warning">
-          <CardContent className="pt-6 text-xs font-mono text-warning">
+          <CardContent className="pt-6 text-xs text-warning">
             {t('vol.unreadable', { list: raw.unreadable.join(', ') })}
           </CardContent>
         </Card>
@@ -76,12 +80,12 @@ export function StorageLoadView() {
       {(shared.length > 0 || fillAlerts.length > 0) && (
         <Card className={shared.length > 0 || fillAlerts.some((r) => r.fill === 'critical') ? 'border-destructive' : undefined}>
           <CardHeader>
-            <CardTitle className="font-mono text-base flex items-center gap-2">
+            <CardTitle className="text-base flex items-center gap-2">
               <WarningCircle className="text-warning" /> {t('sa.title')}
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <ul className="space-y-1 text-xs font-mono">
+            <ul className="space-y-1 text-xs">
               {shared.map((s) => (
                 <li key={`osd-${s.osd}`} className="text-destructive">
                   {t('vol.shared', {
@@ -96,7 +100,7 @@ export function StorageLoadView() {
               ))}
               {fillAlerts.map((r) => (
                 <li key={`fill-${r.key}`} className={r.fill === 'critical' ? 'text-destructive' : 'text-warning'}>
-                  {t('vol.fillAlert', { key: r.key, pct: r.usePct!.toFixed(1), used: formatIec(r.usedBytes), size: formatIec(r.sizeBytes) })}
+                  {t('vol.fillAlert', { key: r.key, pct: fixed(r.usePct!, 1), used: formatIec(r.usedBytes), size: formatIec(r.sizeBytes) })}
                 </li>
               ))}
             </ul>
@@ -106,28 +110,28 @@ export function StorageLoadView() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="font-mono text-lg flex items-center gap-2">
+          <CardTitle className="text-lg flex items-center gap-2">
             <HardDrives className="text-primary" /> {t('vol.title', { count: rows.length })}
             <Button
               variant="outline"
               size="sm"
-              className="ml-auto font-mono gap-1.5"
+              className="ml-auto gap-1.5"
               onClick={() => {
                 reload()
                 diag.reload()
               }}
-              disabled={state.phase === 'loading'}
+              disabled={isBusy(state)}
             >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
+              <ArrowClockwise className={isBusy(state) ? 'animate-spin' : ''} />
               {t('common.refresh')}
             </Button>
           </CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground font-mono">{t('vol.empty')}</p>
+            <p className="text-sm text-muted-foreground">{t('vol.empty')}</p>
           ) : (
-            <table className="w-full text-xs font-mono">
+            <table className="w-full text-xs">
               <thead className="text-muted-foreground text-left">
                 <tr>
                   <th className="py-1 pr-3">{t('vol.col.claim')}</th>
@@ -152,11 +156,11 @@ export function StorageLoadView() {
             </table>
           )}
           {!osdsKnown && (
-            <p className="mt-2 text-xs text-warning font-mono">
+            <p className="mt-2 text-xs text-warning">
               {t('vol.noOsds', { why: diag.error ? ` (${diag.error})` : diag.loading ? t('vol.whyYet') : t('vol.whyProm') })}
             </p>
           )}
-          <p className="mt-2 text-[10px] text-muted-foreground font-mono">
+          <p className="mt-2 text-xs text-muted-foreground">
             {t('vol.footnote', {
               src: statsMissing ? t('vol.statsMissing') : 'kubelet',
               warn: FILL_WARN_PCT,
@@ -190,7 +194,7 @@ function VolumeLine({ row: r, open, onToggle }: { row: VolumeRow; open: boolean;
             <span className="text-muted-foreground">? / {formatIec(r.sizeBytes)}</span>
           ) : (
             <>
-              {formatIec(r.usedBytes)} / {formatIec(r.sizeBytes)} ({r.usePct.toFixed(1)} %)
+              {formatIec(r.usedBytes)} / {formatIec(r.sizeBytes)} ({fixed(r.usePct, 1)} %)
             </>
           )}
         </td>
@@ -227,7 +231,7 @@ function VolumeDetail({ row: r }: { row: VolumeRow }) {
         ))}
       </div>
       {r.path.kind === 'ceph' && (
-        <table className="text-xs font-mono">
+        <table className="text-xs">
           <thead className="text-muted-foreground text-left">
             <tr>
               <th className="pr-3">OSD</th>
@@ -242,10 +246,10 @@ function VolumeDetail({ row: r }: { row: VolumeRow }) {
           <tbody>
             {r.path.osds.map((o) => (
               <tr key={o.id}>
-                <td className="pr-3">osd.{o.id}</td>
-                <td className="pr-3">{o.host}</td>
+                <td className="font-mono pr-3">osd.{o.id}</td>
+                <td className="font-mono pr-3">{o.host}</td>
                 <td className="pr-3">{o.deviceClass}</td>
-                <td className="pr-3">{o.disk}</td>
+                <td className="font-mono pr-3">{o.disk}</td>
                 <td className={`pr-3 text-right ${TONE_TEXT[writeTone(o.commitMs)]}`}>{ms(o.commitMs)}</td>
                 <td className={`pr-3 text-right ${TONE_TEXT[writeTone(o.worst24hMs)]}`}>{ms(o.worst24hMs)}</td>
                 <td>{o.onEveryWrite ? t('common.yes') : '—'}</td>

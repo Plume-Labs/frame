@@ -1224,7 +1224,7 @@ func (s *osdStep) declare(ctx context.Context) (ctrl.Result, error) {
 		return s.wait(fmt.Sprintf("scaling %s back to 1: %v", rookOperatorName, err))
 	}
 	o.Status.DeclaredAt = s.nowTime()
-	s.event(fmt.Sprintf("CephCluster entry %d: %s → %s. Update k8s/storage/cephcluster.yaml in the Neura repo to match", *o.Status.DeviceIndex, oldName, newName))
+	s.event(fmt.Sprintf("CephCluster entry %d: %s → %s. Update k8s/storage/cephcluster.yaml in your cluster configuration to match", *o.Status.DeviceIndex, oldName, newName))
 	s.enter(framev1beta1.OSDReplacementAwaitingOSD, fmt.Sprintf("waiting for Rook to create the new OSD on %s", o.Status.Host))
 	return ctrl.Result{RequeueAfter: osdReplacementPoll}, nil
 }
@@ -1295,7 +1295,7 @@ func (s *osdStep) backfill(ctx context.Context) (ctrl.Result, error) {
 		return s.wait(fmt.Sprintf("backfilling: %s PGs active+clean", o.Status.PGs))
 	}
 	s.enter(framev1beta1.OSDReplacementSucceeded, fmt.Sprintf(
-		"osd.%d replaced: %s (serial %s) took the place of %s (serial %s); every PG active+clean. Update k8s/storage/cephcluster.yaml in the Neura repo, and keep the old disk labelled for a week",
+		"osd.%d replaced: %s (serial %s) took the place of %s (serial %s); every PG active+clean. Update k8s/storage/cephcluster.yaml in your cluster configuration, and keep the old disk labelled for a week",
 		o.Spec.OSDID, o.Status.NewDisk.ByIDPath, o.Status.NewDisk.Serial, o.Status.OldDisk.ByIDPath, o.Status.OldDisk.Serial))
 	return ctrl.Result{}, nil
 }

@@ -17,7 +17,7 @@ issue).
 
 - It installs the real stack on a throwaway Kind cluster (one control plane,
   three workers, classified into two racks), so there is **no hardware behind
-  it**: no machines, BMCs, disks or Ceph. The Nodes screens are real. Jobs,
+  it**: no machines, BMCs, disks or Ceph. The Machines screens are real. Jobs,
   volumes, alerts and scheduling tiers are real objects seeded from `hack/demo/`
   and labelled `hearthrack.demo/seeded` (`kubectl get -A -l hearthrack.demo/seeded`):
   three container jobs (one completes, one runs, one fails on purpose) on Kind's

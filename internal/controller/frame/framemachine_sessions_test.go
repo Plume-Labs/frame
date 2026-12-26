@@ -100,7 +100,7 @@ var _ = Describe("FrameMachine Redfish sessions", func() {
 		for range probes {
 			res, err := r.Reconcile(ctx, req)
 			Expect(err).NotTo(HaveOccurred())
-			Expect(res.RequeueAfter).To(Equal(DefaultProbeInterval))
+			expectProbeInterval(res.RequeueAfter, DefaultProbeInterval)
 		}
 		var got framev1beta1.FrameMachine
 		Expect(k8sClient.Get(ctx, req.NamespacedName, &got)).To(Succeed())
@@ -179,11 +179,11 @@ var _ = Describe("FrameMachine Redfish sessions", func() {
 			return res.RequeueAfter
 		}
 
-		Expect(next()).To(Equal(60*time.Second), "unset: the default")
+		expectProbeInterval(next(), 60*time.Second) // unset: the default
 		r.ProbeInterval = 10 * time.Second
-		Expect(next()).To(Equal(60*time.Second), "under the floor: raised to it")
+		expectProbeInterval(next(), 60*time.Second) // under the floor: raised to it
 		r.ProbeInterval = 90 * time.Second
-		Expect(next()).To(Equal(90*time.Second), "over the floor: as configured")
+		expectProbeInterval(next(), 90*time.Second) // over the floor: as configured
 
 		fake.probeErr = redfish.ErrTLS
 		backoff := make([]time.Duration, 0, 5)
@@ -195,7 +195,7 @@ var _ = Describe("FrameMachine Redfish sessions", func() {
 		}))
 
 		fake.probeErr = nil
-		Expect(next()).To(Equal(90*time.Second), "one success returns to the interval")
+		expectProbeInterval(next(), 90*time.Second) // one success returns to the interval
 		fake.probeErr = redfish.ErrTLS
 		Expect(next()).To(Equal(5*time.Minute), "and resets the backoff")
 	})

@@ -18,14 +18,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { Cache, CacheSettings, changed, changeWarnings, settingsProblem } from '@/lib/caches'
 import { createFrameClient } from '@/lib/frame-sdk'
 import { useI18n } from '@/i18n/context'
 
 const frame = createFrameClient()
 
-function CacheCard({ cache, onSaved }: { cache: Cache; onSaved: () => void }) {
+function CacheCard({ cache, onSaved, stale }: { cache: Cache; onSaved: () => void; stale: boolean }) {
   const { t, tm } = useI18n()
   const [draft, setDraft] = useState<CacheSettings>({ maxMemory: cache.maxMemory, volumeSize: cache.volumeSize })
   const [confirming, setConfirming] = useState(false)
@@ -53,14 +53,14 @@ function CacheCard({ cache, onSaved }: { cache: Cache; onSaved: () => void }) {
         <CardTitle className="font-mono text-base flex items-center gap-2">
           <Lightning className="text-primary" />
           {cache.namespace}/{cache.name}
-          <Badge variant="outline" className="font-mono text-[10px]">
+          <Badge variant="outline" className="text-xs">
             {cache.profile}
           </Badge>
-          <Badge variant="outline" className={`ml-auto font-mono text-[10px] border-current ${cache.ready ? 'text-accent' : 'text-warning'}`}>
+          <Badge variant="outline" className={`ml-auto text-xs border-current ${cache.ready ? 'text-accent' : 'text-warning'}`}>
             {cache.reason}
           </Badge>
         </CardTitle>
-        {!cache.ready && cache.message && <p className="text-xs font-mono text-warning">{cache.message}</p>}
+        {!cache.ready && cache.message && <p className="text-xs text-warning">{cache.message}</p>}
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -76,20 +76,20 @@ function CacheCard({ cache, onSaved }: { cache: Cache; onSaved: () => void }) {
           ))}
         </div>
         {problem && <p className="text-xs text-warning">{tm(problem)}</p>}
-        <Button disabled={problem !== null || !changed(cache, draft)} onClick={() => setConfirming(true)}>
+        <Button disabled={problem !== null || !changed(cache, draft) || stale} onClick={() => setConfirming(true)}>
           {t('svc.apply')}
         </Button>
-        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs font-mono">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs">
           {cache.endpoint && (
             <div className="flex gap-2">
               <dt className="text-muted-foreground">{t('svc.endpoint')}</dt>
-              <dd>{cache.endpoint}</dd>
+              <dd className="font-mono">{cache.endpoint}</dd>
             </div>
           )}
           {cache.storageClass && (
             <div className="flex gap-2">
               <dt className="text-muted-foreground">{t('svc.storageClass')}</dt>
-              <dd>{cache.storageClass}</dd>
+              <dd className="font-mono">{cache.storageClass}</dd>
             </div>
           )}
         </dl>
@@ -108,7 +108,7 @@ function CacheCard({ cache, onSaved }: { cache: Cache; onSaved: () => void }) {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-            <AlertDialogAction onClick={save}>{t('svc.apply')}</AlertDialogAction>
+            <AlertDialogAction disabled={stale} onClick={save}>{t('svc.apply')}</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -122,11 +122,11 @@ export function CachesView() {
   const { state, reload } = useLiveResource<Cache[]>(() => frame.caches.list(), [], [frame.caches.watchPath()])
   return (
     <div className="space-y-4">
-      <LiveStates state={state} emptyLabel={t('cache.empty')} />
+      <LiveStates state={state} emptyLabel={t('cache.empty')} technical="FrameService (type: cache)" />
       {state.phase === 'ready' &&
         state.data.map((c) => (
           // Keyed on the saved values: a change from elsewhere replaces the form.
-          <CacheCard key={`${c.namespace}/${c.name}/${c.maxMemory}/${c.volumeSize}`} cache={c} onSaved={reload} />
+          <CacheCard key={`${c.namespace}/${c.name}/${c.maxMemory}/${c.volumeSize}`} cache={c} onSaved={reload} stale={isStaleRead(state)} />
         ))}
     </div>
   )

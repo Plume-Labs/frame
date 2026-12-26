@@ -52,16 +52,44 @@ export interface ActivityCounts {
   unreadyComponents: number
 }
 
-export type DisturbanceKey = keyof ActivityCounts
+export type DisturbanceKey = keyof ActivityCounts | 'cephNotHealthy' | 'cephUnreadable' | 'cephRefused'
 
 export interface Disturbance {
   key: DisturbanceKey
   count: number
+  /** The Ceph health words that are not HEALTH_OK, for `cephNotHealthy`. */
+  health?: string
+}
+
+/**
+ * Ceph as the updater judges it (internal/updater/activity.go): no Ceph (no
+ * cluster listed) is no reason; any cluster not HEALTH_OK, or with no health,
+ * is one; an unreadable health (`null`) is one too. Force lifts it.
+ */
+export function cephDisturbance(healths: string[] | null): Disturbance | null {
+  if (healths === null) return { key: 'cephUnreadable', count: 1 }
+  const bad = healths.filter((h) => h !== 'HEALTH_OK').map((h) => h || 'UNKNOWN')
+  return bad.length === 0 ? null : { key: 'cephNotHealthy', count: bad.length, health: [...new Set(bad)].join(', ') }
+}
+
+/**
+ * The updater's own Ceph verdict, from the newest request. It reads Ceph with
+ * its own grant, which a one-click update does not re-apply
+ * (deploy/kubernetes/updater/rbac.yaml): when it refused for Ceph while the
+ * console sees Ceph healthy, this keeps the forced update on offer. Only
+ * CephNotHealthy, which force lifts; never a hard refusal.
+ */
+export function cephRefusal(requests: UpdateRequestView[]): Disturbance | null {
+  const prefix = 'CephNotHealthy: '
+  const last = requests[0]
+  return last?.phase === 'Refused' && last.message.startsWith(prefix)
+    ? { key: 'cephRefused', count: 1, health: last.message.slice(prefix.length) }
+    : null
 }
 
 /** The reasons an update right now would hurt, empty when nothing is in flight. */
 export function disturbances(counts: ActivityCounts): Disturbance[] {
-  const order: DisturbanceKey[] = ['osdReplacementsActive', 'installsInProgress', 'runningJobs', 'unreadyComponents']
+  const order: (keyof ActivityCounts)[] = ['osdReplacementsActive', 'installsInProgress', 'runningJobs', 'unreadyComponents']
   return order.filter((key) => counts[key] > 0).map((key) => ({ key, count: counts[key] }))
 }
 
@@ -205,17 +233,23 @@ export function availableRelease(releases: ReleaseView[], current: string, chann
   return ok[0] ?? null
 }
 
+/** Whether the release says it is safe to return from it to `version`. */
+export function canRollBackTo(release: ReleaseView, version: string): boolean {
+  return release.rollbackSafeTo !== '' && compareVersions(version, release.rollbackSafeTo) >= 0
+}
+
 /**
- * The version a rollback would return to, or null when none is offered: the
- * last successful update must have started from a known version that the
- * running release says is safe to return to.
+ * The version a rollback would return to, or null when none is offered. Mirrors
+ * what the updater refuses (internal/updater): the last successful update must
+ * have ended on the running version, started from a release that is still
+ * verified and not withdrawn, and the running release must allow the return.
  */
 export function rollbackTarget(requests: UpdateRequestView[], releases: ReleaseView[], current: string): string | null {
   if (current === '') return null
   const last = requests.find((r) => r.phase === 'Succeeded')
   // After a rollback there is nothing further back to offer: the previous version is the one now running.
-  if (!last || last.rollback || last.fromVersion === '') return null
+  if (!last || last.rollback || last.fromVersion === '' || last.targetVersion !== current) return null
+  if (!releases.some((r) => r.version === last.fromVersion && r.verified && !r.revoked)) return null
   const running = releases.find((r) => r.version === current)
-  if (!running || running.rollbackSafeTo === '') return null
-  return compareVersions(last.fromVersion, running.rollbackSafeTo) >= 0 ? last.fromVersion : null
+  return running && canRollBackTo(running, last.fromVersion) ? last.fromVersion : null
 }

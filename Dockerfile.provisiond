@@ -31,7 +31,8 @@ FROM debian:13-slim
 # upgrade first: the debian:13-slim tag lags the security archive, so a
 # package fixed there (zlib1g CVE-2026-76844/85091, 2026-11) would otherwise
 # ship at the vulnerable version until Docker Hub rebuilds the tag.
-RUN apt-get update && \
+ARG CACHE_WEEK
+RUN : "${CACHE_WEEK}" && apt-get update && \
     apt-get upgrade -y --no-install-recommends && \
     apt-get install -y --no-install-recommends xorriso ca-certificates && \
     rm -rf /var/lib/apt/lists/*

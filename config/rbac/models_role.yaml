@@ -1,0 +1,16 @@
+# Bound by no install: an administrator binds it in the namespace set aside for
+# added models, and only there (docs/deployment.md, "Adding models").
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: frame
+    app.kubernetes.io/managed-by: kustomize
+  name: manager-models
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - persistentvolumeclaims
+  verbs:
+  - create

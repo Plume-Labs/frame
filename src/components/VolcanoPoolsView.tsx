@@ -24,10 +24,11 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { useLiveResource } from '@/hooks/useLiveResource'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates } from '@/components/LiveStates'
-import { ArrowsLeftRight, ArrowClockwise, Play, Pause, Scales } from '@phosphor-icons/react'
+import { Play, Pause, Scales } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
 
 const frame = createFrameClient()
 
@@ -45,6 +46,7 @@ export function VolcanoPoolsView() {
     ],
   )
   const d = state.phase === 'ready' ? state.data : null
+  const stale = isStaleRead(state)
   const [closeTarget, setCloseTarget] = useState<VolcanoQueue | null>(null)
   const [weightTarget, setWeightTarget] = useState<VolcanoQueue | null>(null)
   const [weight, setWeight] = useState('1')
@@ -87,29 +89,13 @@ export function VolcanoPoolsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <ArrowsLeftRight className="text-primary" />
-            {t('vq.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {t('vq.desc')}
           </p>
         </CardContent>
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('vq.empty')} />
 
@@ -124,7 +110,7 @@ export function VolcanoPoolsView() {
                     <CardTitle className="font-mono text-lg">{q.name}</CardTitle>
                     <Badge
                       variant="outline"
-                      className={`font-mono text-[10px] border-current ${
+                      className={`text-xs border-current ${
                         q.state === 'Closed' ? 'text-warning' : 'text-accent'
                       }`}
                     >
@@ -136,8 +122,8 @@ export function VolcanoPoolsView() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 font-mono text-[10px] gap-1"
-                        disabled={busy === q.name}
+                        className="h-7 text-xs gap-1"
+                        disabled={busy === q.name || stale}
                         onClick={() => setState(q, 'Open')}
                       >
                         <Play size={10} />
@@ -147,8 +133,8 @@ export function VolcanoPoolsView() {
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-7 font-mono text-[10px] gap-1"
-                        disabled={busy === q.name}
+                        className="h-7 text-xs gap-1"
+                        disabled={busy === q.name || stale}
                         onClick={() => setCloseTarget(q)}
                       >
                         <Pause size={10} />
@@ -158,8 +144,8 @@ export function VolcanoPoolsView() {
                     <Button
                       variant="outline"
                       size="sm"
-                      className="h-7 font-mono text-[10px] gap-1"
-                      disabled={busy === q.name}
+                      className="h-7 text-xs gap-1"
+                      disabled={busy === q.name || stale}
                       onClick={() => openWeightDialog(q)}
                     >
                       <Scales size={10} />
@@ -167,7 +153,7 @@ export function VolcanoPoolsView() {
                     </Button>
                   </div>
                 </CardHeader>
-                <CardContent className="space-y-2 text-xs font-mono">
+                <CardContent className="space-y-2 text-xs">
                   <Row label={t('vq.weight')} value={`${q.weight}`} />
                   <Row label={t('vq.capability')} value={`${q.cpuCapability} CPU · ${q.memCapability}`} />
                   <Row label={t('vq.reclaimable')} value={q.reclaimable ? t('common.yes') : t('common.no')} />
@@ -203,7 +189,7 @@ export function VolcanoPoolsView() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>{t('vq.keepOpen')}</AlertDialogCancel>
-            <AlertDialogAction onClick={() => closeTarget && setState(closeTarget, 'Closed')}>
+            <AlertDialogAction disabled={stale} onClick={() => closeTarget && setState(closeTarget, 'Closed')}>
               {t('vq.closeQueue')}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -213,13 +199,13 @@ export function VolcanoPoolsView() {
       <Dialog open={!!weightTarget} onOpenChange={(open) => !open && setWeightTarget(null)}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle className="font-mono">{t('vq.weightTitle', { name: weightTarget?.name ?? '' })}</DialogTitle>
+            <DialogTitle>{t('vq.weightTitle', { name: weightTarget?.name ?? '' })}</DialogTitle>
             <DialogDescription>
               {t('vq.weightDesc')}
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
-            <Label htmlFor="queue-weight" className="text-xs font-mono">
+            <Label htmlFor="queue-weight" className="text-xs">
               {t('vq.weight')}
             </Label>
             <Input
@@ -229,14 +215,13 @@ export function VolcanoPoolsView() {
               step={1}
               value={weight}
               onChange={(e) => setWeight(e.target.value)}
-              className="font-mono"
             />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setWeightTarget(null)}>
               {t('common.cancel')}
             </Button>
-            <Button onClick={submitWeight} disabled={busy === weightTarget?.name}>
+            <Button onClick={submitWeight} disabled={busy === weightTarget?.name || stale}>
               {t('pol.apply')}
             </Button>
           </DialogFooter>
@@ -250,7 +235,7 @@ function Row({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-center justify-between">
       <span className="text-muted-foreground">{label}</span>
-      <Badge variant="outline" className="font-mono text-[10px]">
+      <Badge variant="outline" className="text-xs">
         {value}
       </Badge>
     </div>

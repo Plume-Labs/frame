@@ -36,7 +36,8 @@ limitations under the License.
 //     into status.nodes[].observed on every NodeTuning that selects it;
 //  6. reads the node's own block devices (agent.ObserveDisks) and publishes
 //     them, joined against the BMC's drive list, onto the FrameMachine whose
-//     spec.nodeRef names this node. A node no FrameMachine claims is logged
+//     spec.nodeRef names this node (found once, then read by name: see
+//     agent.OwnMachine). A node no FrameMachine claims is logged
 //     and skipped: the tuning half of this loop (steps 1-5) must keep
 //     working on a cluster where FrameMachine is not used at all.
 //
@@ -124,7 +125,7 @@ func run() error {
 	// The local-storage collector outlives the ticks: it holds the last
 	// result and the in-flight commands (see agent.LocalCollector).
 	local := agent.NewLocalCollector(agent.DefaultLocalSources())
-	// SMART too: reads are hours apart and never wait on a tick.
+	// SMART too: reads are an hour apart and never wait on a tick.
 	smart := agent.NewNodeSMARTReader()
 	// The links too: a read goes through the driver, which can hang.
 	network := agent.NewNetworkCollector(root)
@@ -133,6 +134,8 @@ func run() error {
 	scrub := agent.NewHostStorageExecutor()
 	// The disk wipe of an OSD replacement: its own executor too.
 	wipe := agent.NewHostStorageExecutor()
+	// The node's FrameMachine, found once and then read by name.
+	own := &agent.OwnMachine{Client: kc, Node: nodeName}
 
 	ctx := ctrl.SetupSignalHandler()
 	slog.Info("frame-agent starting", "node", nodeName, "root", root, "interval", observeInterval)
@@ -141,7 +144,7 @@ func run() error {
 	// freshly (re)started agent reports current state right away instead of
 	// leaving status.nodes stale — and so a restart request that arrived
 	// while it was down is serviced now rather than in 30 seconds.
-	tick(ctx, kc, nodeName, root, runner, local, smart, network, scrub, wipe)
+	tick(ctx, kc, own, nodeName, root, runner, local, smart, network, scrub, wipe)
 
 	ticker := time.NewTicker(observeInterval)
 	defer ticker.Stop()
@@ -150,7 +153,7 @@ func run() error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
-			tick(ctx, kc, nodeName, root, runner, local, smart, network, scrub, wipe)
+			tick(ctx, kc, own, nodeName, root, runner, local, smart, network, scrub, wipe)
 		}
 	}
 }
@@ -166,7 +169,7 @@ func run() error {
 const localStorageWait = 5 * time.Second
 
 func tick(
-	ctx context.Context, kc client.Client, nodeName, root string,
+	ctx context.Context, kc client.Client, own *agent.OwnMachine, nodeName, root string,
 	runner agent.CommandRunner, localStorage *agent.LocalCollector, smart *agent.SMARTReader,
 	network *agent.NetworkCollector, scrub, wipe agent.StorageExecutor,
 ) {
@@ -186,14 +189,17 @@ func tick(
 	}
 	matching := selecting(list.Items, node.Labels)
 
-	applyMatched(root, matching, runner)
+	// One unit per tick for the drop-in, the restart and the published
+	// timestamp, so the three can never disagree. A node with no active k3s
+	// unit is reported once and skipped, not treated as fatal: it is a node
+	// this agent has no business writing a drop-in to, and it still has an
+	// Observe worth reporting.
+	unit, err := ksmUnit(runner)
+	reportOnce(&lastKSMUnitError, err, "detecting the active k3s unit")
 
-	// The systemd-facing half. A node with no k3s unit at all is logged and
-	// skipped, not treated as fatal: it is a node this agent has no business
-	// writing a drop-in to, and it still has an Observe worth reporting.
-	if unit, err := agent.DetectKSMUnit(root); err != nil {
-		slog.Error("detecting k3s unit", "error", err)
-	} else {
+	applyMatched(root, unit, matching, runner)
+
+	if unit != "" {
 		// Refresh the MemoryKSM cache before Observe, so it reflects what
 		// systemd currently reports rather than a value nothing ever updates.
 		// This cannot live in agent.Apply: Apply only writes the drop-in,
@@ -248,7 +254,7 @@ func tick(
 			local = localStorage.Latest(serialOf, localStorageWait)
 		}
 		smart.Annotate(disks)
-		if err := agent.PatchObservedStorage(ctx, kc, nodeName, disks, local, network.Latest(localStorageWait)); err != nil {
+		if err := own.PublishStorage(ctx, disks, local, network.Latest(localStorageWait)); err != nil {
 			slog.Error("publishing node disks", "node", nodeName, "error", err)
 		}
 
@@ -289,6 +295,41 @@ func reportScrubError(nodeName string, err error) {
 	slog.Error("servicing the ZFS scrub request", "node", nodeName, "error", err)
 }
 
+// detectedKSMUnit caches the unit DetectKSMUnit found. Which k3s unit a node
+// runs does not change under a running agent, and asking systemd every 30 s
+// buys nothing. Only a success is cached, so a node whose k3s was
+// mid-restart is asked again on the next tick.
+var detectedKSMUnit string
+
+func ksmUnit(runner agent.CommandRunner) (string, error) {
+	if detectedKSMUnit != "" {
+		return detectedKSMUnit, nil
+	}
+	unit, err := agent.DetectKSMUnit(runner)
+	if err == nil {
+		detectedKSMUnit = unit
+	}
+	return unit, err
+}
+
+// lastKSMUnitError, lastActiveEnterError and lastApplyError are the errors
+// already logged, for the same reason as lastScrubError: a node with no
+// active k3s unit stays that way, and one line per tick drowns everything.
+var lastKSMUnitError, lastActiveEnterError, lastApplyError string
+
+// reportOnce logs err once until it changes; a nil err re-arms it.
+func reportOnce(last *string, err error, msg string, args ...any) {
+	if err == nil {
+		*last = ""
+		return
+	}
+	if err.Error() == *last {
+		return
+	}
+	*last = err.Error()
+	slog.Error(msg, append(args, "error", err)...)
+}
+
 // selecting returns the NodeTunings whose spec.nodeSelector matches this
 // node's labels. An object with an unparsable selector is logged and skipped
 // rather than aborting the tick: one broken object must not stop the agent
@@ -318,7 +359,7 @@ func selecting(items []framev1beta1.NodeTuning, nodeLabels map[string]string) []
 // would let two specs take turns writing the same drop-in every 30 seconds,
 // with the node's effective configuration decided by whichever object the API
 // server happened to list last.
-func applyMatched(root string, matching []*framev1beta1.NodeTuning, runner agent.CommandRunner) {
+func applyMatched(root, unit string, matching []*framev1beta1.NodeTuning, runner agent.CommandRunner) {
 	if len(matching) > 1 {
 		names := make([]string, 0, len(matching))
 		for _, nt := range matching {
@@ -340,9 +381,8 @@ func applyMatched(root string, matching []*framev1beta1.NodeTuning, runner agent
 	// The runner is passed through because tuned runs on the node, not in
 	// this container (see agent.Apply): a `tuned-adm` that lands inside the
 	// pod configures nothing the node can see and leaves it Drifted forever.
-	if _, err := agent.Apply(root, matching[0].Spec, runner); err != nil {
-		slog.Error("applying node tuning", "nodeTuning", matching[0].Name, "error", err)
-	}
+	_, err := agent.Apply(root, unit, matching[0].Spec, runner)
+	reportOnce(&lastApplyError, err, "applying node tuning", "nodeTuning", matching[0].Name)
 }
 
 // publishNodeState writes the agent's half of the restart protocol onto the
@@ -367,9 +407,7 @@ func publishNodeState(
 	// reading against this one to decide whether a restart happened, and a
 	// fabricated baseline would make any reading at all look like a restart.
 	activeEnter, err := agent.UnitActiveEnterTimestamp(unit, runner)
-	if err != nil {
-		slog.Error("reading unit ActiveEnterTimestamp", "unit", unit, "error", err)
-	}
+	reportOnce(&lastActiveEnterError, err, "reading unit ActiveEnterTimestamp", "unit", unit)
 
 	base := node.DeepCopy()
 	setNodeState(node, unit, activeEnter, migProfile)

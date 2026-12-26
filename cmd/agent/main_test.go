@@ -17,8 +17,10 @@ limitations under the License.
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +33,7 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
 	"github.com/Plume-Labs/frame/internal/agent"
@@ -250,7 +253,6 @@ func TestSetNodeStateKeepsTheLastTimestampWhenThereIsNoNewOne(t *testing.T) {
 // overlap rule exists to prevent.
 func TestApplyMatchedRefusesWhenTwoNodeTuningsSelectTheNode(t *testing.T) {
 	root := t.TempDir()
-	mustWriteFile(t, filepath.Join(root, "etc/systemd/system/k3s.service"), "[Unit]\n")
 	dropIn := filepath.Join(root, "etc/systemd/system/k3s.service.d/10-ksm.conf")
 
 	one := &framev1beta1.NodeTuning{
@@ -262,14 +264,14 @@ func TestApplyMatchedRefusesWhenTwoNodeTuningsSelectTheNode(t *testing.T) {
 		Spec:       framev1beta1.NodeTuningSpec{KSM: &framev1beta1.KSMSpec{Enabled: false}},
 	}
 
-	applyMatched(root, []*framev1beta1.NodeTuning{one, two}, &fakeRunner{})
+	applyMatched(root, "k3s", []*framev1beta1.NodeTuning{one, two}, &fakeRunner{})
 	if _, err := os.Stat(dropIn); !os.IsNotExist(err) {
 		t.Fatal("nothing may be applied to a node two NodeTunings select")
 	}
 
 	// The same call with a single object must apply, or the test above would
 	// also pass an agent that applies nothing at all, ever.
-	applyMatched(root, []*framev1beta1.NodeTuning{one}, &fakeRunner{})
+	applyMatched(root, "k3s", []*framev1beta1.NodeTuning{one}, &fakeRunner{})
 	got, err := os.ReadFile(dropIn)
 	if err != nil {
 		t.Fatal(err)
@@ -325,7 +327,8 @@ func TestTickPublishesDisksEvenWhenObserveFails(t *testing.T) {
 		`"fstype":null,"mountpoint":null}` +
 		`]}`}
 
-	tick(context.Background(), kc, "node-1", root, runner, nil, nil, agent.NewNetworkCollector(root), nil, nil)
+	own := &agent.OwnMachine{Client: kc, Node: "node-1"}
+	tick(context.Background(), kc, own, "node-1", root, runner, nil, nil, agent.NewNetworkCollector(root), nil, nil)
 
 	var got framev1beta1.FrameMachine
 	if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
@@ -366,8 +369,9 @@ func TestTickPublishesSMART(t *testing.T) {
 	runner := &fakeRunner{out: `{"blockdevices":[{"name":"sda","path":"/dev/sda","serial":"SSD1","size":1200000000000,` +
 		`"type":"disk","rota":false,"fstype":null,"mountpoint":null}]}`}
 	smart := agent.NewSMARTReader(smartExec{})
+	own := &agent.OwnMachine{Client: kc, Node: "node-1"}
 	for range 100 {
-		tick(context.Background(), kc, "node-1", t.TempDir(), runner, nil, smart,
+		tick(context.Background(), kc, own, "node-1", t.TempDir(), runner, nil, smart,
 			agent.NewNetworkCollector(t.TempDir()), nil, nil)
 		var got framev1beta1.FrameMachine
 		if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
@@ -381,6 +385,64 @@ func TestTickPublishesSMART(t *testing.T) {
 	t.Fatal("no SMART read reached the status")
 }
 
+// Once the SMART read is in, ticks that read the same node write nothing: the
+// real collectors' output, dates to the nanosecond included, compares equal to
+// what the API server kept.
+func TestTickWritesNothingWhenTheNodeIsUnchanged(t *testing.T) {
+	sch := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(sch); err != nil {
+		t.Fatal(err)
+	}
+	if err := framev1beta1.AddToScheme(sch); err != nil {
+		t.Fatal(err)
+	}
+	machine := &framev1beta1.FrameMachine{
+		ObjectMeta: metav1.ObjectMeta{Name: "m1", Namespace: "default"},
+		Spec: framev1beta1.FrameMachineSpec{
+			BMC:     framev1beta1.BMCSpec{Address: "192.0.2.60", CredentialsRef: "m1-creds"},
+			NodeRef: "node-1",
+		},
+	}
+	var patches int
+	kc := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&framev1beta1.FrameMachine{}).
+		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}, machine).
+		WithInterceptorFuncs(interceptor.Funcs{
+			SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object,
+				p client.Patch, o ...client.SubResourcePatchOption) error {
+				patches++
+				return c.SubResource(sub).Patch(ctx, obj, p, o...)
+			},
+		}).Build()
+	runner := &fakeRunner{out: `{"blockdevices":[{"name":"sda","path":"/dev/sda","serial":"SSD1","size":1200000000000,` +
+		`"type":"disk","rota":false,"fstype":null,"mountpoint":null}]}`}
+	smart := agent.NewSMARTReader(smartExec{})
+	own := &agent.OwnMachine{Client: kc, Node: "node-1"}
+	root := t.TempDir()
+	network := agent.NewNetworkCollector(root)
+	withSMART := func() bool {
+		var got framev1beta1.FrameMachine
+		if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
+			t.Fatal(err)
+		}
+		s := got.Status.Storage
+		return s != nil && len(s.Observed) == 1 && s.Observed[0].SMART != nil
+	}
+	for i := 0; !withSMART(); i++ {
+		if i == 100 {
+			t.Fatal("no SMART read reached the status")
+		}
+		tick(context.Background(), kc, own, "node-1", root, runner, nil, smart, network, nil, nil)
+		time.Sleep(10 * time.Millisecond)
+	}
+	before := patches
+	for range 10 {
+		tick(context.Background(), kc, own, "node-1", root, runner, nil, smart, network, nil, nil)
+	}
+	if patches != before {
+		t.Fatalf("%d status writes over 10 ticks of an unchanged node, want none", patches-before)
+	}
+}
+
 func mustWriteFile(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -388,5 +450,60 @@ func mustWriteFile(t *testing.T, path, content string) {
 	}
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The detected unit is cached once systemd has confirmed it, and only then:
+// a failed detection (k3s mid-restart, a wedged bus) must be retried on the
+// next tick rather than remembered, or the node would stay without a unit
+// for the agent's whole life.
+func TestKSMUnitCachesOnlyAConfirmedUnit(t *testing.T) {
+	detectedKSMUnit = ""
+	t.Cleanup(func() { detectedKSMUnit = "" })
+
+	if _, err := ksmUnit(&fakeRunner{err: errors.New("bus timeout")}); err == nil {
+		t.Fatal("want the detection error surfaced")
+	}
+	if detectedKSMUnit != "" {
+		t.Fatalf("a failed detection must not be cached, got %q", detectedKSMUnit)
+	}
+
+	unit, err := ksmUnit(&fakeRunner{out: "active\n"})
+	if err != nil || unit == "" {
+		t.Fatalf("want a unit, got %q, %v", unit, err)
+	}
+
+	again := &fakeRunner{err: errors.New("must not be asked")}
+	if got, err := ksmUnit(again); err != nil || got != unit || len(again.calls) != 0 {
+		t.Fatalf("want the cached %q without asking systemd, got %q, %v, calls %v", unit, got, err, again.calls)
+	}
+}
+
+// A node with no active k3s unit stays that way, so the same error must be
+// logged once, not every 30 s — but a new error, or the same one after a
+// recovery, must still be seen.
+func TestReportOnceLogsAnErrorOnceUntilItChanges(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	var last string
+	lines := func() int { return strings.Count(buf.String(), "\n") }
+	absent := errors.New("no k3s unit")
+
+	reportOnce(&last, absent, "detecting")
+	reportOnce(&last, absent, "detecting")
+	if lines() != 1 {
+		t.Fatalf("the same error must be logged once, got:\n%s", buf.String())
+	}
+	reportOnce(&last, errors.New("bus timeout"), "detecting")
+	if lines() != 2 {
+		t.Fatalf("a different error must be logged, got:\n%s", buf.String())
+	}
+	reportOnce(&last, nil, "detecting")
+	reportOnce(&last, errors.New("bus timeout"), "detecting")
+	if lines() != 3 {
+		t.Fatalf("an error after a recovery must be logged again, got:\n%s", buf.String())
 	}
 }

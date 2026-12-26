@@ -9,6 +9,8 @@
  * `/invite` page's `#token=…` cannot be mistaken for a route: a route always
  * starts with `#/`.
  */
+import { LEGACY_ROUTES } from './nav'
+
 export interface Route {
   screen: string
   tab?: string
@@ -21,8 +23,21 @@ const ROUTE = /^#\/([a-z0-9-]+)(?:\/([a-z0-9-]+))?$/
  * names a screen the console does not have. Unknown input falls back to the
  * caller's default rather than blanking the page.
  */
-export function parseRoute(hash: string, isScreen: (id: string) => boolean): Route | undefined {
-  const match = ROUTE.exec(hash)
+export function parseRoute(
+  hash: string,
+  isScreen: (id: string) => boolean,
+  aliases: Readonly<Record<string, string>> = LEGACY_ROUTES,
+): Route | undefined {
+  const parse = (h: string) => ROUTE.exec(h)
+  let match = parse(hash)
+  if (!match) return undefined
+  const alias = (key: string) => (Object.prototype.hasOwnProperty.call(aliases, key) ? aliases[key] : undefined)
+  const from = match[2] ? `${match[1]}/${match[2]}` : match[1]
+  // An exact alias first; else a retired screen's alias carries its tab along.
+  let target = alias(from)
+  const screenTarget = match[2] ? alias(match[1]) : undefined
+  if (!target && screenTarget) target = screenTarget.includes('/') ? screenTarget : `${screenTarget}/${match[2]}`
+  if (target) match = parse(`#/${target}`)
   if (!match || !isScreen(match[1])) return undefined
   return match[2] ? { screen: match[1], tab: match[2] } : { screen: match[1] }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildPreparation, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
+import { buildPreparation, cephDisturbance, cephRefusal, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
 import type { RunningComponent } from './frame-sdk'
 
 const comp = (name: string, image: string, ready = 1, desired = 1): RunningComponent => ({
@@ -38,6 +38,37 @@ describe('disturbances', () => {
   })
   it('is empty on a quiet cluster', () => {
     expect(disturbances({ runningJobs: 0, installsInProgress: 0, osdReplacementsActive: 0, unreadyComponents: 0 })).toEqual([])
+  })
+})
+
+describe('cephDisturbance', () => {
+  it('is no reason without Ceph or when every cluster is HEALTH_OK', () => {
+    expect(cephDisturbance([])).toBeNull()
+    expect(cephDisturbance(['HEALTH_OK', 'HEALTH_OK'])).toBeNull()
+  })
+  it('names a health that is not OK, and counts a missing one as not OK', () => {
+    const d = cephDisturbance(['HEALTH_OK', 'HEALTH_ERR', ''])
+    expect(d?.key).toBe('cephNotHealthy')
+    expect(d?.health).toContain('HEALTH_ERR')
+    expect(d?.health).toContain('UNKNOWN')
+  })
+  it('treats an unreadable health as a reason, not as health', () => {
+    expect(cephDisturbance(null)?.key).toBe('cephUnreadable')
+  })
+})
+
+describe('cephRefusal', () => {
+  const req = (phase: string, message: string) => ({ phase, message }) as never
+  it('turns the newest request refused for Ceph into a reason force lifts', () => {
+    const d = cephRefusal([req('Refused', 'CephNotHealthy: Ceph is not healthy (health could not be read: forbidden)')])
+    expect(d?.key).toBe('cephRefused')
+    expect(d?.health).toContain('forbidden')
+  })
+  it('ignores any other outcome, any other code, and an older refusal', () => {
+    expect(cephRefusal([])).toBeNull()
+    expect(cephRefusal([req('Succeeded', '')])).toBeNull()
+    expect(cephRefusal([req('Refused', 'OSDReplacementInProgress: a disk is being replaced')])).toBeNull()
+    expect(cephRefusal([req('Succeeded', ''), req('Refused', 'CephNotHealthy: x')])).toBeNull()
   })
 })
 
@@ -175,7 +206,7 @@ describe('activeRequest', () => {
 
 describe('rollbackTarget', () => {
   const releases = [rel('1.0.0'), rel('1.1.0', { rollbackSafeTo: '1.0.0' }), rel('1.2.0')]
-  const up = req({ fromVersion: '1.0.0' })
+  const up = req({ fromVersion: '1.0.0', targetVersion: '1.1.0' })
   it('offers the version before the last update when the running release allows it', () => {
     expect(rollbackTarget([up], releases, '1.1.0')).toBe('1.0.0')
   })
@@ -185,6 +216,12 @@ describe('rollbackTarget', () => {
   })
   it('offers nothing right after a rollback', () => {
     expect(rollbackTarget([req({ rollback: true, fromVersion: '1.1.0' }), up], releases, '1.0.0')).toBeNull()
+  })
+  it('offers nothing the updater would refuse: another end version, or an unusable target release', () => {
+    expect(rollbackTarget([req({ fromVersion: '1.0.0', targetVersion: '1.2.0' })], releases, '1.1.0')).toBeNull()
+    for (const bad of [{ verified: false }, { revoked: true }]) {
+      expect(rollbackTarget([up], [rel('1.0.0', bad), releases[1]], '1.1.0')).toBeNull()
+    }
   })
   it('offers nothing without a known version or a previous one', () => {
     expect(rollbackTarget([up], releases, '')).toBeNull()

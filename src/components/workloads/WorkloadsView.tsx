@@ -1,34 +1,26 @@
-import { useMemo, useState } from 'react'
+import { ReactNode, useMemo, useState } from 'react'
 import {
-  ArrowClockwise,
   CaretDown,
   CaretRight,
-  TreeStructure,
 } from '@phosphor-icons/react'
 
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { LiveStates } from '@/components/LiveStates'
 import { PodDetailPanel, type PodSelection } from '@/components/workloads/PodDetailPanel'
-import { useLiveResource } from '@/hooks/useLiveResource'
-import { isAdminToken } from '@/lib/auth'
+import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
+import { useSession } from '@/hooks/useSession'
+import { StatusBadge } from '@/components/StatusBadge'
 import { createFrameClient, workloadWatchPaths } from '@/lib/frame-sdk'
 import { resolveSelection, type NamespaceNode, type WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
+import { PageHeader } from '@/components/Primitives'
+import { useListWindow } from '@/components/ListWindow'
 
 const frame = createFrameClient()
-
-const PHASE_TONE: Record<string, string> = {
-  Running: 'text-accent',
-  Succeeded: 'text-muted-foreground',
-  Pending: 'text-primary',
-  Failed: 'text-destructive',
-  Unknown: 'text-destructive',
-}
 
 /**
  * Every workload on the cluster: namespace → controller → pods, with a detail
@@ -83,13 +75,9 @@ export function WorkloadsView() {
     if (selection) setSelection(resolveSelection(selection, tree))
   }
 
-  // The admin gate on the terminal tab. A courtesy, not a control: the token
-  // is decoded rather than verified, and `create pods/exec` is refused
-  // server-side for a non-admin whatever this renders.
-  const admin = useMemo(() => {
-    const token = (globalThis as Record<string, unknown>).__FRAME_TOKEN__
-    return typeof token === 'string' ? isAdminToken(token) : false
-  }, [])
+  // The admin gate on the terminal tab. A courtesy, not a control: the
+  // server refuses a non-admin whatever this renders.
+  const { admin } = useSession()
 
   const q = query.trim().toLowerCase()
   const visible = useMemo(
@@ -100,12 +88,15 @@ export function WorkloadsView() {
           if (!q) return ns
           return {
             ...ns,
-            controllers: ns.controllers.filter(
-              (c) =>
-                c.controller.name.toLowerCase().includes(q) ||
-                ns.namespace.toLowerCase().includes(q) ||
-                c.pods.some((p) => p.name.toLowerCase().includes(q)),
-            ),
+            // A controller found by one of its pods shows those pods, as bare pods do, so
+            // the pod searched for is never folded away behind its siblings.
+            controllers: ns.controllers
+              .map((c) =>
+                c.controller.name.toLowerCase().includes(q) || ns.namespace.toLowerCase().includes(q)
+                  ? c
+                  : { ...c, pods: c.pods.filter((p) => p.name.toLowerCase().includes(q)) },
+              )
+              .filter((c) => c.pods.length > 0 || c.controller.name.toLowerCase().includes(q) || ns.namespace.toLowerCase().includes(q)),
             barePods: ns.barePods.filter(
               (p) => p.name.toLowerCase().includes(q) || ns.namespace.toLowerCase().includes(q),
             ),
@@ -137,10 +128,10 @@ export function WorkloadsView() {
       }
       className="w-full flex items-center gap-3 pl-12 pr-3 py-1.5 text-left hover:bg-muted/50 font-mono text-xs"
     >
-      <span className={PHASE_TONE[pod.phase] ?? 'text-muted-foreground'}>●</span>
+      <StatusBadge domain="pod" phase={pod.phase} iconOnly />
       <span className="flex-1 truncate">{pod.name}</span>
       {pod.restarts > 0 && (
-        <Badge variant="outline" className="font-mono text-[10px] border-current text-destructive">
+        <Badge variant="outline" className="text-xs border-current text-destructive">
           {tn('wl.restarts', pod.restarts)}
         </Badge>
       )}
@@ -150,31 +141,17 @@ export function WorkloadsView() {
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <CardTitle className="font-mono text-xl flex items-center gap-2">
-            <TreeStructure className="text-primary" />
-            {t('wl.title')}
-            <Button
-              variant="outline"
-              size="sm"
-              className="ml-auto font-mono gap-1.5"
-              onClick={reload}
-              disabled={state.phase === 'loading'}
-            >
-              <ArrowClockwise className={state.phase === 'loading' ? 'animate-spin' : ''} />
-              {t('common.refresh')}
-            </Button>
-          </CardTitle>
-        </CardHeader>
+      <PageHeader state={state} onReload={reload}>
         {state.phase === 'ready' && (
           <CardContent className="space-y-3">
             <div className="flex flex-wrap items-center gap-4">
               <Input
+                type="search"
+                aria-label={t('wl.filter')}
                 placeholder={t('wl.filter')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="max-w-xs font-mono text-xs"
+                className="max-w-xs text-xs"
               />
               <div className="flex items-center gap-2">
                 <Switch
@@ -182,7 +159,7 @@ export function WorkloadsView() {
                   checked={showInfrastructure}
                   onCheckedChange={setShowInfrastructure}
                 />
-                <Label htmlFor="show-infra" className="font-mono text-xs text-muted-foreground">
+                <Label htmlFor="show-infra" className="text-xs text-muted-foreground">
                   {t('wl.showInfra')}
                 </Label>
               </div>
@@ -196,12 +173,12 @@ export function WorkloadsView() {
                     <button
                       type="button"
                       onClick={() => toggle(ns.namespace)}
-                      className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 font-mono text-xs"
+                      className="w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/50 text-xs"
                     >
                       {nsOpen ? <CaretDown size={12} /> : <CaretRight size={12} />}
-                      <span className="font-medium">{ns.namespace}</span>
+                      <span className="font-mono font-medium">{ns.namespace}</span>
                       {ns.infrastructure && (
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <Badge variant="outline" className="text-xs">
                           {t('wl.infra')}
                         </Badge>
                       )}
@@ -219,28 +196,28 @@ export function WorkloadsView() {
                             <button
                               type="button"
                               onClick={() => toggle(key)}
-                              className="w-full flex items-center gap-2 pl-8 pr-3 py-1.5 text-left hover:bg-muted/50 font-mono text-xs"
+                              className="w-full flex items-center gap-2 pl-8 pr-3 py-1.5 text-left hover:bg-muted/50 text-xs"
                             >
                               {cOpen ? <CaretDown size={12} /> : <CaretRight size={12} />}
-                              <Badge variant="outline" className="font-mono text-[10px]">
+                              <Badge variant="outline" className="text-xs">
                                 {c.controller.kind}
                               </Badge>
-                              <span className="flex-1 truncate">{c.controller.name}</span>
+                              <span className="font-mono flex-1 truncate">{c.controller.name}</span>
                               <span className="text-muted-foreground">
                                 {c.controller.readyReplicas}/{c.controller.desiredReplicas}
                               </span>
                             </button>
-                            {cOpen && c.pods.map((p) => podRow(p, c.controller.name))}
+                            {cOpen && <PodList pods={c.pods} render={(p) => podRow(p, c.controller.name)} />}
                           </div>
                         )
                       })}
 
                     {nsOpen && ns.barePods.length > 0 && (
                       <div>
-                        <div className="pl-8 pr-3 py-1.5 font-mono text-[10px] text-muted-foreground">
+                        <div className="pl-8 pr-3 py-1.5 text-xs text-muted-foreground">
                           {t('wl.barePods')}
                         </div>
-                        {ns.barePods.map((p) => podRow(p))}
+                        <PodList pods={ns.barePods} render={(p) => podRow(p)} />
                       </div>
                     )}
                   </div>
@@ -249,7 +226,7 @@ export function WorkloadsView() {
             </div>
           </CardContent>
         )}
-      </Card>
+      </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('wl.empty')} />
 
@@ -264,8 +241,25 @@ export function WorkloadsView() {
           admin={admin}
           onChanged={reload}
           onClose={() => setSelection(undefined)}
+          stale={isStaleRead(state)}
         />
       )}
     </div>
+  )
+}
+
+/** A DaemonSet has a pod per node: the pods of one controller grow with the cluster. */
+function PodList({ pods, render }: { pods: WorkloadPod[]; render: (pod: WorkloadPod) => ReactNode }) {
+  const list = useListWindow(pods, {
+    label: 'wl.podFilter',
+    text: (p) => [p.name, p.nodeName],
+    rank: (p) => (p.phase !== 'Running' && p.phase !== 'Succeeded' ? 2 : p.restarts > 0 ? 1 : 0),
+  })
+  return (
+    <>
+      {list.filter && <div className="pl-12 pr-3 py-1.5">{list.filter}</div>}
+      {list.rows.map(render)}
+      {list.more && <div className="pl-12 pr-3 py-1.5">{list.more}</div>}
+    </>
   )
 }

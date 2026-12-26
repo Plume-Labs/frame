@@ -365,7 +365,11 @@ func (c *client) readComponentInventory(ctx context.Context, systemPath string, 
 	if err := c.readMemory(ctx, joinPath(systemPath, "Memory"), snap); err != nil {
 		return err
 	}
-	return c.readEthernetInterfaces(ctx, joinPath(systemPath, "EthernetInterfaces"), snap)
+	if err := c.readEthernetInterfaces(ctx, joinPath(systemPath, "EthernetInterfaces"), snap); err != nil {
+		return err
+	}
+	c.readPCIDevices(ctx, joinPath(systemPath, "PCIDevices"), snap)
+	return nil
 }
 
 func (c *client) readProcessors(ctx context.Context, collectionPath string, snap *Snapshot) error {

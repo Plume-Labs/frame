@@ -1,0 +1,9 @@
+{
+  "@odata.id": "/redfish/v1/Systems/1/PCIDevices/8/",
+  "Id": "8",
+  "Name": "Video Controller",
+  "DeviceType": "Other PCI Device",
+  "VendorID": 4318,
+  "DeviceID": 7091,
+  "UEFIDevicePath": "PciRoot(0x0)/Pci(0x2,0x0)/Pci(0x0,0x0)"
+}

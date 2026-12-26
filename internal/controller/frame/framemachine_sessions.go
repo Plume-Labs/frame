@@ -18,10 +18,12 @@ package controller
 
 import (
 	"context"
+	"net/netip"
 	"sync"
 	"time"
 
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/wait"
 	ctrl "sigs.k8s.io/controller-runtime"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
@@ -45,6 +47,18 @@ const (
 	probeBackoffBase = 5 * time.Minute
 	probeBackoffMax  = 30 * time.Minute
 
+	// probeJitter stretches each successful-probe interval by up to this
+	// fraction, never shortens it: machines started together drift apart
+	// instead of probing in step, and no BMC is probed more often than the
+	// interval.
+	probeJitter = 0.1
+
+	// DefaultProbeWorkers is how many machines are probed at once. A probe
+	// of an iLO 4 takes ~13 s, so one worker falls behind the 60 s interval
+	// beyond a few machines; each BMC is still talked to by one worker at a
+	// time (lockBMC).
+	DefaultProbeWorkers = 8
+
 	// logoutTimeout bounds the session DELETEs sent when the manager stops:
 	// shutdown must not hang on a BMC that stopped answering.
 	logoutTimeout = 10 * time.Second
@@ -52,11 +66,63 @@ const (
 
 // machineClients holds, per FrameMachine, the Redfish client whose session
 // is reused from one probe to the next, and the count of failed probes in a
-// row. Its zero value is ready to use.
+// row; and, per BMC address, the lock that keeps two workers off one BMC.
+// Its zero value is ready to use.
 type machineClients struct {
 	mu       sync.Mutex
-	clients  map[types.NamespacedName]redfish.Client
+	clients  map[types.NamespacedName]heldClient
 	failures map[types.NamespacedName]int
+	// shortcut: never shrinks, one entry per BMC address ever seen; prune if
+	// addresses churn by the thousands.
+	bmcs map[string]chan struct{}
+}
+
+// heldClient is a held client and the BMC it talks to, so its session can
+// be ended under that BMC's lock after the machine's spec has moved on.
+type heldClient struct {
+	rc  redfish.Client
+	bmc string
+}
+
+// bmcKey normalises a BMC address so two spellings of one IP share a lock.
+func bmcKey(address string) string {
+	if a, err := netip.ParseAddr(address); err == nil {
+		return a.Unmap().String()
+	}
+	return address
+}
+
+// lockBMC waits until no other worker talks to bmc, or ctx ends. Workers
+// reconcile different FrameMachines at once, and two of them can name the
+// same BMC (a duplicate, or an address moved from one to the other); an
+// iLO 4 does not take concurrent sessions well. The caller must not hold
+// another BMC's lock, so no two locks are ever held together.
+func (r *FrameMachineReconciler) lockBMC(ctx context.Context, bmc string) (unlock func(), err error) {
+	m := &r.machines
+	m.mu.Lock()
+	if m.bmcs == nil {
+		m.bmcs = map[string]chan struct{}{}
+	}
+	l, ok := m.bmcs[bmc]
+	if !ok {
+		l = make(chan struct{}, 1)
+		m.bmcs[bmc] = l
+	}
+	m.mu.Unlock()
+	select {
+	case l <- struct{}{}:
+		return func() { <-l }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// workers is how many machines are reconciled at once.
+func (r *FrameMachineReconciler) workers() int {
+	if r.Workers <= 0 {
+		return DefaultProbeWorkers
+	}
+	return r.Workers
 }
 
 // probeInterval is the delay between two successful probes.
@@ -83,27 +149,28 @@ func probeBackoff(n int) time.Duration {
 }
 
 // clientFor returns the client to probe key's machine with. fresh was just
-// built from the machine's spec and Secret. When the client already held
-// for key talks to the same BMC with the same credentials and TLS trust, it
-// is kept — and with it its session, which is the whole point: a new client
-// would log in again. Otherwise fresh replaces it, and the replaced one's
-// session is ended.
-func (r *FrameMachineReconciler) clientFor(ctx context.Context, key types.NamespacedName, fresh redfish.Client) redfish.Client {
+// built from the machine's spec and Secret, for bmc. When the client already
+// held for key talks to the same BMC with the same credentials and TLS
+// trust, it is kept — and with it its session, which is the whole point: a
+// new client would log in again. Otherwise fresh replaces it, and the
+// replaced one's session is ended, under its own BMC's lock: the caller
+// holds none.
+func (r *FrameMachineReconciler) clientFor(ctx context.Context, key types.NamespacedName, bmc string, fresh redfish.Client) redfish.Client {
 	m := &r.machines
 	m.mu.Lock()
 	held, ok := m.clients[key]
-	if ok && redfish.SameTarget(held, fresh) {
+	if ok && redfish.SameTarget(held.rc, fresh) {
 		m.mu.Unlock()
-		return held
+		return held.rc
 	}
 	if m.clients == nil {
-		m.clients = map[types.NamespacedName]redfish.Client{}
+		m.clients = map[types.NamespacedName]heldClient{}
 	}
-	m.clients[key] = fresh
+	m.clients[key] = heldClient{rc: fresh, bmc: bmc}
 	m.mu.Unlock()
 
-	if ok && held != fresh {
-		logout(ctx, key, held)
+	if ok && held.rc != fresh {
+		r.logout(ctx, key, held)
 	}
 	return fresh
 }
@@ -118,7 +185,7 @@ func (r *FrameMachineReconciler) forget(ctx context.Context, key types.Namespace
 	delete(m.failures, key)
 	m.mu.Unlock()
 	if ok {
-		logout(ctx, key, held)
+		r.logout(ctx, key, held)
 	}
 }
 
@@ -142,7 +209,7 @@ func (r *FrameMachineReconciler) probeSucceeded(key types.NamespacedName) time.D
 	m.mu.Lock()
 	delete(m.failures, key)
 	m.mu.Unlock()
-	return r.probeInterval()
+	return wait.Jitter(r.probeInterval(), probeJitter)
 }
 
 // logoutAll ends every held session. It runs when the manager stops.
@@ -153,13 +220,22 @@ func (r *FrameMachineReconciler) logoutAll(ctx context.Context) {
 	m.clients = nil
 	m.failures = nil
 	m.mu.Unlock()
-	for key, rc := range held {
-		logout(ctx, key, rc)
+	for key, h := range held {
+		r.logout(ctx, key, h)
 	}
 }
 
-func logout(ctx context.Context, key types.NamespacedName, rc redfish.Client) {
-	if err := rc.Logout(ctx); err != nil {
+// logout ends h's session under its BMC's lock: at shutdown a probe of the
+// same BMC may still be in flight.
+func (r *FrameMachineReconciler) logout(ctx context.Context, key types.NamespacedName, h heldClient) {
+	unlock, err := r.lockBMC(ctx, h.bmc)
+	if err != nil {
+		logf.FromContext(ctx).Info("Could not end the Redfish session; it will expire on the BMC's idle timeout",
+			"machine", key, "error", err.Error())
+		return
+	}
+	defer unlock()
+	if err := h.rc.Logout(ctx); err != nil {
 		logf.FromContext(ctx).Info("Could not end the Redfish session; it will expire on the BMC's idle timeout",
 			"machine", key, "error", err.Error())
 	}

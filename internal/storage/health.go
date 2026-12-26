@@ -97,9 +97,19 @@ const (
 	mediaSSD = "SSD"
 
 	// AgentSilentAfter is how long a report may age before the node's stacks
-	// count as unread. The agent reports every 30 s; this leaves a node room
-	// to restart its pod.
+	// count as unread. An unchanged report is rewritten every minute or so
+	// (AgentRepublishAfter); this leaves a node room to restart its pod.
 	AgentSilentAfter = 10 * time.Minute
+
+	// AgentRepublishAfter is how old the agent lets an unchanged report get
+	// before it writes it again with a new date: it reads every 30 s but only
+	// writes what changed, plus this heartbeat. Between two 30 s ticks, so
+	// tick jitter cannot make it flap: an unchanged report is written every
+	// other tick, and is never older than about 75 s. Every freshness window
+	// on observedAt must stay well above that: the console's 120 s
+	// (agentFreshness), the destructive guards' 5 min (observationMaxAge),
+	// and AgentSilentAfter.
+	AgentRepublishAfter = 45 * time.Second
 )
 
 // Key names one alert on one machine.
@@ -140,6 +150,8 @@ type Assessment struct {
 	// WearUnreported counts the SSDs with no endurance figure, from their BMC
 	// or from themselves.
 	WearUnreported int
+	// SMARTWear counts the disks whose own report gives a current wear figure.
+	SMARTWear int
 	// SMARTSilent lists the disks whose last read gave nothing on their health,
 	// failed or empty, though their wear may come from the BMC.
 	SMARTSilent []string
@@ -344,13 +356,17 @@ func (a *Assessment) holdUnlisted(open Open, scope Scope, listed []string) {
 	}
 }
 
+// reasonNoDrives is the one unread BMC reason the node's own wear figures may stand in
+// for: a BMC that did not answer may hold a stale list, and its figures come first.
+const reasonNoDrives = "the BMC lists no drives"
+
 func (a *Assessment) assessDrives(inv *framev1beta1.MachineInventory, s *framev1beta1.MachineStorage, t Thresholds, fresh bool, open Open) {
 	switch {
 	case !fresh:
 		a.Unread[ScopeDrives] = "the BMC did not answer the last probe"
 		return
 	case inv == nil || len(inv.Drives) == 0:
-		a.Unread[ScopeDrives] = "the BMC lists no drives"
+		a.Unread[ScopeDrives] = reasonNoDrives
 		return
 	}
 	listed := make([]string, 0, len(inv.Drives))
@@ -459,6 +475,9 @@ func (a *Assessment) assessSMART(s *framev1beta1.MachineStorage, inv *framev1bet
 			a.add(CheckDegraded, d.SerialNumber, ScopeSMART, severityCritical,
 				fmt.Sprintf("disk %s (%s, %s) reports a failing SMART self-assessment", d.SerialNumber, d.Path, d.Model))
 		}
+		if d.SMART != nil && d.SMART.WearUsedPercent != nil {
+			a.SMARTWear++
+		}
 		switch {
 		case bmc != nil && bmc.SSDEnduranceUsedPercent != nil:
 		case d.SMART == nil || d.SMART.WearUsedPercent == nil:
@@ -518,6 +537,11 @@ func (a Assessment) Verdict(check string, open Open) Verdict {
 	}
 	var unread []string
 	for _, s := range checkScopes[check] {
+		// The agent's own figures stand in for a BMC that lists nothing or does
+		// not answer (disks behind a RAID card or AHCI): wear is read from the node.
+		if check == CheckWearHigh && s == ScopeDrives && a.SMARTWear > 0 && a.Unread[ScopeDrives] == reasonNoDrives {
+			continue
+		}
 		if why, ok := a.Unread[s]; ok {
 			unread = append(unread, fmt.Sprintf("%s: %s", s, why))
 		} else if why, ok := a.Cut[s]; ok {

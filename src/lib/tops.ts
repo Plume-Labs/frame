@@ -1,3 +1,5 @@
+import { fixed } from '@/i18n'
+
 /**
  * Compute capacity in TOPS (tera-operations per second) for the GPUs DCGM reports.
  *
@@ -34,16 +36,16 @@ export function peakTops(model: string): number | null {
 export interface TopsSummary {
   /** Sum of the peak of every GPU whose model is known. */
   peak: number
-  /** Peak scaled by each GPU's utilisation: an upper-bound estimate of what is in use. */
-  used: number
+  /** Peak scaled by each GPU's utilisation: an upper-bound estimate of what is in use. Null when none was read. */
+  used: number | null
   /** GPUs counted in the two sums. */
   known: number
   /** GPUs whose model is not in the table, left out of the sums. */
   unknown: number
 }
 
-export function summarizeTops(gpus: ReadonlyArray<{ model: string; utilPct: number }>): TopsSummary {
-  const s: TopsSummary = { peak: 0, used: 0, known: 0, unknown: 0 }
+export function summarizeTops(gpus: ReadonlyArray<{ model: string; utilPct?: number }>): TopsSummary {
+  const s: TopsSummary = { peak: 0, used: null, known: 0, unknown: 0 }
   for (const g of gpus) {
     const peak = peakTops(g.model)
     if (peak === null) {
@@ -52,7 +54,7 @@ export function summarizeTops(gpus: ReadonlyArray<{ model: string; utilPct: numb
     }
     s.known++
     s.peak += peak
-    s.used += (peak * Math.min(Math.max(g.utilPct, 0), 100)) / 100
+    if (g.utilPct !== undefined) s.used = (s.used ?? 0) + (peak * Math.min(Math.max(g.utilPct, 0), 100)) / 100
   }
   return s
 }
@@ -60,5 +62,5 @@ export function summarizeTops(gpus: ReadonlyArray<{ model: string; utilPct: numb
 /** "130 TOPS", "1.2 POPS" is not a thing people read: stay in TOPS and keep one decimal under 100. */
 export function formatTops(tops: number | null): string {
   if (tops === null) return '—'
-  return `${tops >= 100 ? Math.round(tops) : Number(tops.toFixed(1))} TOPS`
+  return `${tops >= 100 ? Math.round(tops) : fixed(tops, Number.isInteger(Math.round(tops * 10) / 10) ? 0 : 1)} TOPS`
 }

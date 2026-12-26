@@ -46,7 +46,7 @@ describe('lacpLine', () => {
     expect(en(lacpLine(bond({ partnerMAC: undefined })))).toContain('not read')
   })
   it('ne compte pas des ports non lus', () => {
-    expect(en(lacpLine(bond({ portsInAggregator: undefined })))).toContain('? port(s)')
+    expect(en(lacpLine(bond({ portsInAggregator: undefined })))).toContain('ports: ?')
   })
   it('se tait hors LACP', () => {
     expect(lacpLine(bond({ mode: 'balance-rr' }))).toBeNull()
@@ -64,7 +64,7 @@ describe('networkNotes', () => {
   it('date un agent muet et compte ce qui manque', () => {
     const notes = networkNotes({ observedAt: '2026-11-06T11:40:00Z', interfacesOmitted: 2 }, now).map(en)
     expect(notes[0]).toContain('20 min')
-    expect(notes[1]).toContain('2 port(s)')
+    expect(notes[1]).toContain('2 ports')
   })
 })
 
@@ -72,11 +72,11 @@ describe('networkNotes des bonds', () => {
   const now = Date.parse('2026-11-06T12:00:00Z')
   const seen = '2026-11-06T11:59:00Z'
   it('compte les bonds coupés avec les ports', () => {
-    expect(en(networkNotes({ observedAt: seen, bondsOmitted: 2 }, now)[0])).toContain('2 port(s)')
+    expect(en(networkNotes({ observedAt: seen, bondsOmitted: 2 }, now)[0])).toContain('2 ports')
   })
   it('dit les membres coupés ou non lus', () => {
     const notes = networkNotes({ observedAt: seen, bonds: [bond({ membersOmitted: 3 }), bond({ name: 'bond1', membersUnread: true })] }, now).map(en)
-    expect(notes).toEqual([expect.stringContaining('bond0: 3 member(s)'), expect.stringContaining('bond1: its members')])
+    expect(notes).toEqual([expect.stringContaining('bond0: 3 members'), expect.stringContaining('bond1: its members')])
   })
 })
 

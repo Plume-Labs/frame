@@ -18,12 +18,12 @@ export function InventoryTab({ machine }: { machine: Machine }) {
 
   if (!inventory) {
     return (
-      <div className="py-8 text-center font-mono text-sm text-muted-foreground">{tm(NEVER_READ_LABEL)}</div>
+      <div className="py-8 text-center text-sm text-muted-foreground">{tm(NEVER_READ_LABEL)}</div>
     )
   }
 
   return (
-    <div className="space-y-4 font-mono text-xs">
+    <div className="space-y-4 text-xs">
       <div className="grid grid-cols-2 gap-x-6 gap-y-2 sm:grid-cols-3">
         <Field label={t('hw.inv.manufacturer')} value={inventory.manufacturer} />
         <Field label={t('hw.inv.model')} value={inventory.model} />

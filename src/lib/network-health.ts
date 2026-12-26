@@ -111,10 +111,10 @@ export function networkNotes(n: MachineNetwork | null, now: number): Message[] {
   const { ageS, stale } = agentFreshness(n.observedAt ?? null, now)
   if (stale) notes.push(ageS === null ? { key: 'net.note.undated' } : { key: 'net.note.old', params: { min: Math.round(ageS / 60) } })
   const cut = (n.interfacesOmitted ?? 0) + (n.bondsOmitted ?? 0)
-  if (cut > 0) notes.push({ key: 'net.note.cut', params: { n: cut } })
+  if (cut > 0) notes.push({ key: 'net.note.cut', params: { count: cut } })
   for (const b of n.bonds ?? []) {
     if (b.membersUnread) notes.push({ key: 'net.note.membersUnread', params: { bond: b.name } })
-    if (b.membersOmitted) notes.push({ key: 'net.note.membersCut', params: { bond: b.name, n: b.membersOmitted } })
+    if (b.membersOmitted) notes.push({ key: 'net.note.membersCut', params: { bond: b.name, count: b.membersOmitted } })
   }
   return notes
 }

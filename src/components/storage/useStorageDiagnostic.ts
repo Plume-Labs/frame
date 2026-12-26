@@ -44,6 +44,8 @@ export interface StorageDiagnostic {
   /** Where min_size, CRUSH rules and weights come from, or why they are missing. */
   placementLine: Message
   reload: () => void
+  /** For `StaleNotice`: the first of its reads kept through a failed refresh, if any. */
+  read: { phase: string; staleError?: string; lastRead?: number }
 }
 
 /**
@@ -88,6 +90,7 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
       ...machines.flatMap((m) => undeclaredOsdDiskItems(m.name, buildDiskRows(m, osds, io, cephDevices))),
     ]
     return {
+      read: state.phase === 'ready' && state.staleError ? state : mState,
       loading: state.phase === 'loading',
       error: state.phase === 'error' ? state.message : null,
       promAvailable,
@@ -124,5 +127,5 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
       placementLine: placementSourceLine(placement),
       reload,
     }
-  }, [raw, machines, storageEntries, state, reload, now])
+  }, [raw, machines, storageEntries, state, reload, now, mState])
 }

@@ -17,9 +17,14 @@ limitations under the License.
 package agent
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"math/rand/v2"
+	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -68,6 +73,9 @@ func PatchObservedDisks(
 // that does not read the stacks) keeps whatever status.storage.local holds.
 // The node's links ride in the same patch, status.network, so a cycle costs
 // one write; nil leaves them as they are.
+//
+// A one-shot call: it looks the machine up from scratch. The agent's loop
+// uses an OwnMachine, which remembers it.
 func PatchObservedStorage(
 	ctx context.Context,
 	c client.Client,
@@ -76,21 +84,85 @@ func PatchObservedStorage(
 	local *framev1beta1.LocalStorage,
 	network *framev1beta1.MachineNetwork,
 ) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		var machines framev1beta1.FrameMachineList
-		if err := c.List(ctx, &machines); err != nil {
-			return fmt.Errorf("listing FrameMachines: %w", err)
-		}
+	return (&OwnMachine{Client: c, Node: nodeName}).PublishStorage(ctx, disks, local, network)
+}
 
-		var target *framev1beta1.FrameMachine
-		for i := range machines.Items {
-			if machines.Items[i].Spec.NodeRef == nodeName {
-				target = &machines.Items[i]
-				break
-			}
+// unclaimedRelist is how long a node no FrameMachine claims waits before
+// listing them again, plus up to a fifth of it at random so a fleet of
+// unclaimed nodes does not list in step.
+const unclaimedRelist = time.Minute
+
+// OwnMachine is the FrameMachine whose spec.nodeRef names Node, found once
+// and then read by name. It outlives the ticks, like the collectors.
+//
+// Listing every FrameMachine on every tick of every node costs the API
+// server nodes x machines objects per cycle; a Get by name costs one. The
+// list only runs to find the machine the first time, after it is deleted or
+// stops naming this node, and at most every unclaimedRelist on a node no
+// machine claims. No label or field selector: either one is still a
+// server-side scan of every object, and a label would need a writer and a
+// migration of the existing objects.
+type OwnMachine struct {
+	Client client.Client
+	Node   string
+	// Now is the clock (tests); nil means time.Now.
+	Now func() time.Time
+
+	key       client.ObjectKey
+	listAfter time.Time
+}
+
+func (o *OwnMachine) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+	return time.Now()
+}
+
+// get reads the machine: by name when it is known, by a list otherwise.
+func (o *OwnMachine) get(ctx context.Context) (*framev1beta1.FrameMachine, error) {
+	if o.key.Name != "" {
+		var m framev1beta1.FrameMachine
+		err := o.Client.Get(ctx, o.key, &m)
+		switch {
+		case err == nil && m.Spec.NodeRef == o.Node:
+			return &m, nil
+		case err == nil || apierrors.IsNotFound(err):
+			// Deleted, or now names another node: look again, now.
+			o.key = client.ObjectKey{}
+		default:
+			return nil, fmt.Errorf("reading FrameMachine %s: %w", o.key, err)
 		}
-		if target == nil {
-			return fmt.Errorf("no FrameMachine has spec.nodeRef %q", nodeName)
+	}
+	unclaimed := fmt.Errorf("no FrameMachine has spec.nodeRef %q", o.Node)
+	if o.now().Before(o.listAfter) {
+		return nil, unclaimed
+	}
+	var machines framev1beta1.FrameMachineList
+	if err := o.Client.List(ctx, &machines); err != nil {
+		return nil, fmt.Errorf("listing FrameMachines: %w", err)
+	}
+	for i := range machines.Items {
+		if machines.Items[i].Spec.NodeRef == o.Node {
+			o.key = client.ObjectKeyFromObject(&machines.Items[i])
+			return &machines.Items[i], nil
+		}
+	}
+	o.listAfter = o.now().Add(unclaimedRelist + rand.N(unclaimedRelist/5))
+	return nil, unclaimed
+}
+
+// PublishStorage is PatchObservedStorage on the remembered machine.
+func (o *OwnMachine) PublishStorage(
+	ctx context.Context,
+	disks []framev1beta1.ObservedDisk,
+	local *framev1beta1.LocalStorage,
+	network *framev1beta1.MachineNetwork,
+) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		target, err := o.get(ctx)
+		if err != nil {
+			return err
 		}
 
 		base := target.DeepCopy()
@@ -98,7 +170,7 @@ func PatchObservedStorage(
 		if target.Status.Inventory != nil {
 			bmcDrives = target.Status.Inventory.Drives
 		}
-		now := metav1.Now()
+		now := metav1.NewTime(o.now())
 		if local == nil && target.Status.Storage != nil {
 			local = target.Status.Storage.Local
 		}
@@ -112,8 +184,73 @@ func PatchObservedStorage(
 			target.Status.Network = network
 		}
 
-		return c.Status().Patch(ctx, target, client.MergeFromWithOptions(
+		// Nothing that matters changed and the report is recent: no write.
+		// When it is written, it is the whole fresh read with its own dates,
+		// never a bare observedAt bump, so observedAt still dates the disks
+		// next to it for the destructive guards that read them.
+		if age := now.Sub(observedAt(base)); age >= 0 && age < storage.AgentRepublishAfter &&
+			sameReport(base.Status, target.Status) {
+			return nil
+		}
+
+		return o.Client.Status().Patch(ctx, target, client.MergeFromWithOptions(
 			base, client.MergeFromWithOptimisticLock{},
 		))
 	})
+}
+
+func observedAt(m *framev1beta1.FrameMachine) time.Time {
+	if m.Status.Storage == nil || m.Status.Storage.ObservedAt == nil {
+		return time.Time{}
+	}
+	return m.Status.Storage.ObservedAt.Time
+}
+
+// sameReport compares the two halves of status the agent writes, without
+// what moves on every read of a healthy node: the read dates, the traffic
+// windows and the interface counters they are computed from, and the bytes
+// used in pools, datasets and thin volumes. Those are refreshed by the
+// heartbeat. Everything else, a disk, its occupancy, a pool's health or scan,
+// an array's sync, a link's state, is written on the tick it changes.
+//
+// Compared as the JSON the API server keeps, not with DeepEqual: one side
+// comes back from the server with dates cut to the second (a SMART read is
+// dated to the nanosecond in memory) and empty lists dropped.
+func sameReport(a, b framev1beta1.FrameMachineStatus) bool {
+	as, an := stableReport(a)
+	bs, bn := stableReport(b)
+	ja, errA := json.Marshal([]any{as, an})
+	jb, errB := json.Marshal([]any{bs, bn})
+	return errA == nil && errB == nil && bytes.Equal(ja, jb)
+}
+
+func stableReport(st framev1beta1.FrameMachineStatus) (*framev1beta1.MachineStorage, *framev1beta1.MachineNetwork) {
+	s, n := st.Storage.DeepCopy(), st.Network.DeepCopy()
+	if s != nil {
+		s.ObservedAt = nil
+		if l := s.Local; l != nil {
+			l.ZFS.ReadAt, l.MD.ReadAt, l.LVM.ReadAt = nil, nil, nil
+			for i := range l.ZFS.Pools {
+				l.ZFS.Pools[i].AllocatedBytes, l.ZFS.Pools[i].FreeBytes = 0, 0
+			}
+			for i := range l.ZFS.Datasets {
+				d := &l.ZFS.Datasets[i]
+				d.UsedBytes, d.AvailBytes, d.ReferBytes = 0, 0, 0
+			}
+			for i := range l.LVM.LVs {
+				l.LVM.LVs[i].DataPercent = ""
+			}
+		}
+	}
+	if n != nil {
+		n.ObservedAt = nil
+		for i := range n.Interfaces {
+			x := &n.Interfaces[i]
+			x.Traffic, x.RxErrors, x.TxErrors, x.RxDropped, x.TxDropped = nil, 0, 0, 0, 0
+		}
+		for i := range n.Bonds {
+			n.Bonds[i].Traffic = nil
+		}
+	}
+	return s, n
 }

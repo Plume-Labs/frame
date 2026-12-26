@@ -1,0 +1,24 @@
+---
+# node-updates downloads nothing (the spec's "no outbound network"): no egress at
+# all, not even DNS. Ingress only from the monitoring namespace, where the
+# Prometheus of deploy/monitoring runs, and only on the metrics port; a site
+# whose Prometheus lives elsewhere changes the namespace name here.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: frame-node-updates
+  namespace: kube-system
+spec:
+  podSelector:
+    matchLabels:
+      app: frame-node-updates
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 9478
+  egress: []

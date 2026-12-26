@@ -67,6 +67,8 @@ func (src *FrameService) ConvertTo(dstRaw conversion.Hub) error {
 		Memory:    src.Status.Sizing.Memory,
 	}
 	dst.Status.Provisioned = toBetaProvisioned(src.Status.Provisioned)
+	dst.Status.Rollout = src.Status.Rollout
+	dst.Status.Metrics = src.Status.Metrics
 	// src.Status.Phase is dropped: conditions are the storage (F2).
 
 	return nil
@@ -103,6 +105,8 @@ func (dst *FrameService) ConvertFrom(srcRaw conversion.Hub) error {
 		Memory:    src.Status.Sizing.Memory,
 	}
 	dst.Status.Provisioned = fromBetaProvisioned(src.Status.Provisioned)
+	dst.Status.Rollout = src.Status.Rollout
+	dst.Status.Metrics = src.Status.Metrics
 	// The deletion timestamp is on the object, not in the conditions, which is
 	// why this projection takes it as an argument rather than digging it out.
 	dst.Status.Phase = FrameServicePhaseFromStatus(!src.DeletionTimestamp.IsZero(), src.Status.Conditions)

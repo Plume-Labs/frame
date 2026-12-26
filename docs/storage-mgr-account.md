@@ -1,6 +1,6 @@
-# The ceph-mgr dashboard account behind the Storage screen
+# The ceph-mgr dashboard account behind the Storage → Health screen
 
-The Storage screen shows, per pool, `min_size` and the CRUSH rule, and per
+Storage → Health → Ceph shows, per pool, `min_size` and the CRUSH rule, and per
 OSD the CRUSH weight. Prometheus exports none of these (`ceph_osd_weight`
 is the reweight, not the CRUSH weight). The Hearthrack manager reads them from
 the Ceph dashboard's REST API (`internal/cephmgr`), every 5 minutes, into
@@ -139,7 +139,7 @@ further.
 The certificate of step 1 is valid 825 days. Its expiry date is in
 `dashboard.crt` (`openssl x509 -noout -enddate -in dashboard.crt`) and
 in the FrameStorage status (`status.cephPlacement.certificateNotAfter`,
-read from `ca.crt` in the account Secret). The Storage screen's
+read from `ca.crt` in the account Secret). The Storage → Health screen's
 "À traiter" banner warns from 30 days before (warning), then says it has
 expired (critical): every read then fails on TLS. Write the date in the
 operations calendar when running step 1.

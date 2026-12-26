@@ -1,3 +1,4 @@
+import { fixed } from '@/i18n'
 /**
  * llama.cpp speeds, derived from its monotonic counters.
  *
@@ -25,5 +26,5 @@ export function rateFromSamples(samples: Array<{ value: number }> | undefined): 
 
 /** One decimal, or an em dash when there is no value. */
 export function formatRate(v: number | null): string {
-  return v === null ? '—' : v.toFixed(1)
+  return v === null ? '—' : fixed(v, 1)
 }

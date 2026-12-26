@@ -232,6 +232,16 @@ export interface OsdRow {
   disk: OsdDiskLink
 }
 
+/** True when the OSD table has a red or amber cell for this row: keep in step with OsdTable. */
+export function osdHasWarning(o: OsdRow): boolean {
+  return (
+    ['down', 'out', 'unstable'].includes(o.state) ||
+    o.pgs === 0 ||
+    (o.slowOps ?? 0) + (o.bluestoreSlow ?? 0) > 0 ||
+    o.crushWeight === 0
+  )
+}
+
 function byDaemon(samples: PromSample[] | undefined): Map<string, PromSample> {
   const m = new Map<string, PromSample>()
   for (const s of samples ?? []) {

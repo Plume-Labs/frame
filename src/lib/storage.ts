@@ -7,6 +7,7 @@
 // decision an operator reads belongs in this file).
 
 import type { Message } from '@/i18n'
+import { fixed } from '@/i18n'
 
 export interface DiskDivergence {
   serialNumber: string
@@ -127,7 +128,7 @@ export function formatIec(bytes: number | null | undefined): string {
     u++
   }
   const digits = u === 0 || v >= 100 ? 0 : v >= 10 ? 1 : 2
-  return `${bytes < 0 ? '-' : ''}${v.toFixed(digits)} ${units[u]}`
+  return `${bytes < 0 ? '-' : ''}${fixed(v, digits)} ${units[u]}`
 }
 
 const QUANTITY_SUFFIX: Record<string, number> = {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CONFIRM_SERIAL_HINT, CONFIRM_SERIAL_LABEL,
   canCreateInstall, confirmationMatches, elapsedLabel, installDialogMachineTexts,
-  installObjectName, isStalledInPhase, isTerminal, machineOptionLabel, phaseIndex, phaseTone,
+  installObjectName, isStalledInPhase, isTerminal, machineOptionLabel, phaseIndex,
   randomNameSuffix,
   mapInstallPhase, textsMentioning, toInstall, type MachineChoice,
   installLinks, installBlockers,
@@ -22,7 +22,6 @@ describe('phases', () => {
     expect(isTerminal('Failed')).toBe(true)
     expect(isTerminal('Ready')).toBe(true)
     expect(isTerminal('Installing')).toBe(false)
-    expect(phaseTone('Failed')).toBe('bad')
   })
 })
 

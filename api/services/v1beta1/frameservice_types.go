@@ -216,6 +216,139 @@ type FrameServiceStatus struct {
 	Sizing Sizing `json:"sizing,omitempty"`
 	// +optional
 	Provisioned []ProvisionedRef `json:"provisioned,omitempty"`
+
+	// Rollout is how changes to the instance's settings go, for a provider that
+	// puts back the last ones that worked. Only the controller may write status,
+	// which is what makes these safe to put back.
+	// +optional
+	Rollout *Rollout `json:"rollout,omitempty"`
+
+	// Metrics is what the engine last said of its load, in numbers the console can
+	// show. Only the controller writes it, and only for an engine that has no
+	// Prometheus endpoint of its own; it is cleared or left to go stale, never invented.
+	// +optional
+	Metrics *ServiceMetrics `json:"metrics,omitempty"`
+}
+
+// ServiceMetrics is a normalized summary of an engine's own load figures. Every
+// figure is optional: an engine says what it has, and an absent one is not zero.
+type ServiceMetrics struct {
+	// ObservedAt is when the controller read the engine. A reader treats an old one as
+	// not measured.
+	ObservedAt metav1.Time `json:"observedAt"`
+	// GPUName is the card's name as the engine reports it.
+	// +kubebuilder:validation:MaxLength=64
+	// +optional
+	GPUName string `json:"gpuName,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=100
+	// +optional
+	GPUUtilPercent *int32 `json:"gpuUtilPercent,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4194304
+	// +optional
+	GPUMemoryUsedMiB *int64 `json:"gpuMemoryUsedMiB,omitempty"`
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=4194304
+	// +optional
+	GPUMemoryTotalMiB *int64 `json:"gpuMemoryTotalMiB,omitempty"`
+	// Queued is the requests waiting for a slot.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	Queued *int32 `json:"queued,omitempty"`
+	// Running is the requests being answered.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	Running *int32 `json:"running,omitempty"`
+	// Parallel is how many requests the engine answers at once.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	Parallel *int32 `json:"parallel,omitempty"`
+	// TokensPerSecond is the current generation speed, rounded to a whole token.
+	// +kubebuilder:validation:Minimum=0
+	// +kubebuilder:validation:Maximum=1000000
+	// +optional
+	TokensPerSecond *int32 `json:"tokensPerSecond,omitempty"`
+}
+
+// Rollout records one change of settings: what to return to, what is being tried,
+// what failed, and what waits for approval.
+type Rollout struct {
+	// LastGood are the last settings that served an answer.
+	// +optional
+	LastGood *RolloutSettings `json:"lastGood,omitempty"`
+	// Trying is an attempt that has not answered yet.
+	// +optional
+	Trying *RolloutAttempt `json:"trying,omitempty"`
+	// Failed is the attempt LastGood replaced. The same settings are not tried again
+	// without spec.parameters.acceptChanges.
+	// +optional
+	Failed *RolloutAttempt `json:"failed,omitempty"`
+	// Pending is a change that waits for approval.
+	// +optional
+	Pending *RolloutPending `json:"pending,omitempty"`
+	// FailedDownload is the last download of a placement's files that failed. It is not
+	// tried again without spec.parameters.acceptChanges, its Job kept or not.
+	// +optional
+	FailedDownload *RolloutDownload `json:"failedDownload,omitempty"`
+	// Served names the models that answered here, so are in the cache.
+	// +optional
+	Served []string `json:"served,omitempty"`
+}
+
+// RolloutSettings are settings as the provider rendered them.
+type RolloutSettings struct {
+	Image string `json:"image"`
+	// +optional
+	// +listType=atomic
+	Args []string `json:"args,omitempty"`
+	// +optional
+	CPU string `json:"cpu,omitempty"`
+	// +optional
+	Memory string `json:"memory,omitempty"`
+	// Env are the settings of an engine that takes them from its environment.
+	// +optional
+	Env map[string]string `json:"env,omitempty"`
+	// Parameters are the spec.parameters they came from, when known.
+	// +optional
+	Parameters map[string]string `json:"parameters,omitempty"`
+}
+
+// RolloutAttempt is one try at some settings.
+type RolloutAttempt struct {
+	// Settings is their fingerprint.
+	Settings string      `json:"settings"`
+	Since    metav1.Time `json:"since"`
+	// BlockedSince is when its pod was first seen unable to start, and is unset when
+	// it is seen otherwise.
+	// +optional
+	BlockedSince *metav1.Time `json:"blockedSince,omitempty"`
+	// +optional
+	Message string `json:"message,omitempty"`
+	// Restored says LastGood was put back, which happens once.
+	// +optional
+	Restored bool `json:"restored,omitempty"`
+}
+
+// RolloutDownload is a download that failed.
+type RolloutDownload struct {
+	// Files is the fingerprint of what it was to fetch, and where.
+	Files string `json:"files"`
+	// Code approves another try.
+	Code string `json:"code"`
+	// +optional
+	Message string `json:"message,omitempty"`
+}
+
+// RolloutPending is a change and the code that approves it.
+type RolloutPending struct {
+	Code string `json:"code"`
+	// +optional
+	// +listType=atomic
+	Changes []string `json:"changes,omitempty"`
 }
 
 // This is the conversion hub and the storage version. The marker arrived here

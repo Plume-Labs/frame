@@ -762,10 +762,10 @@ email; required, 1–254 characters), `verb` (`create` | `update` | `patch` |
 `delete` — reads are never recorded), `target` (an `ObjectRef`: `group`,
 `resource`, `namespace`, `name`, `subresource` — `resource` is the plural path
 segment the proxy parsed the request URL into, not a `Kind`, since deriving a
-`Kind` from it would need a RESTMapper for nothing the Tasks screen renders),
+`Kind` from it would need a RESTMapper for nothing the Operations screen renders),
 and `action` (an optional human label from the UI's `X-Frame-Action` header
 — "cordon node w2" — absent when the request did not come from the console,
-in which case the Tasks screen falls back to `<verb> <target>`).
+in which case the Operations screen falls back to `<verb> <target>`).
 
 > `target.subresource` is the trailing segment of the request path when there is one — `exec`, `log`, `scale`, `eviction` — and empty for a request on the object itself. It exists because without it a shell opened in a pod records as `create pods/<name>`, the same string a pod create produces, so the product's decision to record exec sessions would have had no visible effect. **Added post-freeze, on 2026-09-09 (lot 2), and it is a field on an existing kind** — the same class of break as `FrameUser.spec.state`, and cheaper: `FrameTask` is `v1beta1`-only with no conversion webhook, so there is no second version to keep lossless and no conversion function to write.
 >
@@ -915,10 +915,9 @@ longer consulted and the new one does not recognise what was provisioned.
 
 ### The `inference` provider (`internal/services/provider/inference/`)
 
-The only backend is llama.cpp, so that Pascal cards (compute capability 6.1,
-e.g. the Tesla P4) are served too — vLLM and KubeAI need `sm_7.0`+.
-The backend is a provider-internal choice: a future card just means a new
-provider behind the same `type`, not an API change.
+llama.cpp, unless the model has a `strata` block: see [Strata](#strata). Both serve
+Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI need
+`sm_7.0`+.
 
 **Parameter schema** (enforced at admission):
 
@@ -926,7 +925,19 @@ provider behind the same `type`, not an API change.
 |---|---|---|---|
 | `model` | string | yes | Name of an [InferenceModel](#inferencemodel). One that does not exist is refused, naming those that do |
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
-| `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc` |
+| `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
+| `images` | string | no | `false` leaves the vision projector out |
+| `cpuRequest` | string | no | CPU the pod asks the scheduler for: cores (`2`, `1.5`) or millicores (`500m`), above 0 and at most the CPU limit, which `threads` sets. Defaults to the limit, or to `100m` for `placement: cpu`. Only the request moves: the limit, threads, memory and the card stay, and so does what Frame counts: a FrameResourceQuota caps `limits.cpu`, and the placement admission takes the limit of a pod on the card or in the asking instance's namespace (a CPU-placed pod of another models namespace counts by its request, as any other pod). Below the limit, the pod is Burstable, no longer Guaranteed. Setting, changing or removing it restarts the server once, on trial like any new settings. If a catalog edit later lowers `threads` under it, the pod asks for its limit and the status says so. Refused on an adopted instance |
+| `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc`. Required on Strata |
+| `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
+| `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
+| `startMinutes` | string | no | Minutes new settings have to start and answer before the last ones that did are put back. Defaults to 30, or 60 on Strata |
+| `downloadMiBps` | string | no | MiB per second an added model (`placement`) downloads a [pinned](#pinning-a-models-files) model's files at. Defaults to 15. A change applies to the next download, not one that runs, and restarts nothing |
+| `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
+
+Creating an inference FrameService, or changing its spec, takes the right to `update
+inferencemodels`, which the webhook asks the API server about: administrators hold it,
+operators do not.
 
 Only a deliberately narrow slice of JSON Schema is enforced, on purpose: on
 the root schema, `Type` and `Required`; on each property, `Type`,
@@ -941,6 +952,12 @@ Llama 3.1 8B Instruct at Q4_K_M is 4696Mi of weights; at `contextLength:
 manager's default GPU budget of 7680Mi (an 8 GB-class card; the
 `--inference-gpu-memory-mib` flag sets it to your GPUs' usable memory). The same model at `contextLength: "32768"` would need 8792Mi and is
 refused at admission.
+
+The same arithmetic answers a dry run, of a FrameService or of an InferenceModel, with a
+warning (`inference estimate: gpu 5720Mi of 7680Mi, memory 9392Mi, cpu 4`), which is where
+the console's verdict comes from. It counts neither llama.cpp's compute buffers, nor the
+CUDA context, nor a vision projector `weightsMiB` leaves out: the gap between the card and
+`--inference-gpu-memory-mib` is what absorbs them.
 
 **A PersistentVolumeClaim for model weights is required.** The provider
 mounts the PVC named by `parameters.modelCache` (or `model-cache-pvc` by
@@ -963,7 +980,207 @@ the instance is recreated.
 
 **What it creates:** a Deployment running llama.cpp with the sized resource
 requests (including `nvidia.com/gpu`) and a node selector derived from
-`serviceClass`, a Service in front of it, and the two Secrets above.
+`serviceClass`, a Service in front of it, and the two Secrets above. One that already
+exists and is not this FrameService's is refused, before any is written: `ForeignObject`.
+
+**Adopting a server that already runs.** With `adopt: "true"`, the Deployment and the
+Service of the FrameService's own name, and the claim `modelCache` names, are taken
+as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). The
+Deployment must consent, with the annotation `services.plume-labs.io/allow-adoption:
+"true"`, so that creating a FrameService is no way to edit a Deployment; removing it
+hands the server back. All Hearthrack ever writes is the image and arguments of its
+one container; resources, labels, probes, placement and replicas stay yours, the Service
+and the claim are only read, and no object gets an owner reference.
+
+If the model describes what runs, adopting writes nothing and restarts nothing. Whenever
+it does not, at first or after an edit to the model, to the FrameService or by hand to the
+Deployment, the instance reports `TemplateDiffers` and the server is left as it is. To
+apply a change, copy the code the status gives into `acceptChanges`:
+
+```bash
+kubectl -n models get frameservice chat -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+kubectl -n models patch frameservice chat --type merge -p '{"spec":{"parameters":{"acceptChanges":"<code>"}}}'
+```
+
+A code approves those changes to the Deployment as it stands; after any edit to either,
+the status gives another. The model must state its `image`. Other refusals, none of which
+writes anything: `OwnedElsewhere` (an owner reference, Helm, Argo CD, Flux),
+`NotAdoptable`, `NothingToAdopt`. A server with a setting an InferenceModel cannot say (an
+API key, TLS, another `--host`, any unlisted flag, `envFrom` or `LLAMA_*` variable) is
+`NotAdoptable` on every pass, and `acceptChanges` does not lift it.
+
+**Settings that do not work are undone.** A change is on trial until a pod is ready and
+answers a one-token request the manager sends it. After `startMinutes`, or two minutes of a
+pod that cannot start, the image and arguments that last answered are put back, once, with
+a `RollingBack` event; the instance then reports `RolledBack`, and why. The spec is left as
+asked, and is not tried again by itself: change it, or set `acceptChanges` to
+`status.rollout.pending.code`. All of it is in `status.rollout`, so a restart of the manager
+loses nothing. On an adopted server only a change Hearthrack applied is undone, never one
+made by hand. A first launch, or an instance whose pods the manager cannot reach on port
+8080, has nothing to return to.
+
+Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`
+leaves the server running.
+**An adopted server keeps the authentication it had, usually none**: Hearthrack
+generates no API key for it and writes no binding Secret.
+
+#### Pinning a model's files
+
+With `hfRepo` alone, llama.cpp loads whatever the repository's `main` branch is when it starts:
+a restart can download another version, and fill the volume. `hfRevision` and `hfFile` pin it: the
+server loads that commit's files from its cache, by path, and a restart needs no network.
+
+To pin an adopted server to what it runs, read the commit and the files it has:
+
+```bash
+kubectl -n models exec deploy/chat -- curl -s localhost:8080/props | grep -o '"model_path":"[^"]*"'
+kubectl -n models exec deploy/chat -- find /models -path '*/snapshots/*.gguf'
+kubectl patch inferencemodel example-moe --type merge \
+  -p '{"spec":{"hfRevision":"<commit>","hfFile":"<path under it>","mmproj":"<mmproj file>"}}'
+```
+
+**Name `mmproj`, or the server stops reading images**: by path, llama.cpp does not look for one.
+The changes to approve say so.
+
+Pinning, and each change of `hfRevision` after it, takes two approvals with `acceptChanges`:
+
+1. **The files.** A Job brings those the volume lacks from huggingface.co, on the server's node
+   and without the GPU, while the server goes on. It refuses before downloading anything if less
+   than 1 GiB would stay free, and checks every file's size and SHA-256. If it fails, the status
+   says why, and gives a code to try again. Gated repositories are not supported.
+2. **The restart**, on trial like any other change. Going back to a pinned version downloads
+   nothing, since its files stay. Going back from the first pin is going back to `-hf`.
+
+No model file is ever removed: room for new versions is yours to make. The Job is the record that
+the files are there; without it, they are checked again.
+
+**An added model** (`placement`) may be pinned too, and its files are fetched the same way, before
+its server is made or changed: on a node of its service class, as its user, at `downloadMiBps`
+(15 MiB/s by default), so that the disks behind the volume keep serving the others. The first try
+needs no approval; after a failed one, the status gives the code to try again with, and the
+failure is kept in `status.rollout.failedDownload`, so deleting the Job does not try again. Only one
+download writes the volume: a newer one waits for the Job it replaces to be deleted, pod included.
+The volume is made for two commits, with 1 GiB free beside each and a tenth for the filesystem; an
+existing one is grown, which needs a StorageClass that allows it, and never shrunk. A server that
+runs is left as it is meanwhile, and the FrameService reports `Downloading`, not ready. There is no
+second approval: the server is then on trial like any other. The check of the files' SHA-256 reads
+them at full speed. Without `hfRevision`, llama.cpp downloads by itself, as fast as it can.
+
+#### Strata
+
+A model with a `strata` block runs on Strata (`config/samples/services_v1beta1_frameservice_strata.yaml`).
+The image is third-party, has no release default, and runs as root, without capabilities.
+
+- **The model** states `image` by digest, `hostMemoryMiB` (the pod's memory, request and
+  limit), `threads` (its CPU) and `weightsMiB` (all it takes of the card). `layers`, `kvHeads`
+  and `headDim` are still required, and not read. llama.cpp's own options are refused.
+  It answers one request at a time, unless [told otherwise](#several-requests-at-once-and-mtp).
+- **The instance** names a writable claim of its own in `modelCache`, mounted at `/data`: weights, their converted
+  form and the API key, about 60 GiB for a 35B model. Strata overwrites it as root, so the claim must
+  carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
+  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt` and
+  `placement` are refused. It has no PriorityClass, so it evicts nothing.
+- **It is refused while another pod holds the card**, or waits for it, naming that pod.
+- **It is ready** once the model is loaded, half an hour or more the first time. Its trial
+  request is `/v1/chat/completions`. It has two minutes to stop. A server whose engine has been
+  gone for 15 minutes is restarted: `/health` still answers 200, and only a request starts the engine again.
+- **An instance keeps its engine.** A model of the other one is refused with `EngineChange`,
+  and what runs is left as it is.
+- **Every request needs the binding Secret's key**, `/metrics` too, whose names are not
+  `llamacpp:*`: the console's figures and the sample monitors stay empty for it.
+
+To switch from an adopted llama.cpp server, whose `replicas` are yours, once the claim exists
+(100 GiB, on a StorageClass that retains):
+
+```bash
+kubectl -n models annotate pvc chat-strata-data services.plume-labs.io/strata-volume-of=chat-strata
+kubectl -n models scale deployment chat --replicas=0
+kubectl -n models wait --for=delete pod -l app=chat --timeout=180s
+kubectl apply -f config/samples/services_v1beta1_frameservice_strata.yaml
+kubectl -n models wait --for=condition=Ready frameservice/chat-strata --timeout=90m
+```
+
+then send clients to its Service, with its key. A gateway can add the key, and have it before the
+switch if [you make it](#an-api-key-of-your-own); an InferencePool
+made for llama.cpp neither selects it nor reads its metrics. To return, send clients back, and:
+
+```bash
+kubectl -n models delete frameservice chat-strata
+kubectl -n models wait --for=delete pod -l app=chat-strata --timeout=180s
+kubectl -n models scale deployment chat --replicas=1
+```
+
+The claim stays, so the next switch downloads nothing. A llama.cpp instance Hearthrack created
+keeps one replica: delete it and create it again instead of scaling it.
+
+##### Several requests at once, and MTP
+
+For the `UD-` models of the family `qwen4-35b-a3b`. What differs from the sample:
+
+```yaml
+spec:
+  hostMemoryMiB: 49152       # 48 Gi: with MTP and a conversation cache, 42 was tight
+  parallel: 2                # requests at once, 1 to 8; also parameters.parallel of the instance
+  strata:
+    family: qwen4-35b-a3b
+    model: UD-Q4_K_XL
+    vision: true
+    mtp: true                # drafts with the model's own heads
+    prefill: 2048            # prompt tokens read at a time: 512, 1024, 2048 or 4096
+    conversationCacheMiB: 3072 # memory for conversations to resume, part of hostMemoryMiB
+  reasoningBudget: 2000      # tokens of thinking, 1 at least; also parameters.reasoningBudget
+```
+
+Any one of `parallel`, `mtp`, `prefill`, `conversationCacheMiB` and `reasoningBudget` changes how Strata starts (`parallel: 1` included):
+
+- **The engine is the image's.** Without them Strata's launcher looks for a newer one at every start, and downloads it.
+- **The model must be on the volume already**, downloaded and converted by one start without them, which the status
+  says if it is not. Vision too, if it is asked for. Nothing on the volume is changed, so they can be taken back.
+- **`mtp` adds an init container**, `prepare-mtp`, which needs neither the card nor the key. The first time, it downloads
+  1.7 GB from Hugging Face, at the commit the image names, and converts it (three minutes, 3 GB free on the volume, 0.5 kept) while the
+  pod already holds the card. If it cannot, the status says so, and the server does not start without MTP.
+- **`reasoningBudget` is for each request** that sets none of its own (`reasoning_budget_tokens`, where `0` lifts it).
+  Thinking that reaches it is closed by a sentence of Strata's, in English, and the answer follows. Strata
+  lowers it to keep a quarter of `max_tokens`, 512 at least, for the answer (half of a small one). Absent, only that holds, from
+  a `max_tokens` of 1024. A request without thinking is unchanged.
+- **Each request has the whole context.** Without `conversationCacheMiB`, several requests at once may keep no conversation,
+  and read each again in full.
+
+#### Load of a Strata instance: `status.metrics`
+
+Strata has no Prometheus: its `GET /metrics` is JSON behind the instance's API key. Once the instance is Ready,
+the manager reads `/health`, then `/metrics` (at the pod's own address, with the key of
+`<FrameService>-inference-key`), every 30 seconds, and publishes a summary in `status.metrics`:
+`observedAt`, `gpuName`, `gpuUtilPercent`, `gpuMemoryUsedMiB`, `gpuMemoryTotalMiB`, `queued`, `running`, `parallel`
+and `tokensPerSecond` (whole numbers; one the engine does not give is absent, not zero). The key goes nowhere else:
+not into status, events, logs or the browser. The status is rewritten only when a figure moves by a visible step,
+or once a minute to keep `observedAt` fresh; the console counts anything older than two minutes as not measured.
+
+A read that fails never changes `Ready`. It leaves the last figures to age, and the condition `MetricsAvailable`
+says `False`, with the reason (`reading Strata /metrics: answered 401`). The manager needs no Secret access beyond the
+`get` on the key it already has.
+
+#### An API key of your own
+
+Hearthrack makes the key of an instance it creates, in the Secret `<FrameService>-inference-key`. To choose it,
+create that Secret first, with the key under `apiKey` and the annotation
+`services.plume-labs.io/api-key-of: <FrameService>`. It is read, and never written or deleted; there is no binding
+Secret, and `spec.binding` is not read: whoever has the key has it from you. The manager needs `get` on that
+one name, and not `frame-manager-secret-writer`:
+
+```yaml
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: frame-manager-chat-key, namespace: apps}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [chat-inference-key]
+    verbs: [get]
+```
+
+bound to the ServiceAccount `frame-controller-manager` of `frame-system`. Without the annotation, the Secret is
+refused with `ForeignObject`.
 
 ---
 
@@ -972,7 +1189,7 @@ requests (including `nvidia.com/gpu`) and a node selector derived from
 Cluster-scoped: `services.plume-labs.io/v1beta1`, plural `inferencemodels`. One
 entry of the catalog, with no status: nothing reconciles it, the `inference`
 provider reads it on each pass. The name is the file: `/models/<name>.gguf` on the
-instance's model cache.
+instance's model cache, unless `hfRepo` is set.
 
 | Field | Required | Meaning |
 |---|---|---|
@@ -980,14 +1197,23 @@ instance's model cache.
 | `layers`, `kvHeads`, `headDim` | yes | KV cache per token. `layers` counts those holding a growing cache: a hybrid model's linear-attention layers do not. |
 | `hostMemoryMiB` | no | The pod's memory. Default twice `weightsMiB`. |
 | `contextLength` | no | Default context of an instance that states none. Passed as `-c`. Slots share it. |
-| `parallel` | no | `--parallel`. Absent leaves llama.cpp's choice. |
+| `parallel` | no | `--parallel`. Absent leaves llama.cpp's choice. With `strata`, 8 at most, and one if absent. |
 | `kvCacheType` | no | `f16`, `q8_0` or `q4_0`: `--cache-type-k` and `--cache-type-v`. Sizing follows it. A quantised V needs flash attention, which llama.cpp decides: a card that cannot do it fails at startup. |
 | `cpuMoELayers` | no | `--n-cpu-moe N`, with every other tensor on the GPU: the experts of the first N layers stay in host memory. Needs `hostMemoryMiB`. Passes `--threads` too. |
 | `threads` | no | `--threads`, and the pod's CPU. Absent keeps 4 CPUs. |
-| `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. |
-| `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. |
+| `reasoningBudget` | no | `--reasoning-budget`: tokens, `-1` no limit, `0` none. With `strata`, 1 at least: see [there](#several-requests-at-once-and-mtp). |
+| `reasoningBudgetMessage` | no | `--reasoning-budget-message`. Needs `reasoningBudget`. Not with `strata`. |
+| `image` | no | The llama.cpp build, `ghcr.io/ggml-org/llama.cpp@sha256:…`. Absent is the release's. With `strata`, `ghcr.io/niko1221/strata@sha256:…`, required. |
+| `hfRepo` | no | `-hf <org>/<repo>:<quant>`, from a cache llama.cpp filled, vision projector included. Adopted instances and added models (`placement`). |
+| `hfRevision`, `hfFile` | no | Pin `hfRepo` to one commit (40 hex digits), and name the file of it to load, the first if it is split. Adopted instances and added models: see [Pinning](#pinning-a-models-files). |
+| `mmproj` | no | `--mmproj`: the vision projector, a file at the root of the model cache, or of `hfRevision`. |
+| `imageMinTokens` | no | `--image-min-tokens`. |
+| `specType`, `specDraftMax` | no | `--spec-type` (`draft-mtp`) and `--spec-draft-n-max`. |
+| `batchSize`, `ubatchSize`, `threadsBatch` | no | `-b`, `-ub`, `--threads-batch`. |
+| `extraArgs` | no | Further arguments, held at admission to: `--jinja`, `--metrics`, `--kv-unified`, `-cmoe`, `-ngl`, `-lm`, `-lzm`, `-ot`, `--temp`, `--top-p`, `--top-k`, `--min-p`, `--cache-reuse`. |
+| `strata` | no | `family`, `model` and `vision`: runs the model on [Strata](#strata). `mtp`, `prefill` and `conversationCacheMiB`: see [there](#several-requests-at-once-and-mtp). |
 
-An option left out adds no flag. The image is fixed per Hearthrack release, by digest
+An option left out adds no flag. The default image is fixed per Hearthrack release, by digest
 (`server-cuda-b11277`, the build served on a Tesla P4): moving it means checking the
 flags above on the new build, and restarts every instance. The manager creates the three defaults
 (`llama-3.1-8b-instruct`, `llama-3.1-70b-instruct`, `qwen2.5-7b-instruct`) when it
@@ -1068,6 +1294,49 @@ The binding Secret carries `host`, `port`, `database`, `username` and
 Secret and the manager needs no access to Secrets there, for consumers that read
 the operator's Secret themselves. Other Ready reasons: `Provisioning`,
 `ClusterNotRunning`, `OperatorMissing`, `InvalidName`.
+
+---
+
+### The `objects` provider (`internal/services/provider/objects/`)
+
+One S3 bucket, asked for through a Rook `ObjectBucketClaim` on the `ceph-bucket`
+StorageClass, named `claimName` (default: the FrameService name). The object store itself stays outside
+Hearthrack. The rules are the `postgres` provider's: the claim is data, so it
+carries no owner reference, is not in `status.provisioned`, and the manager has
+no `delete` verb on it. Its label and `helm.sh/resource-policy: keep` are the
+only things written to an existing claim; its spec is never touched.
+
+| Parameter | Required | After creation | Meaning |
+|---|---|---|---|
+| `adoptUID` | no | stays | UID of an existing claim to take over, compared on every pass (a restore changes it). Excludes `create`. |
+| `create` | no | stays | `true` creates the claim, for a FrameService that never served. Excludes `adoptUID`. |
+| `claimName` | no | fixed once served | Name of the claim, and of its ConfigMap and Secret. Default: the FrameService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
+| `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the FrameService name. |
+| `binding` | no | fixed | `none` publishes no credentials Secret: the manager then reads no Secret in the namespace. |
+
+An existing claim nobody adopts degrades with `ClaimNotOwned`; a missing one with
+`ClaimMissing`, `AdoptionTargetMissing`, or `InstanceLost` if the FrameService
+served before (never recreated: a new bucket would be empty). A `storageClassName`
+other than `ceph-bucket` is reported as `SpecDrift`, writing nothing. A claim not
+yet `Bound` is `ClaimNotBound`.
+
+A claim seen `Bound` counts as having served from then on, even if its binding never
+completes: its deletion degrades with `InstanceLost`, and `create` never makes another.
+A claim is never created over a ConfigMap or Secret of the same name (`ClaimNameTaken`),
+and a Bound claim whose ConfigMap or Secret lacks a key is `ClaimDataIncomplete`.
+`claimName` and `binding` can be set until the service has served (`status.binding.endpoint` set, which happens when its claim is first seen Bound); after that the webhook refuses to change them.
+If the manager stops between creating the claim and labelling it, the next pass finds an
+unclaimed claim and degrades with `ClaimNotOwned`: set `adoptUID` to its UID.
+
+A claim labelled for another FrameService is never adopted (`ClaimNotOwned`). The
+binding is refused, and nothing published, when the claim's ConfigMap or Secret lacks
+`BUCKET_HOST`, `BUCKET_NAME`, `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY`; an empty
+`BUCKET_PORT` is left out.
+
+The binding Secret carries the claim's own keys, `BUCKET_HOST`, `BUCKET_PORT`,
+`BUCKET_NAME`, `BUCKET_REGION` (when set), `AWS_ACCESS_KEY_ID` and
+`AWS_SECRET_ACCESS_KEY`, plus `endpoint`, the internal URL (`https` only when the
+port is 443). `status.binding.endpoint` is `host:port`.
 
 ---
 

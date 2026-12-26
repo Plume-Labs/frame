@@ -4,6 +4,12 @@
 # Grants permissions to create, update, and delete resources within the services.plume-labs.io.
 # This role is intended for users who need to manage these resources
 # but should not control RBAC or manage permissions for others.
+#
+# NOT IN THE AGGREGATION: no `rbac.frame.plume-labs.io/tier` label, so frame-editor, and
+# operators with it, does not hold it. A model names an image, arguments and a file that
+# the manager runs on the GPU, so writing one is an administrator's, and the FrameService
+# webhook reads this very right (update inferencemodels) before it lets anyone change an
+# inference instance. See test/manifests/inferencemodel_rbac_test.go.
 
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -11,7 +17,6 @@ metadata:
   labels:
     app.kubernetes.io/name: frame
     app.kubernetes.io/managed-by: kustomize
-    rbac.frame.plume-labs.io/tier: editor
   name: inferencemodel-editor-role
 rules:
 - apiGroups:

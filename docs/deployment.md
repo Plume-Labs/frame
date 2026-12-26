@@ -13,7 +13,7 @@
 
 ## 1. Build and push the images
 
-Seven images, seven Dockerfiles, seven target pairs (`make docker-images` builds all seven). **`make docker-build` builds
+Eight images, eight Dockerfiles, eight target pairs (`make docker-images` builds all eight). **`make docker-build` builds
 the controller, not the UI** — it uses `Dockerfile.controller`. The UI is the
 unsuffixed `Dockerfile` (React + Vite, served by nginx) and has its own target.
 
@@ -24,6 +24,7 @@ make docker-build-authd docker-push-authd  IMG_AUTHD=ghcr.io/<org>/frame-authd:1
 make docker-build-uiproxy    docker-push-uiproxy    IMG_UIPROXY=ghcr.io/<org>/frame-uiproxy:1.0.0
 make docker-build-provisiond docker-push-provisiond IMG_PROVISIOND=ghcr.io/<org>/frame-provisiond:1.0.0
 make docker-build-agent docker-push-agent  IMG_AGENT=ghcr.io/<org>/frame-agent:1.0.0
+make docker-build-node-updates docker-push-node-updates IMG_NODE_UPDATES=ghcr.io/<org>/frame-node-updates:1.0.0
 ```
 
 Or directly:
@@ -55,7 +56,7 @@ cosign verify "$IMAGE" \
   --certificate-identity-regexp '^https://github\.com/Plume-Labs/frame/\.github/workflows/build\.yml@refs/(heads/main|tags/v.+)$'
 ```
 
-The seven images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater}`,
+The eight images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`,
 and the former `frame-*` names carry the same signature. Verify the digest you
 actually deploy, not a tag: a tag can be moved after signing. The build also
 attaches an SBOM and SLSA provenance to each image as BuildKit attestations
@@ -104,6 +105,38 @@ memory, or instances that would fit are refused at admission (or ones that
 would not are admitted and left Pending). Kustomize: change the argument in
 `config/manager/manager.yaml`, or patch it in your copy of the overlay;
 Helm: `inference.gpuMemoryMiB`.
+
+**Adding models.** The Inference screen adds a model beside those that serve, in a namespace
+set aside for that (`models`, or the one named in Settings): one that holds nothing else, and
+that nothing discovers instances in, so that no Service, pool or application picks a new model
+up by itself. Create it once, and let the manager write its Secrets and volumes there:
+
+```bash
+kubectl create namespace models
+kubectl label namespace models services.plume-labs.io/added-models=true
+kubectl -n models create rolebinding frame-manager-secret-writer \
+  --clusterrole=frame-manager-secret-writer \
+  --serviceaccount=frame-system:frame-controller-manager
+kubectl -n models create rolebinding frame-manager-models \
+  --clusterrole=frame-manager-models \
+  --serviceaccount=frame-system:frame-controller-manager
+```
+
+A model is added on the processor alone, if the node has room for it: what the node uses,
+what its pods reserve and do not use yet, and a tenth of its memory are left to the others.
+If memory runs out all the same, the added model is the first one stopped.
+
+An added model is reached at `http://<name>.models.svc.cluster.local:8080/v1`, OpenAI
+compatible, with the key of the Secret `<name>-inference-key`. `<name>` is also the model's
+name there, and neither changes with the model behind them. Deleting it deletes its volume:
+on a StorageClass that retains, the PersistentVolume stays to be removed by hand.
+
+By default llama.cpp downloads the weights itself, at full speed, which can stall the disks
+behind the volume and whatever else uses them. Give the InferenceModel `hfRevision` and `hfFile`
+(and `mmproj`, if it reads images) to have a Job fetch them first, at
+`parameters.downloadMiBps` (15 MiB/s by default): see "Pinning a model's files" in
+[crd-reference.md](crd-reference.md#pinning-a-models-files). The two role bindings above are all it
+needs: the manager's ClusterRole already lets it make Jobs and list pods.
 
 Not `config/default` either: it grants the manager nothing on Secrets
 outside `frame-system`, so every FrameMachine, FrameInstall or FrameService
@@ -316,6 +349,61 @@ benefit.
 
 ---
 
+## Pending node updates
+
+`deploy/kubernetes/base/node-updates/` runs `frame-node-updates` on every node: it
+reads the node's dpkg and apt state from read-only mounts, simulates
+`apt-get dist-upgrade` once an hour and publishes what waits
+(`frame_node_update_pending`, `frame_node_update_held`, `frame_node_reboot_required`,
+`frame_node_apt_lists_age_seconds`, `frame_node_updates_read_success`, and
+`frame_node_package_watched` and, when installed, `frame_node_package_installed` for the watched packages). The Updates screen reads
+them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
+
+- **Nothing is downloaded.** The answer is only as fresh as the node's last
+  `apt update`. The lists age is the oldest `-security` index's, counted from its
+  publication (never zero, even right after an update); the console says
+  "unknown" past seven days, and when a security suite is enabled without an
+  index or none is enabled at all.
+- **Reboot required is worked out, not read from `/run`**: `/run` holds the
+  host's sockets and is not mounted. A newer installed kernel than the running
+  one, or `libc6`, `dbus`, `apparmor`, `libpam0g`, `podman`, a microcode or a
+  kernel image installed since boot, means a reboot (Ubuntu asks for the middle
+  three only under conditions, so this over-asks); unreadable means unknown. A
+  node is never "up to date" while a reboot is needed or unknown, or while it
+  has held packages (their updates are not computed). A `/run/reboot-required` written by hand
+  is not seen.
+- **The image is Ubuntu 24.04**, the nodes' release. On a node of another
+  release the reading fails (`read_success` 0) rather than answering with the
+  wrong apt. Move `Dockerfile.node-updates`' `FROM` with the nodes.
+- **Phased updates are all counted**, as `apt list --upgradable` does; a held
+  package is reported as held, not as pending. Host `apt.conf.d` options are not
+  read; host pins (`preferences.d`) are.
+- **Not privileged**: no host namespace, no token, no egress and ingress only
+  from the `monitoring` namespace on port 9478 (a NetworkPolicy), read-only root,
+  no capability, uid 65534. Host mounts: `/var/lib/dpkg`, `/var/lib/apt`, and from
+  `/etc/apt` only `sources.list`, `sources.list.d` and `preferences.d`
+  (`sources.list` is re-read only when the pod restarts). Directory mounts are
+  `recursiveReadOnly: Enabled`, which
+  needs Kubernetes 1.30+, containerd 2.0+ and Linux 5.12+. A runtime without it
+  refuses the pod rather than mounting writable, but an API server before 1.30
+  drops the field: check the version before applying. See the header of the DaemonSet.
+- **Scrape**: `prometheus.io/*` pod annotations, or a PodMonitor
+  (`deploy/samples/test-cluster/servicemonitors.yaml`). Every series carries its own
+  `node` label.
+- **Watched packages**: create the ConfigMap `frame-node-updates-watched` in
+  `kube-system` with one package name per line under the key `watched`. It is
+  optional and not shipped.
+- The one-click updater does not move this image yet. Both overlays list
+  `frame-node-updates` with no tag, like `cluster-control` and `frame-uiproxy`:
+  set it before syncing,
+  `kustomize edit set image frame-node-updates=<registry>/frame-node-updates:<tag>`.
+- A Prometheus outside the `monitoring` namespace: change the namespace in
+  `node-updates/networkpolicy.yaml`.
+- `hack/node-updates-apt-check.sh` runs the real apt of the image's base against
+  the test fixtures, read-only and without network (needs podman or docker).
+
+---
+
 ## RBAC
 
 ### The viewer / editor / admin tiers
@@ -506,7 +594,7 @@ refuses to grant directly. This is documented in full in the file itself
 
 **This gap was weighed and accepted on 2026-09-10.** The two ways to close it
 were moving restart and scale to the admin tier — which costs an operator the
-daily operation the Workloads screen exists for — and a validating webhook that
+daily operation the Applications → All workloads screen exists for — and a validating webhook that
 refuses any patch touching more than the `restartedAt` annotation or the replica
 count, which is a project of its own. Neither was judged worth its price against
 a tier held only by people the cluster's administrator invited deliberately, and
@@ -523,7 +611,7 @@ grant that RBAC cannot express.
 
 **Reads are not bounded.** The console shows any workload's YAML anywhere the
 tree shows the workload, and writes only where the policy is enforced. The
-Workloads screen's YAML tab renders everywhere and disables its Save button
+Applications → All workloads screen's YAML tab renders everywhere and disables its Save button
 outside the enforced namespaces, saying why.
 
 **Logs start at operator, not viewer.** A viewer sees state; a log is the most
@@ -672,7 +760,7 @@ RoleBinding into exactly the namespaces listed there and nowhere else
 (`deploy/kubernetes/base/rbac-workload-operator.yaml`). Reads are not bounded
 at all: **the console can show any workload's YAML anywhere the tree shows the
 workload, and can write only where this policy is enforced.** That is why the
-Workloads screen's YAML tab appears on an infrastructure pod but its Save
+Applications → All workloads screen's YAML tab appears on an infrastructure pod but its Save
 button is disabled, and why Restart and Scale do not appear there at all.
 
 So removing a namespace from that manifest is not only a Pod Security change:
@@ -891,8 +979,8 @@ fine — there is no chicken-and-egg.
 
    Then reload. `currentSession()` mints a bearer token from the cookie and
    the console opens as an admin. **The very next thing to do is enrol a
-   passkey**, via the "Passkeys" entry in the sidebar footer
-   (`src/components/PasskeysDialog.tsx`). The account bootstrap creates has
+   passkey**, via System → Accounts and access → Passkeys, also reached from the user menu
+   (`src/components/PasskeysPanel.tsx`). The account bootstrap creates has
    `passwordAuth: disabled` and no credential of any kind
    (`internal/authd/server_bootstrap.go`); a passkey is the only credential it
    can ever acquire, and it can only be enrolled from inside that 12-hour
@@ -927,7 +1015,7 @@ will only complete a passkey ceremony when the page's origin matches
 `RP_ORIGIN` and its domain matches or is a suffix of `RP_ID`. This matters
 more than an unresolved placeholder normally would, because passkeys are
 wired into the UI now (`src/components/LoginView.tsx`'s "Sign in with a
-passkey", `src/components/PasskeysDialog.tsx`'s enrolment dialog) and step 5
+passkey", `src/components/PasskeysPanel.tsx`'s enrolment form) and step 5
 above depends on one: the bootstrapped admin's *only* credential is a
 passkey enrolled in the 12-hour window after bootstrap, and that enrolment
 ceremony is exactly where a wrong `RP_ID` bites. It does not fail loudly,
@@ -974,7 +1062,7 @@ is bound to the domain it was created for, not to the account.
    checks `spec.state` before it will mint or re-mint anything for that
    account (see [crd-reference.md](crd-reference.md), "FrameUser").
 
-**None of the writes in steps 1-3 appear on the Tasks screen.** Invitation,
+**None of the writes in steps 1-3 appear on the Operations screen (Activity → Operations).** Invitation,
 acceptance, enrolment, revocation and the original bootstrap all go to
 `authd` directly, by `fetch` from the browser to `/auth/*`. They never pass
 through `frame-uiproxy`, and it is the proxy — not the apiserver, and not
@@ -985,7 +1073,7 @@ console can do, leave no `FrameTask` at all.
 
 They are not unrecorded: `authd` logs each of them, so
 `kubectl -n cluster-control logs deploy/cluster-control-auth` is where that
-trail lives. But the Tasks screen advertises itself as "every write made
+trail lives. But the Operations screen advertises itself as "every write made
 through the UI", and for these five routes it is not — a reader who takes
 that promise literally will look at an empty Tasks list and conclude the
 invitation never happened. Role and state changes from the Accounts table
@@ -1000,11 +1088,9 @@ change rather than a documentation fix.
 > **The check that has never once been run end to end.** Invite a viewer.
 > Accept it in a separate browser profile and enrol a key — per step 3
 > above, that ends the enrolment session, not a signed-in one. Sign in as
-> the viewer with the new key. While signed in, open the passkeys dialog and
-> use the revoke confirmation — it is the first place in this codebase that
-> opens a confirmation dialog on top of an already-open dialog
-> (`src/components/PasskeysDialog.tsx`), nothing else in the repo does that,
-> and a `.tsx` component cannot be exercised by the test suites available
+> the viewer with the new key. While signed in, open System → Accounts and
+> access → Passkeys (`src/components/PasskeysPanel.tsx`) and use the revoke
+> confirmation: a `.tsx` component cannot be exercised by the test suites available
 > here, so it needs a human's eyes once. Expect a **409**, not a deletion:
 > the viewer holds exactly one key at this point, and `RemoveCredential`
 > refuses to strip a passkey-only account of its last credential
@@ -1091,6 +1177,7 @@ kubectl -n <namespace> create rolebinding frame-manager-secret-writer \
   --serviceaccount=frame-system:frame-controller-manager
 ```
 
+(an inference instance whose [API key is yours](crd-reference.md#an-api-key-of-your-own) needs only `get` on it),
 and add the same RoleBinding to `secret-access.yaml`, or the next
 `make deploy-production` won't carry it on a fresh install. When the last
 FrameService of a namespace goes, remove its binding the same way.
@@ -1247,7 +1334,7 @@ be perfectly healthy").
 1. Register the machine, as above.
 2. Watch `Reachable` go `True` with reason `Probed`:
    `kubectl get framemachine ml350-g9 -w`.
-3. Read the model and serial number on the Hardware screen's Inventory tab,
+3. Read the model and serial number on the Machines list's Inventory tab,
    and compare them against the sticker on the chassis.
 4. Compare a temperature reading on the Sensors tab against the same sensor
    in the iLO's own web UI. Do this only once the machine is powered on and
@@ -1264,7 +1351,7 @@ be perfectly healthy").
    real one on this hardware powers off promptly or needs a forced cut is
    itself unverified.
 8. Confirm a `FrameTask` exists naming you (your `FrameUser` email) and the
-   action, on the Tasks screen.
+   action, on the Operations screen.
 9. Power the machine back on from the console.
 10. Confirm the Event log tab gained an entry for the power-on.
 11. Unplug the BMC's management network cable and confirm the screen greys
@@ -1610,7 +1697,7 @@ resolvers go on the top interface (`vlan<id>`, else `bond0`); the ports carry
 none. An install whose machine lacks a declared MAC stops in an early-command,
 before any disk is touched. Without `bond` and `vlan`, nothing changes: the
 installer takes the address on the cabled `en*` port and the installed system
-pins it by MAC. After the first boot, Network → Links (from
+pins it by MAC. After the first boot, Advanced → Network → Links (from
 `FrameMachine.status.network`) shows the bond, its LACP partner and the VLAN.
 Bond members are `optional`: one uncabled port does not hold boot on
 `systemd-networkd-wait-online`; the bond itself stays required.
@@ -1981,6 +2068,7 @@ secret-access RoleBindings (see "Manager access to Secrets").
 | `make docker-build-ui` | Build the UI image (the unsuffixed `Dockerfile`) |
 | `make docker-build-authd` / `make docker-push-authd` | Build/push the authd image (`IMG_AUTHD`) |
 | `make docker-build-agent` / `make docker-push-agent` | Build/push the node-tuning agent image (`IMG_AGENT`, default `frame-agent:latest` — it matches the name the DaemonSet declares, so `kustomize edit set image frame-agent=…` works) |
+| `make docker-build-node-updates` / `make docker-push-node-updates` | Build/push the pending-updates DaemonSet image (`IMG_NODE_UPDATES`, default `frame-node-updates:latest`, the name the DaemonSet declares) |
 | `make install` | Apply CRDs to the cluster |
 | `make deploy-production IMG=… IMG_PROVISIOND=…` | Apply `config/overlays/production` (the recommended install), images set in a mktemp copy |
 | `make diff-production IMG=… IMG_PROVISIOND=…` | `kubectl diff` of the same render — read only |

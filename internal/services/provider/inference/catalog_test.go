@@ -3,6 +3,7 @@ package inference
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -54,7 +55,7 @@ func TestSeedCatalogFillsOnlyAnEmptyCatalog(t *testing.T) {
 		"qwen2.5-7b-instruct":    {WeightsMiB: 4400, Layers: 28, KVHeads: 4, HeadDim: 128},
 	}
 	for _, m := range got.Items {
-		if m.Spec != frozen[m.Name] {
+		if !reflect.DeepEqual(m.Spec, frozen[m.Name]) {
 			t.Errorf("%s seeded as %+v", m.Name, m.Spec)
 		}
 	}

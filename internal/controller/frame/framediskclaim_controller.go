@@ -313,7 +313,8 @@ func (r *FrameDiskClaimReconciler) identify(ctx context.Context, c *framev1beta1
 // into a Failed that blames the disk.
 func (r *FrameDiskClaimReconciler) authoriseDestruction(m *framev1beta1.FrameMachine, d *framev1beta1.ObservedDisk) error {
 	// GUARD 3, the freshness half: a machine that reported too long ago
-	// authorises nothing. The agent reports every 30 seconds.
+	// authorises nothing. An unchanged report is rewritten every minute or so
+	// (storage.AgentRepublishAfter), a changed one on the 30 s tick it changes.
 	if age := time.Since(m.Status.Storage.ObservedAt.Time); age > observationMaxAge {
 		return fmt.Errorf("machine %q's disk report is stale (%s old, limit %s)", m.Name, age.Truncate(time.Second), observationMaxAge)
 	}

@@ -11,7 +11,7 @@ Le 24/11, passer la console à `223eb20` a demandé : un build à la main sur un
 Ce qui existe déjà :
 
 - **Réglages → Mises à jour** (`src/components/UpdatesView.tsx`, `src/lib/updates.ts`) est **en lecture seule** : version en cours, composants, « est-ce le bon moment » (jobs, installations, remplacements d'OSD, composants non prêts), et une carte « Préparer » qui produit un texte de commandes à copier. Elle ne met rien à jour : `buildPreparation` le dit dans son en-tête.
-- **« Ajouter une application »** (`updates.apps`, `src/lib/frame-config.ts`) étend le même écran à d'autres espaces de noms (Fusora, namespace `neura`), toujours en lecture + préparation.
+- **« Ajouter une application »** (`updates.apps`, `src/lib/frame-config.ts`) étend le même écran à d'autres espaces de noms (Fusora, namespace `app`), toujours en lecture + préparation.
 - **Livraison** : `deploy/gitops/argocd/applications/frame.yaml` (sync manuelle, deux sources `config/default` et `deploy/kubernetes/overlays/production`). Le chart Helm n'installe que l'opérateur et provisiond ; la console, uiproxy, authd et l'agent passent par kustomize avec des noms d'images locaux (`cluster-control:latest`, `frame-uiproxy:latest`).
 - **CI** : `build.yml` construit les six images, les pousse sur GHCR, les **signe en cosign sans clé** (identité du workflow) et attache SBOM et provenance. Aucune release n'existe encore (voir `docs/publication-chart-et-image.md`). Un `upgrade-e2e.yml` existe déjà.
 

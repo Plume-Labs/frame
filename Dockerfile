@@ -19,7 +19,8 @@ FROM nginx:1.31.8-alpine@sha256:fed7e14be83cbd2661a75cdc5b872d936cf155d46c327084
 # La base épinglée embarque les paquets Alpine du jour de sa publication : on
 # applique les correctifs publiés depuis (ex. libxslt 1.1.43-r4, CVE-2026-87636
 # et CVE-2026-9947), comme apt-get upgrade pour provisiond.
-RUN apk upgrade --no-cache
+ARG CACHE_WEEK
+RUN : "${CACHE_WEEK}" && apk upgrade --no-cache
 
 COPY --from=builder /app/dist /usr/share/nginx/html
 

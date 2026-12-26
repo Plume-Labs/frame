@@ -19,13 +19,16 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
@@ -47,7 +50,12 @@ import (
 //     so a healthy restart usually never flaps the node at all: a wait keyed
 //     on readiness reports failure on success. Readiness is still required
 //     before uncordoning — it is the precondition for handing workloads back,
-//     not the evidence that anything restarted.
+//     not the evidence that anything restarted. Once the restart is verified
+//     (TuningRestartVerifiedAnnotation is on the node) the node is recorded
+//     and released whatever its readiness: a NotReady node is tainted
+//     against scheduling anyway, no rollout starts while any node is NotReady
+//     (startRollout), and holding it cordoned behind a record that says done
+//     leaves nothing that would ever release it.
 //
 //  2. Every probe in the wait tolerates failure. Restarting k3s on the server
 //     node takes the apiserver down for seconds, so the controller's own
@@ -89,6 +97,26 @@ const (
 	// which the controller watches, but a drain that is merely waiting for
 	// pods to go produces no watch event at all.
 	rolloutRequeueInterval = 10 * time.Second
+
+	// startRetryInterval re-checks an approved node startRollout refused for
+	// a reason that clears with its own watch event (a node becoming Ready,
+	// the lock going free, the agent reporting). Only a backstop, and each
+	// check is a live node list, so not every rolloutRequeueInterval.
+	startRetryInterval = time.Minute
+)
+
+// startOutcome is what startRollout did with an approved node.
+type startOutcome int
+
+const (
+	// startWaiting: refused, waiting on something that produces its own event.
+	startWaiting startOutcome = iota
+	// startRetrySoon: a call failed (the live re-read of the NodeTuning, or
+	// the finalizer or cordon write). Nothing changed that any watch would
+	// report, so it is retried soon.
+	startRetrySoon
+	// startStarted: cordoned; the rollout is in flight.
+	startStarted
 )
 
 // releaseHaltHint is appended to every failure message. The procedure it
@@ -123,10 +151,11 @@ func (r *NodeTuningReconciler) reader() client.Reader {
 }
 
 // campaignLock is the "one node at a time" lock as one reconcile pass knows
-// it. It is seeded from a read of the API server (never the manager's cache:
-// a reconcile queued before another one cordoned a node would otherwise see a
-// pre-cordon snapshot, find no lock, and take a second node down), and it
-// moves only when a write actually succeeded.
+// it. On any pass that may act on it, it is seeded from a read of the API
+// server (never the manager's cache: a reconcile queued before another one
+// cordoned a node would otherwise see a pre-cordon snapshot, find no lock, and
+// take a second node down; see needsLiveNodes), and it moves only when a
+// write actually succeeded.
 type campaignLock struct {
 	holder string
 }
@@ -268,6 +297,7 @@ func clearRolloutAnnotations(node *corev1.Node) {
 		framev1beta1.TuningRolloutFailedAnnotation,
 		framev1beta1.TuningRestartBaselineAnnotation,
 		framev1beta1.TuningRestartRequestedAnnotation,
+		framev1beta1.TuningRestartVerifiedAnnotation,
 	} {
 		delete(node.Annotations, key)
 	}
@@ -296,7 +326,7 @@ func (r *NodeTuningReconciler) startRollout(
 	reason string,
 	allNodes []corev1.Node,
 	lock *campaignLock,
-) framev1beta1.NodeTuningNodeStatus {
+) (framev1beta1.NodeTuningNodeStatus, startOutcome) {
 	log := logf.FromContext(ctx)
 
 	if other := lock.heldByOther(node.Name); other != "" {
@@ -304,7 +334,7 @@ func (r *NodeTuningReconciler) startRollout(
 		ns.Message = fmt.Sprintf(
 			"waiting: node %s is mid-rollout or left cordoned by a failed one (one node at a time; a failed node halts the campaign until %s is cleared from it)",
 			other, framev1beta1.TuningRolloutStartedAnnotation)
-		return ns
+		return ns, startWaiting
 	}
 
 	if notReady := notReadyNodes(allNodes); len(notReady) > 0 {
@@ -312,14 +342,14 @@ func (r *NodeTuningReconciler) startRollout(
 		ns.Message = fmt.Sprintf(
 			"refusing to start: node(s) %s are not Ready; taking a second node down is an outage, not a rolling restart",
 			strings.Join(notReady, ", "))
-		return ns
+		return ns, startWaiting
 	}
 
 	unit := node.Annotations[framev1beta1.TuningUnitAnnotation]
 	if unit == "" {
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("waiting for the node agent to report %s", framev1beta1.TuningUnitAnnotation)
-		return ns
+		return ns, startWaiting
 	}
 	// The unit name arrives on an annotation, which is not a trustworthy
 	// channel: the agent runs privileged with hostPID, so "restart this unit"
@@ -329,7 +359,7 @@ func (r *NodeTuningReconciler) startRollout(
 	if !agent.IsRestartable(unit) {
 		ns.Phase = framev1beta1.PhaseFailed
 		ns.Message = fmt.Sprintf("refusing to restart unit %q on %s: not on the compile-time restart allowlist", unit, node.Name)
-		return ns
+		return ns, startWaiting
 	}
 
 	// Not a baseline, just proof one will be obtainable: without the unit's
@@ -341,7 +371,28 @@ func (r *NodeTuningReconciler) startRollout(
 	if _, err := annotationTime(node, framev1beta1.TuningUnitActiveEnterAnnotation); err != nil {
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("waiting for a verifiable baseline: %v", err)
-		return ns
+		return ns, startWaiting
+	}
+
+	// The decision to get here was made on nt as the manager's cache served it.
+	// Right after a verified restart, a node event can re-run Reconcile before
+	// the cache holds the restart record, and that stale object reads "not yet
+	// restarted": a second cordon, drain and restart on one approval. So the
+	// gate is re-checked on the object as the API server has it now. This
+	// stops the cordon only; a stale pass refused before here, or one that
+	// never gets here, would still write its stale record back, and what
+	// prevents that is the status write itself (see patchStatus).
+	live := &framev1beta1.NodeTuning{}
+	if err := r.reader().Get(ctx, client.ObjectKeyFromObject(nt), live); err != nil {
+		ns.Phase = framev1beta1.PhaseRebootPending
+		ns.Message = fmt.Sprintf("preparing to cordon %s: re-reading NodeTuning: %v", node.Name, err)
+		return ns, startRetrySoon
+	}
+	liveNs := existingNodeStatus(live.Status.Nodes, node.Name)
+	if _, needsRestart := diffTuning(live.Spec, liveNs.Observed); live.Generation != nt.Generation || !needsRestart ||
+		!approvedForGeneration(*node, live.Generation) || restartedForGeneration(liveNs, live.Generation) {
+		// The live phase and message, not this pass's stale ones.
+		return liveNs, startWaiting
 	}
 
 	// Before the first disruptive write, not after: the finalizer is what
@@ -351,7 +402,7 @@ func (r *NodeTuningReconciler) startRollout(
 		log.Error(err, "adding the rollout finalizer", "nodeTuning", nt.Name)
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("preparing to cordon %s: %v", node.Name, err)
-		return ns
+		return ns, startRetrySoon
 	}
 
 	now := time.Now()
@@ -369,13 +420,14 @@ func (r *NodeTuningReconciler) startRollout(
 		delete(n.Annotations, framev1beta1.TuningRestartRequestedAnnotation)
 		delete(n.Annotations, framev1beta1.TuningRestartBaselineAnnotation)
 		delete(n.Annotations, framev1beta1.TuningRolloutFailedAnnotation)
+		delete(n.Annotations, framev1beta1.TuningRestartVerifiedAnnotation)
 	}); err != nil {
 		// Tolerated and retried, not failed: nothing has happened yet. The
 		// lock is untouched, because nothing was committed.
 		log.Error(err, "cordoning node for tuning restart", "node", node.Name)
 		ns.Phase = framev1beta1.PhaseRebootPending
 		ns.Message = fmt.Sprintf("cordoning %s: %v", node.Name, err)
-		return ns
+		return ns, startRetrySoon
 	}
 	lock.acquire(node.Name)
 
@@ -383,7 +435,7 @@ func (r *NodeTuningReconciler) startRollout(
 		"Cordoned %s to restart %s.service: %s", node.Name, unit, reason)
 	ns.Phase = framev1beta1.PhaseApplying
 	ns.Message = fmt.Sprintf("cordoned; draining before restarting %s.service (%s)", unit, reason)
-	return ns
+	return ns, startStarted
 }
 
 // continueRollout drives a node that is already cordoned: drain, then ask,
@@ -406,6 +458,15 @@ func (r *NodeTuningReconciler) continueRollout(
 		return r.drainAndRequest(ctx, nt, node, ns, unit)
 	}
 
+	// A restart this rollout already verified is finished, whatever the node
+	// or its unit report now: store its record and release the node before
+	// any check below can fail or hold it. The marker is the first write of
+	// verification, so a pass that wrote it and then lost the record or the
+	// uncordon leaves exactly this state, and only this branch finishes it.
+	if gen, at, ok := verifiedMarker(node); ok {
+		return r.recordAndRelease(ctx, nt, node, ns, unit, gen, at, lock)
+	}
+
 	baseline, baselineErr := annotationTime(node, framev1beta1.TuningRestartBaselineAnnotation)
 	current, currentErr := annotationTime(node, framev1beta1.TuningUnitActiveEnterAnnotation)
 
@@ -424,36 +485,26 @@ func (r *NodeTuningReconciler) continueRollout(
 			return ns
 		}
 
-		if err := r.patchNode(ctx, node, func(n *corev1.Node) {
-			n.Spec.Unschedulable = false
-			clearRolloutAnnotations(n)
-		}); err != nil {
-			// Tolerated and retried: the restart is verified either way, and
-			// re-running this branch is harmless. The lock is NOT released —
-			// the node is still cordoned on the server, and letting the next
-			// node start while this one is unfinished is exactly the
-			// two-nodes-down outage rule 3 exists to prevent.
-			log.Error(err, "uncordoning node after tuning restart", "node", node.Name)
-			ns.Phase = framev1beta1.PhaseApplying
-			ns.Message = fmt.Sprintf("uncordoning %s: %v", node.Name, err)
-			return ns
-		}
-		lock.release(node.Name)
-
-		r.Recorder.Eventf(nt, corev1.EventTypeNormal, "RestartVerified",
-			"%s.service on %s restarted at %s; node uncordoned", unit, node.Name, current.Format(time.RFC3339))
 		// RestartedAt is the unit's own ActiveEnterTimestamp rather than "when
 		// the controller noticed": Task 7 compares pod start times against it,
 		// and a pod started between the real restart and this reconcile did
 		// inherit the new setting.
-		restartedAt := metav1.NewTime(current)
-		ns.RestartedAt = &restartedAt
-		ns.RestartedGeneration = nt.Generation
-		ns.AppliedGeneration = nt.Generation
-		ns.Phase = framev1beta1.PhaseApplying
-		ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoned, waiting for the agent to re-observe",
-			unit, current.Format(time.RFC3339))
-		return ns
+		at := metav1.NewTime(current.Truncate(time.Second))
+		// Marker first, then the record, then the release, each retried from
+		// where it stopped. The rollout annotations are the only thing that
+		// brings a later pass back here, so they go last; and once the marker
+		// is down no later reading of the unit can undo the verification.
+		if err := r.patchNode(ctx, node, func(n *corev1.Node) {
+			setNodeAnnotation(n, framev1beta1.TuningRestartVerifiedAnnotation,
+				fmt.Sprintf("%d@%s", nt.Generation, at.UTC().Format(time.RFC3339)))
+		}); err != nil {
+			log.Error(err, "marking the tuning restart verified", "node", node.Name)
+			ns.Phase = framev1beta1.PhaseApplying
+			ns.Message = fmt.Sprintf("%s.service restarted at %s; marking it verified on %s: %v",
+				unit, at.Format(time.RFC3339), node.Name, err)
+			return ns
+		}
+		return r.recordAndRelease(ctx, nt, node, ns, unit, nt.Generation, at, lock)
 	}
 
 	if time.Since(requested) > r.restartTimeout() {
@@ -480,6 +531,99 @@ func (r *NodeTuningReconciler) continueRollout(
 		ns.Message = fmt.Sprintf("waiting for %s.service to restart (still at %s)", unit, current.Format(time.RFC3339))
 	}
 	return ns
+}
+
+// verifiedMarker parses TuningRestartVerifiedAnnotation. Anything unreadable
+// is no marker at all: the node then goes through the normal checks, which
+// either verify the restart again or fail and halt it, never release it on a
+// value nobody can read.
+func verifiedMarker(node *corev1.Node) (int64, metav1.Time, bool) {
+	raw, ok := node.Annotations[framev1beta1.TuningRestartVerifiedAnnotation]
+	if !ok {
+		return 0, metav1.Time{}, false
+	}
+	genStr, atStr, ok := strings.Cut(raw, "@")
+	if !ok {
+		return 0, metav1.Time{}, false
+	}
+	gen, err := strconv.ParseInt(genStr, 10, 64)
+	if err != nil || gen < 0 {
+		return 0, metav1.Time{}, false
+	}
+	at, err := time.Parse(time.RFC3339, atStr)
+	if err != nil {
+		return 0, metav1.Time{}, false
+	}
+	return gen, metav1.NewTime(at), true
+}
+
+// recordAndRelease stores the verified restart (gen, at) as this node's
+// record, then uncordons the node and drops its rollout annotations, the
+// marker included, giving up the lock. Either write failing leaves the marker
+// in place, so the next pass comes straight back here.
+func (r *NodeTuningReconciler) recordAndRelease(
+	ctx context.Context,
+	nt *framev1beta1.NodeTuning,
+	node *corev1.Node,
+	ns framev1beta1.NodeTuningNodeStatus,
+	unit string,
+	gen int64,
+	at metav1.Time,
+	lock *campaignLock,
+) framev1beta1.NodeTuningNodeStatus {
+	log := logf.FromContext(ctx)
+	atStr := at.Format(time.RFC3339)
+	ns.Phase = framev1beta1.PhaseApplying
+
+	if err := r.recordRestart(ctx, nt, node.Name, gen, at); err != nil {
+		log.Error(err, "recording the tuning restart before uncordoning", "node", node.Name)
+		ns.Message = fmt.Sprintf("%s.service restarted at %s; recording it before uncordoning %s: %v",
+			unit, atStr, node.Name, err)
+		return ns
+	}
+	ns.RestartedAt = &at
+	ns.RestartedGeneration = gen
+	ns.AppliedGeneration = gen
+
+	if err := r.releaseNode(ctx, node); err != nil {
+		// The lock is NOT released: the node is still cordoned on the
+		// server, and letting the next node start while this one is
+		// unfinished is exactly the two-nodes-down outage rule 3 exists to
+		// prevent.
+		log.Error(err, "uncordoning node after tuning restart", "node", node.Name)
+		ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoning %s: %v", unit, atStr, node.Name, err)
+		return ns
+	}
+	lock.release(node.Name)
+
+	r.Recorder.Eventf(nt, corev1.EventTypeNormal, "RestartVerified",
+		"%s.service on %s restarted at %s; node uncordoned", unit, node.Name, atStr)
+	ns.Message = fmt.Sprintf("%s.service restarted at %s; uncordoned, waiting for the agent to re-observe", unit, atStr)
+	return ns
+}
+
+// recordRestart stores nodeName's restart record on the server, and nothing
+// else: a read-modify-write of the live object under the optimistic lock,
+// because a status merge patch replaces status.nodes wholesale and the agent
+// writes Observed into the same list. patchStatus at the end of the pass
+// rewrites the same record (recorded names the node), so it is idempotent.
+func (r *NodeTuningReconciler) recordRestart(ctx context.Context, nt *framev1beta1.NodeTuning, nodeName string, gen int64, at metav1.Time) error {
+	key := client.ObjectKeyFromObject(nt)
+	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		fresh := &framev1beta1.NodeTuning{}
+		if err := r.reader().Get(ctx, key, fresh); err != nil {
+			return err
+		}
+		base := fresh.DeepCopy()
+		i := slices.IndexFunc(fresh.Status.Nodes, func(ns framev1beta1.NodeTuningNodeStatus) bool { return ns.Name == nodeName })
+		if i < 0 {
+			fresh.Status.Nodes = append(fresh.Status.Nodes, framev1beta1.NodeTuningNodeStatus{Name: nodeName})
+			i = len(fresh.Status.Nodes) - 1
+		}
+		fresh.Status.Nodes[i].RestartedAt = &at
+		fresh.Status.Nodes[i].RestartedGeneration = gen
+		return r.Status().Patch(ctx, fresh, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
+	})
 }
 
 // drainAndRequest evicts what is left on the node and, once nothing blocks,
@@ -540,6 +684,9 @@ func (r *NodeTuningReconciler) drainAndRequest(
 	if err := r.patchNode(ctx, node, func(n *corev1.Node) {
 		setNodeAnnotation(n, framev1beta1.TuningRestartBaselineAnnotation, baseline.Format(time.RFC3339Nano))
 		setNodeAnnotation(n, framev1beta1.TuningRestartRequestedAnnotation, time.Now().Format(time.RFC3339Nano))
+		// A new request is a new restart to verify; a marker left from an
+		// earlier one would release the node without it.
+		delete(n.Annotations, framev1beta1.TuningRestartVerifiedAnnotation)
 	}); err != nil {
 		log.Error(err, "requesting restart", "node", node.Name)
 		ns.Phase = framev1beta1.PhaseApplying

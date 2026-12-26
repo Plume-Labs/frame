@@ -243,13 +243,34 @@ The other two reasons:
 - `mismatch` — both sources agree the disk exists, but disagree about it
   (today: reported size).
 
-**The join key is the serial number, and only the serial number.** A
+**The join key is the serial number.** The one exception, listed below,
+only silences a divergence and never identifies a disk. A
 Redfish drive name and a `/dev/disk/by-id` path are two different
 namespaces; matching on either would match nothing meaningful. A disk with
 an empty serial on either side is never matched — not even against another
 empty serial on the other side — because two empty strings compare equal in
 Go, and that equality is exactly how a disk would get identified, and
 potentially claimed, with no real confirmation behind it.
+
+Three cases are not reported as divergences, because they are not
+disagreements:
+
+- The BMC lists no drive at all. It says nothing about the node's disks, so
+  there is no divergence rather than one `os-only` per disk.
+- A BMC drive with no serial, and the one node disk the BMC does not list
+  that has the same model and size, each being the other's only candidate.
+  Both divergences are dropped; with two identical candidates on either
+  side, both stay. A BMC drive whose health is not `OK` (or not reported), or
+  that carries a status reason other than `None`, is never silenced this way.
+  This only silences the divergence: it names no disk, and
+  claims and OSD replacement still select disks from `observed[]` by exact
+  serial.
+- Sizes within 1 GB or 1% of each other: both sources truncate to decimal
+  GB from differently rounded figures.
+
+Disks outside the BMC's controller (NVMe, onboard SATA) show as `os-only`
+once the BMC lists at least one drive, unless the model-and-size exception
+above pairs one of them.
 
 This example comes from a field log outside this repository, not from a
 live run of this code against that machine. **Guard 1 below exists
@@ -363,7 +384,7 @@ The node agent reads md, ZFS and LVM into `status.storage.local`, and the BMC
 reports endurance in `status.inventory.drives`. On each pass the FrameMachine
 controller turns that into four conditions and, for each thing wrong, a
 FrameAlert. The relay then delivers it to subscriptions like any Alertmanager
-alert; the console's Storage → Health tab shows it per machine and per mirror.
+alert; the console's Storage → Health → Per machine tab shows it per machine and per mirror.
 
 | Condition and alert | Severity | True when |
 |---|---|---|
@@ -397,7 +418,7 @@ Deleting the machine resolves its alerts, even if the manager was down at the
 time.
 
 To close the alert of a device removed on purpose, an admin uses "Removed on
-purpose" in Storage → Health, after a confirmation. That writes
+purpose" in Storage → Health → Per machine, after a confirmation. That writes
 `spec.alertRelease` on the FrameMachine, the admin-only patch that carries power
 actions, and leaves a FrameTask. The controller acts on it once, sends subscribers
 a real resolution, and records the outcome in `status.lastAlertRelease`. It closes
@@ -457,7 +478,7 @@ reaches each machine at its next pass.
 `StorageHealthPolicy.spec.scrub` has Hearthrack start the ZFS scrubs, one node at a
 time, instead of the distribution's cron. The result lands where T-1 already
 judges it: the pool's scan line and `ScrubErrors` on the node's FrameMachine,
-and the Storage → Health tab.
+and the Storage → Health → Per machine tab.
 
 ```yaml
 apiVersion: frame.plume-labs.io/v1beta1

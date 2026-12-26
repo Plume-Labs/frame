@@ -1,0 +1,9 @@
+{
+  "@odata.id": "/redfish/v1/Systems/1/PCIDevices/9/",
+  "Id": "9",
+  "Name": "Embedded LOM 1 Port 1",
+  "DeviceType": "Embedded LOM",
+  "VendorID": 5348,
+  "DeviceID": 5366,
+  "UEFIDevicePath": "PciRoot(0x0)/Pci(0x1C,0x0)/Pci(0x0,0x0)"
+}

@@ -15,6 +15,7 @@ import type { Machine } from './machines'
 import { describeDivergence } from './storage'
 import { localStackItems, nodesWithPublishedMd } from './local-storage'
 import type { Message } from '@/i18n'
+import { fixed } from '@/i18n'
 
 export type AttentionSeverity = 'critical' | 'warning' | 'info'
 
@@ -160,7 +161,7 @@ export function attentionItems(i: AttentionInputs): AttentionItem[] {
   }
 
   if ((i.objects.degraded ?? 0) > 0) {
-    const pct = i.objects.degradedPct !== null ? ` (${i.objects.degradedPct.toFixed(1)} %)` : ''
+    const pct = i.objects.degradedPct !== null ? ` (${fixed(i.objects.degradedPct, 1)} %)` : ''
     out.push({ severity: 'warning', code: 'objects-degraded', text: { key: 'sa.objectsDegraded', params: { count: i.objects.degraded ?? 0, pct } } })
   }
 

@@ -30,6 +30,7 @@ const (
 	RefusedRollbackUnsafe  = "RollbackNotSafe"
 	RefusedOSDReplacement  = "OSDReplacementInProgress"
 	RefusedInFlight        = "WorkInFlight"
+	RefusedCephNotHealthy  = "CephNotHealthy"
 	RefusedNothingToChange = "NothingToChange"
 	RefusedUnknownCurrent  = "UnknownCurrentVersion"
 )
@@ -51,6 +52,9 @@ type Activity struct {
 	InstallsInProgress    int
 	OSDReplacementsActive int
 	UnreadyComponents     int
+	// CephNotHealthy is "" when Ceph is HEALTH_OK or not installed, otherwise
+	// what was seen: a health word other than HEALTH_OK, or why it could not be read.
+	CephNotHealthy string
 }
 
 // Running is one workload the update would touch, as the cluster reports it.
@@ -100,8 +104,8 @@ func refuse(target, code string, overridable bool, format string, a ...any) Plan
 // BuildPlan decides whether the request may start and what it would change.
 // Order matters: everything that no flag can lift (the release itself, its
 // signature, the version rules, an OSD replacement) is checked before the
-// things Force may lift (work in flight), so that Force can never reach past
-// a hard refusal.
+// things Force may lift (work in flight, Ceph not healthy), so that Force can
+// never reach past a hard refusal.
 func BuildPlan(in Input) Plan {
 	target := in.Request.TargetVersion
 	if in.Request.Rollback {
@@ -161,6 +165,9 @@ func BuildPlan(in Input) Plan {
 			return refuse(target, RefusedInFlight, true,
 				"work is in flight (%d jobs, %d installs, %d components not ready)",
 				in.Activity.RunningJobs, in.Activity.InstallsInProgress, in.Activity.UnreadyComponents)
+		}
+		if in.Activity.CephNotHealthy != "" {
+			return refuse(target, RefusedCephNotHealthy, true, "Ceph is not healthy (%s): wait for HEALTH_OK, or force", in.Activity.CephNotHealthy)
 		}
 	}
 

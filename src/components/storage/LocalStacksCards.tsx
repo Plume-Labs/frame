@@ -30,11 +30,11 @@ export function ZfsCard({ machine }: { machine: Machine }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Stack className="text-primary" /> {t('lsc.zfsOn', { node: machine.nodeRef || machine.name })}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3 text-xs font-mono">
+      <CardContent className="space-y-3 text-xs">
         {!local ? (
           <p className="text-muted-foreground">{tm(stackSummary(local))}.</p>
         ) : (
@@ -43,7 +43,7 @@ export function ZfsCard({ machine }: { machine: Machine }) {
             {(local.zfs.pools ?? []).map((p) => (
               <div key={p.name} className="rounded-md border border-border p-2 space-y-1">
                 <div className="flex flex-wrap gap-x-4">
-                  <span className="font-bold">{p.name}</span>
+                  <span className="font-mono font-bold">{p.name}</span>
                   <span className={p.health === 'ONLINE' ? 'text-accent' : 'text-destructive'}>{p.health || '?'}</span>
                   <span>
                     {formatIec(p.allocatedBytes ?? null)} / {formatIec(p.sizeBytes ?? null)} ({t('lsc.free', { size: formatIec(p.freeBytes ?? null) })}
@@ -65,7 +65,7 @@ export function ZfsCard({ machine }: { machine: Machine }) {
                   const bad = errs > 0 || (v.state && !['ONLINE', 'AVAIL', 'INUSE'].includes(v.state))
                   return (
                     <div key={`${i}-${v.name}`} className={`flex gap-3 ${bad ? 'text-warning' : ''}`} style={{ paddingLeft: `${v.depth * 1.25}rem` }}>
-                      <span className="flex-1 truncate">
+                      <span className="font-mono flex-1 truncate">
                         {v.name}
                         {diskLabel(t, machine, vdevDisk(v.name, observed, v.note)?.serialNumber)}
                         {v.note ? ` — ${v.note}` : ''}
@@ -90,11 +90,11 @@ export function ZfsCard({ machine }: { machine: Machine }) {
                   <tbody>
                     {(local.zfs.datasets ?? []).map((d) => (
                       <tr key={d.name} className="border-t border-border">
-                        <td className="pr-3">{d.name}</td>
+                        <td className="font-mono pr-3">{d.name}</td>
                         <td className="pr-3">{d.type}</td>
                         <td className="pr-3 text-right">{t('lsc.used', { size: formatIec(d.usedBytes ?? null) })}</td>
                         <td className="pr-3 text-right">{t('lsc.avail', { size: formatIec(d.availBytes ?? null) })}</td>
-                        <td>{d.mountPoint || '—'}</td>
+                        <td className="font-mono">{d.mountPoint || '—'}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -115,11 +115,11 @@ export function MdLvmCard({ machine }: { machine: Machine }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-base flex items-center gap-2">
+        <CardTitle className="text-base flex items-center gap-2">
           <Database className="text-primary" /> {t('lsc.mdLvmOn', { node: machine.nodeRef || machine.name })}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3 text-xs font-mono">
+      <CardContent className="space-y-3 text-xs">
         {!local ? (
           <p className="text-muted-foreground">{tm(stackSummary(local))}.</p>
         ) : (
@@ -131,7 +131,7 @@ export function MdLvmCard({ machine }: { machine: Machine }) {
                 <p className="text-warning">{tn('lsc.arraysOmitted', local.md.arraysOmitted ?? 0)}</p>
               )}
               {(local.md.arrays ?? []).map((a) => (
-                <div key={a.name} className={a.degraded ? 'text-destructive' : ''}>
+                <div key={a.name} className={a.degraded ? 'font-mono text-destructive' : 'font-mono'}>
                   {a.name} {a.level ?? ''} {a.state}
                   {a.slots ? ` [${a.slots}]` : ''}
                   {a.raidDisks ? ` ${t('lsc.active', { active: a.activeDisks ?? 0, total: a.raidDisks })}` : ''}

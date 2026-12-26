@@ -1,11 +1,15 @@
 import { Fragment, useState } from 'react'
-import type { OsdRow } from '@/lib/ceph-diagnostic'
+import { osdHasWarning, type OsdRow } from '@/lib/ceph-diagnostic'
 import { OSD_STATE_LABEL, osdDiskLabel } from '@/lib/storage-labels'
 import { formatIec } from '@/lib/storage'
 import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { HardDrives } from '@phosphor-icons/react'
+import { fixed } from '@/i18n'
+import { useListWindow } from '@/components/ListWindow'
+
+const STATE_RANK: Partial<Record<OsdRow['state'], number>> = { down: 2, out: 1, unstable: 1, unknown: 1 }
 
 const STATE_CLASS: Record<OsdRow['state'], string> = {
   'up-in': 'text-accent',
@@ -36,15 +40,21 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
   const { t, tm } = useI18n()
   const text = (x: string | Message) => (typeof x === 'string' ? x : tm(x))
   const [open, setOpen] = useState<number | null>(null)
+  const list = useListWindow(osds, {
+    label: 'list.filterOsd',
+    text: (o) => [o.name, o.host],
+    rank: (o) => STATE_RANK[o.state] ?? (osdHasWarning(o) ? 1 : 0),
+  })
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="font-mono text-lg flex items-center gap-2">
+        <CardTitle className="text-lg flex items-center gap-2">
           <HardDrives className="text-primary" /> {t('osd.title', { count: osds.length })}
         </CardTitle>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
-        <table className="w-full text-xs font-mono">
+      <CardContent className="overflow-x-auto space-y-3">
+        {list.filter}
+        <table className="w-full whitespace-nowrap text-xs">
           <thead className="text-muted-foreground text-left">
             <tr>
               <th className="py-1 pr-3">OSD</th>
@@ -62,19 +72,19 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
             </tr>
           </thead>
           <tbody>
-            {osds.map((o) => (
+            {list.rows.map((o) => (
               <Fragment key={o.id}>
                 <tr
                   className="border-t border-border cursor-pointer hover:bg-muted/50"
                   onClick={() => setOpen(open === o.id ? null : o.id)}
                 >
-                  <td className="py-1 pr-3 font-bold">{o.name}</td>
+                  <td className="font-mono py-1 pr-3 font-bold">{o.name}</td>
                   <td className="pr-3">{o.deviceClass || '—'}</td>
-                  <td className="pr-3">{o.host || '—'}</td>
+                  <td className="font-mono pr-3">{o.host || '—'}</td>
                   <td className={`pr-3 ${STATE_CLASS[o.state]}`}>{t(OSD_STATE_LABEL[o.state])}</td>
                   <td className={`pr-3 text-right ${o.pgs === 0 ? 'text-warning' : ''}`}>{o.pgs ?? '—'}</td>
                   <td className="pr-3 text-right">{formatIec(o.bytesTotal)}</td>
-                  <td className="pr-3 text-right">{o.usePct === null ? '—' : `${o.usePct.toFixed(1)} %`}</td>
+                  <td className="pr-3 text-right">{o.usePct === null ? '—' : `${fixed(o.usePct, 1)} %`}</td>
                   <td className="pr-3 text-right">
                     {ms(o.applyMs)}/{ms(o.commitMs)}
                   </td>
@@ -85,14 +95,14 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
                   <td
                     className={`pr-3 text-right ${o.crushWeight === null ? 'text-muted-foreground' : o.crushWeight === 0 ? 'text-warning' : ''}`}
                   >
-                    {o.crushWeight === null ? '—' : o.crushWeight.toFixed(2)}
+                    {o.crushWeight === null ? '—' : fixed(o.crushWeight, 2)}
                   </td>
                   <td className="pr-3 truncate max-w-[22rem]">{tm(osdDiskLabel(o))}</td>
-                  <td className={o.state === 'unstable' ? 'text-warning' : ''}>{tm(podCell(o))}</td>
+                  <td className={`min-w-44 whitespace-normal ${o.state === 'unstable' ? 'text-warning' : ''}`}>{tm(podCell(o))}</td>
                 </tr>
                 {open === o.id && (
                   <tr className="bg-secondary/30">
-                    <td colSpan={12} className="p-3 space-y-1">
+                    <td colSpan={12} className="whitespace-normal p-3 space-y-1">
                       <div>
                         {t('osd.detail.line', {
                           up: String(o.up ?? '?'),
@@ -131,6 +141,7 @@ export function OsdTable({ osds }: { osds: OsdRow[] }) {
             ))}
           </tbody>
         </table>
+        {list.more}
       </CardContent>
     </Card>
   )

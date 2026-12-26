@@ -45,9 +45,9 @@ type opDashboard struct {
 const (
 	snapshotBody = `{"fsid":"x","health":{"status":"HEALTH_WARN","checks":{"BLUESTORE_SLOW_OP_ALERT":{"severity":"HEALTH_WARN","summary":{"message":"1 OSD(s) experiencing slow operations in BlueStore","count":1},"muted":false}},"mutes":[]},
 "osdmap":{"in":9,"up":9,"num_osds":9},"pgmap":{"pgs_by_state":[{"state_name":"active+clean","count":210},{"state_name":"active+remapped+backfilling","count":7}],"num_pools":3,"num_pgs":217}}`
-	osdListBody = `[{"osd":2,"up":1,"in":1,"state":["exists","up"],"host":{"name":"neura-k3s-r320","children":[2,7,8,9]},"tree":{"device_class":"t320"}},
-{"osd":0,"up":1,"in":0,"state":["exists","up"],"host":{"name":"neura-k3s-cp"},"tree":{"device_class":"t320"}}]`
-	osdGetBody = `{"osd_map":{"osd":8,"up":1,"in":1},"osd_metadata":{"hostname":"neura-k3s-r320","device_ids":"sdc=ST500DM002-1BD142_Z2AW5NWA","bluestore_bdev_dev_node":"/dev/sdc"},"operational_status":"unmanaged"}`
+	osdListBody = `[{"osd":2,"up":1,"in":1,"state":["exists","up"],"host":{"name":"app-k3s-r320","children":[2,7,8,9]},"tree":{"device_class":"t320"}},
+{"osd":0,"up":1,"in":0,"state":["exists","up"],"host":{"name":"app-k3s-cp"},"tree":{"device_class":"t320"}}]`
+	osdGetBody = `{"osd_map":{"osd":8,"up":1,"in":1},"osd_metadata":{"hostname":"app-k3s-r320","device_ids":"sdc=ST500DM002-1BD142_Z2AW5NWA","bluestore_bdev_dev_node":"/dev/sdc"},"operational_status":"unmanaged"}`
 )
 
 func newOpDashboard(t *testing.T) *opDashboard {
@@ -212,14 +212,14 @@ func TestOperatorParsesCephAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(osds) != 2 || osds[0].ID != 0 || osds[0].In || osds[1].Host != "neura-k3s-r320" || !osds[1].Up {
+	if len(osds) != 2 || osds[0].ID != 0 || osds[0].In || osds[1].Host != "app-k3s-r320" || !osds[1].Up {
 		t.Fatalf("osds = %+v", osds)
 	}
 	m, err := op.Metadata(ctx, 8)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Hostname != "neura-k3s-r320" || !slices.Equal(m.Serials, []string{"Z2AW5NWA"}) || m.DevNode != "/dev/sdc" {
+	if m.Hostname != "app-k3s-r320" || !slices.Equal(m.Serials, []string{"Z2AW5NWA"}) || m.DevNode != "/dev/sdc" {
 		t.Fatalf("metadata = %+v", m)
 	}
 	if ok, _, err := op.SafeToDestroy(ctx, 8); err != nil || !ok {
