@@ -12,11 +12,17 @@
 # dpkg replaces its status file by a rename and the reboot flag comes and goes,
 # so a file mount would keep showing an old inode.
 #
-# /run is the widest mount, and the only way to see /run/reboot-required. Read-only
-# does not stop connecting to a socket there; what stops it is the uid: nobody
-# reaches the root-only runtime sockets. A world-writable socket (D-Bus) is
-# reachable as it is to any local user, which is why the pod runs nothing but
-# its fixed apt-get command.
+# /run is the widest mount, and the only way to see /run/reboot-required. Its
+# submounts (/run/lock is world-writable on Ubuntu) would stay writable under a
+# plain readOnly, hence recursiveReadOnly: Enabled on every host mount. Enabled,
+# not IfPossible: a runtime that cannot do it (containerd before 2.0, kernel
+# before 5.12) refuses the pod instead of quietly mounting writable, and the
+# console then says "unknown" for that node. An API server before 1.30 drops the
+# field altogether: check the version before applying. Read-only does not
+# stop connecting to a socket there; what stops it is the uid: nobody reaches
+# the root-only runtime sockets. A world-writable socket (D-Bus) is reachable as
+# it is to any local user, which is why the pod runs nothing but its fixed
+# apt-get command.
 #
 # The watched list (frame-node-updates-watched, optional) names the packages
 # whose installed version is published even with nothing pending. It is not
@@ -103,15 +109,19 @@ spec:
             - name: dpkg
               mountPath: /host/var/lib/dpkg
               readOnly: true
+              recursiveReadOnly: Enabled
             - name: apt-state
               mountPath: /host/var/lib/apt
               readOnly: true
+              recursiveReadOnly: Enabled
             - name: apt-etc
               mountPath: /host/etc/apt
               readOnly: true
+              recursiveReadOnly: Enabled
             - name: run
               mountPath: /host/run
               readOnly: true
+              recursiveReadOnly: Enabled
             - name: watched
               mountPath: /etc/node-updates
               readOnly: true

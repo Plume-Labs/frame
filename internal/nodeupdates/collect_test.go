@@ -161,8 +161,11 @@ func TestStaleListsAreReportedNotHidden(t *testing.T) {
 
 func TestFailuresAreNeverUpToDate(t *testing.T) {
 	ok := replayMixed
-	jammy := filepath.Join(t.TempDir(), "status")
-	_ = os.WriteFile(jammy, []byte("Package: base-files\nStatus: install ok installed\nVersion: 12ubuntu4.7\n\n"), 0o644)
+	status := func(version string) string {
+		p := filepath.Join(t.TempDir(), "status")
+		_ = os.WriteFile(p, []byte("Package: base-files\nStatus: install ok installed\nVersion: "+version+"\n\n"), 0o644)
+		return p
+	}
 	cases := map[string]struct {
 		prepare func(root string)
 		sim     Simulator
@@ -182,7 +185,8 @@ func TestFailuresAreNeverUpToDate(t *testing.T) {
 		"label injection": {sim: func(context.Context, string) ([]byte, error) {
 			return []byte("Inst bar [2.0-1] (2.1\"} 1 (x [all])\n"), nil
 		}},
-		"another release": {image: jammy},
+		"another release":    {image: status("12ubuntu4.7")},
+		"dotted, same major": {image: status("13.1ubuntu1")},
 		"kept back unknown": {sim: func(context.Context, string) ([]byte, error) {
 			return []byte("The following packages have been kept back:\n  ghost\n"), nil
 		}},

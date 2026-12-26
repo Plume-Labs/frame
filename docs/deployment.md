@@ -370,8 +370,11 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
   package is reported as held, not as pending. Host `apt.conf.d` options are not
   read; host pins (`preferences.d`) are.
 - **Not privileged**: no host namespace, no token, no egress (a NetworkPolicy),
-  read-only root, no capability, uid 65534. Its widest mount is `/run`, read-only,
-  for `/run/reboot-required`; see the header of the DaemonSet.
+  read-only root, no capability, uid 65534. Its widest mount is `/run`, for
+  `/run/reboot-required`; every host mount is `recursiveReadOnly: Enabled`, which
+  needs Kubernetes 1.30+, containerd 2.0+ and Linux 5.12+. A runtime without it
+  refuses the pod rather than mounting writable, but an API server before 1.30
+  drops the field: check the version before applying. See the header of the DaemonSet.
 - **Scrape**: `prometheus.io/*` pod annotations, or a PodMonitor
   (`deploy/samples/test-cluster/servicemonitors.yaml`). Every series carries its own
   `node` label.

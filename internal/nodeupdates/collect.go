@@ -215,16 +215,19 @@ func readStatus(path string) (map[string]dpkgEntry, error) {
 }
 
 // release is what a base-files version says of the distribution: "13ubuntu" for
-// Ubuntu 24.04, "12ubuntu" for 22.04, "13" for Debian 13.
+// Ubuntu 24.04 (13ubuntu10.5), "12ubuntu" for 22.04, "13debian" for Debian 13
+// (13.8). Only the character right after the leading digits decides, so a
+// dotted version never passes for an Ubuntu one.
 func release(v string) string {
 	i := strings.IndexFunc(v, func(r rune) bool { return r < '0' || r > '9' })
-	if i < 0 {
-		return v
-	}
-	if strings.Contains(v, "ubuntu") {
+	switch {
+	case i <= 0:
+		return ""
+	case strings.HasPrefix(v[i:], "ubuntu"):
 		return v[:i] + "ubuntu"
+	default:
+		return v[:i] + "debian"
 	}
-	return v[:i]
 }
 
 var (

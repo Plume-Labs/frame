@@ -89,8 +89,10 @@ func checkHostMounts(t *testing.T, spec corev1.PodSpec) {
 		t.Error("no host mount found: the test no longer reads the DaemonSet")
 	}
 	for _, m := range spec.Containers[0].VolumeMounts {
-		if hostPaths[m.Name] && (!m.ReadOnly || !strings.HasPrefix(m.MountPath, "/host/") || m.MountPropagation != nil) {
-			t.Errorf("host mount %s is not a plain read-only mount under /host", m.Name)
+		rro := m.RecursiveReadOnly != nil && *m.RecursiveReadOnly == corev1.RecursiveReadOnlyEnabled
+		plain := m.ReadOnly && rro && m.MountPropagation == nil
+		if hostPaths[m.Name] && (!plain || !strings.HasPrefix(m.MountPath, "/host/")) {
+			t.Errorf("host mount %s is not a plain, recursively read-only mount under /host", m.Name)
 		}
 	}
 }
