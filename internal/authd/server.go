@@ -49,10 +49,11 @@ type ServerConfig struct {
 	// InviteTTL bounds how long an invitation link is good for. Defaults to
 	// 24 hours in NewServer.
 	InviteTTL time.Duration
-	// ProxyHops is how many proxies in front of the console nginx append to
-	// X-Forwarded-For — 1 for an ingress. It says which entry is the client's
-	// address for sign-in throttling (see clientKey). Too low and every user
-	// shares the ingress's bucket; too high and a client can pick its own.
+	// ProxyHops turns sign-in throttling on: how many proxies in front of the
+	// console nginx append to X-Forwarded-For (1 for an ingress), which says
+	// which entry is the client's address (see clientKey). 0, the default,
+	// throttles nothing. Too low and users share a bucket; too high and a
+	// client can pick its own.
 	ProxyHops int
 }
 
@@ -82,8 +83,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if cfg.ProxyHops < 0 {
 		return nil, fmt.Errorf("ProxyHops must not be negative, got %d", cfg.ProxyHops)
 	}
-	s := &Server{cfg: cfg, mux: http.NewServeMux(),
-		limit: newClientLimiter(signInBurst, signInEvery, signInMaxClients, cfg.ProxyHops)}
+	s := &Server{cfg: cfg, mux: http.NewServeMux()}
+	if cfg.ProxyHops > 0 {
+		s.limit = newClientLimiter(signInBurst, signInEvery, signInMaxClients, cfg.ProxyHops)
+	}
 	s.mux.HandleFunc("GET /.well-known/openid-configuration", s.handleDiscovery)
 	s.mux.HandleFunc("GET /keys", s.handleJWKS)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })

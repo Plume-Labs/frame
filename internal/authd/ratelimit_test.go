@@ -105,40 +105,85 @@ func TestEverySignInRouteIsThrottled(t *testing.T) {
 	}
 }
 
+func keyOf(xff string, hops int) (string, bool) {
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.RemoteAddr = nginxPeer
+	if xff != "" {
+		for line := range strings.SplitSeq(xff, "\n") {
+			req.Header.Add("X-Forwarded-For", line)
+		}
+	}
+	return clientKey(req, hops)
+}
+
 func TestClientKey(t *testing.T) {
 	for _, tc := range []struct {
 		name, xff string
-		hops      int
 		same      string // another chain that must land in the same bucket
 		other     string // and one that must not
 	}{
-		{name: "ipv6 hosts of one /64 share a bucket", hops: 0,
-			xff: "2001:db8:1:2::1", same: "2001:db8:1:2:ffff::9", other: "2001:db8:1:3::1"},
-		{name: "a v4-mapped address is the v4 address", hops: 0,
-			xff: "::ffff:198.51.100.7", same: "198.51.100.7", other: "198.51.100.8"},
-		{name: "a shorter chain than the hops falls back to its leftmost entry", hops: 3,
-			xff: "198.51.100.7, " + ingress, same: "198.51.100.7", other: ingress},
-		{name: "an unparsable entry falls back to the peer", hops: 1,
-			xff: "198.51.100.7, garbage, " + ingress, same: "", other: "198.51.100.7, " + ingress},
-		{name: "several header lines are one chain", hops: 1,
-			xff: "203.0.113.1\n198.51.100.7, " + ingress, same: "198.51.100.7, " + ingress, other: "203.0.113.1"},
+		{name: "ipv6 hosts of one /64 share a bucket",
+			xff: "2001:db8:1:2::1, " + ingress, same: "2001:db8:1:2:ffff::9, " + ingress, other: "2001:db8:1:3::1, " + ingress},
+		{name: "a v4-mapped address is the v4 address",
+			xff: "::ffff:198.51.100.7, " + ingress, same: noisy, other: "198.51.100.8, " + ingress},
+		{name: "several header lines are one chain",
+			xff: "203.0.113.1\n" + noisy, same: noisy, other: "203.0.113.1, " + ingress},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			key := func(xff string) string {
-				req := httptest.NewRequest(http.MethodPost, "/", nil)
-				req.RemoteAddr = nginxPeer
-				for line := range strings.SplitSeq(xff, "\n") {
-					req.Header.Add("X-Forwarded-For", line)
-				}
-				return clientKey(req, tc.hops)
+			a, okA := keyOf(tc.xff, 1)
+			b, okB := keyOf(tc.same, 1)
+			c, okC := keyOf(tc.other, 1)
+			if !okA || !okB || !okC {
+				t.Fatalf("a complete chain yielded no key: %v %v %v", okA, okB, okC)
 			}
-			if a, b := key(tc.xff), key(tc.same); a != b {
+			if a != b {
 				t.Errorf("%q -> %q and %q -> %q, want one bucket", tc.xff, a, tc.same, b)
 			}
-			if a, b := key(tc.xff), key(tc.other); a == b {
+			if a == c {
 				t.Errorf("%q and %q both -> %q, want two buckets", tc.xff, tc.other, a)
 			}
 		})
+	}
+}
+
+// Without the entry the hops promise, there is no address to trust: neither
+// a client-written entry nor a shared one may become the key.
+func TestUntrustworthyChainsYieldNoKey(t *testing.T) {
+	for _, tc := range []struct {
+		name, xff string
+		hops      int
+	}{
+		{name: "missing header", xff: "", hops: 1},
+		{name: "chain shorter than the hops", xff: noisy, hops: 2},
+		{name: "only nginx's entry", xff: ingress, hops: 1},
+		{name: "unparsable entry at the trusted depth", xff: "198.51.100.7, garbage, " + ingress, hops: 1},
+	} {
+		if key, ok := keyOf(tc.xff, tc.hops); ok {
+			t.Errorf("%s: got key %q, want none", tc.name, key)
+		}
+	}
+}
+
+// Off unless ProxyHops says where the client address is.
+func TestSignInIsNotThrottledByDefault(t *testing.T) {
+	srv := testServer(t)
+	for i := range signInBurst * 2 {
+		if rec := signInFrom(t, srv, "/auth/login/begin", noisy); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d throttled with throttling off", i+1)
+		}
+	}
+}
+
+// A request whose chain is too short for the configured hops bypassed a proxy
+// or met a misconfigured one: it is let through, never keyed on a shared or
+// client-written address.
+func TestShortChainIsNotThrottled(t *testing.T) {
+	srv := testServer(t)
+	srv.limit = newClientLimiter(1, time.Hour, 100, 2)
+	for i := range 5 {
+		if rec := signInFrom(t, srv, "/auth/login/begin", noisy); rec.Code == http.StatusTooManyRequests {
+			t.Fatalf("request %d with a chain shorter than the hops was throttled", i+1)
+		}
 	}
 }
 
@@ -154,6 +199,16 @@ func TestClientTableStaysBounded(t *testing.T) {
 		if len(l.clients) > 50 {
 			t.Fatalf("table holds %d clients, cap is 50", len(l.clients))
 		}
+	}
+}
+
+func TestProxyHopsTurnsThrottlingOn(t *testing.T) {
+	srv, err := NewServer(ServerConfig{ProxyHops: 1})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	if srv.limit == nil || srv.limit.hops != 1 {
+		t.Fatalf("ProxyHops 1 gave limiter %+v, want one reading 1 hop", srv.limit)
 	}
 }
 

@@ -6,14 +6,17 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Added — sign-in throttling in authd
+### Added — optional sign-in throttling in authd
 
-- The sign-in routes (bootstrap, passkey login, enrolment, invitation acceptance) answer 429 with
-  `Retry-After` past 20 calls in a burst from one client address, then one every 3 seconds; the
-  console says how long to wait. Session renewal (`/auth/token`) is never throttled. The client
-  address comes from `X-Forwarded-For`, counted `TRUSTED_PROXY_HOPS` entries from the right (default
-  1, the ingress), so a forged header changes nothing. See `docs/api.md`. A failed
-  `/auth/login/begin` is now logged.
+- `TRUSTED_PROXY_HOPS`, off (`0`) by default and as shipped: when set, the sign-in routes (bootstrap,
+  passkey login, enrolment, invitation acceptance) answer 429 with `Retry-After` past 20 calls in a
+  burst from one client address, then one every 3 seconds, and the console says how long to wait.
+  Session renewal (`/auth/token`) is never throttled. The client address is the `X-Forwarded-For`
+  entry that many places from the right, so a forged header changes nothing; a request without that
+  entry is not throttled. Turn it on only when the ingress keeps client addresses
+  (`externalTrafficPolicy: Local`) and nothing reaches the console without crossing it: see
+  `docs/api.md`.
+- A failed `/auth/login/begin` is now logged.
 
 ### Added — `cpuRequest` on an inference FrameService
 

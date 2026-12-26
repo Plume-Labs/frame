@@ -56,17 +56,17 @@ func TestUserVerificationRejectsAnUnknownValue(t *testing.T) {
 	}
 }
 
-// The shipped topology has one ingress in front of the console nginx; a
-// default of 0 would key every user on the ingress's address.
-func TestProxyHopsDefaultsToTheIngress(t *testing.T) {
+// Throttling is off unless the operator says where the client address is: a
+// wrong guess keys every user on one shared address.
+func TestSignInThrottlingIsOffByDefault(t *testing.T) {
 	setRequiredEnv(t)
 	t.Setenv("TRUSTED_PROXY_HOPS", "")
 	cfg, err := loadEnvConfig()
 	if err != nil {
 		t.Fatalf("loadEnvConfig: %v", err)
 	}
-	if cfg.proxyHops != 1 {
-		t.Fatalf("proxyHops = %d, want 1", cfg.proxyHops)
+	if cfg.proxyHops != 0 {
+		t.Fatalf("proxyHops = %d, want 0 (off)", cfg.proxyHops)
 	}
 }
 

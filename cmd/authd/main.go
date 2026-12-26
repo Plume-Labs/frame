@@ -155,7 +155,8 @@ type envConfig struct {
 	// or "required". See authd.UserVerificationMode.
 	userVerification authd.UserVerificationMode
 	// proxyHops is TRUSTED_PROXY_HOPS: how many proxies in front of the
-	// console nginx append to X-Forwarded-For. Defaults to 1, the ingress.
+	// console nginx append to X-Forwarded-For. Unset or 0 turns sign-in
+	// throttling off, the default.
 	proxyHops int
 }
 
@@ -197,7 +198,7 @@ func loadEnvConfig() (envConfig, error) {
 		return envConfig{}, fmt.Errorf("WEBAUTHN_USER_VERIFICATION: %w", err)
 	}
 
-	hops := envOrDefault("TRUSTED_PROXY_HOPS", "1")
+	hops := envOrDefault("TRUSTED_PROXY_HOPS", "0")
 	cfg.proxyHops, err = strconv.Atoi(hops)
 	if err != nil || cfg.proxyHops < 0 {
 		return envConfig{}, fmt.Errorf("TRUSTED_PROXY_HOPS: invalid count %q", hops)

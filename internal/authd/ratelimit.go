@@ -24,7 +24,9 @@ const (
 )
 
 // clientLimiter throttles the anonymous sign-in routes per client address,
-// never globally: a global bucket, or one keyed on authd's peer (always the
+// and only when ServerConfig.ProxyHops says where that address is: off by
+// default, because WebAuthn cannot be brute-forced and a limiter keyed on a
+// shared address is worse than none. Never global: a global bucket, or one keyed on authd's peer (always the
 // console nginx), would let one noisy caller lock every user out.
 //
 // shortcut: each authd replica counts on its own, so the effective limit is
@@ -89,48 +91,50 @@ func (l *clientLimiter) evict(now time.Time) {
 }
 
 // clientKey is the address the request came from, as the hops authd trusts
-// report it.
+// report it, and false when there is no such address to trust.
 //
 // The console nginx appends its own peer to X-Forwarded-For
 // ($proxy_add_x_forwarded_for), and each of the hops proxies in front of it
 // (the ingress) appends its peer in turn. Entry hops counted from the right is
 // therefore what the outermost trusted proxy saw. Everything to its left was
 // sent by the client and is never read, so prepending a forged address changes
-// nothing. A chain shorter than expected falls back to its leftmost entry,
-// still written by a proxy; a missing or unparsable one to authd's own peer.
+// nothing. A chain too short to hold that entry, or an unparsable one, means a
+// proxy did not do its part: the request is not limited, rather than keyed on
+// a client-written entry or on a shared address that would lock everyone out.
 //
 // IPv6 is keyed on the /64: one host holds a whole /64 and could otherwise
 // rotate through it, both past the limit and through the table.
-func clientKey(r *http.Request, hops int) string {
-	addr, err := netip.ParseAddrPort(r.RemoteAddr)
-	ip := addr.Addr()
-	if err != nil {
-		ip, _ = netip.ParseAddr(r.RemoteAddr)
-	}
+func clientKey(r *http.Request, hops int) (string, bool) {
 	chain := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
-	if fwd, err := netip.ParseAddr(strings.TrimSpace(chain[max(len(chain)-1-hops, 0)])); err == nil {
-		ip = fwd
+	if len(chain) <= hops {
+		return "", false
 	}
-	if !ip.IsValid() {
-		return r.RemoteAddr
+	ip, err := netip.ParseAddr(strings.TrimSpace(chain[len(chain)-1-hops]))
+	if err != nil {
+		return "", false
 	}
 	ip = ip.Unmap().WithZone("")
 	if ip.Is6() {
 		p, _ := ip.Prefix(64)
-		return p.String()
+		return p.String(), true
 	}
-	return ip.String()
+	return ip.String(), true
 }
 
 // throttled wraps an anonymous sign-in route. Not used on /auth/token, which
 // every open tab calls to renew its session: throttling it would sign out
-// people who are already in.
+// people who are already in. A server without a limiter (ProxyHops 0) and a
+// request without a trustworthy client address both pass through.
 func (s *Server) throttled(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if ok, wait := s.limit.allow(clientKey(r, s.limit.hops), time.Now()); !ok {
-			w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
-			http.Error(w, "too many sign-in attempts, try again later", http.StatusTooManyRequests)
-			return
+		if s.limit != nil {
+			if key, ok := clientKey(r, s.limit.hops); ok {
+				if allowed, wait := s.limit.allow(key, time.Now()); !allowed {
+					w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
+					http.Error(w, "too many sign-in attempts, try again later", http.StatusTooManyRequests)
+					return
+				}
+			}
 		}
 		h(w, r)
 	}
