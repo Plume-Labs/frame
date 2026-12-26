@@ -38,11 +38,18 @@ maintenir hors du produit.
 
 - `frame_node_update_pending{package,installed,candidate,security}` (une série par paquet en attente)
 - `frame_node_update_held{package}`
+- `frame_node_package_installed{package,version}` : seulement pour les paquets d'une liste surveillée
 - `frame_node_reboot_required` (0 ou 1)
 - `frame_node_apt_lists_age_seconds`
 - `frame_node_updates_read_success` (0 quand le relevé a échoué)
 
-La cardinalité suit le nombre de paquets en attente, pas le nombre de paquets installés.
+La liste surveillée est une ConfigMap (noms de paquets), vide par défaut : un outil qui suit des
+avis de sécurité y met les paquets concernés, et lit leur version installée même quand aucune mise
+à jour n'attend. Sans elle, « corrigé » et « inconnu » se confondraient. Un paquet surveillé et non
+installé n'a pas de série.
+
+La cardinalité suit le nombre de paquets en attente et surveillés, pas le nombre de paquets
+installés.
 
 ## Console
 
@@ -55,7 +62,7 @@ au-delà de 10 nœuds, lecture par requêtes Prometheus (aucune lecture directe 
 - Appliquer une mise à jour ou redémarrer.
 - Les failles (CVE) des paquets installés : seconde étape, à concevoir (les paquets en attente du
   dépôt de sécurité en donnent déjà une première vue).
-- Les hyperviseurs hors cluster.
+- Les hyperviseurs hors cluster. Leur relevé, fait ailleurs, peut reprendre les mêmes noms de métriques.
 
 ## Vérification
 
