@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -455,12 +456,12 @@ func (p *Provider) ensureCache(ctx context.Context, svc *servicesv1beta1.FrameSe
 
 // setPlaced gives a placed instance's container what the others do without. The probe
 // tells a server that answers from one that is still downloading.
-func setPlaced(c *corev1.Container, cpu bool) {
+func setPlaced(c *corev1.Container, cpu bool, request string) {
 	setHealthProbe(c)
 	if cpu {
 		delete(c.Resources.Limits, gpuResource)
 		delete(c.Resources.Requests, gpuResource)
-		c.Resources.Requests[corev1.ResourceCPU] = resource.MustParse(cpuRequest)
+		c.Resources.Requests[corev1.ResourceCPU] = requestWithin(cmp.Or(request, cpuRequest), c.Resources.Limits[corev1.ResourceCPU])
 		c.Resources.Requests[corev1.ResourceMemory] = resource.MustParse(memoryRequest)
 	}
 }
