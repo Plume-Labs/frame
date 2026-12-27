@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"time"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
@@ -18,29 +17,27 @@ import (
 // finds it.
 const enrolLinkTTL = 10 * time.Minute
 
-// credentialSetDigest names the exact set of keys u holds. An enrolment link
-// and the cookie it grants both carry it, and both are refused once it
-// changes, which is what makes them single-use without any stored state.
-// A digest of the IDs, not a count: enrolling one key and revoking another
-// would bring a count back to where it was, and revive the link.
-func credentialSetDigest(u *framev1beta1.FrameUser) []byte {
-	ids := make([]string, 0, len(u.Status.Credentials))
-	for _, c := range u.Status.Credentials {
-		ids = append(ids, c.ID)
-	}
-	slices.Sort(ids)
+// accountVersionDigest names one exact version of u: its uid and its
+// resourceVersion. An enrolment link and the cookie it grants both carry it,
+// and both are refused once it changes, which is what makes them single-use
+// without any stored state. The version never goes back: a digest of the key
+// set did, since enrolling a key and revoking it again restored it and revived
+// the link. Fails closed: any other write to the account in the meantime (a
+// role change, a sign-in elsewhere that advances a sign counter) also voids
+// the link, and the user makes another. The uid keeps an account deleted and
+// re-created under the same address from matching.
+func accountVersionDigest(u *framev1beta1.FrameUser) []byte {
 	h := sha256.New()
-	for _, id := range ids {
-		h.Write([]byte(id))
-		h.Write([]byte{0})
-	}
+	h.Write([]byte(u.UID))
+	h.Write([]byte{0})
+	h.Write([]byte(u.ResourceVersion))
 	return h.Sum(nil)
 }
 
 // sealBound seals digest||email under purpose. The digest has a fixed length,
 // so splitting it back off needs no separator.
 func (s *Server) sealBound(purpose Purpose, u *framev1beta1.FrameUser, ttl time.Duration) (string, error) {
-	return s.cfg.Codec.Seal(purpose, append(credentialSetDigest(u), u.Spec.Email...), ttl)
+	return s.cfg.Codec.Seal(purpose, append(accountVersionDigest(u), u.Spec.Email...), ttl)
 }
 
 // splitBound undoes sealBound's payload layout.
@@ -132,8 +129,8 @@ func (s *Server) handleEnrolLinkAccept(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "this account is disabled", http.StatusForbidden)
 		return
 	}
-	if !bytes.Equal(digest, credentialSetDigest(u)) {
-		http.Error(w, "this link has already been used: the account's keys changed since it was created",
+	if !bytes.Equal(digest, accountVersionDigest(u)) {
+		http.Error(w, "this link has already been used, or the account changed since it was created: make a new one",
 			http.StatusGone)
 		return
 	}

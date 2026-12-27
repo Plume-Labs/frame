@@ -72,9 +72,9 @@ const (
 	// verify as nothing else — not even as an invitation.
 	PurposeEnrolLink Purpose = "enrol-link"
 	// PurposeEnrolKey seals/opens the cookie an accepted enrolment link
-	// grants. It is PurposeEnrol bound to the account's credential set: the
-	// payload carries the set's digest, and sessionUserFor refuses it once the
-	// set changes, so it enrols one key and no more.
+	// grants. It is PurposeEnrol bound to one version of the account: the
+	// payload carries accountVersionDigest, and sessionUserFor refuses it once
+	// the account is written, so it enrols one key and no more.
 	PurposeEnrolKey Purpose = "enrol-key"
 )
 

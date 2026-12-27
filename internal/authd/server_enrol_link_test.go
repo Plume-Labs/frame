@@ -142,22 +142,53 @@ func TestEnrolLinkAndItsCookieDieOnceAKeyIsEnrolled(t *testing.T) {
 	}
 }
 
-// Enrolling one key and revoking another leaves the count unchanged; the link
-// must still be dead.
-func TestEnrolLinkIsBoundToTheKeySetNotItsSize(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"), key("b", "yubikey"))
+// The version never goes back: enrolling a key through the link and revoking
+// it again restores the key set, and must not revive the link or its cookie.
+func TestEnrolLinkStaysDeadAfterTheEnrolledKeyIsRevoked(t *testing.T) {
+	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
 	srv, c := bootstrapServer(t, false, alice)
 	token := mintEnrolLink(t, srv, alice)
+	enrol := sessionCookieFrom(t, acceptEnrolLink(t, srv, token))
 
 	store := NewStore(c, "cluster-control")
 	if err := store.AddCredential(context.Background(), getAlice(t, c), key("new", "phone")); err != nil {
 		t.Fatalf("AddCredential: %v", err)
 	}
-	if err := store.RemoveCredential(context.Background(), getAlice(t, c), "b"); err != nil {
+	if err := store.RemoveCredential(context.Background(), getAlice(t, c), "new"); err != nil {
 		t.Fatalf("RemoveCredential: %v", err)
 	}
-	if rec := acceptEnrolLink(t, srv, token); rec.Code != http.StatusGone {
-		t.Fatalf("accept after enrol+revoke = %d, want 410", rec.Code)
+	if rec := acceptEnrolLink(t, srv, token); rec.Code != http.StatusGone || hasSessionCookie(rec) {
+		t.Fatalf("accept after enrol+revoke = %d, want 410 and no cookie", rec.Code)
+	}
+	if rec := doWithCookie(t, srv, "/auth/register/begin", "", enrol); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("register/begin with the cookie after enrol+revoke = %d, want 401", rec.Code)
+	}
+}
+
+// The enrolment cookie reaches register/finish too, not only begin: 400 means
+// it was admitted and only the (garbage) ceremony failed.
+func TestEnrolLinkCookieCanReachRegisterFinish(t *testing.T) {
+	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	srv, _ := bootstrapServer(t, false, alice)
+	enrol := sessionCookieFrom(t, acceptEnrolLink(t, srv, mintEnrolLink(t, srv, alice)))
+
+	beginRec := doWithCookie(t, srv, "/auth/register/begin", "", enrol)
+	var challenge *http.Cookie
+	for _, c := range beginRec.Result().Cookies() {
+		if c.Name == challengeCookie {
+			challenge = c
+		}
+	}
+	if challenge == nil {
+		t.Fatalf("register/begin = %d and set no challenge cookie", beginRec.Code)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/auth/register/finish", strings.NewReader("not-a-real-attestation"))
+	req.AddCookie(enrol)
+	req.AddCookie(challenge)
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("register/finish with the enrolment cookie = %d, want 400 (admitted, ceremony failed)", rec.Code)
 	}
 }
 
@@ -186,12 +217,12 @@ func TestEnrolLinkAcceptPathRefusesADisabledAccount(t *testing.T) {
 func TestEnrolLinkAcceptRefusesExpiredForgedAndForeignTokens(t *testing.T) {
 	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
-	payload := append(credentialSetDigest(alice), "alice@example.com"...)
+	payload := append(accountVersionDigest(alice), "alice@example.com"...)
 
 	expired, _ := testCodec().Seal(PurposeEnrolLink, payload, -time.Second)
 	invite, _ := testCodec().Seal(PurposeInvite, []byte("alice@example.com"), time.Hour)
 	session, _ := testCodec().Seal(PurposeSession, []byte("alice@example.com"), time.Hour)
-	ghost, _ := testCodec().Seal(PurposeEnrolLink, append(credentialSetDigest(alice), "ghost@example.com"...), time.Hour)
+	ghost, _ := testCodec().Seal(PurposeEnrolLink, append(accountVersionDigest(alice), "ghost@example.com"...), time.Hour)
 	for name, token := range map[string]string{
 		"forged": "forged.token", "expired": expired, "invite": invite, "session": session, "unknown": ghost,
 	} {

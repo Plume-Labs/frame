@@ -164,9 +164,9 @@ func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}
-	// An enrolment-link cookie enrols one key: once the account's key set
-	// differs from the one it was sealed against, it is spent.
-	if boundTo != nil && !bytes.Equal(boundTo, credentialSetDigest(u)) {
+	// An enrolment-link cookie enrols one key: once the account is no longer
+	// the version it was sealed against, it is spent.
+	if boundTo != nil && !bytes.Equal(boundTo, accountVersionDigest(u)) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}

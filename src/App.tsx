@@ -323,9 +323,10 @@ function App() {
     )
   }
 
-  // Unlike an invitation, the holder may also be signed in here — e.g. on the
-  // old address, testing the link. The link is for enrolling, so it wins.
-  if (enrolLinkToken) {
+  // Same gate as an invitation: accepting writes frame_session, so in a
+  // browser already signed in on this host it would replace that session —
+  // the lifeline tab's, if the link is opened before the address moves.
+  if (enrolLinkToken && sessionState.phase !== 'signed-in') {
     return (
       <InviteAcceptView
         token={enrolLinkToken}
