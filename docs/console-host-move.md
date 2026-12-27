@@ -38,7 +38,9 @@ These facts set the order. Each one comes from `internal/authd/`.
 | The browser keeps that cookie for the host that set it. | host-only cookie, `SameSite=Strict` | A session on the old host gives you nothing on the new host. |
 | Enrolling a passkey (`/auth/register/*`) needs a session or an enrolment cookie, and checks the page's origin against `RP_ORIGIN`. | `server_webauthn.go`, `webauthn.go` | After the switch, keys can only be enrolled on the new host. |
 | An invitation link is refused once the account holds **any** credential (410). An admin can only mint a fresh link for an account with no credential. | `server_invite.go` | An account that already has a passkey cannot be moved by an invitation. |
-| The last credential of an account cannot be revoked (409). | `server_credentials.go`, `Store.RemoveCredential` | An admin cannot empty an account to re-invite it. Only the break-glass kubeconfig can (step 7). |
+| The last credential of an account cannot be revoked (409). | `server_credentials.go`, `Store.RemoveCredential` | An admin cannot empty an account to re-invite it. The break-glass kubeconfig can empty it (step 7), but a link still needs an admin signed in somewhere. |
+| An admin can mint a link only for an account with no credential **and no `status.passwordHash`** (410 otherwise). | `handleInviteLink`, `handleInviteAccept` | An account carrying a password hash, from before passkeys or set by hand, can never get a link. Check for one before the day (step 0). |
+| `/auth/bootstrap` answers 404 as soon as any admin exists, and the webhook refuses to remove or demote the last enabled admin, `system:masters` included. | `server_bootstrap.go`, `frameuser_webhook.go` | Once admins exist, nothing in the product creates a fresh first admin. |
 | An invitation token holds the e-mail and an expiry (24 hours), sealed with the same key. It does not name a host. The link is `RP_ORIGIN` at the moment it is minted, plus `/invite#token=…`. | `server_invite.go`, `challenge.go` | A link minted before the switch still works after it if you replace its host by hand. A link minted after the switch already points at the new host. |
 | Invitations create an operator or a viewer only. Promotion to admin goes through the Accounts screen, under the admin's own identity. | `handleInvite`, the FrameUser webhook | The spare admin is invited, then promoted, before it is used. |
 | The OIDC issuer (`OIDC_ISSUER_URL`) is the in-cluster Service URL, not the console's host. | `deploy/kubernetes/authd/deployment.yaml` | The uiproxy and the apiserver need no change. |
@@ -47,25 +49,70 @@ In practice:
 
 - an account **without** a credential can be moved freely;
 - an account **with** a passkey can only be moved by a session copied to the
-  new host (step 6) or by the break-glass kubeconfig (step 7).
+  new host (step 6), or emptied with the break-glass kubeconfig and re-invited
+  by an admin who is **already signed in** (step 7).
 
-That is why the spare admin must not enrol until the new host is live.
+**Step 7 is not a way back in.** "New link" needs an admin session, bootstrap
+is closed, and the last admin cannot be removed. If no admin holds a session
+on any host and rollback is impossible, nothing in the product gets you back.
+So: no step 7 and no step 8 until step 4 has succeeded **and** a second admin
+session is open (the lifeline tab, or a second device on the new host). And
+the spare admin must not enrol until the new host is live.
 
 ## 0. Before the day (no risk)
 
 1. **DNS.** Create the record for `console-new.example.com`. If the console
    must not be reachable from the WAN, point it at a private address, as the
    old one probably is. Keep the old record.
-2. **TLS.** Issue a certificate whose `dnsNames` include the new name, either
-   in a new `Certificate` or by adding the name to the existing one (see
-   `deploy/samples/test-cluster/console-ingress.yaml`). If it comes from the
-   in-cluster `frame-auth-ca`, every device already trusts it. If it comes from
-   a new CA, install that root on every device first.
-3. **Ingress.** Serve **both** hosts with the same backend, the
-   `cluster-control-ui` Service: two `rules` and both names under `tls.hosts`
-   (`deploy/kubernetes/base/ingress.yaml` or your overlay). The console's nginx
-   answers any host (`server_name _`), and its CSP is `'self'` only. Nothing in
-   the image names a host.
+2. **TLS and Ingress.** Serve **both** hosts with the same backend, the
+   `cluster-control-ui` Service. The console's nginx answers any host
+   (`server_name _`) and its CSP is `'self'` only: nothing in the image names a
+   host. How depends on where the new name resolves.
+
+   - **Public address, base Ingress** (`deploy/kubernetes/base/ingress.yaml`,
+     annotated `cert-manager.io/cluster-issuer: letsencrypt-prod`). Add the new
+     name to the existing `tls[0].hosts` and add a second `rules` entry for it.
+     cert-manager's ingress-shim reissues `cluster-control-tls` for both names
+     through HTTP-01, which needs Let's Encrypt to reach the new name on port
+     80.
+   - **Private address** (the console is LAN-only). HTTP-01 cannot succeed:
+     Let's Encrypt never reaches the name. Do **not** add the name to the
+     annotated Ingress, because ingress-shim would then try, fail, and retry
+     forever on the certificate that serves the old host. Instead, create a
+     **separate** Ingress for the new host, with no `cert-manager.io/*`
+     annotation, the same `ingressClassName`, one `rules` entry, and its own
+     `tls` entry whose `secretName` is a new Secret (for example
+     `console-new-tls`). Issue that Secret with your own `Certificate`, from a
+     DNS-01 issuer or from the in-cluster `frame-auth-ca`.
+     `deploy/samples/test-cluster/console-ingress.yaml` is exactly this shape.
+     A certificate from `frame-auth-ca` is already trusted by every device that
+     signs in today. A new CA's root must be installed on every device first.
+
+   Before going further, check that the certificate is issued and actually
+   served:
+
+   ```bash
+   kubectl -n cluster-control get certificate        # READY must be True for the one serving the new name
+   kubectl -n cluster-control describe certificate <name> | grep -A3 'DNS Names'
+   openssl s_client -connect console-new.example.com:443 \
+     -servername console-new.example.com </dev/null 2>/dev/null \
+     | openssl x509 -noout -subject -ext subjectAltName
+   ```
+
+   The certificate for the old host must still be `READY True` too.
+3. **Accounts that can never be moved by a link.** Read-only check (prints a
+   yes/no, never the hash itself):
+
+   ```bash
+   kubectl -n cluster-control get frameusers -o json | jq -r '.items[] |
+     [.metadata.name, .spec.role, ((.status.credentials // []) | length),
+      (if (.status.passwordHash // "") != "" then "password" else "-" end)] | @tsv'
+   ```
+
+   An account marked `password` can never get a link, even after step 7.
+   Its owner must move by the session copy (step 6), or keep a credential that
+   still works. If that account is the owner's only admin, the spare admin of
+   step 1 is not optional.
 4. **NetworkPolicy.** If the new host is served by the same ingress controller
    on the same nodes, nothing changes. If it goes through a different
    controller, another node, or a new proxy hop, add that source to the
@@ -167,6 +214,12 @@ their own account. It is a workaround: see "A proper fix" below.
 
 ## 7. Accounts that already hold a passkey and have no session: break-glass
 
+**Precondition: step 4 has succeeded and an admin is signed in on the new
+host.** This step only empties an account. Giving it a key again needs a link,
+and a link needs that admin session. Without one, this step makes things worse:
+it removes the account's old-host keys, and with them the rollback for that
+account.
+
 There is no in-product path for these accounts. With the node's own kubeconfig
 (`system:masters`, the same break-glass identity as in
 [deployment.md](deployment.md)), empty the account's credentials:
@@ -181,22 +234,34 @@ The FrameUser admission webhook matches `frameusers`, not `frameusers/status`,
 and a merge patch on `credentials` leaves `status.passwordHash` untouched, so
 this goes through for the last admin too.
 
-Then an admin on the new host chooses **New link** on that row and passes the
-link on. This throws away the account's old-host passkeys, and with them its
-way back if you roll back. Do it **only after step 4 has succeeded**, and do
+Then the admin signed in on the new host chooses **New link** on that row and
+passes the link on. The link is refused if the account also carries a
+`status.passwordHash` (see the check in step 0). Emptying throws away the
+account's old-host passkeys, and with them its way back if you roll back. Do
 the owner's own account last, if at all: once a spare admin works on the new
 host, the owner can also simply keep using that account.
 
 ## 8. Clean up, at the end and not before
 
-Once everyone who needs access has a working new-host passkey:
+Only after step 4 has succeeded, with a second admin session open, and once
+everyone who needs access has a working new-host passkey:
 
 1. In **Passkeys**, revoke the old-host keys (labelled, or the oldest
    `addedAt`). Revoking is refused only for an account's last key, and each
    account now has a new one.
 2. Remove the old host from the Ingress and the certificate, then from DNS.
-   The console sets HSTS on the old name for 30 days, without
-   `includeSubDomains`, which is harmless once the name is gone.
+   The console's nginx sets HSTS for 30 days, without `includeSubDomains`. The
+   ingress controller may add its own header, with a longer `max-age` or with
+   `includeSubDomains` (ingress-nginx does by default on TLS hosts). Check what
+   the old name actually sends before removing it:
+
+   ```bash
+   curl -sI https://console-old.example.com/ | grep -i strict-transport-security
+   ```
+
+   Two lines means both layers set it. Browsers keep the policy for the
+   `max-age` they saw. That only matters if the old name, or a subdomain of it
+   when `includeSubDomains` is present, is ever reused for plain HTTP.
 3. Decide whether the spare admin stays an admin. Demoting it is refused if it
    would leave no enabled admin.
 
@@ -211,27 +276,30 @@ record, certificate and Ingress rule:
 2. Sign in on the old host with the old passkeys. They were never removed, so
    they work again.
 3. Keys enrolled on the new host stop working. They do no harm. The spare
-   admin, if it enrolled only on the new host, is locked out of the old one:
-   reset it with step 7 if you need it, or leave it.
+   admin, if it enrolled only on the new host, is locked out of the old one.
+   Leave it, or reset it with step 7 once an admin is signed in on the old
+   host.
 
 Rollback does nothing to an account whose credentials were emptied in step 7.
-That account needs a fresh link from an admin on whichever host is live.
+That account needs a fresh link from an admin signed in on whichever host is
+live. If no admin can sign in on that host, there is no fresh link.
 
 ## If it goes wrong
 
 | Symptom | Cause | Way out |
 |---|---|---|
-| Passkey sign-in fails on the new host right after the switch | Expected for every old passkey | Steps 4 to 7 |
+| Passkey sign-in fails on the new host right after the switch | Expected for every old passkey | Step 4 first, then steps 5 to 7 |
 | The spare admin's link answers "invalid or has expired" | More than 24 hours old, or `frame-auth-keys` changed | **New link** from the lifeline tab. Without one, roll back. |
-| The link answers "already has a credential" | It was opened and a key enrolled before the switch | That account is now like any other: step 6 or 7 |
+| The link answers "already has a credential" | It was opened and a key enrolled before the switch, or the account carries a password hash | Step 6. Step 7 only if an admin is signed in on the new host and the account has no password hash |
 | Enrolment on the new host fails at once | `RP_ORIGIN` does not match the address bar exactly (scheme, host, port) | Fix the env and roll out again |
-| Nobody can sign in anywhere, no lifeline tab | All of the above at once | Roll back. If that does not work, use step 7 with the node's kubeconfig. |
+| Nobody can sign in anywhere, no lifeline tab | All of the above at once | Roll back: old passkeys work again on the old host. If rollback is impossible too (old host gone, or old keys emptied), **nothing in the product gets you back**: bootstrap is closed, no link can be minted, and step 7 does not help. That is why steps 7 and 8 wait for step 4 and a second session. |
 
 ## A proper fix
 
 The move is fragile in one place: an account that already holds a passkey has
 no in-product way to get a key on the new host. The session copy in step 6 is
-a manual workaround, and step 7 needs cluster-admin. The smallest code change
+a manual workaround, and step 7 needs both cluster-admin and an admin already
+signed in. The smallest code change
 that removes both, not implemented here:
 
 - a session-only route, for example `POST /auth/enrol-link`, that seals a

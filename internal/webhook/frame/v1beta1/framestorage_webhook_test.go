@@ -77,6 +77,11 @@ func TestRefusesAnExistingClassWithoutOptIn(t *testing.T) {
 	if !strings.Contains(err.Error(), "ceph-rbd") {
 		t.Errorf("refusal does not name the class: %v", err)
 	}
+	// Also anchors TestRefusesWhenTheClassLookupFails: its negative check on
+	// this phrase only means something if the found-class refusal carries it.
+	if !strings.Contains(err.Error(), "was not created by Hearthrack") {
+		t.Errorf("refusal does not say the class is foreign, in the product's name: %v", err)
+	}
 }
 
 func TestAcceptsAnExistingClassWithOptIn(t *testing.T) {
