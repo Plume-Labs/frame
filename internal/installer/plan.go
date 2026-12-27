@@ -70,7 +70,7 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 			return Plan{}, fmt.Errorf("the serial retyped for %s does not match the disk's", d.Path)
 		}
 		disks = append(disks, provision.Disk{ByID: d.ByID, SizeBytes: d.SizeBytes})
-		line := fmt.Sprintf("ERASE %s (%s %s, %s, serial %s)", d.Path, d.Model, d.Transport, humanBytes(d.SizeBytes), d.Confirm())
+		line := fmt.Sprintf("ERASE %s (%s, %s, serial %s)", d.Path, strings.TrimSpace(d.Model+" "+d.Transport), humanBytes(d.SizeBytes), d.Confirm())
 		if len(d.Contents) > 0 {
 			line += ", currently holding: " + strings.Join(d.Contents, ", ")
 		}
