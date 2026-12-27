@@ -436,7 +436,7 @@ func TestLogModeEnrolsAKeyWithoutUserVerification(t *testing.T) {
 		t.Fatalf("log mode asked for userVerification %q at registration, want it unchanged (preferred)", uv)
 	}
 	key := newSoftAuthenticator(t, "new-key")
-	if err := a.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, false), "k"); err != nil {
+	if err := a.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, false), "k", false); err != nil {
 		t.Fatalf("log mode refused a registration without UV: %v", err)
 	}
 	if n := credentialCount(t, store); n != 1 {
@@ -455,7 +455,7 @@ func TestRequiredModeAsksForAndEnforcesUserVerificationOnRegistration(t *testing
 	}
 
 	key := newSoftAuthenticator(t, "no-pin-key")
-	if err := a.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, false), "k"); !errors.Is(err, ErrUserNotVerified) {
+	if err := a.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, false), "k", false); !errors.Is(err, ErrUserNotVerified) {
 		t.Fatalf("FinishRegistration without UV in required mode = %v, want ErrUserNotVerified", err)
 	}
 	if n := credentialCount(t, store); n != 0 {
@@ -467,7 +467,7 @@ func TestRequiredModeAsksForAndEnforcesUserVerificationOnRegistration(t *testing
 		t.Fatalf("BeginRegistration: %v", err)
 	}
 	key = newSoftAuthenticator(t, "pin-key")
-	if err := a.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, true), "k"); err != nil {
+	if err := a.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, true), "k", false); err != nil {
 		t.Fatalf("required mode refused a registration with UV: %v", err)
 	}
 	if n := credentialCount(t, store); n != 1 {
@@ -484,7 +484,7 @@ func TestRequiredModeRefusesARegistrationOpenedInLogMode(t *testing.T) {
 		t.Fatalf("BeginRegistration: %v", err)
 	}
 	key := newSoftAuthenticator(t, "no-pin-key")
-	err = after.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, false), "k")
+	err = after.FinishRegistration(context.Background(), u, sealed, key.attest(t, options, false), "k", false)
 	if !errors.Is(err, ErrUserNotVerified) {
 		t.Fatalf("FinishRegistration = %v, want ErrUserNotVerified", err)
 	}

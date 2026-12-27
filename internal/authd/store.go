@@ -146,6 +146,26 @@ func (s *Store) mutateStatus(
 	})
 }
 
+// AddCredentialAt adds cred only if u is still exactly the stored version:
+// no refetch and no retry, so a conflict is returned as a refusal. It is the
+// write behind an enrolment-link cookie, which is bound to one version of the
+// account: two ceremonies finishing at once on the same cookie both passed
+// sessionUserFor's check, and with AddCredential's retry both would land.
+func (s *Store) AddCredentialAt(ctx context.Context, u *framev1beta1.FrameUser, cred framev1beta1.WebAuthnCredential) error {
+	f := u.DeepCopy()
+	for _, existing := range f.Status.Credentials {
+		if existing.ID == cred.ID {
+			return fmt.Errorf("credential %s is already enrolled", cred.ID)
+		}
+	}
+	f.Status.Credentials = append(f.Status.Credentials, cred)
+	if err := s.client.Status().Update(ctx, f); err != nil {
+		return err
+	}
+	f.DeepCopyInto(u)
+	return nil
+}
+
 func (s *Store) AddCredential(ctx context.Context, u *framev1beta1.FrameUser, cred framev1beta1.WebAuthnCredential) error {
 	return s.mutateStatus(ctx, u, func(f *framev1beta1.FrameUser) error {
 		for _, existing := range f.Status.Credentials {

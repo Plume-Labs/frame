@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
@@ -97,8 +98,18 @@ func TestEnrolLinkGrantsAnEnrolmentWindowNeverASession(t *testing.T) {
 	}
 
 	rec := acceptEnrolLink(t, srv, token)
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("accept = %d, want 204: %s", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("accept = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+	// The holder is told whose account the key will join, before any ceremony.
+	var accepted struct {
+		Email string `json:"email"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &accepted); err != nil || accepted.Email != "alice@example.com" {
+		t.Fatalf("accept body = %q, want the account's address", rec.Body.String())
+	}
+	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("Cache-Control = %q, want no-store", got)
 	}
 	enrol := sessionCookieFrom(t, rec)
 	if enrol.MaxAge != int(enrolSessionTTL.Seconds()) {
@@ -238,5 +249,77 @@ func TestEnrolLinkAcceptRefusesExpiredForgedAndForeignTokens(t *testing.T) {
 	link := mintEnrolLink(t, srv, alice)
 	if rec := do(t, srv, http.MethodPost, "/auth/invite/accept", `{"token":"`+link+`"}`); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("invite/accept with an enrolment link = %d, want 401", rec.Code)
+	}
+}
+
+// A cross-site form posts text/plain without a preflight; neither accept
+// route may answer it with a cookie.
+func TestAcceptRoutesRefuseABodyThatIsNotJSON(t *testing.T) {
+	alice := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, key("a", "laptop"))
+	srv, _ := bootstrapServer(t, false, alice)
+	link := mintEnrolLink(t, srv, alice)
+	invite := inviteBob(t, srv, alice)
+	for path, token := range map[string]string{"/auth/enrol-link/accept": link, "/auth/invite/accept": invite} {
+		for _, ct := range []string{"text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""} {
+			req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"token":"`+token+`"}`))
+			if ct != "" {
+				req.Header.Set("Content-Type", ct)
+			}
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+			if rec.Code != http.StatusUnsupportedMediaType || hasSessionCookie(rec) {
+				t.Fatalf("%s with Content-Type %q = %d (cookie %v), want 415 and no cookie", path, ct, rec.Code, hasSessionCookie(rec))
+			}
+		}
+	}
+}
+
+// Two ceremonies finishing at once on one enrolment-link cookie both pass
+// sessionUserFor before either writes. The write is pinned to the version
+// that was read, so the one holding a stale object is refused, not retried.
+func TestPinnedCredentialWriteRefusesAStaleObject(t *testing.T) {
+	store := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop")))
+	ctx := context.Background()
+	first, _ := store.ByEmail(ctx, "alice@example.com")
+	second, _ := store.ByEmail(ctx, "alice@example.com")
+
+	if err := store.AddCredentialAt(ctx, first, key("one", "phone")); err != nil {
+		t.Fatalf("first pinned write: %v", err)
+	}
+	if err := store.AddCredentialAt(ctx, second, key("two", "tablet")); !apierrors.IsConflict(err) {
+		t.Fatalf("second pinned write on a stale object = %v, want a conflict", err)
+	}
+	now, _ := store.ByEmail(ctx, "alice@example.com")
+	if n := len(now.Status.Credentials); n != 2 {
+		t.Fatalf("credentials = %d, want 2 (the original and one enrolled through the cookie)", n)
+	}
+}
+
+// handleRegisterFinish pins the write for an enrolment-link cookie, and only
+// for it: an ordinary session keeps the retrying write.
+func TestRegisterFinishPinsTheWriteOnlyForAnEnrolmentLinkCookie(t *testing.T) {
+	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	srv, _ := bootstrapServer(t, false, alice)
+	var pinned []bool
+	orig := finishRegistration
+	t.Cleanup(func() { finishRegistration = orig })
+	finishRegistration = func(_ *Authenticator, _ context.Context, _ *framev1beta1.FrameUser, _ string, _ []byte, _ string, p bool) error {
+		pinned = append(pinned, p)
+		return nil
+	}
+	finish := func(cookie *http.Cookie) {
+		req := httptest.NewRequest(http.MethodPost, "/auth/register/finish", strings.NewReader("{}"))
+		req.AddCookie(cookie)
+		req.AddCookie(&http.Cookie{Name: challengeCookie, Value: "x"})
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNoContent {
+			t.Fatalf("register/finish = %d, want 204", rec.Code)
+		}
+	}
+	finish(sessionCookieFrom(t, acceptEnrolLink(t, srv, mintEnrolLink(t, srv, alice))))
+	finish(sessionFor(t, srv, alice))
+	if len(pinned) != 2 || !pinned[0] || pinned[1] {
+		t.Fatalf("pinned = %v, want [true false]", pinned)
 	}
 }

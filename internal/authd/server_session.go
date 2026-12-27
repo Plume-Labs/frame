@@ -112,7 +112,8 @@ func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request) {
 // accepting a link would be indistinguishable from a full sign-in for as
 // long as the link keeps working.
 func (s *Server) sessionUser(w http.ResponseWriter, r *http.Request) (*framev1beta1.FrameUser, bool) {
-	return s.sessionUserFor(w, r, PurposeSession)
+	u, _, ok := s.sessionUserFor(w, r, PurposeSession)
+	return u, ok
 }
 
 // sessionUserFor is sessionUser generalized over which sealed purposes the
@@ -122,11 +123,13 @@ func (s *Server) sessionUser(w http.ResponseWriter, r *http.Request) (*framev1be
 // an accepted invitation grants, since enrolling a first passkey is the one
 // thing that cookie is for. Every other route keeps using the strict
 // sessionUser above.
-func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes ...Purpose) (*framev1beta1.FrameUser, bool) {
+//
+// It also returns which purpose the cookie opened under.
+func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes ...Purpose) (*framev1beta1.FrameUser, Purpose, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
+		return nil, "", false
 	}
 	var email []byte
 	var opened Purpose
@@ -142,14 +145,14 @@ func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes
 	if opened == "" {
 		logRefusal("session: cookie", openErr)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
+		return nil, "", false
 	}
 	var boundTo []byte
 	if opened == PurposeEnrolKey {
 		digest, e, ok := splitBound(email)
 		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return nil, false
+			return nil, "", false
 		}
 		boundTo, email = digest, []byte(e)
 	}
@@ -157,18 +160,18 @@ func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes
 	if err != nil {
 		logRefusal("session: account lookup", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
+		return nil, "", false
 	}
 	if err := requireIssuable(u); err != nil {
 		logRefusal("session: account", err)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
+		return nil, "", false
 	}
 	// An enrolment-link cookie enrols one key: once the account is no longer
 	// the version it was sealed against, it is spent.
 	if boundTo != nil && !bytes.Equal(boundTo, accountVersionDigest(u)) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return nil, false
+		return nil, "", false
 	}
-	return u, true
+	return u, opened, true
 }

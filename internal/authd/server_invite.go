@@ -320,6 +320,10 @@ func (s *Server) setEnrolSession(w http.ResponseWriter, u *framev1beta1.FrameUse
 // whether the token was ever real would be an account-enumeration oracle
 // reachable without any session at all.
 func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {
+	// See requireJSON: this route sets frame_session for anyone holding a token.
+	if !requireJSON(w, r) {
+		return
+	}
 	var body struct {
 		Token string `json:"token"`
 	}
