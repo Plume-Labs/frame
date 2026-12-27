@@ -139,10 +139,9 @@ the script:
   therefore invisible to `helm-crds-check`. A chart shipping
   `conversion.strategy: None` against a multi-version operator is a silent
   data-interpretation failure with green CI; this check is what stops it.
-- The `frame-controller-manager` Deployment and `frame-metrics-certs`
-  Certificate: the specific fields already documented above and in
-  `values.yaml` (`image`/`imagePullPolicy`, the default `affinity`, and
-  `dnsNames`).
+- The `frame-controller-manager` Deployment: the specific fields already
+  documented above and in `values.yaml` (`image`/`imagePullPolicy` and the
+  default `affinity`).
 
 A third pass turns on `networkPolicy.enabled`, `metrics.serviceMonitor.enabled`
 and `podDisruptionBudget.enabled`, and asserts that *exactly* the four

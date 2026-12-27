@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -146,6 +147,71 @@ func TestBundleIsDetectedAsItsRelease(t *testing.T) {
 		}
 		if !found {
 			t.Errorf("Deployment frame-system/%s is not in the bundle", name)
+		}
+	}
+}
+
+// containerImages returns every image of a containers or initContainers list
+// anywhere in the bundle, whatever the kind (a CRD schema's "containers" is a
+// map, not a list, and is skipped).
+func containerImages(t *testing.T, bundle []byte) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	var walk func(where string, v any)
+	walk = func(where string, v any) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, val := range x {
+				if list, ok := val.([]any); ok && (k == "containers" || k == "initContainers") {
+					for _, c := range list {
+						if cm, ok := c.(map[string]any); ok {
+							img, _ := cm["image"].(string)
+							name, _ := cm["name"].(string)
+							out[where+"/"+name] = img
+						}
+					}
+					continue
+				}
+				walk(where, val)
+			}
+		case []any:
+			for _, e := range x {
+				walk(where, e)
+			}
+		}
+	}
+	dec := k8syaml.NewYAMLOrJSONDecoder(bytes.NewReader(bundle), 4096)
+	for {
+		var u unstructured.Unstructured
+		if err := dec.Decode(&u.Object); err != nil {
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			t.Fatal(err)
+		}
+		walk(u.GetKind()+" "+u.GetNamespace()+"/"+u.GetName(), u.Object)
+	}
+	return out
+}
+
+// The bundle installs exactly what the release says: every container image is
+// pinned by digest, third-party ones included (a tag can be moved under a
+// signed release), and no kustomize placeholder is left for the cluster to
+// reject or, worse, accept.
+func TestBundleIsFullyPinnedAndHasNoPlaceholder(t *testing.T) {
+	_, bundle := renderBundle(t)
+	imgs := containerImages(t, bundle)
+	if len(imgs) == 0 {
+		t.Fatal("no container found in the bundle")
+	}
+	for where, img := range imgs {
+		if !regexp.MustCompile(`@sha256:[0-9a-f]{64}$`).MatchString(img) {
+			t.Errorf("%s: image %q is not pinned by digest", where, img)
+		}
+	}
+	for _, placeholder := range []string{"SERVICE_NAME", "SERVICE_NAMESPACE"} {
+		if bytes.Contains(bundle, []byte(placeholder)) {
+			t.Errorf("the bundle still holds the kustomize placeholder %s", placeholder)
 		}
 	}
 }
