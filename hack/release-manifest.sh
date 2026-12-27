@@ -9,7 +9,8 @@
 #
 # Images are resolved BY DIGEST from the registry (the tag was just pushed by
 # the build job); a tag can move, a digest cannot. Read-only: it pushes and
-# signs nothing. Override the lookup with DIGEST_<NAME>=sha256:... (tests).
+# signs nothing. Override the lookup with DIGEST_<NAME>=sha256:... (tests;
+# NAME upper-cased, "-" as "_": DIGEST_NODE_UPDATES).
 #
 # publishedAt is the committer date of the checked-out commit (the tag's), in
 # UTC, not the time the script runs: a re-run of the release job must produce
@@ -21,10 +22,11 @@ version="${1:?version}"; channel="${2:?channel}"; owner="${3:?owner}"
 [[ "$channel" == stable || "$channel" == beta ]] || { echo "bad channel: $channel" >&2; exit 2; }
 [[ "$owner" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "bad owner: $owner" >&2; exit 2; }
 
-images=(controller ui uiproxy authd agent provisiond updater)
+# Must match internal/updater.Components plus the updater (test/release checks).
+images=(controller ui uiproxy authd agent node-updates provisiond updater)
 json_images='{}'
 for name in "${images[@]}"; do
-  var="DIGEST_${name^^}"
+  var="DIGEST_${name^^}"; var="${var//-/_}"
   digest="${!var:-}"
   if [[ -z "$digest" ]]; then
     digest="$(docker buildx imagetools inspect "ghcr.io/${owner}/hearthrack-${name}:${version}" --format '{{.Manifest.Digest}}')"

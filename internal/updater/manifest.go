@@ -29,7 +29,13 @@ import (
 // them: CRDs and the operator first (the rest depends on them), the console
 // last (it is the one the person is looking at). The updater itself is applied
 // by the operator, never by itself (spec §4.1), so it is not in this list.
-var Components = []string{"controller", "provisiond", "authd", "uiproxy", "agent", "ui"}
+//
+// A name added here must also be in hack/release-manifest.sh, DefaultWorkloads
+// and the updater's RBAC. A release-sync that does not know a name refuses
+// every release naming it, so a new component ships in one release (which
+// moves release-sync, see the operator's FrameUpdateUpdaterReconciler) before
+// a later release may name it.
+var Components = []string{"controller", "provisiond", "authd", "uiproxy", "agent", "node-updates", "ui"}
 
 // UpdaterComponent is the updater's own image. A release names it, but the
 // updater never applies it: it asks the operator to (FrameUpdate.status.updater).
