@@ -153,7 +153,16 @@ If the `Release` job was skipped (a failing upstream job skips it silently),
 create the release by hand:
 
 ```bash
-oras pull ghcr.io/plume-labs/hearthrack-release:1.0.0 -o /tmp/frame-release   # release.json, signed
+# Never render from an unverified release.json: resolve the tag once, verify
+# that digest's signature, and pull that same digest (a tag can move between
+# two commands). hack/verify-release.sh also checks every image it names.
+ref=ghcr.io/plume-labs/hearthrack-release
+digest="$(oras resolve "$ref:1.0.0")"
+cosign verify "$ref@$digest" \
+  --certificate-identity https://github.com/Plume-Labs/frame/.github/workflows/build.yml@refs/tags/v1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+hack/verify-release.sh 1.0.0
+oras pull "$ref@$digest" -o /tmp/frame-release
 hack/release-bundle.sh /tmp/frame-release/release.json > /tmp/hearthrack-v1.0.0.yaml
 gh release create v1.0.0 -R Plume-Labs/frame --verify-tag \
   --title "Frame v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
