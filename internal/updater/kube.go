@@ -48,12 +48,13 @@ type Workload struct {
 // install. ui and uiproxy are two containers of one Deployment.
 func DefaultWorkloads() map[string]Workload {
 	return map[string]Workload{
-		"controller": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-controller-manager", Container: "manager"},
-		"provisiond": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-provisiond", Container: "provisiond"},
-		"authd":      {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-auth", Container: "authd"},
-		"uiproxy":    {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "uiproxy"},
-		"ui":         {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui"},
-		"agent":      {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-tuning-agent", Container: "agent"},
+		"controller":   {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-controller-manager", Container: "manager"},
+		"provisiond":   {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-provisiond", Container: "provisiond"},
+		"authd":        {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-auth", Container: "authd"},
+		"uiproxy":      {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "uiproxy"},
+		"ui":           {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui"},
+		"agent":        {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-tuning-agent", Container: "agent"},
+		"node-updates": {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-updates", Container: "node-updates"},
 	}
 }
 

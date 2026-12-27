@@ -65,10 +65,12 @@ What pushing the tag triggers, from `.github/workflows/build.yml`
   defect the release-chain spec describes: the bare repository name carries
   the UI, and the operator, authd, uiproxy and provisiond are not pushed by CI
   at all.
-- **Release** runs only if `build`, `integration` and `scan` all pass (which
-  themselves need `quality` and `iac`). It renders
-  `deploy/kubernetes/overlays/production` into `cluster-control-v1.0.0.yaml`
-  and creates the GitHub release with that file and generated notes.
+- **Release** runs only if `build`, `integration`, `scan` and
+  `release-manifest` all pass (which themselves need `quality` and `iac`). It
+  renders the install bundle `hearthrack-v1.0.0.yaml` from the signed
+  `release.json` (`hack/release-bundle.sh`: every image pinned by digest,
+  updater and release-sync included) and creates the GitHub release with that
+  file and generated notes.
 
 ## 3. Publish the operator and provisiond images
 
@@ -151,10 +153,20 @@ If the `Release` job was skipped (a failing upstream job skips it silently),
 create the release by hand:
 
 ```bash
-kustomize build deploy/kubernetes/overlays/production/ > /tmp/cluster-control-v1.0.0.yaml
+# Never render from an unverified release.json: resolve the tag once, verify
+# that digest's signature, and pull that same digest (a tag can move between
+# two commands). hack/verify-release.sh also checks every image it names.
+ref=ghcr.io/plume-labs/hearthrack-release
+digest="$(oras resolve "$ref:1.0.0")"
+cosign verify "$ref@$digest" \
+  --certificate-identity https://github.com/Plume-Labs/frame/.github/workflows/build.yml@refs/tags/v1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+hack/verify-release.sh 1.0.0
+oras pull "$ref@$digest" -o /tmp/frame-release
+hack/release-bundle.sh /tmp/frame-release/release.json > /tmp/hearthrack-v1.0.0.yaml
 gh release create v1.0.0 -R Plume-Labs/frame --verify-tag \
   --title "Frame v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
-  /tmp/frame-chart/frame-1.0.0.tgz /tmp/cluster-control-v1.0.0.yaml
+  /tmp/frame-chart/frame-1.0.0.tgz /tmp/hearthrack-v1.0.0.yaml
 ```
 
 Check: `gh release view v1.0.0 -R Plume-Labs/frame`.

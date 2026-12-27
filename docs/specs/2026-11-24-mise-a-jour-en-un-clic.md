@@ -60,7 +60,7 @@ Pourquoi pas Argo/Flux comme moteur : il faudrait l'installer, l'exposer et lui 
 ### 3.4 Déroulé d'une mise à jour
 
 1. Contrôles : signatures, `min-from`, capacité du cluster (surge possible, voir §4.6), activité en cours (§3.3), sauvegarde de l'état (copie des CR Hearthrack en `ConfigMap` de l'espace `frame-system`, ou Velero s'il est présent).
-2. CRD (avant-compatibles), puis **opérateur**, **provisiond**, **authd**, **uiproxy**, **agent** (DaemonSet, déploiement roulant), puis **console en dernier**, puis l'updater lui-même (§4.1).
+2. CRD (avant-compatibles), puis **opérateur**, **provisiond**, **authd**, **uiproxy**, **agent** et **node-updates** (DaemonSets, déploiement roulant), puis **console en dernier**, puis l'updater lui-même (§4.1).
 3. Après chaque étape : porte de santé (prêt, sonde, absence de redémarrages, lease de l'opérateur, certificat du webhook). Échec = arrêt, retour aux digests précédents, statut `RolledBack` avec la raison.
 4. La console prévient avant, puis se reconnecte seule (suivi par sondage du statut, §4.2).
 

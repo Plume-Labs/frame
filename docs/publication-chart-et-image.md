@@ -32,7 +32,8 @@ Aucune n'est publiée. L'overlay `deploy/kubernetes/overlays/production`, que le
 job `Release` rend en `cluster-control-vX.Y.Z.yaml`, déclare `cluster-control`
 et `frame-uiproxy` sans `newName`/`newTag` : le manifeste attaché à une release
 référence donc des images qui n'existent sur aucun registre. Ce défaut n'est pas
-corrigé ici.
+corrigé ici. (Depuis, le job `Release` publie `hearthrack-vX.Y.Z.yaml`, rendu par
+`hack/release-bundle.sh` depuis le `release.json` signé, images épinglées par digest.)
 
 ### Ce que fait la CI sur un tag `v*` (avant cette branche)
 
