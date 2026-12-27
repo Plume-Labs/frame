@@ -16,6 +16,7 @@ Engineering documentation for the Hearthrack operator and control plane. For the
 | [roadmap.md](roadmap.md) | Path from the `v1beta1` beta to stable V1, plus the new API groups building alongside it |
 | [provisioning.md](provisioning.md) | How a machine becomes a node: the 2026-09-10 decision to drop Talos, what it invalidated, and the three pieces of work that followed (piece 2, provisioning — on Debian first, on Ubuntu 24.04 since 2026-09-29 — is designed and implemented; runbook in [deployment.md](deployment.md#provisioning-a-machine-with-ubuntu); the Talos code itself was removed on 2026-09-27) |
 | [runbook.md](runbook.md) | Operating the live cluster: health, failover, certificates, storage migration, backup/restore, control-plane containment |
+| [console-host-move.md](console-host-move.md) | Moving the console to a new host name without locking the owner out: passkeys, the spare admin, rollback |
 
 ## 30-second model
 
