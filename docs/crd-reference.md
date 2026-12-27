@@ -1559,7 +1559,7 @@ and the console screen: [storage.md](storage.md).
 | `spec.type` | `ceph-rbd`, `ceph-bucket` or `local-path` | What backs the entry. NFS and iSCSI are out: neither exists in the park. |
 | `spec.content[]` | 1–5 of `workload`, `model`, `backup`, `artifact`, `scratch` | What may be stored here. A list, because a Ceph pool legitimately holds several kinds. |
 | `spec.storageClassName` | string | The StorageClass the entry owns or adopts. |
-| `spec.adoptExisting` | bool | **Must be set explicitly** for a class Frame did not create. Without it admission refuses: an entry that silently took ownership of a class with production volumes would delete them on its own deletion. An adopted entry owns nothing and deletes nothing. |
+| `spec.adoptExisting` | bool | **Must be set explicitly** for a class Hearthrack did not create. Without it admission refuses: an entry that silently took ownership of a class with production volumes would delete them on its own deletion. An adopted entry owns nothing and deletes nothing. |
 | `spec.nodes[]` | at most 64 | Empty means every node. |
 
 **Status:** `phase` is `Ready`, `Degraded` or `Unknown`. `shared` is **derived from
@@ -1590,7 +1590,7 @@ Nil on a `local-path` entry.
 
 **Webhook:** validating. It refuses an entry that names an existing StorageClass
 without `adoptExisting`, and re-runs that check on update only when
-`storageClassName` changes, since a Frame-owned entry's class legitimately exists
+`storageClassName` changes, since a Hearthrack-owned entry's class legitimately exists
 once the controller has created it.
 
 ## FrameAlert

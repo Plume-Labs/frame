@@ -270,7 +270,7 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			cpuRequestParam: {
 				Type: "string",
 				Description: "CPU the pod asks the scheduler for, in cores (\"2\", \"1.5\") or millicores (\"500m\"), " +
-					"at most its limit, which threads sets. Defaults to the limit, or 100m with placement. The limit, and what Frame's " +
+					"at most its limit, which threads sets. Defaults to the limit, or 100m with placement. The limit, and what Hearthrack's " +
 					"admission and quota count, stay the limit.",
 				Pattern: `^([0-9]{1,3}(\.[0-9]{1,3})?|[0-9]{1,6}m)$`,
 			},

@@ -150,7 +150,7 @@ func TestRefusesWhenTheClassLookupFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("want a refusal when the StorageClass lookup itself fails, not a silent pass")
 	}
-	if strings.Contains(err.Error(), "was not created by Frame") {
+	if strings.Contains(err.Error(), "was not created by Hearthrack") {
 		t.Errorf("refusal wrongly claims the class was found, rather than that the lookup failed: %v", err)
 	}
 }
