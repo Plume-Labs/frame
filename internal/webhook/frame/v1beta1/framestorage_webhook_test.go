@@ -77,6 +77,11 @@ func TestRefusesAnExistingClassWithoutOptIn(t *testing.T) {
 	if !strings.Contains(err.Error(), "ceph-rbd") {
 		t.Errorf("refusal does not name the class: %v", err)
 	}
+	// Also anchors TestRefusesWhenTheClassLookupFails: its negative check on
+	// this phrase only means something if the found-class refusal carries it.
+	if !strings.Contains(err.Error(), "was not created by Hearthrack") {
+		t.Errorf("refusal does not say the class is foreign, in the product's name: %v", err)
+	}
 }
 
 func TestAcceptsAnExistingClassWithOptIn(t *testing.T) {
@@ -150,7 +155,7 @@ func TestRefusesWhenTheClassLookupFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("want a refusal when the StorageClass lookup itself fails, not a silent pass")
 	}
-	if strings.Contains(err.Error(), "was not created by Frame") {
+	if strings.Contains(err.Error(), "was not created by Hearthrack") {
 		t.Errorf("refusal wrongly claims the class was found, rather than that the lookup failed: %v", err)
 	}
 }
