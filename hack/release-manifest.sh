@@ -10,6 +10,10 @@
 # Images are resolved BY DIGEST from the registry (the tag was just pushed by
 # the build job); a tag can move, a digest cannot. Read-only: it pushes and
 # signs nothing. Override the lookup with DIGEST_<NAME>=sha256:... (tests).
+#
+# publishedAt is the committer date of the checked-out commit (the tag's), in
+# UTC, not the time the script runs: a re-run of the release job must produce
+# the same release.json. PUBLISHED_AT=<RFC 3339, UTC> overrides it.
 set -euo pipefail
 
 version="${1:?version}"; channel="${2:?channel}"; owner="${3:?owner}"
@@ -38,8 +42,11 @@ if [[ -f "$policy" ]]; then
   rollback_safe_to="$(jq -c '.rollbackSafeTo // null' "$policy")"
 fi
 
+published_at="${PUBLISHED_AT:-$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)}"
+[[ "$published_at" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || { echo "bad publishedAt: '$published_at'" >&2; exit 2; }
+
 jq -n --arg version "$version" --arg channel "$channel" \
-  --arg publishedAt "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --arg publishedAt "$published_at" \
   --argjson images "$json_images" \
   --argjson minFrom "$min_from" --argjson rollbackSafeTo "$rollback_safe_to" \
   '{schema: 1, version: $version, channel: $channel, publishedAt: $publishedAt,
