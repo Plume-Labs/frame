@@ -235,3 +235,77 @@ func TestUpdaterSelfUpdateOnlyTheNewestRequestActs(t *testing.T) {
 		t.Fatalf("%+v image=%s", st, image)
 	}
 }
+
+// addReleaseSync installs frame-release-sync on the updater's old image.
+func (f *selfFixture) addReleaseSync(t *testing.T) {
+	t.Helper()
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "frame-system", Name: "frame-release-sync"},
+		Spec: appsv1.DeploymentSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{Name: "release-sync", Image: oldUpdaterImage}}}}},
+	}
+	if err := f.c.Create(context.Background(), d); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *selfFixture) releaseSyncImage(t *testing.T) string {
+	t.Helper()
+	var d appsv1.Deployment
+	if err := f.c.Get(context.Background(), client.ObjectKey{Namespace: "frame-system", Name: "frame-release-sync"}, &d); err != nil {
+		t.Fatal(err)
+	}
+	return d.Spec.Template.Spec.Containers[0].Image
+}
+
+// release-sync parses manifests with the updater's code: it must follow the
+// updater, or it refuses forever a later release naming a new component. It
+// follows only once the new updater is stable, and never on a roll-back.
+func TestUpdaterSelfUpdateMovesReleaseSyncOnlyOnceStable(t *testing.T) {
+	f := newSelfFixture(t, 1, &framev1beta1.UpdaterStatus{To: newUpdaterImage, State: framev1beta1.UpdaterPending})
+	f.addReleaseSync(t)
+	f.step(t) // applying
+	f.step(t) // ready seen, stability window starts
+	if st, _ := f.state(t); st.State != framev1beta1.UpdaterApplying || f.releaseSyncImage(t) != oldUpdaterImage {
+		t.Fatalf("release-sync moved before the updater was stable: %+v %s", st, f.releaseSyncImage(t))
+	}
+	f.now = f.now.Add(updaterStableFor + time.Second)
+	f.step(t)
+	if st, _ := f.state(t); st.State != framev1beta1.UpdaterReady || f.releaseSyncImage(t) != newUpdaterImage {
+		t.Fatalf("after Ready: %+v release-sync=%s", st, f.releaseSyncImage(t))
+	}
+}
+
+func TestUpdaterSelfUpdateMovesReleaseSyncWhenTheUpdaterAlreadyRunsTheImage(t *testing.T) {
+	f := newSelfFixture(t, 1, &framev1beta1.UpdaterStatus{To: oldUpdaterImage, State: framev1beta1.UpdaterPending})
+	// The verified release names the image the updater already runs; release-sync lags behind.
+	var rel framev1beta1.FrameRelease
+	_ = f.c.Get(context.Background(), client.ObjectKey{Namespace: "frame-system", Name: "r-1-1-0"}, &rel)
+	rel.Spec.Images["updater"] = oldUpdaterImage
+	if err := f.c.Update(context.Background(), &rel); err != nil {
+		t.Fatal(err)
+	}
+	f.addReleaseSync(t)
+	var d appsv1.Deployment
+	_ = f.c.Get(context.Background(), client.ObjectKey{Namespace: "frame-system", Name: "frame-release-sync"}, &d)
+	d.Spec.Template.Spec.Containers[0].Image = "frame-updater:latest"
+	if err := f.c.Update(context.Background(), &d); err != nil {
+		t.Fatal(err)
+	}
+	f.step(t)
+	if st, _ := f.state(t); st.State != framev1beta1.UpdaterReady || f.releaseSyncImage(t) != oldUpdaterImage {
+		t.Fatalf("%+v release-sync=%s", st, f.releaseSyncImage(t))
+	}
+}
+
+func TestUpdaterSelfUpdateRollBackLeavesReleaseSyncAlone(t *testing.T) {
+	f := newSelfFixture(t, 0, &framev1beta1.UpdaterStatus{To: newUpdaterImage, State: framev1beta1.UpdaterPending})
+	f.addReleaseSync(t)
+	f.step(t)
+	f.now = f.now.Add(updaterReadyDeadline + time.Second)
+	f.step(t)
+	f.step(t)
+	if st, _ := f.state(t); st.State != framev1beta1.UpdaterRolledBack || f.releaseSyncImage(t) != oldUpdaterImage {
+		t.Fatalf("%+v release-sync=%s", st, f.releaseSyncImage(t))
+	}
+}

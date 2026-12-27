@@ -45,7 +45,7 @@ spec:
       initContainers:
         # Start the MPS control daemon
         - name: mps-init
-          image: nvidia/cuda:12.4.1-base-ubuntu22.04
+          image: nvidia/cuda:12.4.1-base-ubuntu22.04@sha256:0f6bfcbf267e65123bcc2287e2153dedfc0f24772fb5ce84afe16ac4b2fada95
           command: [sh, -c]
           args:
             - |
@@ -93,7 +93,7 @@ spec:
       containers:
         # Sidecar that keeps MPS alive and exposes a /healthz endpoint
         - name: mps-monitor
-          image: nvidia/cuda:12.4.1-base-ubuntu22.04
+          image: nvidia/cuda:12.4.1-base-ubuntu22.04@sha256:0f6bfcbf267e65123bcc2287e2153dedfc0f24772fb5ce84afe16ac4b2fada95
           command: [sh, -c]
           args:
             - |
