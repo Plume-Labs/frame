@@ -50,6 +50,10 @@ func TestReleaseJobsWaitForScanAndIntegration(t *testing.T) {
 			}
 		}
 	}
+	// The install bundle is pinned to the signed release.json.
+	if !slices.Contains(wf.Jobs["release"].Needs, "release-manifest") {
+		t.Error("release does not wait for release-manifest")
+	}
 }
 
 // digestEnv sets DIGEST_<NAME> for every image a release may name, so the
