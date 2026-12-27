@@ -142,3 +142,48 @@ func TestReleaseManifestIsDeterministic(t *testing.T) {
 		t.Errorf("PUBLISHED_AT not honoured: %q", m.PublishedAt)
 	}
 }
+
+// A Trivy DB download that fails fails the scan, and the scan gates every
+// release: each Trivy step has more than one DB source to fall back to.
+func TestTrivyStepsHaveDBFallbacks(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(manifests.Root(t), ".github", "workflows", "build.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wf struct {
+		Env  map[string]string `json:"env"`
+		Jobs map[string]struct {
+			Steps []struct {
+				Name string            `json:"name"`
+				Uses string            `json:"uses"`
+				Env  map[string]string `json:"env"`
+			} `json:"steps"`
+		} `json:"jobs"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatal(err)
+	}
+	resolve := func(v string) string {
+		if name, ok := strings.CutPrefix(v, "${{ env."); ok {
+			return wf.Env[strings.TrimSuffix(name, " }}")]
+		}
+		return v
+	}
+	n := 0
+	for job, j := range wf.Jobs {
+		for _, st := range j.Steps {
+			if !strings.HasPrefix(st.Uses, "aquasecurity/trivy-action@") {
+				continue
+			}
+			n++
+			for _, v := range []string{"TRIVY_DB_REPOSITORY", "TRIVY_JAVA_DB_REPOSITORY"} {
+				if repos := strings.Split(resolve(st.Env[v]), ","); len(repos) < 2 || repos[0] == "" {
+					t.Errorf("%s / %s: %s has no fallback: %q", job, st.Name, v, st.Env[v])
+				}
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no Trivy step found")
+	}
+}
