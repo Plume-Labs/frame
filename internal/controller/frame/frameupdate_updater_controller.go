@@ -325,10 +325,10 @@ func healthy(d *appsv1.Deployment) bool {
 
 // moveReleaseSync puts release-sync on the image the updater now runs, before
 // the update is called Ready (a decided request is never looked at again, so a
-// move after it would be lost to a restart). release-sync parses release
-// manifests with the updater's code and refuses a component it does not know:
-// left on the image it was installed with, it would refuse every later release
-// that names a new component, forever. It moves only once the new updater has
+// move after it would be lost to a restart). release-sync parses and checks
+// release manifests with the updater's code: left on the image it was installed
+// with, it would keep that release's rules (schema, checks) forever, whatever
+// later releases change. It moves only once the new updater has
 // proved stable, so a roll-back never has to touch it. An install without
 // release-sync is not an error: it is a separate kustomize target.
 func (r *FrameUpdateUpdaterReconciler) moveReleaseSync(ctx context.Context, image string) error {
