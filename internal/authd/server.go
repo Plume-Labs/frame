@@ -100,6 +100,8 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	s.mux.HandleFunc("POST /auth/invite", s.handleInvite)
 	s.mux.HandleFunc("POST /auth/invite/link", s.handleInviteLink)
 	s.mux.HandleFunc("POST /auth/invite/accept", s.throttled(s.handleInviteAccept))
+	s.mux.HandleFunc("POST /auth/enrol-link", s.throttled(s.handleEnrolLink))
+	s.mux.HandleFunc("POST /auth/enrol-link/accept", s.throttled(s.handleEnrolLinkAccept))
 	s.mux.HandleFunc("GET /auth/credentials", s.handleListCredentials)
 	s.mux.HandleFunc("DELETE /auth/credentials/{id}", s.handleRevokeCredential)
 	return s, nil

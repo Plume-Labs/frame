@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { acceptInvitation } from '@/lib/accounts'
+import { acceptEnrolLink, acceptInvitation } from '@/lib/accounts'
 import { currentSession, enrolPasskey, PasskeyCancelledError, RateLimitedError, type Session } from '@/lib/auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -30,13 +30,21 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
  * it the moment the account holds a credential), which is why the URL is
  * rewritten the moment enrolment succeeds, whichever branch follows: a
  * reload of /invite#token=… would otherwise meet a 410 and read as a bug.
+ *
+ * `kind="enrol-link"` is for a link an existing user made for their own
+ * account (`/enrol#token=…`, see `createEnrolLink`). It takes two gestures,
+ * not one: accept first, which tells the holder whose account the key will
+ * join, then the ceremony. A link someone else made enrols a key into *their*
+ * account, so the holder must read that before touching their authenticator.
  */
 export function InviteAcceptView({
   token,
+  kind = 'invite',
   onEnrolled,
   onFinished,
 }: {
   token: string
+  kind?: 'invite' | 'enrol-link'
   onEnrolled: (session: Session) => void
   /** Called once the invitee is done here and should see the sign-in screen. */
   onFinished: () => void
@@ -46,6 +54,8 @@ export function InviteAcceptView({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
   const [finished, setFinished] = useState(false)
+  // enrol-link only: the account the accepted link is for.
+  const [account, setAccount] = useState<string | undefined>(undefined)
 
   /**
    * Leave this screen for the sign-in gate, clearing the URL on the way out.
@@ -67,11 +77,33 @@ export function InviteAcceptView({
     onFinished()
   }
 
+  function failed(err: unknown) {
+    if (!(err instanceof PasskeyCancelledError)) {
+      setError(
+        err instanceof RateLimitedError
+          ? t('login.rateLimited', { seconds: err.retryAfter })
+          : err instanceof Error ? err.message : String(err),
+      )
+    }
+  }
+
+  async function handleOpenLink() {
+    setBusy(true)
+    setError(undefined)
+    try {
+      setAccount(await acceptEnrolLink(token))
+    } catch (err) {
+      failed(err)
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleAccept() {
     setBusy(true)
     setError(undefined)
     try {
-      await acceptInvitation(token)
+      if (kind === 'invite') await acceptInvitation(token)
       await enrolPasskey(label.trim() || 'Passkey')
       // The invitation is spent the instant enrolment succeeds, regardless
       // of what currentSession() below finds — rewriting the URL here,
@@ -87,13 +119,7 @@ export function InviteAcceptView({
         setFinished(true)
       }
     } catch (err) {
-      if (!(err instanceof PasskeyCancelledError)) {
-        setError(
-          err instanceof RateLimitedError
-            ? t('login.rateLimited', { seconds: err.retryAfter })
-            : err instanceof Error ? err.message : String(err),
-        )
-      }
+      failed(err)
     } finally {
       setBusy(false)
     }
@@ -109,7 +135,7 @@ export function InviteAcceptView({
           </CardTitle>
           {!finished && (
             <p className="text-xs text-muted-foreground">
-              {t('invite.subtitle')}
+              {t(kind === 'enrol-link' ? 'enrolLink.subtitle' : 'invite.subtitle')}
             </p>
           )}
         </CardHeader>
@@ -117,14 +143,35 @@ export function InviteAcceptView({
           {finished ? (
             <>
               <p className="text-sm">
-                {t('invite.done')}
+                {t(kind === 'enrol-link' ? 'enrolLink.done' : 'invite.done')}
               </p>
               <Button className="w-full" onClick={leave}>
                 {t('invite.goToSignIn')}
               </Button>
             </>
+          ) : kind === 'enrol-link' && !account ? (
+            <>
+              {error && (
+                <p role="alert" className="text-xs text-destructive break-words">
+                  {error}
+                </p>
+              )}
+              <Button className="w-full" disabled={busy} onClick={() => void handleOpenLink()}>
+                {t('enrolLink.open')}
+              </Button>
+              {error && (
+                <Button variant="outline" className="w-full" onClick={leave}>
+                  {t('invite.goToSignIn')}
+                </Button>
+              )}
+            </>
           ) : (
             <>
+              {account && (
+                <p className="text-sm" data-testid="enrol-link-account">
+                  {t('enrolLink.account', { email: account })}
+                </p>
+              )}
               <div className="space-y-1.5">
                 <Label htmlFor="invite-key-label">{t('invite.nameKey')}</Label>
                 <Input

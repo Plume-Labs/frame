@@ -15,6 +15,10 @@ const challengeCookie = "frame_challenge"
 // always calls through this var unmodified.
 var finishLogin = (*Authenticator).FinishLogin
 
+// finishRegistration is the same indirection for handleRegisterFinish, so a
+// test can see whether the write was pinned without a real attestation.
+var finishRegistration = (*Authenticator).FinishRegistration
+
 // setChallenge parks the sealed ceremony state in a short-lived cookie. Same
 // attributes as the session cookie: the challenge is signed, but there is no
 // reason to let script read it either.
@@ -111,7 +115,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 // accepted invitation grants, since enrolling a first passkey is the entire
 // point of that cookie. Every other route keeps the strict sessionUser.
 func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol)
+	u, _, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol, PurposeEnrolKey)
 	if !ok {
 		return
 	}
@@ -129,7 +133,7 @@ func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 // accepted invitation must be able to complete enrolment on the PurposeEnrol
 // cookie it was granted.
 func (s *Server) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol)
+	u, purpose, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol, PurposeEnrolKey)
 	if !ok {
 		return
 	}
@@ -144,7 +148,10 @@ func (s *Server) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	if err := s.cfg.Auth.FinishRegistration(r.Context(), u, c.Value, body, label); err != nil {
+	// An enrolment-link cookie is bound to the version of u read above: the
+	// write must land on that version or not at all, so two ceremonies
+	// finishing at once on one cookie add one key, not two.
+	if err := finishRegistration(s.cfg.Auth, r.Context(), u, c.Value, body, label, purpose == PurposeEnrolKey); err != nil {
 		if errors.Is(err, ErrUserNotVerified) {
 			slog.Warn("Refused passkey registration without user verification", "error", err)
 		}

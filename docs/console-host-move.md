@@ -38,6 +38,7 @@ These facts set the order. Each one comes from `internal/authd/`.
 | The browser keeps that cookie for the host that set it. | host-only cookie, `SameSite=Strict` | A session on the old host gives you nothing on the new host. |
 | Enrolling a passkey (`/auth/register/*`) needs a session or an enrolment cookie, and checks the page's origin against `RP_ORIGIN`. | `server_webauthn.go`, `webauthn.go` | After the switch, keys can only be enrolled on the new host. |
 | An invitation link is refused once the account holds **any** credential (410). An admin can only mint a fresh link for an account with no credential. | `server_invite.go` | An account that already has a passkey cannot be moved by an invitation. |
+| Any signed-in user can make an **enrolment link** for their own account (Passkeys → **Add a key on another address**): 10 minutes, one key, built on `RP_ORIGIN` at the moment it is made. It dies at the account's next write, a sign-in elsewhere that advances a key's counter included. It ignores `status.passwordHash`. | `server_enrol_link.go` | An account with a passkey and a live session on the old host moves itself (step 6). Make the link **after** the switch: before it, the link points at the old host. |
 | The last credential of an account cannot be revoked (409). | `server_credentials.go`, `Store.RemoveCredential` | An admin cannot empty an account to re-invite it. The break-glass kubeconfig can empty it (step 7), but a link still needs an admin signed in somewhere. |
 | An admin can mint a link only for an account with no credential **and no `status.passwordHash`** (410 otherwise). | `handleInviteLink`, `handleInviteAccept` | An account carrying a password hash, from before passkeys or set by hand, can never get a link. Check for one before the day (step 0). |
 | `/auth/bootstrap` answers 404 as soon as any admin exists, and the webhook refuses to remove or demote the last enabled admin, `system:masters` included. | `server_bootstrap.go`, `frameuser_webhook.go` | Once admins exist, nothing in the product creates a fresh first admin. |
@@ -48,9 +49,10 @@ These facts set the order. Each one comes from `internal/authd/`.
 In practice:
 
 - an account **without** a credential can be moved freely;
-- an account **with** a passkey can only be moved by a session copied to the
-  new host (step 6), or emptied with the break-glass kubeconfig and re-invited
-  by an admin who is **already signed in** (step 7).
+- an account **with** a passkey moves itself with an enrolment link made from
+  a session still open on the old host (step 6). Without such a session, it
+  can only be emptied with the break-glass kubeconfig and re-invited by an
+  admin who is **already signed in** (step 7).
 
 **Step 7 is not a way back in.** "New link" needs an admin session, bootstrap
 is closed, and the last admin cannot be removed. If no admin holds a session
@@ -109,9 +111,9 @@ the spare admin must not enrol until the new host is live.
       (if (.status.passwordHash // "") != "" then "password" else "-" end)] | @tsv'
    ```
 
-   An account marked `password` can never get a link, even after step 7.
-   Its owner must move by the session copy (step 6), or keep a credential that
-   still works. If that account is the owner's only admin, the spare admin of
+   An account marked `password` can never get an invitation link, even after
+   step 7. Its owner must move by an enrolment link from a live session
+   (step 6), or keep a credential that still works. If that account is the owner's only admin, the spare admin of
    step 1 is not optional.
 4. **NetworkPolicy.** If the new host is served by the same ingress controller
    on the same nodes, nothing changes. If it goes through a different
@@ -149,7 +151,8 @@ On the old host, signed in as the owner:
 In one browser, stay signed in on `https://console-old.example.com` and leave
 that tab open. Do not sign out. If you can, sign in on a second device on the
 old host too. Each of these sessions keeps working through the switch (see the
-table) and can still invite, reissue links and promote.
+table) and can still invite, reissue links, promote, and make an enrolment
+link for its own account (step 6).
 
 ## 3. The switch
 
@@ -192,25 +195,40 @@ host or a registrable suffix of it.
 For anyone who never enrolled, issue a link from Accounts and access (**New link** for an
 existing row, **Invite someone** for a new one). It points at the new host.
 
-## 6. Accounts that already hold a passkey: the session copy
+## 6. Accounts that already hold a passkey: the enrolment link
 
 Any account with a live session on the old host, the owner's lifeline tab
-included, can add a passkey on the new host without losing anything:
+included, can add a passkey on the new host without losing anything. Each
+person does this for their own account; an admin cannot do it for someone
+else.
 
-1. In the old-host tab, open the developer tools → Application (Chrome) or
-   Storage (Firefox) → Cookies → `https://console-old.example.com`, and copy
-   the value of `frame_session`.
-2. Open `https://console-new.example.com`. In the same panel, add a cookie
-   named `frame_session` with that value, path `/`, `Secure`, `HttpOnly` and
-   `SameSite=Strict`. Reload. You are signed in as the same account.
-3. **Passkeys → Add passkey.** Label it with the new host's name.
-4. Sign out on the new host, then sign in with the new passkey to prove it
-   works.
+1. **After the switch (step 3)**, in the old-host tab: **Passkeys → Add a key
+   on another address**. The link shown reads
+   `https://console-new.example.com/enrol#token=…`: it is built from
+   `RP_ORIGIN`, which is now the new host. A link made before the switch points
+   at the old host and is of no use here.
+2. Copy it and open it within 10 minutes on the new host, in a browser that is
+   not signed in there. It is a bearer credential for one key on your account:
+   keep it to yourself, never in a chat or a ticket.
+3. **Continue.** The page names the account the key will join. If it is not
+   yours, stop: someone sent you a link to their own account.
+4. Name the key after the new host, and enrol it.
+5. Sign in on the new host with the new passkey to prove it works.
 
-This works because the session is a sealed token that does not name a host.
-The copy stays in one browser on one machine, but it is still a bearer
-credential: never paste it into a chat or a ticket. Each person does this for
-their own account. It is a workaround: see "A proper fix" below.
+The link works once: it dies when the key is enrolled, and also at any other
+write to the account in the meantime (a role change, or a sign-in elsewhere
+that advances a key's counter). Then make a new one. The old-host session is
+untouched throughout and stays your lifeline.
+
+**Fallback: the session copy.** If the console in use predates the enrolment
+link, copy the session instead. In the old-host tab, open the developer tools →
+Application (Chrome) or Storage (Firefox) → Cookies →
+`https://console-old.example.com` and copy the value of `frame_session`. On
+`https://console-new.example.com`, add a cookie named `frame_session` with that
+value, path `/`, `Secure`, `HttpOnly`, `SameSite=Strict`, reload, then
+**Passkeys → Add passkey**. This works because the session is a sealed token
+that does not name a host. It is a bearer credential for the whole account:
+never paste it anywhere.
 
 ## 7. Accounts that already hold a passkey and have no session: break-glass
 
@@ -291,30 +309,15 @@ live. If no admin can sign in on that host, there is no fresh link.
 | Passkey sign-in fails on the new host right after the switch | Expected for every old passkey | Step 4 first, then steps 5 to 7 |
 | The spare admin's link answers "invalid or has expired" | More than 24 hours old, or `frame-auth-keys` changed | **New link** from the lifeline tab. Without one, roll back. |
 | The link answers "already has a credential" | It was opened and a key enrolled before the switch, or the account carries a password hash | Step 6. Step 7 only if an admin is signed in on the new host and the account has no password hash |
+| An enrolment link answers "already been used, or the account changed" | A key was enrolled with it, or the account was written since (a sign-in elsewhere, a role change) | Make a new one from the lifeline tab |
+| An enrolment link points at the old host | It was made before the switch | Make it again after step 3 |
 | Enrolment on the new host fails at once | `RP_ORIGIN` does not match the address bar exactly (scheme, host, port) | Fix the env and roll out again |
 | Nobody can sign in anywhere, no lifeline tab | All of the above at once | Roll back: old passkeys work again on the old host. If rollback is impossible too (old host gone, or old keys emptied), **nothing in the product gets you back**: bootstrap is closed, no link can be minted, and step 7 does not help. That is why steps 7 and 8 wait for step 4 and a second session. |
 
-## A proper fix
+## What remains fragile
 
-The move is fragile in one place: an account that already holds a passkey has
-no in-product way to get a key on the new host. The session copy in step 6 is
-a manual workaround, and step 7 needs both cluster-admin and an admin already
-signed in. The smallest code change
-that removes both, not implemented here:
-
-- a session-only route, for example `POST /auth/enrol-link`, that seals a
-  short-lived (15 minutes) token under a new purpose for **the caller's own
-  account**, taken from the session and never from the request body;
-- `/auth/invite/accept` grants the usual enrolment cookie for that purpose even
-  when the account already holds credentials;
-- a "Continue on another host or device" button in Passkeys that shows the
-  link.
-
-This hands the holder of a live session nothing new: they can already enrol
-another key while signed in. It only carries that ability across hosts. Its
-tests should prove the route refuses an enrolment-only cookie, ignores any
-account named in the body, and that the token cannot be used as a session or
-as an invitation.
-
-Serving two relying parties at once (`RP_ID` and `RP_ORIGIN` lists) would not
-help on its own: the session still could not cross hosts.
+The enrolment link (step 6) needs a live session on some host. An account with
+a passkey and no session anywhere still has only step 7, which needs both
+cluster-admin and an admin already signed in on the live host. Serving two
+relying parties at once (`RP_ID` and `RP_ORIGIN` lists) would not remove that
+on its own: a session still could not cross hosts.

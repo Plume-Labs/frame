@@ -199,7 +199,10 @@ func (a *Authenticator) BeginRegistration(_ context.Context, u *framev1beta1.Fra
 	return a.seal(options, session)
 }
 
-func (a *Authenticator) FinishRegistration(ctx context.Context, u *framev1beta1.FrameUser, sealed string, response []byte, label string) error {
+// FinishRegistration verifies the attestation and stores the key. pinned
+// stores it only if u is still the stored version (Store.AddCredentialAt);
+// otherwise the write retries against whatever is stored (AddCredential).
+func (a *Authenticator) FinishRegistration(ctx context.Context, u *framev1beta1.FrameUser, sealed string, response []byte, label string, pinned bool) error {
 	session, err := a.openSession(sealed)
 	if err != nil {
 		return err
@@ -219,7 +222,11 @@ func (a *Authenticator) FinishRegistration(ctx context.Context, u *framev1beta1.
 	if a.requiresUV() && !cred.Flags.UserVerified {
 		return fmt.Errorf("%w: registration of credential %s", ErrUserNotVerified, credentialFingerprint(cred.ID))
 	}
-	return a.store.AddCredential(ctx, u, framev1beta1.WebAuthnCredential{
+	add := a.store.AddCredential
+	if pinned {
+		add = a.store.AddCredentialAt
+	}
+	return add(ctx, u, framev1beta1.WebAuthnCredential{
 		ID:        base64.RawURLEncoding.EncodeToString(cred.ID),
 		PublicKey: base64.RawStdEncoding.EncodeToString(cred.PublicKey),
 		SignCount: cred.Authenticator.SignCount,
