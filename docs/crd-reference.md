@@ -927,7 +927,7 @@ Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI nee
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
 | `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
 | `images` | string | no | `false` leaves the vision projector out |
-| `cpuRequest` | string | no | CPU the pod asks the scheduler for: cores (`2`, `1.5`) or millicores (`500m`), above 0 and at most the CPU limit, which `threads` sets. Defaults to the limit, or to `100m` for `placement: cpu`. Only the request moves: the limit, threads, memory and the card stay, and so does what Frame counts: a FrameResourceQuota caps `limits.cpu`, and the placement admission takes the limit of a pod on the card or in the asking instance's namespace (a CPU-placed pod of another models namespace counts by its request, as any other pod). Below the limit, the pod is Burstable, no longer Guaranteed. Setting, changing or removing it restarts the server once, on trial like any new settings. If a catalog edit later lowers `threads` under it, the pod asks for its limit and the status says so. Refused on an adopted instance |
+| `cpuRequest` | string | no | CPU the pod asks the scheduler for: cores (`2`, `1.5`) or millicores (`500m`), above 0 and at most the CPU limit, which `threads` sets. Defaults to the limit, or to `100m` for `placement: cpu`. Only the request moves: the limit, threads, memory and the card stay, and so does what Hearthrack counts: a FrameResourceQuota caps `limits.cpu`, and the placement admission takes the limit of a pod on the card or in the asking instance's namespace (a CPU-placed pod of another models namespace counts by its request, as any other pod). Below the limit, the pod is Burstable, no longer Guaranteed. Setting, changing or removing it restarts the server once, on trial like any new settings. If a catalog edit later lowers `threads` under it, the pod asks for its limit and the status says so. Refused on an adopted instance |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc`. Required on Strata |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
@@ -1559,7 +1559,7 @@ and the console screen: [storage.md](storage.md).
 | `spec.type` | `ceph-rbd`, `ceph-bucket` or `local-path` | What backs the entry. NFS and iSCSI are out: neither exists in the park. |
 | `spec.content[]` | 1–5 of `workload`, `model`, `backup`, `artifact`, `scratch` | What may be stored here. A list, because a Ceph pool legitimately holds several kinds. |
 | `spec.storageClassName` | string | The StorageClass the entry owns or adopts. |
-| `spec.adoptExisting` | bool | **Must be set explicitly** for a class Frame did not create. Without it admission refuses: an entry that silently took ownership of a class with production volumes would delete them on its own deletion. An adopted entry owns nothing and deletes nothing. |
+| `spec.adoptExisting` | bool | **Must be set explicitly** for a class Hearthrack did not create. Without it admission refuses: an entry that silently took ownership of a class with production volumes would delete them on its own deletion. An adopted entry owns nothing and deletes nothing. |
 | `spec.nodes[]` | at most 64 | Empty means every node. |
 
 **Status:** `phase` is `Ready`, `Degraded` or `Unknown`. `shared` is **derived from
@@ -1590,7 +1590,7 @@ Nil on a `local-path` entry.
 
 **Webhook:** validating. It refuses an entry that names an existing StorageClass
 without `adoptExisting`, and re-runs that check on update only when
-`storageClassName` changes, since a Frame-owned entry's class legitimately exists
+`storageClassName` changes, since a Hearthrack-owned entry's class legitimately exists
 once the controller has created it.
 
 ## FrameAlert

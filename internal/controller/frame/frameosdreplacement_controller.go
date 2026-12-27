@@ -971,7 +971,7 @@ func (s *osdStep) purge(ctx context.Context) (ctrl.Result, error) {
 		return s.wait(fmt.Sprintf("deleting deployment %s: %v", d.Name, err))
 	}
 	s.enter(framev1beta1.OSDReplacementAwaitingDisk, fmt.Sprintf(
-		"osd.%d purged. Remove the disk with serial %s from %s, insert the new one (in Non-RAID mode on a PERC/H310). Frame waits for it to appear",
+		"osd.%d purged. Remove the disk with serial %s from %s, insert the new one (in Non-RAID mode on a PERC/H310). Hearthrack waits for it to appear",
 		id, o.Status.OldDisk.Serial, o.Status.Host))
 	return ctrl.Result{RequeueAfter: osdReplacementPoll}, nil
 }

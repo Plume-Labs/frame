@@ -59,6 +59,7 @@ The console needs the API proxy *and* `authd` reachable (two terminals plus the 
 | [API & SDK](docs/api.md) | `FrameClient` SDK, auth, raw K8s API, RBAC |
 | [CRD Reference](docs/crd-reference.md) | All 21 CRDs across two API groups — fields, controllers, webhooks |
 | [Runbook](docs/runbook.md) | Health checks, failover, certificates, backup/restore, node tuning |
+| [Moving the console](docs/console-host-move.md) | New host name, passkeys and the order that keeps an admin signed in |
 | [Development](docs/development.md) | Build, test, lint — Go operator and React UI |
 | [Deployment](docs/deployment.md) | Image build, kustomize overlays, cert-manager |
 | [Upgrading](docs/upgrading.md) | Chart adoption, chart upgrades, and the `v1alpha1` → `v1beta1` migration |

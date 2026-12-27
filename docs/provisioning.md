@@ -44,7 +44,7 @@ it ever ran. On the live cluster, 2026-09-10:
   `observedGeneration`. No `discoveredDisks`, no `discoveredTalosVersion`, no
   `nodeName`, no capacity.
 - **Zero** `TalosMachineConfig`. **Zero** `TalosUpgrade`.
-- The nodes run Ubuntu under k3s. The only Frame-ish labels they carry are
+- The nodes run Ubuntu under k3s. The only Hearthrack-ish labels they carry are
   `topology.frame.io/{rack,hypervisor,host-pcpu,host-pmem-gib}`, written by
   `deploy/scripts/label-racks.sh` — a shell script talking to Proxmox.
 

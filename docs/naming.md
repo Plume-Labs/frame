@@ -9,7 +9,7 @@ person as the product name.
 
 - README, documentation, `SECURITY.md`, and the product name in the texts the console shows to people (a few comments and API-side labels still say Frame).
 - The container images are published under their new names,
-  `ghcr.io/plume-labs/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent}`.
+  `ghcr.io/plume-labs/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
   Each image is **also** pushed under its former name, `ghcr.io/plume-labs/frame-<name>`
   (same tags, same digest), so a manifest that still pulls the old name keeps working.
   The old names are kept for the transition; when they stop being pushed is not decided yet.

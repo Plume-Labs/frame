@@ -102,8 +102,8 @@ func (v *FrameStorageCustomValidator) validateAdoption(ctx context.Context, fs *
 	}
 
 	return fmt.Errorf(
-		"StorageClass %q already exists and was not created by Frame: set spec.adoptExisting to true to reference it. "+
-			"An adopted entry owns nothing and deletes nothing; without the flag, Frame would take ownership of a class "+
+		"StorageClass %q already exists and was not created by Hearthrack: set spec.adoptExisting to true to reference it. "+
+			"An adopted entry owns nothing and deletes nothing; without the flag, Hearthrack would take ownership of a class "+
 			"that other volumes already provision from",
 		fs.Spec.StorageClassName,
 	)
