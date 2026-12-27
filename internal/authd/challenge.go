@@ -66,6 +66,16 @@ const (
 	// further accounts — for as long as the invitation link keeps working,
 	// rather than a credential that can only be used to enrol a first key.
 	PurposeEnrol Purpose = "enrol"
+	// PurposeEnrolLink seals/opens the token in a link a signed-in user makes
+	// to enrol one more key for their own account from another browser
+	// (handleEnrolLink). Like PurposeInvite it travels in a URL, so it must
+	// verify as nothing else — not even as an invitation.
+	PurposeEnrolLink Purpose = "enrol-link"
+	// PurposeEnrolKey seals/opens the cookie an accepted enrolment link
+	// grants. It is PurposeEnrol bound to the account's credential set: the
+	// payload carries the set's digest, and sessionUserFor refuses it once the
+	// set changes, so it enrols one key and no more.
+	PurposeEnrolKey Purpose = "enrol-key"
 )
 
 // Seal returns "<base64url payload>.<base64url signature>". The expiry is part

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { acceptInvitation } from '@/lib/accounts'
+import { acceptEnrolLink, acceptInvitation } from '@/lib/accounts'
 import { currentSession, enrolPasskey, PasskeyCancelledError, RateLimitedError, type Session } from '@/lib/auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -30,13 +30,19 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher'
  * it the moment the account holds a credential), which is why the URL is
  * rewritten the moment enrolment succeeds, whichever branch follows: a
  * reload of /invite#token=… would otherwise meet a 410 and read as a bug.
+ *
+ * `kind="enrol-link"` is the same two-step gesture for a link an existing
+ * user made for their own account (`/enrol#token=…`, see
+ * `createEnrolLink`): its own accept route and wording, same ending.
  */
 export function InviteAcceptView({
   token,
+  kind = 'invite',
   onEnrolled,
   onFinished,
 }: {
   token: string
+  kind?: 'invite' | 'enrol-link'
   onEnrolled: (session: Session) => void
   /** Called once the invitee is done here and should see the sign-in screen. */
   onFinished: () => void
@@ -71,7 +77,7 @@ export function InviteAcceptView({
     setBusy(true)
     setError(undefined)
     try {
-      await acceptInvitation(token)
+      await (kind === 'enrol-link' ? acceptEnrolLink : acceptInvitation)(token)
       await enrolPasskey(label.trim() || 'Passkey')
       // The invitation is spent the instant enrolment succeeds, regardless
       // of what currentSession() below finds — rewriting the URL here,
@@ -109,7 +115,7 @@ export function InviteAcceptView({
           </CardTitle>
           {!finished && (
             <p className="text-xs text-muted-foreground">
-              {t('invite.subtitle')}
+              {t(kind === 'enrol-link' ? 'enrolLink.subtitle' : 'invite.subtitle')}
             </p>
           )}
         </CardHeader>
@@ -117,7 +123,7 @@ export function InviteAcceptView({
           {finished ? (
             <>
               <p className="text-sm">
-                {t('invite.done')}
+                {t(kind === 'enrol-link' ? 'enrolLink.done' : 'invite.done')}
               </p>
               <Button className="w-full" onClick={leave}>
                 {t('invite.goToSignIn')}

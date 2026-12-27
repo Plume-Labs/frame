@@ -1,6 +1,7 @@
 package authd
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -38,6 +39,13 @@ func (s *Server) setSessionFor(w http.ResponseWriter, u *framev1beta1.FrameUser,
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return false
 	}
+	s.setSessionCookie(w, sealed, ttl)
+	return true
+}
+
+// setSessionCookie writes an already-sealed value as the frame_session
+// cookie. setSessionFor and handleEnrolLinkAccept are its only callers.
+func (s *Server) setSessionCookie(w http.ResponseWriter, sealed string, ttl time.Duration) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    sealed,
@@ -47,7 +55,6 @@ func (s *Server) setSessionFor(w http.ResponseWriter, u *framev1beta1.FrameUser,
 		SameSite: http.SameSiteStrictMode,
 		MaxAge:   int(ttl.Seconds()),
 	})
-	return true
 }
 
 func (s *Server) handleToken(w http.ResponseWriter, r *http.Request) {
@@ -122,20 +129,29 @@ func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes
 		return nil, false
 	}
 	var email []byte
-	opened := false
+	var opened Purpose
 	var openErr error
 	for _, purpose := range purposes {
 		e, err := s.cfg.Codec.Open(purpose, c.Value)
 		if openErr = err; err == nil {
 			email = e
-			opened = true
+			opened = purpose
 			break
 		}
 	}
-	if !opened {
+	if opened == "" {
 		logRefusal("session: cookie", openErr)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
+	}
+	var boundTo []byte
+	if opened == PurposeEnrolKey {
+		digest, e, ok := splitBound(email)
+		if !ok {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return nil, false
+		}
+		boundTo, email = digest, []byte(e)
 	}
 	u, err := s.cfg.Store.ByEmail(r.Context(), string(email))
 	if err != nil {
@@ -145,6 +161,12 @@ func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes
 	}
 	if err := requireIssuable(u); err != nil {
 		logRefusal("session: account", err)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return nil, false
+	}
+	// An enrolment-link cookie enrols one key: once the account's key set
+	// differs from the one it was sealed against, it is spent.
+	if boundTo != nil && !bytes.Equal(boundTo, credentialSetDigest(u)) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return nil, false
 	}

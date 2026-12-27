@@ -77,7 +77,19 @@ async function failure(res: Response, fallback: string): Promise<Error> {
  * is exactly what `URLSearchParams` decodes; the two are chosen as a pair.
  */
 export function inviteTokenFromLocation(pathname: string, hash: string): string | undefined {
-  if (pathname !== '/invite') return undefined
+  return pathname === '/invite' ? fragmentToken(hash) : undefined
+}
+
+/**
+ * The enrolment-link token in the current URL, if this is the `/enrol` page.
+ * Same fragment-only rule as `inviteTokenFromLocation`; authd builds the link
+ * the same way (`internal/authd/server_enrol_link.go`).
+ */
+export function enrolLinkTokenFromLocation(pathname: string, hash: string): string | undefined {
+  return pathname === '/enrol' ? fragmentToken(hash) : undefined
+}
+
+function fragmentToken(hash: string): string | undefined {
   // Fragment or nothing. `location.hash` is either empty or starts with '#',
   // so refusing everything else costs nothing legitimate — and it is the
   // only place the fragment-only rule can actually be enforced. Without it
@@ -162,6 +174,29 @@ export async function acceptInvitation(token: string): Promise<void> {
     body: JSON.stringify({ token }),
   })
   if (!res.ok) throw await failure(res, 'this invitation could not be accepted')
+}
+
+/**
+ * A ten-minute link that lets another browser — typically on the console's new
+ * address — enrol one more key for the caller's own account. authd takes no
+ * account and no address from here: the link is always for the signed-in
+ * account and always points at the address WebAuthn currently accepts.
+ */
+export async function createEnrolLink(): Promise<string> {
+  const res = await fetch('/auth/enrol-link', { method: 'POST' })
+  if (!res.ok) throw await failure(res, 'could not create the link')
+  const body = (await res.json()) as { url: string }
+  return body.url
+}
+
+/** Spend an enrolment link: on success the browser may enrol one key, nothing more. */
+export async function acceptEnrolLink(token: string): Promise<void> {
+  const res = await fetch('/auth/enrol-link/accept', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  })
+  if (!res.ok) throw await failure(res, 'this link could not be accepted')
 }
 
 /** The caller's enrolled keys, or another account's when `email` is given and the caller is an admin. */

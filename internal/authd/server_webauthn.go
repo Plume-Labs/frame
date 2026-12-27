@@ -111,7 +111,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 // accepted invitation grants, since enrolling a first passkey is the entire
 // point of that cookie. Every other route keeps the strict sessionUser.
 func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol)
+	u, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol, PurposeEnrolKey)
 	if !ok {
 		return
 	}
@@ -129,7 +129,7 @@ func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 // accepted invitation must be able to complete enrolment on the PurposeEnrol
 // cookie it was granted.
 func (s *Server) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol)
+	u, ok := s.sessionUserFor(w, r, PurposeSession, PurposeEnrol, PurposeEnrolKey)
 	if !ok {
 		return
 	}

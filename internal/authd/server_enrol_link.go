@@ -1,0 +1,148 @@
+package authd
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"slices"
+	"time"
+
+	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+)
+
+// enrolLinkTTL bounds an enrolment link: long enough to open it in another
+// browser, short enough that a copy left in a chat is dead by the time anyone
+// finds it.
+const enrolLinkTTL = 10 * time.Minute
+
+// credentialSetDigest names the exact set of keys u holds. An enrolment link
+// and the cookie it grants both carry it, and both are refused once it
+// changes, which is what makes them single-use without any stored state.
+// A digest of the IDs, not a count: enrolling one key and revoking another
+// would bring a count back to where it was, and revive the link.
+func credentialSetDigest(u *framev1beta1.FrameUser) []byte {
+	ids := make([]string, 0, len(u.Status.Credentials))
+	for _, c := range u.Status.Credentials {
+		ids = append(ids, c.ID)
+	}
+	slices.Sort(ids)
+	h := sha256.New()
+	for _, id := range ids {
+		h.Write([]byte(id))
+		h.Write([]byte{0})
+	}
+	return h.Sum(nil)
+}
+
+// sealBound seals digest||email under purpose. The digest has a fixed length,
+// so splitting it back off needs no separator.
+func (s *Server) sealBound(purpose Purpose, u *framev1beta1.FrameUser, ttl time.Duration) (string, error) {
+	return s.cfg.Codec.Seal(purpose, append(credentialSetDigest(u), u.Spec.Email...), ttl)
+}
+
+// splitBound undoes sealBound's payload layout.
+func splitBound(payload []byte) (digest []byte, email string, ok bool) {
+	if len(payload) <= sha256.Size {
+		return nil, "", false
+	}
+	return payload[:sha256.Size], string(payload[sha256.Size:]), true
+}
+
+// handleEnrolLink lets a signed-in user, of any role, enrol one more key for
+// their own account from another browser — typically on the console's new
+// address after RP_ORIGIN moved, where the keys they already hold no longer
+// work.
+//
+// The account is the caller's own, by construction: nothing is read from the
+// body or the query. The link is built from ConsoleOrigin, which is RP_ORIGIN,
+// so it always points where WebAuthn will accept the new key — including when
+// the caller is still on the old address in a tab whose session outlived the
+// move. Nothing the caller sends about a host is needed or trusted.
+//
+// What a stolen session gains here is nothing it lacked: a session can already
+// enrol a key directly through register/begin and register/finish. The link
+// is the same power, narrower (one key, ten minutes) and portable to another
+// browser. CSRF is closed the same way as every other POST here: the session
+// cookie is SameSite=Strict, and the response is JSON a cross-site page
+// cannot read.
+//
+// Strict sessionUser: an enrolment cookie cannot mint a further link.
+func (s *Server) handleEnrolLink(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.sessionUser(w, r)
+	if !ok {
+		return
+	}
+	sealed, err := s.sealBound(PurposeEnrolLink, u, enrolLinkTTL)
+	if err != nil {
+		slog.Error("enrol link: failed to seal the token", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	// Audit line. The role, never the address or the token: no authd log line
+	// carries an account (see handleLoginFinish).
+	slog.Info("Created enrolment link", "role", u.Spec.Role, "keys", len(u.Status.Credentials))
+	w.Header().Set("Content-Type", "application/json")
+	// A bearer credential in a body; see handleInvite.
+	w.Header().Set("Cache-Control", "no-store")
+	// Fragment, never query string, with QueryEscape: see handleInvite.
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"url": s.cfg.ConsoleOrigin + "/enrol#token=" + url.QueryEscape(sealed),
+	})
+}
+
+// handleEnrolLinkAccept spends an enrolment link: it grants a PurposeEnrolKey
+// cookie, which reaches only register/begin and register/finish, never a
+// session (see sessionUserFor).
+//
+// Every refusal that does not prove the holder has a valid link for this exact
+// account answers the same 401, as handleInviteAccept does, so the route is no
+// account-enumeration oracle.
+func (s *Server) handleEnrolLinkAccept(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Token string `json:"token"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	const invalid = "this link is invalid or has expired"
+	payload, err := s.cfg.Codec.Open(PurposeEnrolLink, body.Token)
+	if err != nil {
+		logRefusal("enrol link: token", err)
+		http.Error(w, invalid, http.StatusUnauthorized)
+		return
+	}
+	digest, email, ok := splitBound(payload)
+	if !ok {
+		http.Error(w, invalid, http.StatusUnauthorized)
+		return
+	}
+	u, err := s.cfg.Store.ByEmail(r.Context(), email)
+	if err != nil {
+		logRefusal("enrol link: account lookup", err)
+		http.Error(w, invalid, http.StatusUnauthorized)
+		return
+	}
+	// Another identity-issuing path; see requireIssuable. 403 for the reason
+	// handleInviteAccept gives.
+	if err := requireIssuable(u); err != nil {
+		http.Error(w, "this account is disabled", http.StatusForbidden)
+		return
+	}
+	if !bytes.Equal(digest, credentialSetDigest(u)) {
+		http.Error(w, "this link has already been used: the account's keys changed since it was created",
+			http.StatusGone)
+		return
+	}
+	cookie, err := s.sealBound(PurposeEnrolKey, u, enrolSessionTTL)
+	if err != nil {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	}
+	s.setSessionCookie(w, cookie, enrolSessionTTL)
+	slog.Info("Accepted enrolment link", "role", u.Spec.Role)
+	w.WriteHeader(http.StatusNoContent)
+}
