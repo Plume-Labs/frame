@@ -189,14 +189,20 @@ export async function createEnrolLink(): Promise<string> {
   return body.url
 }
 
-/** Spend an enrolment link: on success the browser may enrol one key, nothing more. */
-export async function acceptEnrolLink(token: string): Promise<void> {
+/**
+ * Spend an enrolment link: on success the browser may enrol one key, nothing
+ * more. Resolves to the address of the account the key will join, so the page
+ * can name it before the ceremony.
+ */
+export async function acceptEnrolLink(token: string): Promise<string> {
   const res = await fetch('/auth/enrol-link/accept', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ token }),
   })
   if (!res.ok) throw await failure(res, 'this link could not be accepted')
+  const body = (await res.json()) as { email: string }
+  return body.email
 }
 
 /** The caller's enrolled keys, or another account's when `email` is given and the caller is an admin. */

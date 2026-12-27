@@ -202,9 +202,9 @@ describe('createEnrolLink', () => {
 })
 
 describe('acceptEnrolLink', () => {
-  it('posts the token to its own route, not the invitation one', async () => {
-    const calls = stubFetch(new Response(null, { status: 204 }))
-    await acceptEnrolLink('sealed')
+  it('posts the token to its own route, not the invitation one, and returns whose account it is', async () => {
+    const calls = stubFetch(json({ email: 'alice@example.com' }))
+    expect(await acceptEnrolLink('sealed')).toBe('alice@example.com')
     expect(calls[0].url).toBe('/auth/enrol-link/accept')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ token: 'sealed' })
   })

@@ -376,6 +376,8 @@ export const en = {
   'passkeys.linkHelp': 'Open this link in the browser that should get the key. It works once, for 10 minutes, and only for your own account. It signs no one in.',
   'enrolLink.subtitle': 'Enrol a passkey for your account on this address — this link works once.',
   'enrolLink.done': 'Your passkey is enrolled and this link is spent. Sign in with your new passkey to continue.',
+  'enrolLink.open': 'Continue',
+  'enrolLink.account': 'You are about to add a key to the account {email}. If that is not your account, stop here.',
   'common.refresh': 'Refresh',
   'common.readAgo': 'read {age} ago',
   'live.loading': 'Reading the cluster…',
