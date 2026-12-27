@@ -6,7 +6,7 @@ metadata:
 spec:
   description: Bare metal cluster infrastructure and monitoring
   sourceRepos:
-    - 'https://github.com/Plume-Labs/frame.git'
+    - 'https://github.com/hearthrack/hearthrack.git'
   destinations:
     - namespace: '*'
       server: https://kubernetes.default.svc

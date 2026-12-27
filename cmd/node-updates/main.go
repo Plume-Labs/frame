@@ -39,7 +39,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"k8s.io/apimachinery/pkg/util/validation"
 
-	"github.com/Plume-Labs/frame/internal/nodeupdates"
+	"github.com/hearthrack/hearthrack/internal/nodeupdates"
 )
 
 const (

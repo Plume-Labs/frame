@@ -17,7 +17,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Plume-Labs/frame/internal/installer"
+	"github.com/hearthrack/hearthrack/internal/installer"
 )
 
 func main() {

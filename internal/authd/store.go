@@ -8,7 +8,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // ErrUserNotFound is returned for both an unknown email and an unknown

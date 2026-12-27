@@ -37,7 +37,7 @@ kubectl port-forward -n cluster-control svc/cluster-control-ui 8080:80
 | `kubeconfig_path`  | `~/.kube/config`               | Path to kubeconfig                       |
 | `kube_context`     | *(current context)*            | Kubernetes context to use                |
 | `namespace`        | `cluster-control`              | Namespace for all resources              |
-| `image_repository` | `ghcr.io/plume-labs/frame`     | Container image repository               |
+| `image_repository` | `ghcr.io/hearthrack/hearthrack-ui` | Container image repository               |
 | `image_tag`        | `latest`                       | Image tag to deploy                      |
 | `replicas`         | `1`                            | Number of UI replicas                    |
 | `node_env`         | `production`                   | `development` or `production`            |

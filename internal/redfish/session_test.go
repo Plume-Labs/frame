@@ -23,7 +23,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Plume-Labs/frame/internal/redfish/redfishtest"
+	"github.com/hearthrack/hearthrack/internal/redfish/redfishtest"
 )
 
 const probesPerTest = 5

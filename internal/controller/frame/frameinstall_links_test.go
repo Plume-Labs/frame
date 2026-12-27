@@ -19,7 +19,7 @@ package controller
 import (
 	"testing"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // The bond and the VLAN reach the renderer. The first time these fields

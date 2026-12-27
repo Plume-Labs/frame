@@ -27,7 +27,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // Join returns every disagreement between what the BMC lists and what the

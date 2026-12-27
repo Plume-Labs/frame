@@ -37,8 +37,8 @@ spec:
           command: [/release-sync]
           args:
             - --namespace=$(NAMESPACE)
-            - --repository=ghcr.io/plume-labs/hearthrack-release
-            - --signer-repository=Plume-Labs/frame
+            - --repository=ghcr.io/hearthrack/hearthrack-release
+            - --signer-repository=hearthrack/hearthrack
             # 48 hours for a client site; a site that wants every release at
             # once (the project's own cluster) sets 0.
             - --maturation=48h

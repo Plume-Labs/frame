@@ -27,11 +27,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
-	"github.com/Plume-Labs/frame/internal/services/provider/cache"
-	"github.com/Plume-Labs/frame/internal/services/provider/inference"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
+	"github.com/hearthrack/hearthrack/internal/services/provider/cache"
+	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
 )
 
 // Through the real apiserver: the CRD's own schema, and the delete guard behind

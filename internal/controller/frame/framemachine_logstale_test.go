@@ -28,10 +28,10 @@ import (
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 	ctrl "sigs.k8s.io/controller-runtime"
 
-	"github.com/Plume-Labs/frame/internal/redfish"
+	"github.com/hearthrack/hearthrack/internal/redfish"
 )
 
 // This file is split out of framemachine_controller_test.go, which it would

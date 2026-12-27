@@ -63,7 +63,7 @@ type CosignVerifier struct {
 	// Repo is the release artifact repository ("ghcr.io/<owner>/hearthrack-release").
 	Repo string
 	// GitHubRepo is "<owner>/<name>" of the repository whose build workflow
-	// signs releases, such as "Plume-Labs/frame".
+	// signs releases, such as "hearthrack/hearthrack".
 	GitHubRepo string
 	// Issuer defaults to GitHubOIDCIssuer.
 	Issuer string

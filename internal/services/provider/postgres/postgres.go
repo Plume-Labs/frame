@@ -45,10 +45,10 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/scheduling"
-	"github.com/Plume-Labs/frame/internal/services/provider"
-	"github.com/Plume-Labs/frame/internal/services/provider/bucketclaim"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/scheduling"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
+	"github.com/hearthrack/hearthrack/internal/services/provider/bucketclaim"
 )
 
 // The operator's CR is written as unstructured: this reads a handful of fields

@@ -1,4 +1,4 @@
-module github.com/Plume-Labs/frame
+module github.com/hearthrack/hearthrack
 
 go 1.26.12
 

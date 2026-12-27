@@ -5,8 +5,8 @@ or response-time guarantee. Here is where to go.
 
 | You have... | Go to |
 | --- | --- |
-| A bug or a surprising behaviour | [Open a bug report](https://github.com/Plume-Labs/frame/issues/new?template=bug_report.yml) |
-| An idea or a missing feature | [Open a feature request](https://github.com/Plume-Labs/frame/issues/new?template=feature_request.yml) |
+| A bug or a surprising behaviour | [Open a bug report](https://github.com/hearthrack/hearthrack/issues/new?template=bug_report.yml) |
+| An idea or a missing feature | [Open a feature request](https://github.com/hearthrack/hearthrack/issues/new?template=feature_request.yml) |
 | A security vulnerability | **Not a public issue.** Follow [SECURITY.md](SECURITY.md) |
 | A question about installing or running it | Read [getting-started](docs/getting-started.md), the [runbook](docs/runbook.md) and [upgrading](docs/upgrading.md) first, then open an issue if they do not answer it |
 

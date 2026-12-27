@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // DiskChoice names a disk to install on and carries the person's proof that

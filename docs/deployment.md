@@ -50,10 +50,10 @@ Rekor transparency log. Check it before you pull an image into a cluster you
 care about:
 
 ```bash
-IMAGE=ghcr.io/plume-labs/hearthrack-controller@sha256:<digest>   # sign and verify by digest
+IMAGE=ghcr.io/hearthrack/hearthrack-controller@sha256:<digest>   # sign and verify by digest
 cosign verify "$IMAGE" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/Plume-Labs/frame/\.github/workflows/build\.yml@refs/(heads/main|tags/v.+)$'
+  --certificate-identity-regexp '^https://github\.com/hearthrack/hearthrack/\.github/workflows/build\.yml@refs/(heads/main|tags/v.+)$'
 ```
 
 The eight images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`,

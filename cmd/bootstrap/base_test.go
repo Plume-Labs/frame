@@ -21,7 +21,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // A mirror may change where the ISO comes from, never which ISO it is: the

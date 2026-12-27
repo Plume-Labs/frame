@@ -23,10 +23,10 @@ metadata:
 spec:
   project: cluster-infrastructure
   sources:
-    - repoURL: https://github.com/Plume-Labs/frame.git
+    - repoURL: https://github.com/hearthrack/hearthrack.git
       targetRevision: main
       path: config/default
-    - repoURL: https://github.com/Plume-Labs/frame.git
+    - repoURL: https://github.com/hearthrack/hearthrack.git
       targetRevision: main
       path: deploy/kubernetes/overlays/production
   destination:

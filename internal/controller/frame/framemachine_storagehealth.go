@@ -12,9 +12,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/alerting"
-	"github.com/Plume-Labs/frame/internal/storage"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/alerting"
+	"github.com/hearthrack/hearthrack/internal/storage"
 )
 
 // Labels on the FrameAlerts assessStorage raises. An alert's identity lives in

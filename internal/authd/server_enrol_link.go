@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"time"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // enrolLinkTTL bounds an enrolment link: long enough to open it in another

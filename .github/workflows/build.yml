@@ -211,7 +211,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          # metadata-action lowercases the name (the owner is Plume-Labs;
+          # metadata-action lowercases the name (the owner is hearthrack, already lowercase;
           # registries only accept lowercase repositories).
           #
           # The product is named Hearthrack. The second line keeps pushing the
@@ -641,7 +641,7 @@ jobs:
           fi
           helm package charts/frame --version "${version}" --app-version "${version}"
           echo "${TOKEN}" | helm registry login ghcr.io --username "${ACTOR}" --password-stdin
-          # OCI registries want a lowercase repository; the owner is Plume-Labs.
+          # OCI registries want a lowercase repository; the owner is hearthrack.
           helm push "frame-${version}.tgz" "oci://ghcr.io/${OWNER,,}/charts"
 
   # ── 7. Create a versioned release package on tags ─────────────────────────

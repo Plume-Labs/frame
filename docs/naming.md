@@ -9,8 +9,8 @@ person as the product name.
 
 - README, documentation, `SECURITY.md`, and the product name in the texts the console shows to people (a few comments and API-side labels still say Frame).
 - The container images are published under their new names,
-  `ghcr.io/plume-labs/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
-  Each image is **also** pushed under its former name, `ghcr.io/plume-labs/frame-<name>`
+  `ghcr.io/hearthrack/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
+  Each image is **also** pushed under its former name, `ghcr.io/hearthrack/frame-<name>`
   (same tags, same digest), so a manifest that still pulls the old name keeps working.
   The old names are kept for the transition; when they stop being pushed is not decided yet.
 
@@ -25,8 +25,8 @@ person as the product name.
 |---|---|
 | API group `frame.plume-labs.io`, versions `v1alpha1` / `v1beta1`, and the `Frame*` kinds (`FrameJob`, `FrameNode`, `FrameUser`, …) | Stored objects, RBAC, Terraform and SDK users all reference them. Changing a group means a new CRD set and a data migration, not a rename. |
 | Namespaces `cluster-control` and `frame-system`, and resource names such as `frame-uiproxy`, `frame-auth-tls` | Renaming a namespace or a Secret recreates it. |
-| Helm chart name `frame` (`charts/frame`, `oci://ghcr.io/plume-labs/charts/frame`) | The chart name is part of every resource name it renders; a different name is a different Helm release, not an upgrade. |
-| Go module `github.com/Plume-Labs/frame`, the `frame-sdk` module in `src/lib` and the `FrameClient` class | Import paths. |
+| Helm chart name `frame` (`charts/frame`, `oci://ghcr.io/hearthrack/charts/frame`) | The chart name is part of every resource name it renders; a different name is a different Helm release, not an upgrade. |
+| Go module `github.com/hearthrack/hearthrack`, the `frame-sdk` module in `src/lib` and the `FrameClient` class | Import paths. |
 | Request header `X-Frame-Action`, labels and annotations under `frame.plume-labs.io/` | Part of the wire format. |
 | The `Frame CRs` label in Settings | It counts the `Frame*` objects. |
 

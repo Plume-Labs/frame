@@ -20,7 +20,7 @@ limitations under the License.
 package v1beta1
 
 import (
-	"github.com/Plume-Labs/frame/api/internal/schemebuilder"
+	"github.com/hearthrack/hearthrack/api/internal/schemebuilder"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 

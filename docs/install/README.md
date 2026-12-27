@@ -32,7 +32,7 @@ Ubuntu Server live USB, open a shell (Help > Enter shell), and run:
 
 ```
 # read it first, then run as root; pin a tag or commit instead of main for anything serious
-curl -fsSL https://raw.githubusercontent.com/Plume-Labs/frame/main/hack/list-disks.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hearthrack/hearthrack/main/hack/list-disks.sh | sudo bash
 ```
 
 (or copy `hack/list-disks.sh` over with a second key). It prints one line per

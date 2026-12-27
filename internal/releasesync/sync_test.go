@@ -29,7 +29,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 const (
@@ -44,7 +44,7 @@ func digest(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 func manifest(version string, uiDigest string) []byte {
 	b, _ := json.Marshal(map[string]any{
 		"schema": 1, "version": version, "channel": "stable", "publishedAt": published.Format(time.RFC3339),
-		"images":         map[string]string{"ui": "ghcr.io/plume-labs/hearthrack-ui@" + uiDigest},
+		"images":         map[string]string{"ui": "ghcr.io/hearthrack/hearthrack-ui@" + uiDigest},
 		"minFrom":        nil,
 		"rollbackSafeTo": nil,
 	})
@@ -128,7 +128,7 @@ func TestSyncRecordsAVerifiedRelease(t *testing.T) {
 }
 
 func TestSyncRefusesWhatIsNotSigned(t *testing.T) {
-	ref := "ghcr.io/plume-labs/hearthrack-ui@" + digest("a")
+	ref := "ghcr.io/hearthrack/hearthrack-ui@" + digest("a")
 	for name, ver := range map[string]*fakeVerifier{
 		"manifest": {badManifest: map[string]bool{"1.1.0": true}},
 		"image":    {badImage: map[string]bool{ref: true}},
@@ -173,7 +173,7 @@ func TestSyncNeverFollowsAChangeOfContent(t *testing.T) {
 	if r.Status.Verified || len(res.Rejected) != 1 {
 		t.Fatalf("followed a change: %+v", r.Status)
 	}
-	if r.Spec.Images["ui"] != "ghcr.io/plume-labs/hearthrack-ui@"+digest("a") {
+	if r.Spec.Images["ui"] != "ghcr.io/hearthrack/hearthrack-ui@"+digest("a") {
 		t.Fatal("the recorded content was overwritten")
 	}
 }

@@ -6,6 +6,19 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (breaking) — the project moves to the `hearthrack` organisation
+
+- The repository is now `github.com/hearthrack/hearthrack`, and so is the Go module path. A
+  program that imports the API types replaces `github.com/Plume-Labs/frame` with
+  `github.com/hearthrack/hearthrack` in its imports and `go.mod`.
+- Images, the chart and the release artefact are published under `ghcr.io/hearthrack/`
+  (`hearthrack-<name>`, still also `frame-<name>`, and `oci://ghcr.io/hearthrack/charts/frame`).
+  Packages already pushed under `ghcr.io/plume-labs/` stay there and receive nothing new.
+- release-sync now defaults to `--repository=ghcr.io/hearthrack/hearthrack-release` and
+  `--signer-repository=hearthrack/hearthrack`: releases are signed by the build workflow of the
+  new repository. A site that set either flag changes both together.
+- API groups (`*.plume-labs.io`), kinds, labels, annotations and resource names do not change.
+
 ### Added — optional sign-in throttling in authd
 
 - `TRUSTED_PROXY_HOPS`, off (`0`) by default and as shipped: when set, the sign-in routes (bootstrap,
