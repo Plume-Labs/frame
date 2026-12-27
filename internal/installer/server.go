@@ -38,6 +38,9 @@ type Server struct {
 	// text assistant asks, so that everything typed after it lands as typed).
 	// Best effort: its error is shown, not fatal.
 	Keymap func(layout string) error
+	// Defaults pre-fill the text assistant's questions (the rescue's saved node
+	// configuration). Disk choices are never taken from it: the serial is always retyped.
+	Defaults Answers
 
 	mu      sync.Mutex
 	started bool
