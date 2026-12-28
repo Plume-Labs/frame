@@ -146,7 +146,7 @@ archive and replace the generated notes with the changelog section:
 ```bash
 awk '/^## \[1.0.0\]/{p=1;next} /^## \[/{p=0} /^\[1.0.0\]:/{p=0} p' CHANGELOG.md > /tmp/frame-v1.0.0-notes.md
 gh release upload v1.0.0 /tmp/frame-chart/frame-1.0.0.tgz -R hearthrack/hearthrack
-gh release edit v1.0.0 -R hearthrack/hearthrack --title "Frame v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md
+gh release edit v1.0.0 -R hearthrack/hearthrack --title "Hearthrack v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md
 ```
 
 If the `Release` job was skipped (a failing upstream job skips it silently),
@@ -165,7 +165,7 @@ hack/verify-release.sh 1.0.0
 oras pull "$ref@$digest" -o /tmp/frame-release
 hack/release-bundle.sh /tmp/frame-release/release.json > /tmp/hearthrack-v1.0.0.yaml
 gh release create v1.0.0 -R hearthrack/hearthrack --verify-tag \
-  --title "Frame v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
+  --title "Hearthrack v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
   /tmp/frame-chart/frame-1.0.0.tgz /tmp/hearthrack-v1.0.0.yaml
 ```
 
@@ -175,7 +175,7 @@ Check: `gh release view v1.0.0 -R hearthrack/hearthrack`.
 
 ```bash
 git tag -d v1.0.0
-git tag -a v1.0.0 -m "Frame v1.0.0" -m "See CHANGELOG.md, section 1.0.0."
+git tag -a v1.0.0 -m "Hearthrack v1.0.0" -m "See CHANGELOG.md, section 1.0.0."
 ```
 
 Only before the tag is pushed. A pushed tag is not moved; cut `v1.0.1`.

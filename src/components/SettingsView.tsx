@@ -72,7 +72,7 @@ const NAMESPACE_HELP: Record<keyof FrameConfig['namespaces'], MessageKey> = {
 
 /**
  * Edit the cluster wiring the UI uses. Everything here was compiled in until
- * it moved to a ConfigMap, so this screen is what makes Frame portable to a
+ * it moved to a ConfigMap, so this screen is what makes Hearthrack portable to a
  * cluster whose components sit in different namespaces or answer on different
  * ports.
  */

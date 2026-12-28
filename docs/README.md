@@ -24,7 +24,7 @@ Engineering documentation for the Hearthrack operator and control plane. For the
 Operator / CI / UI (TypeScript SDK)
         │  reads/writes Kubernetes CRs directly
         ▼
-Frame CRDs (frame.plume-labs.io/v1beta1, services.plume-labs.io/v1beta1)
+Hearthrack CRDs (frame.plume-labs.io/v1beta1, services.plume-labs.io/v1beta1)
         │
         ▼
 Hearthrack operator (controllers + webhooks)   ← api/, internal/, cmd/
