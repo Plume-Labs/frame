@@ -1,0 +1,82 @@
+name: Changes
+
+# Reusable: tells a workflow whether a pull request touches anything besides
+# docs/** and **/*.md. Those workflows used to be filtered with `paths-ignore`,
+# but a workflow that does not start leaves a required check "pending" forever
+# and blocks the merge. Now they always start, and their real jobs are skipped
+# when `code` is false; a skipped job counts as passed for a required check.
+#
+# Same rule as the old filter: docs-only means every changed file (a rename
+# counts both its old and new path) is under docs/ or ends in .md.
+# Anything that is not a pull request (push to a branch, release tag) is code,
+# and so is a pull request whose base is not the default branch: a PR retargeted
+# later does not run again, so a "docs only" verdict against another base would
+# not hold against main.
+
+on:
+  workflow_call:
+    outputs:
+      code:
+        description: "'true' unless the pull request changes only docs/** and **/*.md"
+        value: ${{ jobs.changes.outputs.code }}
+
+permissions: {}
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.scan.outputs.code }}
+    steps:
+      - name: Look for changes outside docs
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ] || [ "$BASE" != "$DEFAULT_BRANCH" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A failed API call fails this job and leaves `code` empty; callers
+          # treat anything but 'false' as code, so the tests still run.
+          files=$(gh api --paginate "repos/${REPO}/pulls/${PR}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          # The list is the PR's files now, not necessarily at the commit under
+          # test. Read the head again after the list: if it moved, a later run
+          # judges the new head, and this one answers code.
+          head=$(gh api "repos/${REPO}/pulls/${PR}" --jq .head.sha)
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # The endpoint lists at most 3000 files: past that, assume code.
+          # An empty list is not evidence of docs either.
+          total=$(grep -c . <<<"$files") || total=0
+          if [ "$total" -eq 0 ] || [ "$total" -ge 3000 ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # grep -q: 0 = a path outside docs (code), 1 = none (docs only), 2+ =
+          # grep itself failed, which must not read as "docs only". A here-
+          # string, not a pipe: under pipefail, grep -q exiting early SIGPIPEs
+          # the printf on a long list.
+          rc=0
+          grep -qvE '^docs/|\.md$' <<<"$files" || rc=$?
+          case "$rc" in
+            0) code=true ;;
+            1) code=false ;;
+            *) echo "::error::grep failed with status ${rc}"; exit 1 ;;
+          esac
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          echo "code changes in this pull request: ${code}" | tee -a "$GITHUB_STEP_SUMMARY"

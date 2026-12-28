@@ -6,8 +6,6 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
-    # Une PR de doc ne relance pas la CI (aucun check n'est requis sur le dépôt).
-    paths-ignore: [docs/**, "**/*.md"]
 
 # Deny by default, re-grant per job — the pattern lint.yml, test.yml and
 # test-e2e.yml already use. Without this, quality/iac/integration inherit the
@@ -39,9 +37,23 @@ env:
   TRIVY_JAVA_DB_REPOSITORIES: mirror.gcr.io/aquasec/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1
 
 jobs:
+  # A pull request that touches only docs/** and **/*.md skips the real jobs
+  # below (a skipped job counts as passed for a required check). The workflow
+  # itself always starts: a filtered-out workflow would leave its required
+  # checks pending and block the merge.
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # ── 1. Quality gate: lint + typecheck + unit tests ────────────────────────
   quality:
     name: Quality
+    needs: [changes]
+    # Skip only when `changes` succeeded and said docs-only. If it failed, the
+    # output is empty and the job runs: a skipped job passes a required check,
+    # so a broken `changes` must never skip the tests.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -82,6 +94,11 @@ jobs:
   # ── 2. IaC validation: render and dry-run Kubernetes + script checks ──────
   iac:
     name: IaC Validation
+    needs: [changes]
+    # Skip only when `changes` succeeded and said docs-only. If it failed, the
+    # output is empty and the job runs: a skipped job passes a required check,
+    # so a broken `changes` must never skip the tests.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -164,7 +181,10 @@ jobs:
     needs: [quality, iac]
     # Sur PR rien n'est poussé : le job scan construit déjà chaque image (même
     # Dockerfile, mêmes build-args), la construire deux fois n'ajoute rien.
-    if: github.event_name != 'pull_request'
+    # Explicit status checks on this job and the three release jobs: the implicit
+    # success() would skip them on any upstream failure, which is what a required
+    # check reads as passed. Push and tag behaviour is otherwise unchanged.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -325,6 +345,10 @@ jobs:
     name: Scan (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Explicit, so a failed `changes` cannot skip this job: with the implicit
+    # success(), a failure upstream skips it, and a skipped job passes a
+    # required check. A docs-only PR still skips it (quality is then skipped).
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
       # Findings go to the repository's Security tab as SARIF, which is the
@@ -487,6 +511,10 @@ jobs:
     name: Integration (kind)
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Explicit, so a failed `changes` cannot skip this job: with the implicit
+    # success(), a failure upstream skips it, and a skipped job passes a
+    # required check. A docs-only PR still skips it (quality is then skipped).
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
     steps:
@@ -568,7 +596,7 @@ jobs:
     name: Release manifest
     runs-on: ubuntu-latest
     needs: [build, scan, integration]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.scan.result == 'success' && needs.integration.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -652,7 +680,7 @@ jobs:
     name: Publish chart
     runs-on: ubuntu-latest
     needs: [build, integration, scan]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.integration.result == 'success' && needs.scan.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -697,7 +725,7 @@ jobs:
     # building.
     # release-manifest: the install bundle is pinned to the signed release.json.
     needs: [build, integration, scan, release-manifest]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.integration.result == 'success' && needs.scan.result == 'success' && needs.release-manifest.result == 'success' }}
     permissions:
       contents: write
     steps:

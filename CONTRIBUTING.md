@@ -39,6 +39,11 @@ N-1 upgrade check when your change touches CRDs, RBAC or the webhook.
   `feat(operator): ...`) and a description that says why, not only what.
 - Add or update a test for behaviour you change; the CI runs unit, envtest,
   Kind integration, quickstart and upgrade checks.
+  A pull request that only touches `docs/**` and `*.md` skips those jobs, and
+  its checks still report as passed, so a doc change can be merged.
+  The build workflow only starts for pull requests that target `main`: if you
+  retarget a pull request to `main`, push a commit or close and reopen it so
+  its checks run.
 - A change to a `v1beta1` API type is a change to a frozen API: read
   [docs/upgrading.md](docs/upgrading.md) first.
 - Not sure it fits? Open an issue first. Questions and help: [SUPPORT.md](SUPPORT.md).
