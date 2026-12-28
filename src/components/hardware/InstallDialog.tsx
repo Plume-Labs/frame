@@ -171,7 +171,7 @@ export function InstallDialog({
   const parsedDNS = dns.split(/[\s,]+/).filter((d) => d !== '')
   // At least one resolver, always. With none the installer halts at critical
   // priority asking for a mirror it cannot resolve — after partman has
-  // already wiped every named disk, and with nothing visible to Frame but
+  // already wiped every named disk, and with nothing visible to Hearthrack but
   // the sixty-minute Installing timeout.
   const dnsValid = parsedDNS.length >= 1 && parsedDNS.length <= 3
 

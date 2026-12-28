@@ -1,6 +1,8 @@
+<p align="center"><img src="docs/img/brand/banner.png" alt="Hearthrack: Kubernetes for AI &amp; HPC" width="640"></p>
+
 # Hearthrack — Kubernetes for AI & HPC.
 
-You need big hardware to run big workloads with unified approach like mainframe do, but you don't have the money for a real mainframe ?
+Big workloads want big, unified hardware, the way a mainframe gives it. Most of us cannot afford a mainframe.
 
 Hearthrack turns a rack of bare-metal servers into a unified, self-healing, mainframe-like computing platform:
 21 CRDs across two API groups (`frame.plume-labs.io`, `services.plume-labs.io`) — all at `v1beta1`, with a deprecated `v1alpha1` still served on the six oldest — a React UI, and a TypeScript SDK for job orchestration, scheduling, resource management, node tuning, and observability.

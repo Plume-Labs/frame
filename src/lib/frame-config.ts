@@ -1,10 +1,10 @@
 /**
  * Runtime configuration for every cluster component the UI reaches into.
  *
- * Frame talks to a dozen third-party tools (Ceph, Prometheus, DCGM, Falco…) by
+ * Hearthrack talks to a dozen third-party tools (Ceph, Prometheus, DCGM, Falco…) by
  * finding their pods and proxying to a port. Where those pods live, how they
  * are labelled, and which port they answer on differ per cluster, and used to
- * be compiled in — so running Frame anywhere but the cluster it was built for
+ * be compiled in — so running Hearthrack anywhere but the cluster it was built for
  * meant editing the SDK and rebuilding the image.
  *
  * This moves all of it into a ConfigMap the UI reads at boot and writes from
@@ -139,7 +139,7 @@ export interface FrameConfig {
   }
   workloads: {
     /**
-     * Namespaces, beyond the ones Frame's own manifests grant, where the
+     * Namespaces, beyond the ones Hearthrack's own manifests grant, where the
      * Workloads screen offers restart, scale and the manifest editor. List a
      * namespace here only once your site has given it the same
      * `cluster-control-workload-operator`/`-admin` RoleBindings and baseline
