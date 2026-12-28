@@ -49,7 +49,7 @@ jobs:
   # ── 1. Quality gate: lint + typecheck + unit tests ────────────────────────
   quality:
     name: Quality
-    needs: changes
+    needs: [changes]
     # Skip only when `changes` succeeded and said docs-only. If it failed, the
     # output is empty and the job runs: a skipped job passes a required check,
     # so a broken `changes` must never skip the tests.
@@ -94,7 +94,7 @@ jobs:
   # ── 2. IaC validation: render and dry-run Kubernetes + script checks ──────
   iac:
     name: IaC Validation
-    needs: changes
+    needs: [changes]
     # Skip only when `changes` succeeded and said docs-only. If it failed, the
     # output is empty and the job runs: a skipped job passes a required check,
     # so a broken `changes` must never skip the tests.
