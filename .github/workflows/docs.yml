@@ -1,22 +1,15 @@
 name: Docs
 
-# lint.yml skips its jobs on a PR that only touches docs/** and *.md (see
-# changes.yml), so a doc-only PR would never run the doc-scope check there.
-# This workflow runs it on exactly the files that can change its verdict (the
-# docs it reads and the tree it counts), and nothing else.
+# The doc-scope check compares the docs with the tree (CRD, binary and
+# Dockerfile counts), so a change on either side can break it. lint.yml also
+# runs it, but skips its jobs on a PR that only touches docs/** and *.md (see
+# changes.yml); a doc-only PR that broke a count would then merge and turn
+# Lint red for every later PR. This workflow therefore runs on every pull
+# request, so that `Check doc scope` can be a required check. It is cheap.
 on:
   push:
     branches: [main, develop]
   pull_request:
-    paths:
-      - README.md
-      - AGENTS.md
-      - "docs/**"
-      - "config/crd/bases/**"
-      - "cmd/**"
-      - "Dockerfile*"
-      - hack/check-doc-scope.sh
-      - .github/workflows/docs.yml
 
 permissions: {}
 
