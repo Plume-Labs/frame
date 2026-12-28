@@ -210,7 +210,7 @@ func (p prompt) network(a *Answers, prev Answers) error {
 		a.DHCP = true
 		return nil
 	}
-	if a.Address, err = p.ask("Address with mask (e.g. 192.168.2.201/24)", prev.Address); err != nil {
+	if a.Address, err = p.ask("Address with mask (e.g. 192.0.2.201/24)", prev.Address); err != nil {
 		return err
 	}
 	if a.Gateway, err = p.ask("Gateway", prev.Gateway); err != nil {

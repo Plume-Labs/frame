@@ -8,8 +8,8 @@ const comp = (name: string, image: string, ready = 1, desired = 1): RunningCompo
 
 describe('parseImage', () => {
   it('keeps a registry port out of the tag', () => {
-    expect(parseImage('192.168.2.201:30500/frame-ui:c59cbeb')).toEqual({
-      repository: '192.168.2.201:30500/frame-ui', version: 'c59cbeb',
+    expect(parseImage('192.0.2.201:30500/frame-ui:c59cbeb')).toEqual({
+      repository: '192.0.2.201:30500/frame-ui', version: 'c59cbeb',
     })
     expect(parseImage('registry:5000/frame-ui')).toEqual({ repository: 'registry:5000/frame-ui', version: '' })
   })
