@@ -53,12 +53,14 @@ jobs:
             --jq '.[] | .filename, (.previous_filename // empty)')
           # The endpoint lists at most 3000 files: past that, assume code.
           # An empty list is not evidence of docs either.
-          total=$(printf '%s\n' "$files" | grep -c . || true)
+          total=$(grep -c . <<<"$files" || true)
           if [ "$total" -eq 0 ] || [ "$total" -ge 3000 ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if printf '%s\n' "$files" | grep -qvE '^docs/|\.md$'; then
+          # A here-string, not a pipe: with pipefail, grep -q exiting early
+          # SIGPIPEs the printf on a long list and the test reads as false.
+          if grep -qvE '^docs/|\.md$' <<<"$files"; then
             code=true
           else
             code=false

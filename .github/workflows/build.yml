@@ -342,6 +342,10 @@ jobs:
     name: Scan (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Explicit, so a failed `changes` cannot skip this job: with the implicit
+    # success(), a failure upstream skips it, and a skipped job passes a
+    # required check. A docs-only PR still skips it (quality is then skipped).
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
       # Findings go to the repository's Security tab as SARIF, which is the
@@ -504,6 +508,10 @@ jobs:
     name: Integration (kind)
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Explicit, so a failed `changes` cannot skip this job: with the implicit
+    # success(), a failure upstream skips it, and a skipped job passes a
+    # required check. A docs-only PR still skips it (quality is then skipped).
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
     steps:

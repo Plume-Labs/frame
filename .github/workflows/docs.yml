@@ -1,8 +1,9 @@
 name: Docs
 
-# lint.yml ignores docs/** and *.md, so a doc-only PR would never run the
-# doc-scope check. This workflow runs it on exactly the files that can change
-# its verdict (the docs it reads and the tree it counts), and nothing else.
+# lint.yml skips its jobs on a PR that only touches docs/** and *.md (see
+# changes.yml), so a doc-only PR would never run the doc-scope check there.
+# This workflow runs it on exactly the files that can change its verdict (the
+# docs it reads and the tree it counts), and nothing else.
 on:
   push:
     branches: [main, develop]
