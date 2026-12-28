@@ -26,7 +26,10 @@ jobs:
   quickstart:
     name: Quickstart (kind)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    # Skip only when `changes` succeeded and said docs-only. If it failed, the
+    # output is empty and the job runs: a skipped job passes a required check,
+    # so a broken `changes` must never skip the tests.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

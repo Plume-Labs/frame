@@ -8,7 +8,10 @@ name: Changes
 #
 # Same rule as the old filter: docs-only means every changed file (a rename
 # counts both its old and new path) is under docs/ or ends in .md.
-# Anything that is not a pull request (push to a branch, release tag) is code.
+# Anything that is not a pull request (push to a branch, release tag) is code,
+# and so is a pull request whose base is not the default branch: a PR retargeted
+# later does not run again, so a "docs only" verdict against another base would
+# not hold against main.
 
 on:
   workflow_call:
@@ -36,14 +39,16 @@ jobs:
           EVENT: ${{ github.event_name }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" != pull_request ]; then
+          if [ "$EVENT" != pull_request ] || [ "$BASE" != "$DEFAULT_BRANCH" ]; then
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # A failed API call fails the job, so the required check fails
-          # closed instead of letting a code change through as "docs".
+          # A failed API call fails this job and leaves `code` empty; callers
+          # treat anything but 'false' as code, so the tests still run.
           files=$(gh api --paginate "repos/${REPO}/pulls/${PR}/files?per_page=100" \
             --jq '.[] | .filename, (.previous_filename // empty)')
           # The endpoint lists at most 3000 files: past that, assume code.
