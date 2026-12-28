@@ -6,7 +6,7 @@
 #
 #   hack/qemu-iso-test.sh bios|uefi
 #
-# Needs: qemu-system-x86_64, ovmf (UEFI), xorriso, jq, ssh, a built provisiond
+# Needs: qemu-system-x86_64, qemu-img (qemu-utils), ovmf (UEFI), xorriso, jq, ssh, a built provisiond
 # (FRAME_PROVISIOND_BIN, default: go build ./cmd/provisiond). Without /dev/kvm
 # QEMU emulates the CPU and an install takes an hour or more: set TIMEOUT
 # (seconds, default 5400). Work files go in WORK (default ./qemu-out).
