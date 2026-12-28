@@ -49,6 +49,14 @@ func TestReleaseJobsWaitForScanAndIntegration(t *testing.T) {
 				t.Errorf("%s does not wait for %s (needs %v)", job, gate, j.Needs)
 			}
 		}
+		// `if` carries !cancelled(), so `needs` only orders the jobs: the lock
+		// is the explicit result check. Every job a release job waits for must
+		// also be required to have succeeded in its `if`.
+		for _, need := range j.Needs {
+			if want := "needs." + need + ".result == 'success'"; !strings.Contains(j.If, want) {
+				t.Errorf("%s waits for %s but its if does not require %q: if=%q", job, need, want, j.If)
+			}
+		}
 	}
 	// The install bundle is pinned to the signed release.json.
 	if !slices.Contains(wf.Jobs["release"].Needs, "release-manifest") {
