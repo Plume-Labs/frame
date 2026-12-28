@@ -52,9 +52,9 @@ layout differs, so you must say.
 
 ```
 hack/build-iso.sh --hostname tacos --boot bios \
-    --ssh-key ~/.ssh/id_ed25519.pub --media-ip 192.168.2.210 \
+    --ssh-key ~/.ssh/id_ed25519.pub --media-ip 192.0.2.210 \
     --disk /dev/disk/by-id/scsi-3600…:300000000000 \
-    --dhcp                      # or: --address 192.168.2.202/24 --gateway 192.168.2.254 --dns 192.168.2.254
+    --dhcp                      # or: --address 192.0.2.202/24 --gateway 192.0.2.254 --dns 192.0.2.254
 ```
 
 `--dhcp` or a static address only chooses the **installed** system's network. A

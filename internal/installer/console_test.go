@@ -35,7 +35,7 @@ func TestConsoleInstallsAfterTheTypedConfirmation(t *testing.T) {
 	srv := consoleServer(t, &doc)
 	in := strings.Join([]string{
 		"", "tacos", "1", diskNumber(t, srv, ssdID), "2012E2A5B6C1",
-		"static", "192.168.2.201/24", "192.168.2.1", "192.168.2.1", testKey, "", "ERASE", "",
+		"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "",
 	}, "\n")
 	var out bytes.Buffer
 	if err := RunConsole(context.Background(), strings.NewReader(in), &out, srv); err != nil {
@@ -54,7 +54,7 @@ func TestConsoleDoesNothingWithoutErase(t *testing.T) {
 	srv := consoleServer(t, &doc)
 	in := strings.Join([]string{
 		"", "tacos", "0", diskNumber(t, srv, ssdID), "2012E2A5B6C1",
-		"static", "192.168.2.201/24", "192.168.2.1", "192.168.2.1", testKey, "", "yes",
+		"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "yes",
 	}, "\n") + "\n"
 	var out bytes.Buffer
 	// "yes" is not ERASE: it starts over, and the input then ends (EOF is an error, not a loop).

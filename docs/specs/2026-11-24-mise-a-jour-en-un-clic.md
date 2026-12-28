@@ -67,7 +67,7 @@ Pourquoi pas Argo/Flux comme moteur : il faudrait l'installer, l'exposer et lui 
 ### 3.5 Canaux, signature, air-gap
 
 - **Canaux** : `stable` (défaut), `beta` (opt-in). Pas de canal « nightly » dans l'UI. Un **délai de maturation** (par défaut 48 h après la publication) évite d'avaler une version retirée.
-- **Air-gap / registre local** (cas de Romuald : `192.168.2.201:30500`) : l'updater sait **copier** les images vérifiées vers un registre local configuré (`updates.registry`), puis déployer les digests locaux. Hors ligne : import d'un **paquet de release** (archive OCI signée, déposée depuis la console), vérifié avec la racine de confiance embarquée.
+- **Air-gap / registre local** (cas de Romuald : `192.0.2.201:30500`) : l'updater sait **copier** les images vérifiées vers un registre local configuré (`updates.registry`), puis déployer les digests locaux. Hors ligne : import d'un **paquet de release** (archive OCI signée, déposée depuis la console), vérifié avec la racine de confiance embarquée.
 - **Chaîne d'approvisionnement** : la signature est vérifiée **avant** toute écriture ; un échec de vérification ne se contourne pas, même avec `force`.
 
 ### 3.6 Coexistence avec GitOps

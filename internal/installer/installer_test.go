@@ -167,7 +167,7 @@ func answers() Answers {
 	return Answers{
 		Hostname: "tacos", Role: "control-plane+ceph",
 		Disks:   []DiskChoice{{ByID: ssdID, Confirm: "2012E2A5B6C1"}},
-		Address: "192.168.2.201/24", Gateway: "192.168.2.1", DNS: []string{"192.168.2.1"},
+		Address: "192.0.2.201/24", Gateway: "192.0.2.1", DNS: []string{"192.0.2.1"},
 		SSHPublicKey: testKey,
 	}
 }
@@ -418,7 +418,7 @@ func TestServerRejectsUnknownFields(t *testing.T) {
 }
 
 func TestListenLoopbackRefusesOtherAddresses(t *testing.T) {
-	for _, a := range []string{"0.0.0.0:8099", ":8099", "192.168.2.5:8099", "example.com:80"} {
+	for _, a := range []string{"0.0.0.0:8099", ":8099", "192.0.2.5:8099", "example.com:80"} {
 		if ln, err := ListenLoopback(a); err == nil {
 			_ = ln.Close()
 			t.Errorf("%s accepted", a)
