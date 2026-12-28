@@ -33,7 +33,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // A join produces no kubeconfig, so success is Ready alone: nothing is

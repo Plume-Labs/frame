@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // RunConsole is the text version of the assistant, for a machine whose screen

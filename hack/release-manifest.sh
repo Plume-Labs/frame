@@ -5,7 +5,7 @@
 # Usage: hack/release-manifest.sh <version> <channel> <owner> > release.json
 #   version  semver without the leading v (1.0.0, 0.9.0-beta.1)
 #   channel  stable | beta
-#   owner    GHCR owner, lowercase (plume-labs)
+#   owner    GHCR owner, lowercase (hearthrack)
 #
 # Images are resolved BY DIGEST from the registry (the tag was just pushed by
 # the build job); a tag can move, a digest cannot. Read-only: it pushes and

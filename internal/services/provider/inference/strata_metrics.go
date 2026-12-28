@@ -16,8 +16,8 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 // Strata has no Prometheus: its GET /metrics is JSON behind the API key, and its GET

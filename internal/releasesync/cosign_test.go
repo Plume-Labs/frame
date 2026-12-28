@@ -24,12 +24,12 @@ import (
 )
 
 func verifier() *CosignVerifier {
-	return &CosignVerifier{Repo: "registry.invalid/frame/hearthrack-release", GitHubRepo: "Plume-Labs/frame"}
+	return &CosignVerifier{Repo: "registry.invalid/frame/hearthrack-release", GitHubRepo: "hearthrack/hearthrack"}
 }
 
 func TestManifestIdentityIsThatVersionsOwnTag(t *testing.T) {
 	got := verifier().ManifestIdentity("1.2.3-beta.1")
-	want := "https://github.com/Plume-Labs/frame/.github/workflows/build.yml@refs/tags/v1.2.3-beta.1"
+	want := "https://github.com/hearthrack/hearthrack/.github/workflows/build.yml@refs/tags/v1.2.3-beta.1"
 	if got != want {
 		t.Fatalf("got %q", got)
 	}
@@ -37,7 +37,7 @@ func TestManifestIdentityIsThatVersionsOwnTag(t *testing.T) {
 
 func TestImageIdentityPattern(t *testing.T) {
 	re := regexp.MustCompile(verifier().ImageIdentityPattern())
-	base := "https://github.com/Plume-Labs/frame/.github/workflows/build.yml@refs/"
+	base := "https://github.com/hearthrack/hearthrack/.github/workflows/build.yml@refs/"
 	for subject, want := range map[string]bool{
 		base + "tags/v1.0.0":        true,
 		base + "tags/v0.9.0-beta.1": true,
@@ -46,12 +46,12 @@ func TestImageIdentityPattern(t *testing.T) {
 		base + "tags/v1.0.0/extra":  false,
 		base + "tags/v1.0.0 ":       false,
 		base + "tags/1.0.0":         false,
-		"https://github.com/Plume-Labs/frame-evil/.github/workflows/build.yml@refs/tags/v1.0.0":  false,
-		"https://github.com/Plume-Labs/frameXevil/.github/workflows/build.yml@refs/tags/v1.0.0":  false,
-		"https://github.com/other/Plume-Labs/frame/.github/workflows/build.yml@refs/tags/v1.0.0": false,
-		"https://github.com/Plume-Labs/frame/.github/workflows/other.yml@refs/tags/v1.0.0":       false,
+		"https://github.com/hearthrack/hearthrack-evil/.github/workflows/build.yml@refs/tags/v1.0.0":  false,
+		"https://github.com/hearthrack/hearthrackXevil/.github/workflows/build.yml@refs/tags/v1.0.0":  false,
+		"https://github.com/other/hearthrack/hearthrack/.github/workflows/build.yml@refs/tags/v1.0.0": false,
+		"https://github.com/hearthrack/hearthrack/.github/workflows/other.yml@refs/tags/v1.0.0":       false,
 		"x" + base + "tags/v1.0.0": false,
-		"https://github.com/Plume-Labs/frame/.github/workflows/build.yml@refs/tags/v1.0.0\nattacker": false,
+		"https://github.com/hearthrack/hearthrack/.github/workflows/build.yml@refs/tags/v1.0.0\nattacker": false,
 	} {
 		if re.MatchString(subject) != want {
 			t.Errorf("%q: matched=%v, want %v", subject, !want, want)

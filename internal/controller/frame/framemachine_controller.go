@@ -42,9 +42,9 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/alerting"
-	"github.com/Plume-Labs/frame/internal/redfish"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/alerting"
+	"github.com/hearthrack/hearthrack/internal/redfish"
 )
 
 // conditionReachable is the FrameMachine analogue of this package's shared

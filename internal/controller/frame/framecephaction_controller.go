@@ -33,8 +33,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/cephmgr"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/cephmgr"
 )
 
 // CephActionOperator is what FrameCephAction needs from the Ceph operator

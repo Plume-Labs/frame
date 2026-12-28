@@ -21,8 +21,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 // A placed instance is a model beside those that already serve: it has its own weights,

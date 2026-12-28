@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Plume-Labs/frame/internal/updater"
-	"github.com/Plume-Labs/frame/test/manifests"
+	"github.com/hearthrack/hearthrack/internal/updater"
+	"github.com/hearthrack/hearthrack/test/manifests"
 )
 
 // Every component a release may name has a workload the updater can patch, and

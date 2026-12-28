@@ -46,7 +46,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 type config struct {

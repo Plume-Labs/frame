@@ -16,8 +16,8 @@ func TestInstallerImportsNothingFromKubernetes(t *testing.T) {
 	}
 	for p := range strings.FieldsSeq(string(out)) {
 		if strings.HasPrefix(p, "k8s.io/") || strings.HasPrefix(p, "sigs.k8s.io/") ||
-			strings.HasPrefix(p, "github.com/Plume-Labs/frame/api/") ||
-			strings.HasPrefix(p, "github.com/Plume-Labs/frame/internal/controller") {
+			strings.HasPrefix(p, "github.com/hearthrack/hearthrack/api/") ||
+			strings.HasPrefix(p, "github.com/hearthrack/hearthrack/internal/controller") {
 			t.Errorf("cmd/installer depends on %s", p)
 		}
 	}

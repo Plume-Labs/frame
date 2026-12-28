@@ -24,7 +24,7 @@ import (
 const d1 = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 const d2 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
-func img(name, d string) string { return "ghcr.io/plume-labs/hearthrack-" + name + "@" + d }
+func img(name, d string) string { return "ghcr.io/hearthrack/hearthrack-" + name + "@" + d }
 
 func TestVersionOrdering(t *testing.T) {
 	// The ascending order from semver.org, section 11: each is below the next.

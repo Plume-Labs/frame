@@ -15,8 +15,8 @@ import (
 
 	"sigs.k8s.io/yaml"
 
-	"github.com/Plume-Labs/frame/internal/updater"
-	"github.com/Plume-Labs/frame/test/manifests"
+	"github.com/hearthrack/hearthrack/internal/updater"
+	"github.com/hearthrack/hearthrack/test/manifests"
 )
 
 // Every job that publishes something a site may install waits for the images

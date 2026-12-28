@@ -21,8 +21,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"github.com/Plume-Labs/frame/internal/updater"
-	"github.com/Plume-Labs/frame/test/manifests"
+	"github.com/hearthrack/hearthrack/internal/updater"
+	"github.com/hearthrack/hearthrack/test/manifests"
 )
 
 // renderBundle writes a release.json and renders hack/release-bundle.sh from it.

@@ -9,10 +9,14 @@ person as the product name.
 
 - README, documentation, `SECURITY.md`, and the product name in the texts the console shows to people (a few comments and API-side labels still say Frame).
 - The container images are published under their new names,
-  `ghcr.io/plume-labs/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
-  Each image is **also** pushed under its former name, `ghcr.io/plume-labs/frame-<name>`
-  (same tags, same digest), so a manifest that still pulls the old name keeps working.
+  `ghcr.io/hearthrack/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
+  Each image is **also** pushed under its former name, `ghcr.io/hearthrack/frame-<name>`
+  (same tags, same digest), so a manifest that changes only the owner keeps working.
   The old names are kept for the transition; when they stop being pushed is not decided yet.
+- The repository moved to `github.com/hearthrack/hearthrack`, and the Go module path with it.
+  Images, the chart and the release artefact are published under `ghcr.io/hearthrack/`.
+  Packages pushed earlier under `ghcr.io/plume-labs/` stay there and receive nothing new:
+  container packages belong to an account and do not move with a repository.
 
 - The console now carries the Hearthrack visual identity (charter, track D · hybrid):
   inline logo (`src/components/HearthrackMark.tsx`), ink-navy and ember palette in
@@ -25,8 +29,8 @@ person as the product name.
 |---|---|
 | API group `frame.plume-labs.io`, versions `v1alpha1` / `v1beta1`, and the `Frame*` kinds (`FrameJob`, `FrameNode`, `FrameUser`, …) | Stored objects, RBAC, Terraform and SDK users all reference them. Changing a group means a new CRD set and a data migration, not a rename. |
 | Namespaces `cluster-control` and `frame-system`, and resource names such as `frame-uiproxy`, `frame-auth-tls` | Renaming a namespace or a Secret recreates it. |
-| Helm chart name `frame` (`charts/frame`, `oci://ghcr.io/plume-labs/charts/frame`) | The chart name is part of every resource name it renders; a different name is a different Helm release, not an upgrade. |
-| Go module `github.com/Plume-Labs/frame`, the `frame-sdk` module in `src/lib` and the `FrameClient` class | Import paths. |
+| Helm chart name `frame` (`charts/frame`, `oci://ghcr.io/hearthrack/charts/frame`) | The chart name is part of every resource name it renders; a different name is a different Helm release, not an upgrade. |
+| The `frame-sdk` module in `src/lib` and the `FrameClient` class | Import paths. |
 | Request header `X-Frame-Action`, labels and annotations under `frame.plume-labs.io/` | Part of the wire format. |
 | The `Frame CRs` label in Settings | It counts the `Frame*` objects. |
 
@@ -35,5 +39,6 @@ needs its own migration plan and is not part of this change.
 
 ## Not done in the repository
 
-Renaming the GitHub repository and the organisation, and reserving domains, are
-settings an owner makes by hand. Once the repository is renamed, GitHub redirects the old URL for as long as no new repository takes the old name.
+Transferring and renaming the GitHub repository, the organisation settings, and reserving
+domains are done by an owner by hand. GitHub redirects the old repository URL for as long as no
+new repository takes the old name.

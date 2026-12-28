@@ -25,7 +25,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Plume-Labs/frame/internal/redfish"
+	"github.com/hearthrack/hearthrack/internal/redfish"
 )
 
 // A BMC whose Redfish port refuses the connection gets its own reason, read

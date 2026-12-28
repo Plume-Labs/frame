@@ -22,7 +22,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // fakeInstallBMC, fakeInstallImages, fakeInstallSSH/fakeInstallSession and

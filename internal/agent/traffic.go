@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"time"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // What each link carried, from the counters beside those network.go already

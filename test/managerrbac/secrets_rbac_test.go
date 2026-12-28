@@ -37,10 +37,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/cephmgr"
-	framectrl "github.com/Plume-Labs/frame/internal/controller/frame"
-	"github.com/Plume-Labs/frame/test/manifests"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/cephmgr"
+	framectrl "github.com/hearthrack/hearthrack/internal/controller/frame"
+	"github.com/hearthrack/hearthrack/test/manifests"
 )
 
 const (

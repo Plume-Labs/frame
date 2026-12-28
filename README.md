@@ -31,7 +31,7 @@ Deployed: the console talks to the apiserver through the in-pod `frame-uiproxy` 
 ## Try it without hardware
 
 ```bash
-git clone https://github.com/Plume-Labs/frame && cd frame
+git clone https://github.com/hearthrack/hearthrack && cd hearthrack
 make demo        # ~7 min the first time: a throwaway Kind cluster with the whole stack
 make demo-down   # delete it
 ```

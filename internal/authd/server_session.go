@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // setSession seals a cookie lasting cfg.SessionTTL under PurposeSession for u

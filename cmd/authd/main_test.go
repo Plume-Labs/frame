@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/Plume-Labs/frame/internal/authd"
+	"github.com/hearthrack/hearthrack/internal/authd"
 )
 
 // setRequiredEnv fills every variable loadEnvConfig insists on, so a test

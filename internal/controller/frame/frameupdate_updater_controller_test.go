@@ -29,12 +29,12 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 const (
-	oldUpdaterImage = "ghcr.io/plume-labs/hearthrack-updater@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	newUpdaterImage = "ghcr.io/plume-labs/hearthrack-updater@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	oldUpdaterImage = "ghcr.io/hearthrack/hearthrack-updater@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	newUpdaterImage = "ghcr.io/hearthrack/hearthrack-updater@sha256:2222222222222222222222222222222222222222222222222222222222222222"
 )
 
 type selfFixture struct {
@@ -163,7 +163,7 @@ func TestUpdaterSelfUpdateResumesAnApplyCutShortByARestart(t *testing.T) {
 }
 
 func TestUpdaterSelfUpdateRefusesAnImageThatIsNotADigest(t *testing.T) {
-	f := newSelfFixture(t, 1, &framev1beta1.UpdaterStatus{To: "ghcr.io/plume-labs/hearthrack-updater:latest", State: framev1beta1.UpdaterPending})
+	f := newSelfFixture(t, 1, &framev1beta1.UpdaterStatus{To: "ghcr.io/hearthrack/hearthrack-updater:latest", State: framev1beta1.UpdaterPending})
 	f.step(t)
 	st, image := f.state(t)
 	if st.State != framev1beta1.UpdaterFailed || image != oldUpdaterImage {
@@ -211,7 +211,7 @@ func TestUpdaterSelfUpdateDoesNotFightSomeoneElseChangingTheImage(t *testing.T) 
 }
 
 func TestUpdaterSelfUpdateRefusesAnImageNoVerifiedReleaseNames(t *testing.T) {
-	other := "ghcr.io/plume-labs/hearthrack-updater@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+	other := "ghcr.io/hearthrack/hearthrack-updater@sha256:3333333333333333333333333333333333333333333333333333333333333333"
 	f := newSelfFixture(t, 1, &framev1beta1.UpdaterStatus{To: other, State: framev1beta1.UpdaterPending})
 	f.step(t)
 	st, image := f.state(t)
