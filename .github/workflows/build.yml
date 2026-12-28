@@ -6,8 +6,6 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
-    # Une PR de doc ne relance pas la CI (aucun check n'est requis sur le dépôt).
-    paths-ignore: [docs/**, "**/*.md"]
 
 # Deny by default, re-grant per job — the pattern lint.yml, test.yml and
 # test-e2e.yml already use. Without this, quality/iac/integration inherit the
@@ -39,9 +37,20 @@ env:
   TRIVY_JAVA_DB_REPOSITORIES: mirror.gcr.io/aquasec/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1
 
 jobs:
+  # A pull request that touches only docs/** and **/*.md skips the real jobs
+  # below (a skipped job counts as passed for a required check). The workflow
+  # itself always starts: a filtered-out workflow would leave its required
+  # checks pending and block the merge.
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # ── 1. Quality gate: lint + typecheck + unit tests ────────────────────────
   quality:
     name: Quality
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -82,6 +91,8 @@ jobs:
   # ── 2. IaC validation: render and dry-run Kubernetes + script checks ──────
   iac:
     name: IaC Validation
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read

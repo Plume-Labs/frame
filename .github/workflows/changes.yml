@@ -1,0 +1,62 @@
+name: Changes
+
+# Reusable: tells a workflow whether a pull request touches anything besides
+# docs/** and **/*.md. Those workflows used to be filtered with `paths-ignore`,
+# but a workflow that does not start leaves a required check "pending" forever
+# and blocks the merge. Now they always start, and their real jobs are skipped
+# when `code` is false; a skipped job counts as passed for a required check.
+#
+# Same rule as the old filter: docs-only means every changed file (a rename
+# counts both its old and new path) is under docs/ or ends in .md.
+# Anything that is not a pull request (push to a branch, release tag) is code.
+
+on:
+  workflow_call:
+    outputs:
+      code:
+        description: "'true' unless the pull request changes only docs/** and **/*.md"
+        value: ${{ jobs.changes.outputs.code }}
+
+permissions: {}
+
+jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.scan.outputs.code }}
+    steps:
+      - name: Look for changes outside docs
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # A failed API call fails the job, so the required check fails
+          # closed instead of letting a code change through as "docs".
+          files=$(gh api --paginate "repos/${REPO}/pulls/${PR}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          # The endpoint lists at most 3000 files: past that, assume code.
+          # An empty list is not evidence of docs either.
+          total=$(printf '%s\n' "$files" | grep -c . || true)
+          if [ "$total" -eq 0 ] || [ "$total" -ge 3000 ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if printf '%s\n' "$files" | grep -qvE '^docs/|\.md$'; then
+            code=true
+          else
+            code=false
+          fi
+          echo "code=${code}" >> "$GITHUB_OUTPUT"
+          echo "code changes in this pull request: ${code}" | tee -a "$GITHUB_STEP_SUMMARY"
