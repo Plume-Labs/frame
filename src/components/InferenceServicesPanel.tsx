@@ -26,7 +26,7 @@ import { useSession } from '@/hooks/useSession'
 import { useNavigation } from '@/hooks/useNavigation'
 import { usePhaseText } from '@/components/StatusBadge'
 import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
-import { addedTitle, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
+import { addedTitle, blockedBy, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
 import {
   actionsFor,
@@ -455,6 +455,8 @@ function ServiceCard({
       setBusy(false)
     }
   }
+  // An added instance shows it under its address.
+  const blocked = added ? undefined : blockedBy(instance ?? view.other)
   const notice: MessageKey | undefined =
     stopped ? 'mgr.added.stopped' : added ? undefined : ro?.trying ? 'mgr.notice.trying' : ro?.failed ? 'mgr.notice.failed' : ro?.pending ? 'mgr.notice.pending' : undefined
 
@@ -496,6 +498,12 @@ function ServiceCard({
       {view.unresolved && <p className="text-sm text-muted-foreground">{tm(view.unresolved)}</p>}
       {view.error && <p className="text-sm text-destructive">{view.error}</p>}
       {added && <AddedAddress instance={added} />}
+      {blocked && (
+        <p className="mb-2.5 flex gap-1 text-sm text-warning [overflow-wrap:anywhere]" role="status">
+          <Warning size={16} className="mt-0.5 shrink-0" />
+          {blocked}
+        </p>
+      )}
       {notice && <p className="mb-2.5 text-sm text-warning" role="status">{t(notice)}</p>}
       <div className="flex flex-wrap gap-2.5">
         {deployment && def.engine === 'llamacpp' && view.engine !== 'strata' && !view.other && (

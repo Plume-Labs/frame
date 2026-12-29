@@ -47,6 +47,10 @@ var ErrSizeUnread = errors.New("sizing input unread")
 // puts the last ones that worked back.
 const ReasonRollingBack = "RollingBack"
 
+// ReasonVolumeNotDedicated refuses a volume that is not the instance's to overwrite. It
+// is also an Event: the Deployment stays as it was, and shows nothing.
+const ReasonVolumeNotDedicated = "VolumeNotDedicated"
+
 // AdoptParameter, set, says an instance manages objects it did not create: deleting
 // the FrameService leaves them, whatever its deletionPolicy and status say.
 const AdoptParameter = "adopt"
