@@ -41,7 +41,9 @@ Détails de C, si choisi :
 
 ## Recommandation
 
-**C maintenant, D ensuite si un client le demande, B jamais en premier.** La personne qui
+**C maintenant, D ensuite si un client le demande, B jamais en premier.** B ne change pas qui
+joint la page (la personne devant l'écran, comme aujourd'hui) mais n'est pas construit ici : il
+faut une couche squashfs de plus, à tenir à jour avec les correctifs du navigateur. La personne qui
 installe a presque toujours un téléphone ou un portable sur le même réseau ; le QR évite de
 recopier 32 caractères ; le jeton affiché à l'écran garde la règle actuelle (« seul quelqu'un
 devant la machine peut lancer un effacement »). B ajoute des centaines de mégaoctets et un
@@ -57,11 +59,28 @@ Neutre vis-à-vis de qui joint la page :
   nœud installé lance k3s, l'opérateur et la console au premier démarrage (voir
   `docs/install/README.md`).
 
-## Décisions à prendre (Romuald)
+## Console du premier nœud : nom, TLS, accès
+
+Aujourd'hui (cette PR) la console n'écoute que sur `127.0.0.1:8080` du nœud, avec
+`http://localhost:8080` comme origine des clés d'accès (passkeys) ; on la joint par
+`ssh -L 8080:127.0.0.1:8080 frame@<nœud>`. Une clé d'accès est liée à son origine : il faut un
+nom (pas une adresse IP) et un contexte sûr (HTTPS, ou `localhost`). Les clés enregistrées sur
+`localhost` ne serviront pas sous un autre nom : le premier administrateur devra en enregistrer
+de nouvelles le jour où le nom change.
+
+| | Nom | Certificat | Risque | Effort |
+|---|---|---|---|---|
+| 1. `localhost` + `ssh -L` (état actuel) | aucun | aucun | aucun nouveau ; demande un client SSH et la clé SSH saisie à l'installation | nul |
+| 2. Nom local demandé par l'assistant (`console.<domaine du site>`), CA privée cert-manager, ingress sur le nœud | à saisir à l'installation, DNS du site | CA du cluster, à installer sur les postes | console sur le LAN : authd et la page de connexion exposés ; erreur de certificat tant que la CA n'est pas installée | moyen |
+| 3. Nom public + ACME (Let's Encrypt, défi DNS) | nom public | reconnu partout | dépend d'un fournisseur DNS et de ses jetons (secret sur le nœud) ; nom du site visible dans les journaux de transparence | moyen à fort |
+| 4. `<nœud>.local` (mDNS) + CA privée | automatique | CA privée | mDNS absent de certains réseaux d'entreprise ; mêmes risques que 2 | moyen |
+
+Recommandation : **garder 1 pour la première version publique, préparer 2** (le nom saisi dans
+l'assistant, une case « publier la console sur le réseau » décochée par défaut). 3 seulement pour
+un site qui a déjà un DNS public géré.
+
+## Décisions à prendre (propriétaire)
 
 1. Option A, B, C ou D pour la page d'installation.
-2. Nom d'hôte et TLS de la console du premier nœud : aujourd'hui la console n'écoute que sur
-   `127.0.0.1:8080` du nœud, avec `localhost` comme origine des clés d'accès ; on la joint par
-   `ssh -L`. La rendre joignable sur le LAN demande un nom (origine WebAuthn), un certificat et
-   une entrée (ingress ou port) : ce choix fixe aussi l'origine des clés d'accès du premier
-   administrateur, qui ne se change pas sans réenregistrer ses clés.
+2. Option 1, 2, 3 ou 4 pour la console du premier nœud, et le moment où le premier
+   administrateur enregistre ses clés (avant ou après le choix du nom).

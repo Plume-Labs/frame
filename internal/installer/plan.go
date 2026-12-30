@@ -82,6 +82,9 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 	if a.NewCluster && !hw.NodeZero {
 		return Plan{}, fmt.Errorf("this installer image carries no cluster bundle: it cannot start a new cluster (build it with --node-zero)")
 	}
+	if a.NewCluster && a.DHCP {
+		return Plan{}, fmt.Errorf("a new cluster needs a fixed address: etcd records the first node's address, and a DHCP lease can change")
+	}
 	kind := provision.LayoutSingleDisk
 	if len(disks) == 2 {
 		kind = provision.LayoutMirror

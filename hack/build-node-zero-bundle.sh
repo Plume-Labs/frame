@@ -34,7 +34,8 @@ w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
 cd "$here"
 for p in "controller Dockerfile.controller" "ui Dockerfile" "uiproxy Dockerfile.uiproxy" "authd Dockerfile.authd" "provisiond Dockerfile.provisiond"; do
   set -- $p
-  "$tool" image exists "$(img "$1")" 2>/dev/null || "$tool" build -q -f "$2" -t "$(img "$1")" . >/dev/null
+  # A tag names a commit: reuse its image only when the tree is that commit.
+  [ -z "$(git status --porcelain)" ] && "$tool" image exists "$(img "$1")" 2>/dev/null || "$tool" build -q -f "$2" -t "$(img "$1")" . >/dev/null
 done
 "$tool" save -q --multi-image-archive -o "$out/images.tar" \
   "$(img controller)" "$(img ui)" "$(img uiproxy)" "$(img authd)" "$(img provisiond)"

@@ -450,6 +450,11 @@ func TestBuildPlanStartsANewClusterOnlyWithTheBundle(t *testing.T) {
 	if _, err := BuildPlan(hw, a, "u"); err == nil {
 		t.Error("a worker was allowed to start a new cluster")
 	}
+	a.Role = "control-plane"
+	a.DHCP, a.Address, a.Gateway, a.DNS = true, "", "", nil
+	if _, err := BuildPlan(hw, a, "u"); err == nil {
+		t.Error("a new cluster was accepted on a DHCP address")
+	}
 }
 
 func TestDetectSeesTheNodeZeroBundleOnTheMedium(t *testing.T) {
