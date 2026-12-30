@@ -1,0 +1,21 @@
+# Node zero's first boot (node-zero.sh): enabled by the guided installer when
+# "start a new cluster" was chosen. Retried until it has succeeded once.
+[Unit]
+Description=Hearthrack node zero: start the cluster and the console
+Wants=network-online.target
+# Not After=cloud-final.service: cloud-final is After=multi-user.target, which wants this
+# unit, and the ordering cycle makes systemd drop this job at boot (seen in QEMU, 30/12).
+After=network-online.target cloud-config.service
+ConditionPathExists=!/var/lib/hearthrack/node-zero.done
+
+[Service]
+Type=oneshot
+ExecStart=/opt/hearthrack/node-zero/node-zero.sh
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=3600
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

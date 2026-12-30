@@ -345,3 +345,101 @@ func TestNetplanPinRefusesWhenItCannotNameThePortWhenRun(t *testing.T) {
 		})
 	}
 }
+
+// The node-zero late-command, run against a temporary medium and target: it
+// copies the bundle and enables the first-boot unit, and refuses (non-zero,
+// nothing enabled) on a medium that carries no bundle.
+func TestNodeZeroCommandCopiesTheBundleAndEnablesTheUnitWhenRun(t *testing.T) {
+	s := goodSpec()
+	s.Role = RoleControlPlane
+	s.NodeZero = true
+	found := false
+	for _, c := range commands(t, parsed(t, s, ""), "late-commands") {
+		found = found || strings.Contains(c, liveMedium+NodeZeroBundle)
+	}
+	if !found {
+		t.Fatal("no late-command copies the node-zero bundle")
+	}
+	s.NodeZero = false
+	for _, c := range commands(t, parsed(t, s, ""), "late-commands") {
+		if strings.Contains(c, NodeZeroBundle) {
+			t.Fatalf("a node not asked to start a cluster copies the bundle: %s", c)
+		}
+	}
+
+	medium, target := t.TempDir(), t.TempDir()
+	wants := filepath.Join(target, "etc/systemd/system/multi-user.target.wants/hearthrack-node-zero.service")
+	if code, out := runSh(t, nodeZeroCommand(medium, target), t.TempDir()); code == 0 {
+		t.Fatalf("a medium with no bundle was accepted\n%s", out)
+	}
+	if _, err := os.Lstat(wants); err == nil {
+		t.Fatal("the unit was enabled although the medium has no bundle")
+	}
+
+	b := filepath.Join(medium, NodeZeroBundle)
+	if err := os.MkdirAll(b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"node-zero.sh", "images.tar", "hearthrack-node-zero.service", "hearthrack-console.service"} {
+		if err := os.WriteFile(filepath.Join(b, f), []byte(f), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := t.TempDir()
+	fakeTool(t, bin, "chown", "exit 0") // not root in a test
+	if code, out := runSh(t, nodeZeroCommand(medium, target), bin); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	if got, err := os.ReadFile(filepath.Join(target, nodeZeroInstalled, "images.tar")); err != nil || string(got) != "images.tar" {
+		t.Errorf("bundle not copied: %q %v", got, err)
+	}
+	if dst, err := os.Readlink(wants); err != nil || dst != "/etc/systemd/system/hearthrack-node-zero.service" {
+		t.Errorf("unit not enabled: %q %v", dst, err)
+	}
+	if _, err := os.Stat(filepath.Join(target, "etc/systemd/system/hearthrack-console.service")); err != nil {
+		t.Errorf("console unit not installed: %v", err)
+	}
+}
+
+func TestOnlyAControlPlaneStartsACluster(t *testing.T) {
+	for _, role := range []string{"", RoleWorker, RoleWorkerCeph} {
+		s := goodSpec()
+		s.Role, s.NodeZero = role, true
+		if _, err := RenderAutoinstall(s, "", ""); err == nil {
+			t.Errorf("role %q was allowed to start a cluster", role)
+		}
+	}
+}
+
+// The copied bundle must not be writable by anyone but its owner: node-zero.sh
+// runs as root, and the medium carries the builder's uid and modes.
+func TestNodeZeroCommandLeavesNoWritableScript(t *testing.T) {
+	medium, target := t.TempDir(), t.TempDir()
+	b := filepath.Join(medium, NodeZeroBundle)
+	if err := os.MkdirAll(b, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"node-zero.sh", "hearthrack-node-zero.service", "hearthrack-console.service"} {
+		if err := os.WriteFile(filepath.Join(b, f), []byte(f), 0o777); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chmod(filepath.Join(b, f), 0o777); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := t.TempDir()
+	fakeTool(t, bin, "chown", "exit 0") // not root in a test: ownership is asserted by the command's text below
+	if code, out := runSh(t, nodeZeroCommand(medium, target), bin); code != 0 {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	fi, err := os.Stat(filepath.Join(target, nodeZeroInstalled, "node-zero.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm()&0o022 != 0 {
+		t.Errorf("node-zero.sh is %v: writable by group or others", fi.Mode().Perm())
+	}
+	if !strings.Contains(nodeZeroCommand(medium, target), "chown -R 0:0") {
+		t.Error("the bundle is not handed to root")
+	}
+}

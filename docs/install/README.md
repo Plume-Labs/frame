@@ -169,8 +169,44 @@ rules: a page on the live system's loopback, and a **text assistant on its own t
 (tty8)** that the screen switches to. It detects the hardware (disks only by `by-id`; USB, SD
 and mounted disks cannot be chosen: proven by unit tests, the benches have one virtio disk), asks keyboard layout (first, so the rest is typed as it looks), name, role, disk(s), network, SSH key and up to four security-key credentials, shows what
 the erase destroys, needs the disk's serial retyped (and `ERASE` typed in text mode), then
-writes `/autoinstall.yaml` and restarts subiquity (spike S0). The k3s join stays the
-separate step above, so the token never enters the live system.
+writes `/autoinstall.yaml` and restarts subiquity (spike S0). Joining an existing cluster stays
+the separate step above, so a join token never enters the live system.
+
+### The first node: a new cluster with its console
+
+Built with a node-zero bundle, the image also offers, for a `control-plane` role, to **start a
+new cluster** (a check box on the page, a yes/no question on tty8; first node only):
+
+    hack/build-node-zero-bundle.sh --out node-zero            # builds the five images from this tree
+    hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso --node-zero node-zero
+
+The installed machine then runs `hearthrack-node-zero.service` at its first boot
+(`hack/node-zero/node-zero.sh`): k3s `--cluster-init` at the bundle's pinned version, cert-manager,
+the operator (production overlay), authd and the console, from images carried on the medium
+(they are not pulled: nothing needs a registry account). the k3s binary and cert-manager's images
+**do** come from the internet (the k3s install script and cert-manager's manifest travel in the bundle,
+checked against pinned SHA-256 digests when it is built). The images are built locally and unsigned: they are outside the
+signed-release chain the updater trusts (a release-built bundle is still to do).
+
+The console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
+load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your machine:
+
+    ssh -L 8080:127.0.0.1:8080 frame@<node>      # then http://localhost:8080
+    ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token     # single use: the first administrator
+
+The token file is removed at the first boot after the first administrator exists (authd drops its
+own copy at once); `sudo rm` it sooner if you like. authd's keys live only in their Secret.
+
+Proven in QEMU (UEFI, KVM, test build, 30/12): installed through the page's API with "new
+cluster"; on the first boot the unit ran (no ordering cycle, bundle owned by root), every pod was
+Running about 3 minutes later, `127.0.0.1:8080` answered, the one-shot token made the first
+administrator (`/auth/bootstrap` 204) and a FrameNode list was read through the console (200;
+empty: the node is not classified as a FrameNode by itself). The same port on the node's LAN
+address was refused. After a reboot the console answered again (`/health` 200). Not proven: real hardware, a site without internet, a passkey sign-in in a browser.
+
+The passkey origin is `http://localhost:8080`. A hostname, TLS and LAN access for the console are a
+decision still to take (docs/specs/2026-12-29-iso-graphique.md); a passkey registered on
+`localhost` does not carry over to that hostname.
 
 Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh` and
 `hack/qemu-console-test.sh`:
@@ -182,8 +218,10 @@ Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh`
 | wrong serial answered with an error (that nothing is written is proven by unit tests, not by QEMU) | yes | yes |
 | answers typed on the emulated keyboard on tty8, installation started | yes (first build) | yes (final build) |
 
-**Not proven**: a browser or kiosk session (the live system has no browser: a kiosk needs
-packages that are not on the ISO, a decision for later), live progress, the rendering on a
+**The page is unreachable on a release image**: it listens on the live system's loopback, which
+has no browser, and the image has no SSH key. Only the test benches reach it, through SSH. Making it
+reachable (a kiosk, or the LAN with a one-time token shown as a QR) is a decision:
+docs/specs/2026-12-29-iso-graphique.md. **Not proven**: a browser or kiosk session, live progress, the rendering on a
 real VGA or BMC console, real hardware, a real keyboard layout other than US (the console switch with `loadkeys` is only unit-tested with a stub: the bench types keys that are identical on gb and US, and only checks the installed layout). The bench builds
 its ISO with `--test-ssh-key` and `--serial-console` (only together): that image is marked
 (`/frame/TEST-BUILD`), prints a red warning, and the builder refuses a release image that

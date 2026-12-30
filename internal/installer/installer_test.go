@@ -430,3 +430,46 @@ func TestListenLoopbackRefusesOtherAddresses(t *testing.T) {
 	}
 	_ = ln.Close()
 }
+
+func TestBuildPlanStartsANewClusterOnlyWithTheBundle(t *testing.T) {
+	hw := detect(t, true)
+	a := answers()
+	a.NewCluster = true
+	if _, err := BuildPlan(hw, a, "u"); err == nil {
+		t.Error("a new cluster was accepted from a medium without the bundle")
+	}
+	hw.NodeZero = true
+	p, err := BuildPlan(hw, a, "u")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !p.Spec.NodeZero || !strings.Contains(strings.Join(p.Summary, "\n"), "NEW cluster") {
+		t.Errorf("spec.NodeZero = %v, summary = %v", p.Spec.NodeZero, p.Summary)
+	}
+	a.Role = "worker"
+	if _, err := BuildPlan(hw, a, "u"); err == nil {
+		t.Error("a worker was allowed to start a new cluster")
+	}
+	a.Role = "control-plane"
+	a.DHCP, a.Address, a.Gateway, a.DNS = true, "", "", nil
+	if _, err := BuildPlan(hw, a, "u"); err == nil {
+		t.Error("a new cluster was accepted on a DHCP address")
+	}
+}
+
+func TestDetectSeesTheNodeZeroBundleOnTheMedium(t *testing.T) {
+	root := fakeRoot(t, true)
+	if hw, _ := Detect(context.Background(), fakeSource(root)); hw.NodeZero {
+		t.Error("bundle reported on a medium without one")
+	}
+	p := filepath.Join(root, "cdrom/frame/node-zero")
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(p, "node-zero.sh"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if hw, _ := Detect(context.Background(), fakeSource(root)); !hw.NodeZero {
+		t.Error("bundle on the medium not reported")
+	}
+}

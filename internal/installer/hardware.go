@@ -17,6 +17,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // Disk is one whole disk the machine can see.
@@ -63,6 +65,9 @@ type Hardware struct {
 	UEFI     bool   `json:"uefi"`
 	Disks    []Disk `json:"disks"`
 	NICs     []NIC  `json:"nics"`
+	// NodeZero: the installer medium carries the node-zero bundle, so a
+	// control-plane install can start a new cluster with its console.
+	NodeZero bool `json:"nodeZero"`
 }
 
 // Source is where Detect reads from. Root is "/" on a real machine and a
@@ -82,6 +87,8 @@ func Detect(ctx context.Context, src Source) (Hardware, error) {
 	_, err := os.Stat(filepath.Join(src.Root, "sys/firmware/efi"))
 	hw.UEFI = err == nil
 	hw.NICs = readNICs(filepath.Join(src.Root, "sys/class/net"))
+	_, err = os.Stat(filepath.Join(src.Root, "cdrom", provision.NodeZeroBundle, "node-zero.sh"))
+	hw.NodeZero = err == nil
 
 	out, err := src.Run(ctx, "lsblk", "-J", "-b", "-o", "NAME,PATH,SIZE,ROTA,MODEL,SERIAL,TYPE,TRAN,RM,FSTYPE,MOUNTPOINTS")
 	if err != nil {

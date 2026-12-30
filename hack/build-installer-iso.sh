@@ -12,19 +12,21 @@
 #
 #   hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso
 #       [--installer BIN]       default: go build ./cmd/installer
+#       [--node-zero DIR]       hack/build-node-zero-bundle.sh output, as /frame/node-zero: lets the
+#                               assistant offer "start a new cluster" (k3s + console on first boot)
 #       [--test-ssh-key PUB --serial-console]  TEST BUILDS ONLY, together: the QEMU bench's way into the
 #                               live system and token. The image is marked (/frame/TEST-BUILD).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-base=; out=; bin=; sshkey=; serial=0
+base=; out=; bin=; sshkey=; serial=0; nodezero=
 while [ $# -gt 0 ]; do
   case $1 in
-    --base) base=$2; shift 2;; --out) out=$2; shift 2;; --installer) bin=$2; shift 2;;
+    --base) base=$2; shift 2;; --out) out=$2; shift 2;; --installer) bin=$2; shift 2;; --node-zero) nodezero=$2; shift 2;;
     --test-ssh-key) sshkey=$2; shift 2;; --serial-console) serial=1; shift;;
     *) echo "unknown argument $1" >&2; exit 2;;
   esac
 done
-[ -f "$base" ] && [ -n "$out" ] || { sed -n 2,19p "$0" >&2; exit 2; }
+[ -f "$base" ] && [ -n "$out" ] || { sed -n 2,21p "$0" >&2; exit 2; }
 # Never write over the base image, however the path is spelled (symlink, hard link).
 [ "$out" -ef "$base" ] && { echo "--out is the same file as --base" >&2; exit 2; }
 # The test options come as a pair and make a different, marked image: a way into a live system that can erase disks.
@@ -82,7 +84,10 @@ runcmd:
 YAML
 } >"$w/server/user-data"
 if grep -q 'PRIVATE KEY' "$w/server/user-data"; then echo "refusing: private key material in the seed" >&2; exit 1; fi
-maps+=()
+if [ -n "$nodezero" ]; then
+  [ -f "$nodezero/node-zero.sh" ] && [ -f "$nodezero/images.tar" ] || { echo "--node-zero: $nodezero is not a node-zero bundle" >&2; exit 1; }
+  maps+=(-map "$nodezero" /frame/node-zero)
+fi
 if [ -n "$sshkey" ]; then printf 'test build\n' >"$w/TEST-BUILD"; maps+=(-map "$w/TEST-BUILD" /frame/TEST-BUILD); fi
 chmod 755 "$bin"
 
