@@ -268,6 +268,64 @@ enumerating other people's templates isn't Hearthrack's business. See
 `docs/roadmap.md` and
 `docs/superpowers/specs/2026-08-09-frame-api-freeze-inventory.md`.
 
+### Container jobs: deadline, placement, volumes
+
+A container job (`spec.container` instead of `spec.pipeline`) also takes,
+all optional and additive under the freeze:
+
+- `activeDeadlineSeconds` (at least 1): set on the pod, for a batch/v1 Job and
+  a Volcano Job alike. The clock starts when the pod starts, not while it is
+  pending; past it the pod is killed. A batch/v1 Job then fails (no retry),
+  so the FrameJob ends `Failed`; the Volcano path relies on Volcano reporting
+  the failed task, which no test here exercises.
+- `nodeSelector` (at most 32 labels). A FrameJob sets no toleration, so it
+  cannot land on a tainted node.
+- `volumes` (at most 16): each item is a `name`, an absolute `mountPath`, an
+  optional `readOnly`, and exactly one of `persistentVolumeClaim.claimName`
+  or `emptyDir.sizeLimit`. No other source exists: no `hostPath`, no CSI, no
+  projected token, and no field that names a namespace. A key the schema does
+  not know is pruned at admission.
+
+Every container pod is created with `automountServiceAccountToken: false` and
+seccomp `RuntimeDefault`. A pod that mounts volumes is also locked down:
+`allowPrivilegeEscalation: false` and all capabilities dropped. A job without
+volumes keeps root's default capabilities, because software builds run
+`apt-get` and `chown` as root. No pod is forced to run as non-root: most images
+here run as root, and the `default` and `inference` namespaces enforce the
+`baseline` Pod Security level, which allows it (a `restricted` namespace
+refuses these pods). What every container job loses is the Kubernetes API
+token. A job with volumes also loses changing file owners, switching user
+(`gosu`, `su`), installing packages at start, listening below port 1024 and
+writing into a PVC directory owned by another user: the data on a claim must
+be writable by the uid the image runs as. There is no opt-out field. Jobs
+created before this change keep their pod: the controller only builds a
+workload when none exists.
+
+**PVC volumes need a namespace opt-in.** The workload is always created in
+the FrameJob's namespace, and Kubernetes resolves `claimName` in the pod's
+namespace, so a FrameJob cannot reach a claim in another namespace. Inside
+its own namespace it reaches every claim, through the controller, even for
+someone without the right to create pods; and `frame:operators` may create
+FrameJobs in every namespace. So a PVC volume fails closed: it is allowed only
+in a namespace labelled `frame.plume-labs.io/job-volumes=allowed`. The shipped
+RBAC gives `frame:operators` no `update` or `patch` on namespaces
+(`test/manifests/operators_cannot_label_namespaces_test.go`), so only a cluster
+administrator can set it:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-volumes=allowed
+
+Label only a dedicated namespace that holds the job's own claims, never one
+holding data other people should not read. The validating webhook refuses
+such a job early; the controller is the authority (it also covers `v1alpha1`
+writes): it creates no workload, sets the condition `VolumesAllowed=False`
+(reason `NamespaceNotOptedIn`, the message names the label and says a cluster
+administrator must set it), keeps `Ready` at `Submitted`, and retries every
+30 seconds, so labelling the namespace releases the job. The check runs when
+the workload is created; removing the label later does not stop a running
+job. An `emptyDir` needs no opt-in. Results leave through object storage
+(credentials by `envFrom`) or a per-run claim in that namespace; CephFS
+shared volumes are not used.
+
 **Status:** `conditions[]`, `argoWorkflowName`, `startTime`,
 `completionTime`, `message`, `observedGeneration`. There is no
 `status.phase` — see "No `status.phase`" above.

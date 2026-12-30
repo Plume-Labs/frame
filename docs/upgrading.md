@@ -467,6 +467,19 @@ a manager failover and an upgrade from the prior release") is the bar this
 document does not yet meet. Phase B's exit criteria, which closed the
 schema-stability gap, is met.
 
+## 2026-12-30 — FrameJob container pods locked down, volumes added
+
+`spec.container` gains `activeDeadlineSeconds`, `nodeSelector` and
+`volumes` (PVC or emptyDir), all optional: apply the CRD before the manager
+or a new field is pruned. Every container pod now runs without a
+ServiceAccount token and with seccomp `RuntimeDefault`: an image that calls
+the Kubernetes API stops working as a FrameJob. A pod that mounts volumes is
+also run with no privilege escalation and all capabilities dropped. A PVC
+volume is refused unless a cluster administrator labels the namespace
+`frame.plume-labs.io/job-volumes=allowed`. Workloads that already exist keep
+their pod. Details and the
+volume reach rule: [crd-reference.md](crd-reference.md), FrameJob.
+
 ## 2026-12-23 — The updater reads Ceph health
 
 The updater refuses an unforced update while a CephCluster is not
