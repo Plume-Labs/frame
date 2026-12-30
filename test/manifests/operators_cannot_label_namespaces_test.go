@@ -60,7 +60,7 @@ func TestOperatorsCannotLabelNamespaces(t *testing.T) {
 	}
 	for _, b := range bound {
 		rules := rulesOf(b.ref, b.ns)
-		for _, verb := range []string{"update", "patch"} {
+		for _, verb := range []string{"create", "update", "patch"} {
 			a := Access{Group: "", Resource: "namespaces", Verb: verb}
 			if Grants(rules, a) {
 				t.Errorf("%s grants frame:operators %s: they could opt their own namespace "+
