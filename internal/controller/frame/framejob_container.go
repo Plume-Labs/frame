@@ -106,8 +106,9 @@ func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *fram
 			Resources:    c.Resources,
 			VolumeMounts: mounts,
 			// No runAsNonRoot: images that run as root (busybox in
-			// hack/demo/jobs.yaml, most ML images) must keep working. What a
-			// root process loses here is only what a batch job has no use for.
+			// hack/demo/jobs.yaml, most ML images) must keep working. Root
+			// still loses chown, user switching, low ports and writes to files
+			// it does not own; docs/crd-reference.md lists it, no opt-out.
 			SecurityContext: &corev1.SecurityContext{
 				AllowPrivilegeEscalation: new(false),
 				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
@@ -153,7 +154,8 @@ func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *fram
 
 // jobVolumes turns the FrameJob's narrow volume list into pod volumes and
 // mounts, field by field: nothing beyond a claim name or an emptyDir size can
-// reach the pod, whatever the stored object carries.
+// reach the pod, whatever the stored object carries. A v1alpha1 write skips
+// the v1beta1 CEL rules, so a malformed item is dropped here, not trusted.
 func jobVolumes(in []framev1beta1.JobVolume) ([]corev1.Volume, []corev1.VolumeMount) {
 	if len(in) == 0 {
 		return nil, nil

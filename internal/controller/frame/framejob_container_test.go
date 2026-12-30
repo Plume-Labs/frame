@@ -709,6 +709,25 @@ var _ = Describe("containerObjectGVK and schedulingPolicyNameForType", func() {
 	})
 })
 
+var _ = Describe("jobVolumes", func() {
+	// A v1alpha1 write reaches here without the v1beta1 CEL rules, so the
+	// function itself must hold the PVC-or-emptyDir line.
+	It("drops an item with no source and keeps one source when both are set", func() {
+		vols, mounts := jobVolumes([]framev1beta1.JobVolume{
+			{Name: "none", MountPath: "/none"},
+			{Name: "both", MountPath: "/both",
+				PersistentVolumeClaim: &framev1beta1.JobPVCSource{ClaimName: "c"},
+				EmptyDir:              &framev1beta1.JobEmptyDirSource{}},
+		})
+		Expect(vols).To(HaveLen(1))
+		Expect(mounts).To(HaveLen(1))
+		Expect(vols[0].Name).To(Equal("both"))
+		Expect(mounts[0].Name).To(Equal("both"))
+		Expect(vols[0].PersistentVolumeClaim).NotTo(BeNil())
+		Expect(vols[0].EmptyDir).To(BeNil(), "a pod volume carries exactly one source")
+	})
+})
+
 var _ = Describe("buildBatchJob", func() {
 	makeJob := func(priority string, suspended bool) *framev1beta1.FrameJob {
 		return &framev1beta1.FrameJob{

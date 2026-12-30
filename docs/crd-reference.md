@@ -275,7 +275,9 @@ all optional and additive under the freeze:
 
 - `activeDeadlineSeconds` (at least 1): set on the pod, for a batch/v1 Job and
   a Volcano Job alike. The clock starts when the pod starts, not while it is
-  pending; past it the pod is killed and the FrameJob ends `Failed`.
+  pending; past it the pod is killed. A batch/v1 Job then fails (no retry),
+  so the FrameJob ends `Failed`; the Volcano path relies on Volcano reporting
+  the failed task, which no test here exercises.
 - `nodeSelector` (at most 32 labels). A FrameJob sets no toleration, so it
   cannot land on a tainted node.
 - `volumes` (at most 16): each item is a `name`, an absolute `mountPath`, an
@@ -287,12 +289,15 @@ all optional and additive under the freeze:
 Every container pod is created with `automountServiceAccountToken: false`,
 seccomp `RuntimeDefault`, `allowPrivilegeEscalation: false` and all
 capabilities dropped. It is not forced to run as non-root: the demo jobs and
-most ML images run as root, and the application namespaces enforce the
-`baseline` Pod Security level, which allows it. The consequence to know: a
-root process without capabilities cannot write into a PVC directory owned by
-another user, so the data on a claim must be writable by the uid the image
-runs as. Jobs created before this change keep the pod they were created with:
-the controller only builds a workload when none exists.
+most ML images run as root, and the `default` and `inference` namespaces
+enforce the `baseline` Pod Security level, which allows it (a `restricted`
+namespace refuses these pods). There is no opt-out field. What an image loses:
+calling the Kubernetes API, changing file owners, switching user (`gosu`,
+`su`), installing packages at start, listening below port 1024, and writing
+into a PVC directory owned by another user, so the data on a claim must be
+writable by the uid the image runs as. Jobs created before this change keep
+the pod they were created with: the controller only builds a workload when
+none exists.
 
 **Volume reach and the namespace rule.** The workload is always created in
 the FrameJob's namespace, and Kubernetes resolves `claimName` in the pod's

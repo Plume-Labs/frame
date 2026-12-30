@@ -467,6 +467,18 @@ a manager failover and an upgrade from the prior release") is the bar this
 document does not yet meet. Phase B's exit criteria, which closed the
 schema-stability gap, is met.
 
+## 2026-12-30 — FrameJob container pods locked down, volumes added
+
+`spec.container` gains `activeDeadlineSeconds`, `nodeSelector` and
+`volumes` (PVC or emptyDir), all optional: apply the CRD before the manager
+or a new field is pruned. The manager now creates every container pod
+without a ServiceAccount token, with seccomp `RuntimeDefault`, no privilege
+escalation and all capabilities dropped. An image that calls the Kubernetes
+API, changes file owners, switches user (`gosu`, `su`), installs packages at
+start or listens below port 1024 stops working as a FrameJob; there is no
+opt-out field. Workloads that already exist keep their pod. Details and the
+volume reach rule: [crd-reference.md](crd-reference.md), FrameJob.
+
 ## 2026-12-23 — The updater reads Ceph health
 
 The updater refuses an unforced update while a CephCluster is not
