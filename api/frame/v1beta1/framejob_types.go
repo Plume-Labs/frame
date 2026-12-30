@@ -185,7 +185,8 @@ type ContainerSpec struct {
 	// +kubebuilder:validation:items:MaxLength=1024
 	Args []string `json:"args,omitempty"`
 
-	// Env sets environment variables in the container.
+	// Env sets environment variables in the container. A valueFrom
+	// secretKeyRef needs the namespace opt-in described on EnvFrom.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	Env []corev1.EnvVar `json:"env,omitempty"`
@@ -203,15 +204,13 @@ type ContainerSpec struct {
 	// whole Secret, not as individual Env entries a caller would have to
 	// enumerate by key.
 	//
-	// Blast radius: the Job this becomes runs in the FrameJob's own
-	// namespace (see the no-namespace-field rule on FrameJobSpec above), and
-	// neither corev1.SecretEnvSource nor corev1.ConfigMapEnvSource carries a
-	// namespace field either — Kubernetes itself only lets envFrom name a
-	// Secret or ConfigMap in the Pod's own namespace. So a FrameJob can only
-	// ever pull in a Secret that already lives beside it, which is exactly
-	// the reach any other Job a principal in that namespace could create
-	// directly already has. This field grants no new access; it only lets a
-	// caller use through Frame the same reach it already had.
+	// Reach: Kubernetes resolves a secretRef or configMapRef in the pod's
+	// namespace, which is the FrameJob's own, so nothing outside it is
+	// reachable. Inside it, the controller would hand a FrameJob's creator
+	// every Secret of the namespace, so a secretRef here (or a secretKeyRef
+	// in Env) is refused unless a cluster administrator labels the namespace
+	// frame.plume-labs.io/job-secrets=allowed (see JobSecretsNamespaceLabel).
+	// A configMapRef needs no opt-in.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`

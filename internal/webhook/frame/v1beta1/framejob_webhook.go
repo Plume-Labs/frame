@@ -22,6 +22,7 @@ import (
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
@@ -64,39 +65,51 @@ func (d *FrameJobCustomDefaulter) Default(_ context.Context, obj *framev1beta1.F
 // +kubebuilder:webhook:path=/validate-frame-plume-labs-io-v1beta1-framejob,mutating=false,failurePolicy=fail,sideEffects=None,groups=frame.plume-labs.io,resources=framejobs,verbs=create;update,versions=v1beta1,name=vframejob-v1beta1.kb.io,admissionReviewVersions=v1
 
 type FrameJobCustomValidator struct {
-	// Client reads the namespace's volume opt-in label. Only used for a job
-	// that mounts a PersistentVolumeClaim.
+	// Client reads the namespace's opt-in labels. Only used for a job that
+	// mounts a PersistentVolumeClaim or reads a Secret.
 	Client client.Reader
 }
 
 func (v *FrameJobCustomValidator) ValidateCreate(ctx context.Context, obj *framev1beta1.FrameJob) (admission.Warnings, error) {
-	if err := v.validateClaimOptIn(ctx, obj); err != nil {
+	if err := v.validateOptIns(ctx, obj); err != nil {
 		return nil, err
 	}
 	return validateFrameJob(obj)
 }
 
-func (v *FrameJobCustomValidator) ValidateUpdate(ctx context.Context, _, newObj *framev1beta1.FrameJob) (admission.Warnings, error) {
-	if err := v.validateClaimOptIn(ctx, newObj); err != nil {
-		return nil, err
+// ValidateUpdate checks the opt-ins only when spec.container changes: the
+// controller's own finalizer updates, and any metadata edit, must still pass
+// for a job stored before its namespace was opted in, or it could never be
+// deleted.
+func (v *FrameJobCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newObj *framev1beta1.FrameJob) (admission.Warnings, error) {
+	if !equality.Semantic.DeepEqual(oldObj.Spec.Container, newObj.Spec.Container) {
+		if err := v.validateOptIns(ctx, newObj); err != nil {
+			return nil, err
+		}
 	}
 	return validateFrameJob(newObj)
 }
 
-// validateClaimOptIn refuses early a job that mounts a PersistentVolumeClaim
-// in a namespace not opted in. The controller enforces the same rule on every
-// object; this only spares the caller a job that would wait forever.
-func (v *FrameJobCustomValidator) validateClaimOptIn(ctx context.Context, job *framev1beta1.FrameJob) error {
-	if !job.Spec.Container.MountsClaim() {
+// validateOptIns refuses early a job that mounts a PersistentVolumeClaim or
+// reads a Secret in a namespace not opted in for it. The controller enforces
+// the same rules on every object; this only spares the caller a job that
+// would wait forever.
+func (v *FrameJobCustomValidator) validateOptIns(ctx context.Context, job *framev1beta1.FrameJob) error {
+	claims, secrets := job.Spec.Container.MountsClaim(), job.Spec.Container.ReadsSecret()
+	if !claims && !secrets {
 		return nil
 	}
 	var ns corev1.Namespace
 	if err := v.Client.Get(ctx, client.ObjectKey{Name: job.Namespace}, &ns); err != nil {
-		return fmt.Errorf("reading namespace %q for the volume opt-in: %w", job.Namespace, err)
+		return fmt.Errorf("reading namespace %q for the job opt-ins: %w", job.Namespace, err)
 	}
-	if !framev1beta1.NamespaceAllowsClaims(ns.Labels) {
+	if claims && !framev1beta1.NamespaceAllowsClaims(ns.Labels) {
 		return fmt.Errorf("spec.container.volumes mounts a PersistentVolumeClaim, and namespace %q is not opted in: a cluster administrator must label it %s=%s",
 			job.Namespace, framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed)
+	}
+	if secrets && !framev1beta1.NamespaceAllowsSecrets(ns.Labels) {
+		return fmt.Errorf("spec.container reads a Secret (env secretKeyRef or envFrom secretRef), and namespace %q is not opted in: a cluster administrator must label it %s=%s",
+			job.Namespace, framev1beta1.JobSecretsNamespaceLabel, framev1beta1.JobSecretsAllowed)
 	}
 	return nil
 }

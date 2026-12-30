@@ -104,6 +104,9 @@ const (
 	// conditionTypeVolumesAllowed is False while a job that mounts a PVC
 	// waits for its namespace to be opted in; absent otherwise.
 	conditionTypeVolumesAllowed = "VolumesAllowed"
+	// conditionTypeSecretsAllowed is False while a job that reads a Secret
+	// waits for its namespace to be opted in; absent otherwise.
+	conditionTypeSecretsAllowed = "SecretsAllowed"
 )
 
 // FrameJobReconciler reconciles a FrameJob object

@@ -148,7 +148,8 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 				Container: &framev1beta1.ContainerSpec{
 					Image: "ghcr.io/example/worker:latest",
 					EnvFrom: []corev1.EnvFromSource{
-						{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "objectstore-creds"}}},
+						// A ConfigMap needs no opt-in: this namespace carries none.
+						{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "job-config"}}},
 					},
 				},
 				Type: framev1beta1.WorkloadTypeRealtime,
@@ -171,8 +172,8 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 		Expect(k8sJob.Spec.Template.Spec.AutomountServiceAccountToken).To(HaveValue(BeFalse()))
 		Expect(k8sJob.Spec.Template.Spec.SecurityContext.SeccompProfile.Type).To(Equal(corev1.SeccompProfileTypeRuntimeDefault))
 		Expect(container.EnvFrom).To(HaveLen(1))
-		Expect(container.EnvFrom[0].SecretRef.Name).To(Equal("objectstore-creds"),
-			"GAP 1: envFrom must reach the container the Job runs, or the credentials it names are silently dropped")
+		Expect(container.EnvFrom[0].ConfigMapRef.Name).To(Equal("job-config"),
+			"GAP 1: envFrom must reach the container the Job runs, or what it names is silently dropped")
 
 		Expect(k8sJob.Labels).To(HaveKeyWithValue("app.kubernetes.io/managed-by", "acme"),
 			"GAP 2: the FrameJob's own labels must land on the created Job so a label-selecting watcher can find it")
@@ -392,6 +393,63 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 		Expect(k8sClient.Get(ctx, req.NamespacedName, job)).To(Succeed())
 		Expect(meta.FindStatusCondition(job.Status.Conditions, conditionTypeVolumesAllowed)).To(BeNil())
 	})
+
+	DescribeTable("creates no workload for a job that reads a Secret until an administrator opts the namespace in",
+		func(name string, c framev1beta1.ContainerSpec) {
+			ns := freshNamespace(name, false)
+			c.Image = "ghcr.io/example/worker:latest"
+			job := &framev1beta1.FrameJob{
+				ObjectMeta: metav1.ObjectMeta{Name: ns, Namespace: ns},
+				Spec:       framev1beta1.FrameJobSpec{Container: &c, Type: framev1beta1.WorkloadTypeRealtime},
+			}
+			// Straight through the API, as a v1alpha1 write or a job stored
+			// before this rule: the controller alone must hold.
+			Expect(k8sClient.Create(ctx, job)).To(Succeed())
+			req := ctrl.Request{NamespacedName: types.NamespacedName{Name: ns, Namespace: ns}}
+			reconcileAndExpectNoJob := func(why string) {
+				for range 2 {
+					_, err := r().Reconcile(ctx, req)
+					Expect(err).NotTo(HaveOccurred())
+				}
+				Expect(apierrors.IsNotFound(k8sClient.Get(ctx, req.NamespacedName, &batchv1.Job{}))).To(BeTrue(), why)
+			}
+			reconcileAndExpectNoJob("no pod may read a Secret in a namespace that is not opted in")
+			Expect(k8sClient.Get(ctx, req.NamespacedName, job)).To(Succeed())
+			cond := meta.FindStatusCondition(job.Status.Conditions, conditionTypeSecretsAllowed)
+			Expect(cond).NotTo(BeNil())
+			Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+			Expect(cond.Message).To(ContainSubstring("cluster administrator"))
+			Expect(cond.Message).To(ContainSubstring(framev1beta1.JobSecretsNamespaceLabel + "=" + framev1beta1.JobSecretsAllowed))
+			Expect(cond.Message).To(ContainSubstring("created before"))
+			Expect(readyReason(job.Status.Conditions)).To(Equal(jobPhaseSubmitted))
+
+			nsObj := &corev1.Namespace{}
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, nsObj)).To(Succeed())
+			nsObj.Labels = map[string]string{framev1beta1.JobVolumesNamespaceLabel: framev1beta1.JobVolumesAllowed}
+			Expect(k8sClient.Update(ctx, nsObj)).To(Succeed())
+			reconcileAndExpectNoJob("the volume opt-in must not open a namespace's Secrets")
+
+			nsObj.Labels = map[string]string{framev1beta1.JobSecretsNamespaceLabel: framev1beta1.JobSecretsAllowed}
+			Expect(k8sClient.Update(ctx, nsObj)).To(Succeed())
+			_, err := r().Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+			k8sJob := &batchv1.Job{}
+			Expect(k8sClient.Get(ctx, req.NamespacedName, k8sJob)).To(Succeed())
+			got := k8sJob.Spec.Template.Spec.Containers[0]
+			Expect(got.Env).To(Equal(c.Env), "the opted-in job keeps its Secret references")
+			Expect(got.EnvFrom).To(Equal(c.EnvFrom))
+			Expect(k8sClient.Get(ctx, req.NamespacedName, job)).To(Succeed())
+			Expect(meta.FindStatusCondition(job.Status.Conditions, conditionTypeSecretsAllowed)).To(BeNil())
+		},
+		Entry("envFrom secretRef", "secret-envfrom", framev1beta1.ContainerSpec{
+			EnvFrom: []corev1.EnvFromSource{{SecretRef: &corev1.SecretEnvSource{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "objectstore-creds"}}}},
+		}),
+		Entry("env secretKeyRef", "secret-keyref", framev1beta1.ContainerSpec{
+			Env: []corev1.EnvVar{{Name: "TOKEN", ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: "objectstore-creds"}, Key: "token"}}}},
+		}),
+	)
 
 	DescribeTable("carries deadline, node selector and volumes into a locked-down pod in the FrameJob's own namespace",
 		func(name string, wt framev1beta1.WorkloadType, podSpecPath []string) {

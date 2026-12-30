@@ -44,3 +44,37 @@ func (c *ContainerSpec) MountsClaim() bool {
 func NamespaceAllowsClaims(labels map[string]string) bool {
 	return labels[JobVolumesNamespaceLabel] == JobVolumesAllowed
 }
+
+// JobSecretsNamespaceLabel opts a namespace into FrameJobs that read Secrets
+// (env[].valueFrom.secretKeyRef, envFrom[].secretRef) when it carries
+// JobSecretsAllowed. Same reasoning as the volume opt-in, and a separate
+// label: opening a namespace's claims must not also open its Secrets.
+const (
+	JobSecretsNamespaceLabel = "frame.plume-labs.io/job-secrets"
+	JobSecretsAllowed        = "allowed"
+)
+
+// ReadsSecret reports whether the container job takes any environment value
+// from a Secret. ConfigMap, downward-API and file references are not Secrets.
+func (c *ContainerSpec) ReadsSecret() bool {
+	if c == nil {
+		return false
+	}
+	for _, e := range c.Env {
+		if e.ValueFrom != nil && e.ValueFrom.SecretKeyRef != nil {
+			return true
+		}
+	}
+	for _, e := range c.EnvFrom {
+		if e.SecretRef != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// NamespaceAllowsSecrets reports whether a namespace with these labels may
+// host FrameJobs that read Secrets.
+func NamespaceAllowsSecrets(labels map[string]string) bool {
+	return labels[JobSecretsNamespaceLabel] == JobSecretsAllowed
+}

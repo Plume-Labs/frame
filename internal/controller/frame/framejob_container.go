@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -186,6 +187,48 @@ func jobVolumes(in []framev1beta1.JobVolume) ([]corev1.Volume, []corev1.VolumeMo
 		mounts = append(mounts, corev1.VolumeMount{Name: v.Name, MountPath: v.MountPath, ReadOnly: v.ReadOnly})
 	}
 	return volumes, mounts
+}
+
+// holdForNamespaceOptIn refuses to create the workload of a job that mounts a
+// PersistentVolumeClaim or reads a Secret in a namespace a cluster
+// administrator has not opted in. Both gates are evaluated so the message
+// names every missing label at once. It returns true when the job is held.
+func (r *FrameJobReconciler) holdForNamespaceOptIn(ctx context.Context, job *framev1beta1.FrameJob) (bool, error) {
+	c := job.Spec.Container
+	claims, secrets := c.MountsClaim(), c.ReadsSecret()
+	if !claims && !secrets {
+		return false, nil
+	}
+	ns := job.Namespace
+	var nsObj corev1.Namespace
+	if err := r.Get(ctx, types.NamespacedName{Name: ns}, &nsObj); err != nil {
+		return false, fmt.Errorf("reading namespace %q for the job opt-ins: %w", ns, err)
+	}
+	patch := client.MergeFrom(job.DeepCopy())
+	var msgs []string
+	gate := func(needed, allowed bool, condType, what, label, value, note string) {
+		if !needed || allowed {
+			meta.RemoveStatusCondition(&job.Status.Conditions, condType)
+			return
+		}
+		msg := fmt.Sprintf("not created: this job %s and namespace %q is not opted in; a cluster administrator must label it %s=%s%s", what, ns, label, value, note)
+		meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{
+			Type: condType, Status: metav1.ConditionFalse,
+			Reason: "NamespaceNotOptedIn", Message: msg, ObservedGeneration: job.Generation,
+		})
+		msgs = append(msgs, msg)
+	}
+	gate(claims, framev1beta1.NamespaceAllowsClaims(nsObj.Labels), conditionTypeVolumesAllowed,
+		"mounts a PersistentVolumeClaim", framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed, "")
+	gate(secrets, framev1beta1.NamespaceAllowsSecrets(nsObj.Labels), conditionTypeSecretsAllowed,
+		"reads a Secret (env secretKeyRef or envFrom secretRef)", framev1beta1.JobSecretsNamespaceLabel, framev1beta1.JobSecretsAllowed,
+		" (required since the 2026-12-30 upgrade, also for a job created before it)")
+	if len(msgs) == 0 {
+		return false, nil
+	}
+	job.Status.ObservedGeneration = job.Generation
+	setJobReady(job, jobPhaseSubmitted, strings.Join(msgs, "; "))
+	return true, r.Status().Patch(ctx, job, patch)
 }
 
 // buildBatchJob is the primitive for realtime and background: both are
@@ -468,26 +511,10 @@ func (r *FrameJobReconciler) reconcileContainer(ctx context.Context, job *framev
 			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Patch(ctx, job, patch)
 		}
 
-		// Authoritative check: the webhook only sees v1beta1 writes it is
+		// Authoritative checks: the webhook only sees v1beta1 writes it is
 		// reached for, this runs for every object, whatever its version.
-		if job.Spec.Container.MountsClaim() {
-			var nsObj corev1.Namespace
-			if err := r.Get(ctx, types.NamespacedName{Name: ns}, &nsObj); err != nil {
-				return ctrl.Result{}, fmt.Errorf("reading namespace %q for the volume opt-in: %w", ns, err)
-			}
-			if !framev1beta1.NamespaceAllowsClaims(nsObj.Labels) {
-				msg := fmt.Sprintf("not created: this job mounts a PersistentVolumeClaim and namespace %q is not opted in; a cluster administrator must label it %s=%s",
-					ns, framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed)
-				patch := client.MergeFrom(job.DeepCopy())
-				job.Status.ObservedGeneration = job.Generation
-				meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{
-					Type: conditionTypeVolumesAllowed, Status: metav1.ConditionFalse,
-					Reason: "NamespaceNotOptedIn", Message: msg, ObservedGeneration: job.Generation,
-				})
-				setJobReady(job, jobPhaseSubmitted, msg)
-				return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Patch(ctx, job, patch)
-			}
-			meta.RemoveStatusCondition(&job.Status.Conditions, conditionTypeVolumesAllowed)
+		if held, err := r.holdForNamespaceOptIn(ctx, job); held || err != nil {
+			return ctrl.Result{RequeueAfter: 30 * time.Second}, err
 		}
 
 		obj, schedCond, buildErr := r.buildContainerObject(ctx, job)
