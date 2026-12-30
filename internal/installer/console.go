@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/hearthrack/hearthrack/internal/provision"
 )
@@ -43,11 +42,10 @@ func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) e
 	say("\n=== Hearthrack guided installer (text mode) ===")
 	// An installation started from the page must show here too: otherwise this
 	// terminal keeps asking questions over a disk that is being erased.
-	var ours atomic.Bool
 	go func() {
 		select {
 		case <-srv.Started():
-			if !ours.Load() {
+			if srv.StartedBy() != "console" {
 				say("\n\n*** An installation was started from the page. This terminal no longer takes answers;\n*** the machine restarts by itself when it is done: remove the USB key at the first restart.")
 			}
 		case <-ctx.Done():
@@ -87,8 +85,7 @@ func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) e
 			continue
 		}
 		say("Starting the installer (this can take a few minutes)...")
-		ours.Store(true)
-		if status, err := srv.Run(ctx, plan); err != nil {
+		if status, err := srv.start(ctx, plan, "console"); err != nil {
 			if status == http.StatusConflict {
 				say("An installation was already started from the page. Nothing more to do here.")
 				return nil

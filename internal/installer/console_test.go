@@ -344,3 +344,35 @@ func TestConsoleAsksForANewClusterOnlyWhenItCanStartOne(t *testing.T) {
 		})
 	}
 }
+
+// A console start that fails before anything starts (a plan that does not
+// render: 422) must not count as the console's: an installation started from
+// the page afterwards is still announced on tty8.
+func TestAFailedConsoleStartDoesNotHideThePagesInstallation(t *testing.T) {
+	var doc string
+	srv := consoleServer(t, &doc)
+	inR, inW := io.Pipe()
+	defer func() { _ = inW.Close() }()
+	var out syncBuffer
+	go func() { _ = RunConsole(context.Background(), inR, &out, srv) }()
+	if status, err := srv.start(context.Background(), Plan{}, "console"); err == nil || status != 422 {
+		t.Fatalf("an empty plan started: %d %v", status, err)
+	}
+	if by := srv.StartedBy(); by != "" {
+		t.Fatalf("a failed start was recorded as started by %q", by)
+	}
+	hw, _ := srv.Hardware(context.Background())
+	plan, err := BuildPlan(hw, answers(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Run(context.Background(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && !strings.Contains(out.String(), "started from the page"); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(out.String(), "started from the page") {
+		t.Fatalf("the page's installation was not announced after a failed console start:\n%s", out.String())
+	}
+}

@@ -11,13 +11,22 @@
 #
 # Run by hearthrack-node-zero.service, as root, until it has succeeded once.
 # Idempotent: a rerun after a failure picks up where the cluster stands.
-# Needs internet for the k3s installer (get.k3s.io) and cert-manager's images;
+# Needs internet for the k3s binary and cert-manager's images;
 # Hearthrack's own images come from the bundle.
 set -eu
 b=${NODE_ZERO_BUNDLE:-/opt/hearthrack/node-zero}
 state=${NODE_ZERO_STATE:-/var/lib/hearthrack}
 port=8080
 say() { echo "hearthrack node-zero: $*"; }
+k() { /usr/local/bin/k3s kubectl "$@"; }
+# forget-token: run by hearthrack-console.service at each start. Removes the admin token
+# once an administrator exists; does nothing if that cannot be read.
+if [ "${1:-}" = forget-token ]; then
+  [ -f "$state/bootstrap-token" ] || exit 0
+  users=$(k get frameusers -A -o name) || exit 0
+  [ -z "$users" ] || { rm -f "$state/bootstrap-token"; say "first administrator exists: bootstrap token removed"; }
+  exit 0
+fi
 [ -f "$state/node-zero.done" ] && { say "already done"; exit 0; }
 umask 077
 mkdir -p "$state"
@@ -30,14 +39,13 @@ mkdir -p /var/lib/rancher/k3s/agent/images
 cp "$b/images.tar" /var/lib/rancher/k3s/agent/images/hearthrack.tar
 if ! [ -x /usr/local/bin/k3s ]; then
   say "installing k3s $ver"
-  curl -sfL -o /run/k3s-install.sh https://get.k3s.io
   # traefik and servicelb off: either would publish ports 80/443 on every interface.
   # local-storage off: application data goes on Ceph, never on the system disk (as join.go).
-  INSTALL_K3S_VERSION=$ver sh /run/k3s-install.sh server --cluster-init \
+  # The installer script is the bundle's (digest checked when the bundle was built); it
+  # downloads k3s itself and checks it against the release's sha256sum file.
+  INSTALL_K3S_VERSION=$ver sh "$b/k3s-install.sh" server --cluster-init \
     --disable traefik --disable servicelb --disable local-storage
-  rm -f /run/k3s-install.sh
 fi
-k() { /usr/local/bin/k3s kubectl "$@"; }
 # retry N CMD...: the API, then each webhook, answers a little after it reports ready.
 retry() { n=$1; shift; i=0; until "$@"; do i=$((i+1)); [ $i -lt "$n" ] || return 1; sleep 5; done; }
 retry 60 k get --raw /readyz >/dev/null
@@ -57,17 +65,28 @@ say "installing authd and the console"
 retry 30 k apply -f "$b/console-base.yaml"
 k -n cluster-control create configmap cluster-control-config \
   --from-literal=config.json='{"frameNamespace":"frame-system"}' --dry-run=client -o yaml | k apply -f -
-# authd's signing key, challenge key and the one-shot admin token: made once, here, never on the medium.
-[ -s "$state/signing.pem" ] || openssl ecparam -genkey -name prime256v1 -noout -out "$state/signing.pem"
-[ -s "$state/challenge-hmac" ] || openssl rand -hex 32 >"$state/challenge-hmac"
-[ -s "$state/bootstrap-token" ] || openssl rand -hex 24 >"$state/bootstrap-token"
-k -n cluster-control create secret generic frame-auth-keys \
-  --from-file=signing.pem="$state/signing.pem" --from-file=challenge-hmac="$state/challenge-hmac" \
-  --dry-run=client -o yaml | k apply -f -
-# authd deletes this Secret once the first admin exists: only put it back while there is none.
-if [ -z "$(k get frameusers -A -o name 2>/dev/null)" ]; then
+# authd's signing key and challenge key: made here, once, never on the medium, and kept
+# only in their Secret (a rerun must not replace what authd already loaded).
+keys=$(retry 12 k -n cluster-control get secret frame-auth-keys -o name --ignore-not-found)
+if [ -z "$keys" ]; then
+  t=$(mktemp -d "$state/keys.XXXXXX")
+  openssl ecparam -genkey -name prime256v1 -noout -out "$t/signing.pem"
+  openssl rand -hex 32 >"$t/challenge-hmac"
+  k -n cluster-control create secret generic frame-auth-keys \
+    --from-file=signing.pem="$t/signing.pem" --from-file=challenge-hmac="$t/challenge-hmac" \
+    --dry-run=client -o yaml | k apply -f -
+  rm -rf "$t"
+fi
+# The one-shot admin token: kept in $state until the first administrator exists
+# (forget-token below removes it then; authd deletes its own Secret at that moment).
+# A failed read is not "no administrator": retry, then stop.
+users=$(retry 12 k get frameusers -A -o name)
+if [ -z "$users" ]; then
+  [ -s "$state/bootstrap-token" ] || openssl rand -hex 24 >"$state/bootstrap-token"
   k -n cluster-control create secret generic frame-auth-bootstrap \
     --from-file=token="$state/bootstrap-token" --dry-run=client -o yaml | k apply -f -
+else
+  rm -f "$state/bootstrap-token"
 fi
 retry 30 k apply -f "$b/authd.yaml"
 k -n cluster-control wait --for=condition=Ready certificate/frame-auth-tls --timeout=600s
@@ -80,7 +99,7 @@ install -d -m 755 /etc/issue.d # not under umask 077: getty reads it as an unpri
 cat >/etc/issue.d/hearthrack.issue <<EOF
 Hearthrack console: on this machine at http://localhost:$port
 From another machine: ssh -L $port:127.0.0.1:$port frame@<this machine>, then http://localhost:$port
-First administrator: sudo cat $state/bootstrap-token (single use)
+First administrator: sudo cat $state/bootstrap-token (single use; removed at the next boot once used)
 EOF
 chmod 644 /etc/issue.d/hearthrack.issue
 touch "$state/node-zero.done"

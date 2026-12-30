@@ -14,6 +14,10 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 out=; k3s=v1.36.2+k3s1; tag=; port=8080
 CERT_MANAGER_VERSION=${CERT_MANAGER_VERSION:-v1.20.2} # keep in step with hack/demo.sh
+# The two files fetched here are checked against these digests. Another version needs its
+# digest given (K3S_INSTALL_SHA256, CERT_MANAGER_SHA256), read from a copy you trust.
+pin_k3s=46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad      # install.sh at v1.36.2+k3s1
+pin_cm=1ce11cae912adecc69e6bb623435fafc9ed21505f9efff98bd71d7b80f01db1f       # cert-manager.yaml v1.20.2
 tool=${CONTAINER_TOOL:-podman}
 while [ $# -gt 0 ]; do
   case $1 in
@@ -62,7 +66,15 @@ for f in "$out"/console.yaml "$out"/authd.yaml "$out"/operator.yaml; do
   ! grep -qE 'REPLACE_HOSTNAME|image: [a-z-]+:latest' "$f" || { echo "$f still carries a placeholder" >&2; exit 1; }
 done
 
-curl -fsSL -o "$out/cert-manager.yaml" "https://github.com/cert-manager/cert-manager/releases/download/$CERT_MANAGER_VERSION/cert-manager.yaml"
+[ "$k3s" = v1.36.2+k3s1 ] || [ -n "${K3S_INSTALL_SHA256:-}" ] || { echo "k3s $k3s: set K3S_INSTALL_SHA256" >&2; exit 2; }
+[ "$CERT_MANAGER_VERSION" = v1.20.2 ] || [ -n "${CERT_MANAGER_SHA256:-}" ] || { echo "cert-manager $CERT_MANAGER_VERSION: set CERT_MANAGER_SHA256" >&2; exit 2; }
+fetch() { # fetch URL FILE SHA256: refuses (and removes) a file that is not the pinned one
+  curl -fsSL -o "$2" "$1"
+  echo "$3  $2" | sha256sum -c --quiet - || { rm -f "$2"; echo "$1: digest is not the pinned one" >&2; exit 1; }
+}
+# The k3s installer travels in the bundle, at the release's own tag: the node runs this copy, not get.k3s.io.
+fetch "https://raw.githubusercontent.com/k3s-io/k3s/${k3s/+/%2B}/install.sh" "$out/k3s-install.sh" "${K3S_INSTALL_SHA256:-$pin_k3s}"
+fetch "https://github.com/cert-manager/cert-manager/releases/download/$CERT_MANAGER_VERSION/cert-manager.yaml" "$out/cert-manager.yaml" "${CERT_MANAGER_SHA256:-$pin_cm}"
 echo "$k3s" >"$out/k3s-version"
 install -m 0755 hack/node-zero/node-zero.sh "$out/node-zero.sh"
 install -m 0644 hack/node-zero/hearthrack-node-zero.service hack/node-zero/hearthrack-console.service "$out/"

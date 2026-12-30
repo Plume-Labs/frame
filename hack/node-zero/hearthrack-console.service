@@ -6,6 +6,8 @@ After=k3s.service
 Requires=k3s.service
 
 [Service]
+# Removes the one-shot admin token once the first administrator exists ('-': never blocks the console).
+ExecStartPre=-/opt/hearthrack/node-zero/node-zero.sh forget-token
 ExecStart=/usr/local/bin/k3s kubectl -n cluster-control port-forward --address 127.0.0.1 svc/cluster-control-ui 8080:80
 Restart=always
 RestartSec=5

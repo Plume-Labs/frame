@@ -183,8 +183,9 @@ new cluster** (a check box on the page, a yes/no question on tty8; first node on
 The installed machine then runs `hearthrack-node-zero.service` at its first boot
 (`hack/node-zero/node-zero.sh`): k3s `--cluster-init` at the bundle's pinned version, cert-manager,
 the operator (production overlay), authd and the console, from images carried on the medium
-(they are not pulled: nothing needs a registry account). k3s's installer and cert-manager's images
-**do** come from the internet. The images are built locally and unsigned: they are outside the
+(they are not pulled: nothing needs a registry account). the k3s binary and cert-manager's images
+**do** come from the internet (the k3s install script and cert-manager's manifest travel in the bundle,
+checked against pinned SHA-256 digests when it is built). The images are built locally and unsigned: they are outside the
 signed-release chain the updater trusts (a release-built bundle is still to do).
 
 The console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
@@ -192,6 +193,9 @@ load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your
 
     ssh -L 8080:127.0.0.1:8080 frame@<node>      # then http://localhost:8080
     ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token     # single use: the first administrator
+
+The token file is removed at the first boot after the first administrator exists (authd drops its
+own copy at once); `sudo rm` it sooner if you like. authd's keys live only in their Secret.
 
 Proven in QEMU (UEFI, KVM, test build, 30/12): installed through the page's API with "new
 cluster"; on the first boot the unit ran (no ordering cycle, bundle owned by root), every pod was

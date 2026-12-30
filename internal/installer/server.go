@@ -39,10 +39,18 @@ type Server struct {
 	// Best effort: its error is shown, not fatal.
 	Keymap func(layout string) error
 
-	mu      sync.Mutex
-	started bool
-	failed  string
-	startCh chan struct{} // closed when an installation starts
+	mu        sync.Mutex
+	started   bool
+	failed    string
+	startCh   chan struct{} // closed when an installation starts
+	startedBy string        // "page" or "console", once started
+}
+
+// StartedBy says which face started the installation; empty until one has.
+func (s *Server) StartedBy() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.startedBy
 }
 
 // Started is closed once an installation has started, from either face.
@@ -149,6 +157,13 @@ func (s *Server) install(w http.ResponseWriter, r *http.Request) {
 // text console share it, so whichever is used first locks out the other. The
 // HTTP status is the one the page reports on failure.
 func (s *Server) Run(ctx context.Context, plan Plan) (int, error) {
+	return s.start(ctx, plan, "page")
+}
+
+// start is Run, recording which face (page or console) started the
+// installation. Nothing is recorded unless it really starts: a plan that does
+// not render (422) or a second start (409) leaves the record as it was.
+func (s *Server) start(ctx context.Context, plan Plan, by string) (int, error) {
 	doc, err := plan.Render()
 	if err != nil {
 		return http.StatusUnprocessableEntity, err
@@ -159,6 +174,7 @@ func (s *Server) Run(ctx context.Context, plan Plan) (int, error) {
 		return http.StatusConflict, errors.New("an installation is already running")
 	}
 	s.started = true
+	s.startedBy = by
 	s.failed = ""
 	if s.startCh == nil {
 		s.startCh = make(chan struct{})
