@@ -8,8 +8,9 @@ import (
 )
 
 // TestOperatorsCannotLabelNamespaces holds the premise of the FrameJob volume
-// opt-in: a namespace label (frame.plume-labs.io/job-volumes=allowed) decides
-// whether a FrameJob may mount a PVC there, so the people who create
+// and Secret opt-ins: a namespace label (frame.plume-labs.io/job-volumes or
+// job-secrets=allowed) decides whether a FrameJob may mount a PVC or read a
+// Secret there, so the people who create
 // FrameJobs must not be able to set it. frame:operators reaches every
 // namespace through FrameJob creation; if it could also update or patch a
 // namespace, the opt-in would be a formality.

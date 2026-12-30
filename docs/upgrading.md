@@ -467,6 +467,24 @@ a manager failover and an upgrade from the prior release") is the bar this
 document does not yet meet. Phase B's exit criteria, which closed the
 schema-stability gap, is met.
 
+## 2026-12-30 — Breaking: FrameJobs that read Secrets need a namespace opt-in
+
+A container FrameJob that takes a value from a Secret
+(`env[].valueFrom.secretKeyRef` or `envFrom[].secretRef`) is now admitted, and
+its workload created, only in a namespace a cluster administrator has labelled
+`frame.plume-labs.io/job-secrets=allowed`. This is a separate label from
+`frame.plume-labs.io/job-volumes`. Before upgrading, list the namespaces whose
+FrameJobs, or the clients that submit them, use Secrets, and label each one:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-secrets=allowed
+
+Without it, a job not yet started stays `Submitted` with the condition
+`SecretsAllowed=False`, whose message names the label, and the webhook refuses
+new ones. Workloads that already exist keep running, and stored jobs stay
+editable and deletable as long as `spec.container` is not changed. ConfigMap
+references and pipeline jobs are not affected. Details:
+[crd-reference.md](crd-reference.md), FrameJob.
+
 ## 2026-12-30 — FrameJob container pods locked down, volumes added
 
 `spec.container` gains `activeDeadlineSeconds`, `nodeSelector` and

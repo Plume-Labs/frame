@@ -63,3 +63,84 @@ var _ = Describe("FrameJob PVC volumes need a namespace opt-in", func() {
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, admitted) })
 	})
 })
+
+var _ = Describe("FrameJob Secret references need a namespace opt-in", func() {
+	ref := corev1.LocalObjectReference{Name: "objectstore-creds"}
+	job := func(ns, name string, c framev1beta1.ContainerSpec) *framev1beta1.FrameJob {
+		c.Image = "ghcr.io/example/worker:latest"
+		return &framev1beta1.FrameJob{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+			Spec:       framev1beta1.FrameJobSpec{Container: &c},
+		}
+	}
+	envFromSecret := framev1beta1.ContainerSpec{EnvFrom: []corev1.EnvFromSource{
+		{SecretRef: &corev1.SecretEnvSource{LocalObjectReference: ref}}}}
+	keyRef := framev1beta1.ContainerSpec{Env: []corev1.EnvVar{{Name: "TOKEN", ValueFrom: &corev1.EnvVarSource{
+		SecretKeyRef: &corev1.SecretKeySelector{LocalObjectReference: ref, Key: "token"}}}}}
+	configMap := framev1beta1.ContainerSpec{EnvFrom: []corev1.EnvFromSource{
+		{ConfigMapRef: &corev1.ConfigMapEnvSource{LocalObjectReference: corev1.LocalObjectReference{Name: "job-config"}}}}}
+	setLabels := func(ns *corev1.Namespace, labels map[string]string) {
+		patch := client.MergeFrom(ns.DeepCopy())
+		ns.Labels = labels
+		Expect(k8sClient.Patch(ctx, ns, patch)).To(Succeed())
+	}
+
+	It("refuses a Secret reference without the label, admits a ConfigMap, and admits Secrets once labelled", func() {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "fj-secrets-optin"}}
+		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, ns) })
+
+		for name, c := range map[string]framev1beta1.ContainerSpec{"envfrom-refused": envFromSecret, "keyref-refused": keyRef} {
+			err := k8sClient.Create(ctx, job(ns.Name, name, c))
+			Expect(err).To(HaveOccurred(), name)
+			Expect(err.Error()).To(ContainSubstring(framev1beta1.JobSecretsNamespaceLabel))
+		}
+
+		cm := job(ns.Name, "configmap-admitted", configMap)
+		Expect(k8sClient.Create(ctx, cm)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, cm) })
+
+		// The volume opt-in does not open the namespace's Secrets.
+		setLabels(ns, map[string]string{framev1beta1.JobVolumesNamespaceLabel: framev1beta1.JobVolumesAllowed})
+		Consistently(func() error { return k8sClient.Create(ctx, job(ns.Name, "volumes-label-only", envFromSecret)) },
+			"2s").Should(HaveOccurred())
+
+		setLabels(ns, map[string]string{framev1beta1.JobSecretsNamespaceLabel: framev1beta1.JobSecretsAllowed})
+		admitted := job(ns.Name, "secret-admitted", keyRef)
+		Eventually(func() error { return k8sClient.Create(ctx, admitted) }, "10s").Should(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, admitted) })
+	})
+
+	It("still admits a metadata update of a stored job whose namespace is not opted in, but not a new Secret reference", func() {
+		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "fj-secrets-update",
+			Labels: map[string]string{framev1beta1.JobSecretsNamespaceLabel: framev1beta1.JobSecretsAllowed}}}
+		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, ns) })
+		stored := job(ns.Name, "stored", envFromSecret)
+		Eventually(func() error { return k8sClient.Create(ctx, stored) }, "10s").Should(Succeed())
+		DeferCleanup(func() {
+			stored.Finalizers = nil
+			_ = k8sClient.Update(ctx, stored)
+			_ = k8sClient.Delete(ctx, stored)
+		})
+		setLabels(ns, nil)
+
+		// The controller adds and removes its finalizer with an update: a job
+		// stored before the opt-in existed must stay deletable.
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(stored), stored); err != nil {
+				return err
+			}
+			stored.Finalizers = []string{"frame.plume-labs.io/test"}
+			return k8sClient.Update(ctx, stored)
+		}, "10s").Should(Succeed())
+
+		Eventually(func() error {
+			if err := k8sClient.Get(ctx, client.ObjectKeyFromObject(stored), stored); err != nil {
+				return err
+			}
+			stored.Spec.Container.Env = keyRef.Env
+			return k8sClient.Update(ctx, stored)
+		}, "10s").Should(MatchError(ContainSubstring(framev1beta1.JobSecretsNamespaceLabel)))
+	})
+})

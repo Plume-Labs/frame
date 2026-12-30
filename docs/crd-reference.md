@@ -323,8 +323,27 @@ administrator must set it), keeps `Ready` at `Submitted`, and retries every
 30 seconds, so labelling the namespace releases the job. The check runs when
 the workload is created; removing the label later does not stop a running
 job. An `emptyDir` needs no opt-in. Results leave through object storage
-(credentials by `envFrom`) or a per-run claim in that namespace; CephFS
-shared volumes are not used.
+(credentials by `envFrom`, see below) or a per-run claim in that namespace;
+CephFS shared volumes are not used.
+
+**Secret references need a namespace opt-in too.** A container job reads a
+Secret through `env[].valueFrom.secretKeyRef` or `envFrom[].secretRef`, always
+in its own namespace. Through the controller that reaches every Secret of the
+namespace, so such a job is allowed only in a namespace labelled
+`frame.plume-labs.io/job-secrets=allowed`, set by a cluster administrator:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-secrets=allowed
+
+It is a separate label from `job-volumes`: opening a namespace's claims does
+not open its Secrets. The webhook refuses such a job at creation, and on update
+only when `spec.container` changes, so a stored job stays deletable. The
+controller holds the workload with `SecretsAllowed=False` (reason
+`NamespaceNotOptedIn`), exactly as for volumes; both conditions can be set at
+once. ConfigMap references (`configMapRef`, `configMapKeyRef`), `fieldRef`,
+`resourceFieldRef` and `fileKeyRef` need no opt-in. A container job has no
+field for `imagePullSecrets`, `serviceAccountName`, or a Secret or projected
+volume. A pipeline job names only a WorkflowTemplate and string parameters;
+what that template reads is decided by whoever wrote it, not by the FrameJob.
 
 **Status:** `conditions[]`, `argoWorkflowName`, `startTime`,
 `completionTime`, `message`, `observedGeneration`. There is no
