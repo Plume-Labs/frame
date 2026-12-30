@@ -320,8 +320,9 @@ func TestStrataVolumeRefusalSaysHowToGiveIt(t *testing.T) {
 	if err != nil || got.Reason != reasonVolumeNotDedicated {
 		t.Fatalf("got %+v, %v, want %s", got, err, reasonVolumeNotDedicated)
 	}
-	if want := strataVolumeAnnotation + "=" + a.svc.Name; !strings.Contains(got.Message, want) || !strings.Contains(got.Message, "big-data") {
-		t.Fatalf("message %q names neither the claim nor %s", got.Message, want)
+	want := "kubectl annotate pvc big-data -n added " + strataVolumeAnnotation + "=" + a.svc.Name
+	if !strings.Contains(got.Message, want) {
+		t.Fatalf("message %q does not give the command %q", got.Message, want)
 	}
 }
 
