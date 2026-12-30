@@ -184,7 +184,8 @@ The installed machine then runs `hearthrack-node-zero.service` at its first boot
 (`hack/node-zero/node-zero.sh`): k3s `--cluster-init` at the bundle's pinned version, cert-manager,
 the operator (production overlay), authd and the console, from images carried on the medium
 (they are not pulled: nothing needs a registry account). k3s's installer and cert-manager's images
-**do** come from the internet. In QEMU (KVM) the stack was up about 3 minutes after the first boot.
+**do** come from the internet. The images are built locally and unsigned: they are outside the
+signed-release chain the updater trusts (a release-built bundle is still to do).
 
 The console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
 load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your machine:
@@ -192,11 +193,12 @@ load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your
     ssh -L 8080:127.0.0.1:8080 frame@<node>      # then http://localhost:8080
     ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token     # single use: the first administrator
 
-Proven in QEMU (UEFI, KVM, 30/12): installed through the page's API with "new cluster", first
-boot started the unit, every pod Running, `127.0.0.1:8080` answered, the one-shot token made the
-first administrator (`/auth/bootstrap` 204) and a FrameNode list was read through the console
-(200; empty: the node is not classified as a FrameNode by itself). The same port on the node's LAN
-address was refused. Not proven: real hardware, a site without internet, a passkey sign-in in a browser.
+Proven in QEMU (UEFI, KVM, test build, 30/12): installed through the page's API with "new
+cluster"; on the first boot the unit ran (no ordering cycle, bundle owned by root), every pod was
+Running about 3 minutes later, `127.0.0.1:8080` answered, the one-shot token made the first
+administrator (`/auth/bootstrap` 204) and a FrameNode list was read through the console (200;
+empty: the node is not classified as a FrameNode by itself). The same port on the node's LAN
+address was refused. After a reboot the console answered again (`/health` 200). Not proven: real hardware, a site without internet, a passkey sign-in in a browser.
 
 The passkey origin is `http://localhost:8080`. A hostname, TLS and LAN access for the console are a
 decision still to take (docs/specs/2026-12-29-iso-graphique.md); a passkey registered on
