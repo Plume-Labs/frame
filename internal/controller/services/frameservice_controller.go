@@ -189,6 +189,11 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	if result.Reason == provider.ReasonRollingBack {
 		r.Recorder.Event(&svc, corev1.EventTypeWarning, result.Reason, result.Message)
 	}
+	// Once per refusal, not on every requeue.
+	if ready := meta.FindStatusCondition(svc.Status.Conditions, "Ready"); result.Reason == provider.ReasonVolumeNotDedicated &&
+		(ready == nil || ready.Reason != result.Reason || ready.Message != result.Message) {
+		r.Recorder.Event(&svc, corev1.EventTypeWarning, result.Reason, result.Message)
+	}
 
 	if !result.Ready {
 		// Degrading is not an error. Returning one would back off and bury the

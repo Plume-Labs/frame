@@ -352,6 +352,15 @@ export function readyOf(i: InferenceInstanceCR) {
   return i.status?.conditions?.find((c) => c.type === 'Ready')
 }
 
+/**
+ * What only a person can lift, in the operator's words, which say how. The Deployment
+ * shows nothing of it: internal/services/provider/inference/strata.go, checkStrataVolume.
+ */
+export function blockedBy(i: InferenceInstanceCR | undefined): string | undefined {
+  const ready = i && readyOf(i)
+  return ready?.status === 'False' && ready.reason === 'VolumeNotDedicated' ? ready.message : undefined
+}
+
 export interface Progress {
   phase: 'running' | 'done' | 'rollingBack' | 'rolledBack' | 'stopped' | 'refused'
   /** Stopping, loading, trying, serving. */

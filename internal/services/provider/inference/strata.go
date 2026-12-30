@@ -58,7 +58,7 @@ const (
 	strataOff         = "off"
 
 	reasonEngineChange       = "EngineChange"
-	reasonVolumeNotDedicated = "VolumeNotDedicated"
+	reasonVolumeNotDedicated = provider.ReasonVolumeNotDedicated
 )
 
 //go:embed strata.py
@@ -270,8 +270,10 @@ func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.F
 		return nil, fmt.Errorf("reading PersistentVolumeClaim %s/%s: %w", svc.Namespace, claim, err)
 	}
 	if pvc.Annotations[strataVolumeAnnotation] != svc.Name {
-		return refuse("does not carry the annotation %s=%s, by which its owner gives it to this instance to overwrite",
-			strataVolumeAnnotation, svc.Name)
+		// Says what to do: nothing else shows, the Deployment is left as it was.
+		return refuse("is not given to this instance, which Strata would overwrite it as root for: "+
+			"if it is meant to, its owner gives it with kubectl annotate pvc %s -n %s %s=%s",
+			claim, svc.Namespace, strataVolumeAnnotation, svc.Name)
 	}
 	var services servicesv1beta1.FrameServiceList
 	if err := p.client.List(ctx, &services, client.InNamespace(svc.Namespace)); err != nil {
