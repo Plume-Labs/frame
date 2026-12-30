@@ -248,7 +248,9 @@ those has happened.
 Within `v1beta1`:
 
 - No field is renamed, removed, or given a new meaning.
-- No validation is tightened. It may be loosened.
+- No validation is tightened. It may be loosened. One stated exception, made for
+  security before the first release: a FrameJob that reads a Secret needs its
+  namespace to be opted in (see the upgrade notes for that change).
 - New optional fields, new status fields, new printer columns and new enum
   *values* may appear in any `v1beta1.z`. They require no conversion and old
   clients ignore them.
