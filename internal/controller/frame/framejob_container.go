@@ -84,16 +84,34 @@ func schedulingPolicyNameForType(t framev1beta1.WorkloadType) string {
 // SchedulingPolicy exists at all", but the condition says which.
 func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *framev1beta1.FrameJob) (*unstructured.Unstructured, *metav1.Condition, error) {
 	c := job.Spec.Container
+	volumes, mounts := jobVolumes(c.Volumes)
 	podSpec := corev1.PodSpec{
-		RestartPolicy: corev1.RestartPolicyNever,
+		RestartPolicy:         corev1.RestartPolicyNever,
+		ActiveDeadlineSeconds: c.ActiveDeadlineSeconds,
+		NodeSelector:          c.NodeSelector,
+		Volumes:               volumes,
+		// The pod never needs the API: no token, so a compromised job cannot
+		// act as the namespace's default ServiceAccount.
+		AutomountServiceAccountToken: new(false),
+		SecurityContext: &corev1.PodSecurityContext{
+			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+		},
 		Containers: []corev1.Container{{
-			Name:      "main",
-			Image:     c.Image,
-			Command:   c.Command,
-			Args:      c.Args,
-			Env:       c.Env,
-			EnvFrom:   c.EnvFrom,
-			Resources: c.Resources,
+			Name:         "main",
+			Image:        c.Image,
+			Command:      c.Command,
+			Args:         c.Args,
+			Env:          c.Env,
+			EnvFrom:      c.EnvFrom,
+			Resources:    c.Resources,
+			VolumeMounts: mounts,
+			// No runAsNonRoot: images that run as root (busybox in
+			// hack/demo/jobs.yaml, most ML images) must keep working. What a
+			// root process loses here is only what a batch job has no use for.
+			SecurityContext: &corev1.SecurityContext{
+				AllowPrivilegeEscalation: new(false),
+				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+			},
 		}},
 	}
 	podSpecUnstructured, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&podSpec)
@@ -131,6 +149,34 @@ func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *fram
 		return r.buildVolcanoJob(ctx, job, podSpecUnstructured, labels)
 	}
 	return buildBatchJob(job, podSpecUnstructured, labels), nil, nil
+}
+
+// jobVolumes turns the FrameJob's narrow volume list into pod volumes and
+// mounts, field by field: nothing beyond a claim name or an emptyDir size can
+// reach the pod, whatever the stored object carries.
+func jobVolumes(in []framev1beta1.JobVolume) ([]corev1.Volume, []corev1.VolumeMount) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	volumes := make([]corev1.Volume, 0, len(in))
+	mounts := make([]corev1.VolumeMount, 0, len(in))
+	for _, v := range in {
+		vol := corev1.Volume{Name: v.Name}
+		switch {
+		case v.PersistentVolumeClaim != nil:
+			vol.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
+				ClaimName: v.PersistentVolumeClaim.ClaimName,
+				ReadOnly:  v.ReadOnly,
+			}
+		case v.EmptyDir != nil:
+			vol.EmptyDir = &corev1.EmptyDirVolumeSource{SizeLimit: v.EmptyDir.SizeLimit}
+		default:
+			continue // the CRD forbids it; never fall back to a default source
+		}
+		volumes = append(volumes, vol)
+		mounts = append(mounts, corev1.VolumeMount{Name: v.Name, MountPath: v.MountPath, ReadOnly: v.ReadOnly})
+	}
+	return volumes, mounts
 }
 
 // buildBatchJob is the primitive for realtime and background: both are

@@ -18,6 +18,7 @@ package v1beta1
 
 import (
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
@@ -147,8 +148,9 @@ type FrameJobSpec struct {
 // ContainerSpec is the container substrate for a FrameJob, the alternative
 // to naming an Argo pipeline. It is deliberately narrow — image, command,
 // args, env, resources — rather than an embedded corev1.PodSpec: a FrameJob
-// is not a pod template, and the fields it does not expose (volumes,
-// affinity, tolerations, service account) are ones stage 2's controller
+// is not a pod template, and the fields it does not expose (affinity,
+// tolerations, service account, security context, any volume source other
+// than a PVC or an emptyDir) are ones stage 2's controller
 // decides for every container job alike, not ones a caller should be able to
 // override on a case-by-case basis. Widening this later is possible under
 // the freeze (new optional fields); narrowing it is not, which is the reason
@@ -213,6 +215,84 @@ type ContainerSpec struct {
 	// +optional
 	// +kubebuilder:validation:MaxItems=64
 	EnvFrom []corev1.EnvFromSource `json:"envFrom,omitempty"`
+
+	// ActiveDeadlineSeconds bounds the pod's running time. It is set on the
+	// pod, so it means the same on a batch/v1 Job and a Volcano Job: the
+	// clock starts when the pod starts, not while it waits to be scheduled,
+	// and a pod past its deadline is killed and the FrameJob ends Failed.
+	// +optional
+	// +kubebuilder:validation:Minimum=1
+	ActiveDeadlineSeconds *int64 `json:"activeDeadlineSeconds,omitempty"`
+
+	// NodeSelector restricts the pod to nodes carrying all of these labels.
+	// It cannot reach a tainted node: a FrameJob sets no toleration.
+	// +optional
+	// +kubebuilder:validation:MaxProperties=32
+	NodeSelector map[string]string `json:"nodeSelector,omitempty"`
+
+	// Volumes are mounted into the container, each at its own path. Only two
+	// sources exist, on purpose: a PersistentVolumeClaim and an emptyDir.
+	// Neither can name a namespace, a host path or a driver, and Kubernetes
+	// resolves claimName in the pod's namespace, which is the FrameJob's own.
+	//
+	// Reach: whoever can create a FrameJob in a namespace can mount, read and
+	// write every PVC in that namespace through the controller, even without
+	// the right to create pods there. Keep shared data out of a namespace
+	// where FrameJobs are created by someone who should not see it
+	// (docs/crd-reference.md, FrameJob volumes).
+	// +optional
+	// +listType=map
+	// +listMapKey=name
+	// +kubebuilder:validation:MaxItems=16
+	// +kubebuilder:validation:XValidation:rule="self.all(v, self.exists_one(w, w.mountPath == v.mountPath))",message="each volume needs its own mountPath"
+	Volumes []JobVolume `json:"volumes,omitempty"`
+}
+
+// JobVolume is one volume of a container FrameJob and where it is mounted.
+// Volume and mount are one item: a FrameJob mounts each volume once, so a
+// separate mounts list would only add a name to cross-check.
+// +kubebuilder:validation:XValidation:rule="has(self.persistentVolumeClaim) != has(self.emptyDir)",message="exactly one of persistentVolumeClaim or emptyDir must be set"
+type JobVolume struct {
+	// Name identifies the volume inside the pod.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=63
+	// +kubebuilder:validation:Pattern="^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+	Name string `json:"name"`
+
+	// MountPath is the absolute path of the volume in the container.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=512
+	// +kubebuilder:validation:Pattern="^/"
+	MountPath string `json:"mountPath"`
+
+	// ReadOnly mounts the volume read-only.
+	// +optional
+	ReadOnly bool `json:"readOnly,omitempty"`
+
+	// PersistentVolumeClaim mounts a claim of the FrameJob's own namespace.
+	// +optional
+	PersistentVolumeClaim *JobPVCSource `json:"persistentVolumeClaim,omitempty"`
+
+	// EmptyDir is scratch space that lives as long as the pod.
+	// +optional
+	EmptyDir *JobEmptyDirSource `json:"emptyDir,omitempty"`
+}
+
+// JobPVCSource names a PersistentVolumeClaim. There is no namespace field:
+// the claim is always the one beside the FrameJob.
+type JobPVCSource struct {
+	// ClaimName is the PersistentVolumeClaim's name.
+	// +kubebuilder:validation:Required
+	// +kubebuilder:validation:MaxLength=253
+	// +kubebuilder:validation:Pattern="^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+	ClaimName string `json:"claimName"`
+}
+
+// JobEmptyDirSource is an emptyDir on the node's disk.
+type JobEmptyDirSource struct {
+	// SizeLimit caps the space the volume may use; the pod is evicted past it.
+	// +optional
+	SizeLimit *resource.Quantity `json:"sizeLimit,omitempty"`
 }
 
 // FrameJobStatus defines the observed state of FrameJob.

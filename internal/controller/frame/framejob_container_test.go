@@ -26,8 +26,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -324,6 +326,89 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 		Expect(templateLabels).To(HaveKeyWithValue("app.kubernetes.io/managed-by", "acme"))
 		Expect(templateLabels).To(HaveKeyWithValue("frame.plume-labs.io/job", name))
 	})
+
+	DescribeTable("carries deadline, node selector and volumes into a locked-down pod in the FrameJob's own namespace",
+		func(name string, wt framev1beta1.WorkloadType, podSpecPath []string) {
+			defer deleteJob(name)
+			size := resource.MustParse("1Gi")
+			job := &framev1beta1.FrameJob{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec: framev1beta1.FrameJobSpec{
+					Container: &framev1beta1.ContainerSpec{
+						Image:                 "ghcr.io/example/worker:latest",
+						ActiveDeadlineSeconds: new(int64(600)),
+						NodeSelector:          map[string]string{"example.com/pool": "gpu"},
+						Volumes: []framev1beta1.JobVolume{
+							{Name: "data", MountPath: "/data", ReadOnly: true,
+								PersistentVolumeClaim: &framev1beta1.JobPVCSource{ClaimName: "dataset"}},
+							{Name: "scratch", MountPath: "/scratch",
+								EmptyDir: &framev1beta1.JobEmptyDirSource{SizeLimit: &size}},
+						},
+					},
+					Type: wt,
+				},
+			}
+			Expect(k8sClient.Create(ctx, job)).To(Succeed())
+			req := ctrl.Request{NamespacedName: types.NamespacedName{Name: name, Namespace: ns}}
+			for range 2 { // finalizer, then the workload
+				_, err := r().Reconcile(ctx, req)
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			obj := &unstructured.Unstructured{}
+			obj.SetGroupVersionKind(containerObjectGVK(wt))
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: ns}, obj)).To(Succeed())
+			Expect(obj.GetNamespace()).To(Equal(job.Namespace), "the workload must live beside its FrameJob")
+
+			var raw map[string]any
+			if wt == framev1beta1.WorkloadTypeBatch {
+				tasks, _, _ := unstructured.NestedSlice(obj.Object, "spec", "tasks")
+				Expect(tasks).To(HaveLen(1))
+				raw, _, _ = unstructured.NestedMap(tasks[0].(map[string]any), podSpecPath...)
+			} else {
+				raw, _, _ = unstructured.NestedMap(obj.Object, podSpecPath...)
+			}
+			var pod corev1.PodSpec
+			Expect(runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &pod)).To(Succeed())
+
+			Expect(pod.ActiveDeadlineSeconds).To(HaveValue(Equal(int64(600))))
+			Expect(pod.NodeSelector).To(Equal(job.Spec.Container.NodeSelector))
+			Expect(pod.Tolerations).To(BeEmpty(), "a node selector must not come with a way past taints")
+			Expect(pod.AutomountServiceAccountToken).To(HaveValue(BeFalse()))
+			Expect(pod.SecurityContext.SeccompProfile.Type).To(Equal(corev1.SeccompProfileTypeRuntimeDefault))
+			sc := pod.Containers[0].SecurityContext
+			Expect(sc.AllowPrivilegeEscalation).To(HaveValue(BeFalse()))
+			Expect(sc.Capabilities.Drop).To(ConsistOf(corev1.Capability("ALL")))
+			Expect(sc.Privileged).To(BeNil())
+
+			// Every volume the pod gets is one the FrameJob declared, from one
+			// of the two allowed sources, mounted where the FrameJob said.
+			Expect(pod.Volumes).To(HaveLen(len(job.Spec.Container.Volumes)))
+			mounts := map[string]corev1.VolumeMount{}
+			for _, m := range pod.Containers[0].VolumeMounts {
+				mounts[m.Name] = m
+			}
+			for i, want := range job.Spec.Container.Volumes {
+				got := pod.Volumes[i]
+				Expect(got.Name).To(Equal(want.Name))
+				Expect(got.HostPath).To(BeNil())
+				Expect(got.Projected).To(BeNil())
+				Expect(got.CSI).To(BeNil())
+				if want.PersistentVolumeClaim != nil {
+					Expect(got.PersistentVolumeClaim.ClaimName).To(Equal(want.PersistentVolumeClaim.ClaimName))
+					Expect(got.PersistentVolumeClaim.ReadOnly).To(Equal(want.ReadOnly))
+				} else {
+					Expect(got.EmptyDir).NotTo(BeNil())
+					Expect(got.EmptyDir.SizeLimit.Cmp(*want.EmptyDir.SizeLimit)).To(BeZero())
+				}
+				Expect(mounts).To(HaveKey(want.Name))
+				Expect(mounts[want.Name].MountPath).To(Equal(want.MountPath))
+				Expect(mounts[want.Name].ReadOnly).To(Equal(want.ReadOnly))
+			}
+		},
+		Entry("batch/v1 Job", "pod-fields-realtime", framev1beta1.WorkloadTypeRealtime, []string{"spec", "template", "spec"}),
+		Entry("Volcano Job", "pod-fields-batch", framev1beta1.WorkloadTypeBatch, []string{"template", "spec"}),
+	)
 
 	It("holds creation and reports Suspended when spec.suspended is true before any object exists", func() {
 		name := "held-job"

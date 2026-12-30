@@ -268,6 +268,44 @@ enumerating other people's templates isn't Hearthrack's business. See
 `docs/roadmap.md` and
 `docs/superpowers/specs/2026-08-09-frame-api-freeze-inventory.md`.
 
+### Container jobs: deadline, placement, volumes
+
+A container job (`spec.container` instead of `spec.pipeline`) also takes,
+all optional and additive under the freeze:
+
+- `activeDeadlineSeconds` (at least 1): set on the pod, for a batch/v1 Job and
+  a Volcano Job alike. The clock starts when the pod starts, not while it is
+  pending; past it the pod is killed and the FrameJob ends `Failed`.
+- `nodeSelector` (at most 32 labels). A FrameJob sets no toleration, so it
+  cannot land on a tainted node.
+- `volumes` (at most 16): each item is a `name`, an absolute `mountPath`, an
+  optional `readOnly`, and exactly one of `persistentVolumeClaim.claimName`
+  or `emptyDir.sizeLimit`. No other source exists: no `hostPath`, no CSI, no
+  projected token, and no field that names a namespace. A key the schema does
+  not know is pruned at admission.
+
+Every container pod is created with `automountServiceAccountToken: false`,
+seccomp `RuntimeDefault`, `allowPrivilegeEscalation: false` and all
+capabilities dropped. It is not forced to run as non-root: the demo jobs and
+most ML images run as root, and the application namespaces enforce the
+`baseline` Pod Security level, which allows it. The consequence to know: a
+root process without capabilities cannot write into a PVC directory owned by
+another user, so the data on a claim must be writable by the uid the image
+runs as. Jobs created before this change keep the pod they were created with:
+the controller only builds a workload when none exists.
+
+**Volume reach and the namespace rule.** The workload is always created in
+the FrameJob's namespace, and Kubernetes resolves `claimName` in the pod's
+namespace, so a FrameJob cannot reach a claim in another namespace. Inside
+its own namespace it reaches every claim: whoever may create a FrameJob there
+can read and write any PVC there through the controller, even without the
+right to create pods. Unlike `envFrom`, this is new reach. The answer is
+isolation: run FrameJobs that mount volumes in a dedicated namespace that
+holds only their own claims, and grant FrameJob creation there only to the
+people allowed to see that data. Results leave through object storage
+(credentials by `envFrom`) or a per-run claim in that namespace; CephFS
+shared volumes are not used.
+
 **Status:** `conditions[]`, `argoWorkflowName`, `startTime`,
 `completionTime`, `message`, `observedGeneration`. There is no
 `status.phase` — see "No `status.phase`" above.

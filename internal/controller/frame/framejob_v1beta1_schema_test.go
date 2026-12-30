@@ -275,6 +275,69 @@ var _ = Describe("FrameJob v1beta1 schema", func() {
 		Expect(typed.Spec.ServiceClass).To(Equal(framev1beta1.ServiceClassLow))
 	})
 
+	DescribeTable("rejects container volumes outside the PVC/emptyDir envelope",
+		func(name string, vols []framev1beta1.JobVolume) {
+			job := &framev1beta1.FrameJob{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
+				Spec: framev1beta1.FrameJobSpec{Container: &framev1beta1.ContainerSpec{
+					Image: "ghcr.io/example/worker:latest", Volumes: vols,
+				}},
+			}
+			err := k8sClient.Create(ctx, job)
+			if err == nil {
+				DeferCleanup(func() { _ = k8sClient.Delete(ctx, job) })
+			}
+			Expect(err).To(HaveOccurred(), "the apiserver accepted a volume list the schema must reject")
+			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected a validation error, got: %v", err)
+		},
+		Entry("a volume with no source", "reject-vol-nosource",
+			[]framev1beta1.JobVolume{{Name: "a", MountPath: "/a"}}),
+		Entry("a volume with both sources", "reject-vol-both",
+			[]framev1beta1.JobVolume{{Name: "a", MountPath: "/a",
+				PersistentVolumeClaim: &framev1beta1.JobPVCSource{ClaimName: "c"},
+				EmptyDir:              &framev1beta1.JobEmptyDirSource{}}}),
+		Entry("a relative mountPath", "reject-vol-relative",
+			[]framev1beta1.JobVolume{{Name: "a", MountPath: "a", EmptyDir: &framev1beta1.JobEmptyDirSource{}}}),
+		Entry("two volumes on one mountPath", "reject-vol-samepath",
+			[]framev1beta1.JobVolume{
+				{Name: "a", MountPath: "/x", EmptyDir: &framev1beta1.JobEmptyDirSource{}},
+				{Name: "b", MountPath: "/x", EmptyDir: &framev1beta1.JobEmptyDirSource{}},
+			}),
+		Entry("two volumes with one name", "reject-vol-samename",
+			[]framev1beta1.JobVolume{
+				{Name: "a", MountPath: "/x", EmptyDir: &framev1beta1.JobEmptyDirSource{}},
+				{Name: "a", MountPath: "/y", EmptyDir: &framev1beta1.JobEmptyDirSource{}},
+			}),
+	)
+
+	It("drops a namespace or hostPath key sent with a volume instead of passing it on", func() {
+		// The guarantee that a FrameJob cannot reach another namespace's claim
+		// or the node's disk is the absence of those fields: the schema prunes
+		// them, so nothing downstream can ever read them.
+		raw := &unstructured.Unstructured{}
+		raw.SetGroupVersionKind(framev1beta1.GroupVersion.WithKind("FrameJob"))
+		raw.SetNamespace("default")
+		raw.SetName("prune-volume-reach")
+		Expect(unstructured.SetNestedMap(raw.Object, map[string]any{
+			"container": map[string]any{
+				"image": "ghcr.io/example/worker:latest",
+				"volumes": []any{map[string]any{
+					"name": "data", "mountPath": "/data",
+					"persistentVolumeClaim": map[string]any{"claimName": "dataset", "namespace": "other"},
+					"hostPath":              map[string]any{"path": "/"},
+				}},
+			},
+		}, "spec")).To(Succeed())
+		Expect(k8sClient.Create(ctx, raw)).To(Succeed())
+		DeferCleanup(func() { _ = k8sClient.Delete(ctx, raw) })
+
+		vols, _, _ := unstructured.NestedSlice(raw.Object, "spec", "container", "volumes")
+		Expect(vols).To(HaveLen(1))
+		v := vols[0].(map[string]any)
+		Expect(v).NotTo(HaveKey("hostPath"))
+		Expect(v["persistentVolumeClaim"]).To(Equal(map[string]any{"claimName": "dataset"}))
+	})
+
 	It("accepts a spec sitting exactly on each bound", func() {
 		// The complement of the table above: a ceiling that rejects the legal
 		// maximum is a different bug from one that accepts everything, and
