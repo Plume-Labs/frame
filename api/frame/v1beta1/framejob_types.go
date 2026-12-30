@@ -235,11 +235,11 @@ type ContainerSpec struct {
 	// Neither can name a namespace, a host path or a driver, and Kubernetes
 	// resolves claimName in the pod's namespace, which is the FrameJob's own.
 	//
-	// Reach: whoever can create a FrameJob in a namespace can mount, read and
-	// write every PVC in that namespace through the controller, even without
-	// the right to create pods there. Keep shared data out of a namespace
-	// where FrameJobs are created by someone who should not see it
-	// (docs/crd-reference.md, FrameJob volumes).
+	// Reach: a FrameJob could mount every PVC of its namespace through the
+	// controller, so a PVC volume is refused unless a cluster administrator
+	// labels the namespace frame.plume-labs.io/job-volumes=allowed (see
+	// JobVolumesNamespaceLabel and docs/crd-reference.md). An emptyDir needs
+	// no opt-in.
 	// +optional
 	// +listType=map
 	// +listMapKey=name

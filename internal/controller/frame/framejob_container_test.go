@@ -165,6 +165,11 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: ns}, k8sJob)).To(Succeed())
 
 		container := k8sJob.Spec.Template.Spec.Containers[0]
+		// A job without volumes keeps root's capabilities (builds run apt-get
+		// and chown) but never gets an API token.
+		Expect(container.SecurityContext).To(BeNil())
+		Expect(k8sJob.Spec.Template.Spec.AutomountServiceAccountToken).To(HaveValue(BeFalse()))
+		Expect(k8sJob.Spec.Template.Spec.SecurityContext.SeccompProfile.Type).To(Equal(corev1.SeccompProfileTypeRuntimeDefault))
 		Expect(container.EnvFrom).To(HaveLen(1))
 		Expect(container.EnvFrom[0].SecretRef.Name).To(Equal("objectstore-creds"),
 			"GAP 1: envFrom must reach the container the Job runs, or the credentials it names are silently dropped")
@@ -327,9 +332,70 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 		Expect(templateLabels).To(HaveKeyWithValue("frame.plume-labs.io/job", name))
 	})
 
+	// freshNamespace creates a namespace of its own for a volume test, opted
+	// into PVC volumes or not, and drops the test's FrameJob finalizer after.
+	freshNamespace := func(name string, optIn bool) string {
+		nsObj := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
+		if optIn {
+			nsObj.Labels = map[string]string{framev1beta1.JobVolumesNamespaceLabel: framev1beta1.JobVolumesAllowed}
+		}
+		Expect(k8sClient.Create(ctx, nsObj)).To(Succeed())
+		DeferCleanup(func() {
+			fj := &framev1beta1.FrameJob{}
+			if k8sClient.Get(ctx, types.NamespacedName{Name: name, Namespace: name}, fj) == nil {
+				fj.Finalizers = nil
+				_ = k8sClient.Update(ctx, fj)
+				_ = k8sClient.Delete(ctx, fj)
+			}
+		})
+		return name
+	}
+
+	It("creates no workload for a PVC job until an administrator opts the namespace in", func() {
+		ns := freshNamespace("pvc-not-opted-in", false)
+		job := &framev1beta1.FrameJob{
+			ObjectMeta: metav1.ObjectMeta{Name: ns, Namespace: ns},
+			Spec: framev1beta1.FrameJobSpec{
+				Container: &framev1beta1.ContainerSpec{
+					Image: "ghcr.io/example/worker:latest",
+					Volumes: []framev1beta1.JobVolume{{Name: "data", MountPath: "/data",
+						PersistentVolumeClaim: &framev1beta1.JobPVCSource{ClaimName: "someone-elses-data"}}},
+				},
+				Type: framev1beta1.WorkloadTypeRealtime,
+			},
+		}
+		// Created straight through the API, as a v1alpha1 write or an object
+		// stored before the webhook would be: the controller alone must hold.
+		Expect(k8sClient.Create(ctx, job)).To(Succeed())
+		req := ctrl.Request{NamespacedName: types.NamespacedName{Name: ns, Namespace: ns}}
+		for range 3 {
+			_, err := r().Reconcile(ctx, req)
+			Expect(err).NotTo(HaveOccurred())
+		}
+		Expect(apierrors.IsNotFound(k8sClient.Get(ctx, req.NamespacedName, &batchv1.Job{}))).To(BeTrue(),
+			"no Job may mount the claim in a namespace that is not opted in")
+		Expect(k8sClient.Get(ctx, req.NamespacedName, job)).To(Succeed())
+		cond := meta.FindStatusCondition(job.Status.Conditions, conditionTypeVolumesAllowed)
+		Expect(cond).NotTo(BeNil())
+		Expect(cond.Status).To(Equal(metav1.ConditionFalse))
+		Expect(cond.Message).To(ContainSubstring("cluster administrator"))
+		Expect(cond.Message).To(ContainSubstring(framev1beta1.JobVolumesNamespaceLabel))
+		Expect(readyReason(job.Status.Conditions)).To(Equal(jobPhaseSubmitted))
+
+		nsObj := &corev1.Namespace{}
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: ns}, nsObj)).To(Succeed())
+		nsObj.Labels = map[string]string{framev1beta1.JobVolumesNamespaceLabel: framev1beta1.JobVolumesAllowed}
+		Expect(k8sClient.Update(ctx, nsObj)).To(Succeed())
+		_, err := r().Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(k8sClient.Get(ctx, req.NamespacedName, &batchv1.Job{})).To(Succeed())
+		Expect(k8sClient.Get(ctx, req.NamespacedName, job)).To(Succeed())
+		Expect(meta.FindStatusCondition(job.Status.Conditions, conditionTypeVolumesAllowed)).To(BeNil())
+	})
+
 	DescribeTable("carries deadline, node selector and volumes into a locked-down pod in the FrameJob's own namespace",
 		func(name string, wt framev1beta1.WorkloadType, podSpecPath []string) {
-			defer deleteJob(name)
+			ns := freshNamespace(name, true)
 			size := resource.MustParse("1Gi")
 			job := &framev1beta1.FrameJob{
 				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},

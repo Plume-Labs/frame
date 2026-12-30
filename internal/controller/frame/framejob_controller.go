@@ -101,6 +101,9 @@ var (
 const (
 	conditionTypeSchedulingPolicy = "SchedulingPolicyResolved"
 	conditionTypeSuspendApplied   = "SuspendApplied"
+	// conditionTypeVolumesAllowed is False while a job that mounts a PVC
+	// waits for its namespace to be opted in; absent otherwise.
+	conditionTypeVolumesAllowed = "VolumesAllowed"
 )
 
 // FrameJobReconciler reconciles a FrameJob object
@@ -114,6 +117,7 @@ type FrameJobReconciler struct {
 // +kubebuilder:rbac:groups=frame.plume-labs.io,resources=framejobs/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=frame.plume-labs.io,resources=framejobs/finalizers,verbs=update
 // +kubebuilder:rbac:groups=frame.plume-labs.io,resources=schedulingpolicies,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
 // +kubebuilder:rbac:groups=argoproj.io,resources=workflows,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=batch,resources=jobs,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups=batch.volcano.sh,resources=jobs,verbs=get;list;watch;create;update;patch;delete

@@ -97,22 +97,15 @@ func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *fram
 			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
 		},
 		Containers: []corev1.Container{{
-			Name:         "main",
-			Image:        c.Image,
-			Command:      c.Command,
-			Args:         c.Args,
-			Env:          c.Env,
-			EnvFrom:      c.EnvFrom,
-			Resources:    c.Resources,
-			VolumeMounts: mounts,
-			// No runAsNonRoot: images that run as root (busybox in
-			// hack/demo/jobs.yaml, most ML images) must keep working. Root
-			// still loses chown, user switching, low ports and writes to files
-			// it does not own; docs/crd-reference.md lists it, no opt-out.
-			SecurityContext: &corev1.SecurityContext{
-				AllowPrivilegeEscalation: new(false),
-				Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
-			},
+			Name:            "main",
+			Image:           c.Image,
+			Command:         c.Command,
+			Args:            c.Args,
+			Env:             c.Env,
+			EnvFrom:         c.EnvFrom,
+			Resources:       c.Resources,
+			VolumeMounts:    mounts,
+			SecurityContext: containerSecurityContext(len(volumes) > 0),
 		}},
 	}
 	podSpecUnstructured, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&podSpec)
@@ -150,6 +143,20 @@ func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *fram
 		return r.buildVolcanoJob(ctx, job, podSpecUnstructured, labels)
 	}
 	return buildBatchJob(job, podSpecUnstructured, labels), nil, nil
+}
+
+// containerSecurityContext locks a container down only when it mounts
+// volumes. Jobs without volumes run as before: software builds run apt-get
+// and chown as root and need the default capabilities. No runAsNonRoot
+// either way: most images here run as root, and namespaces enforce baseline.
+func containerSecurityContext(hasVolumes bool) *corev1.SecurityContext {
+	if !hasVolumes {
+		return nil
+	}
+	return &corev1.SecurityContext{
+		AllowPrivilegeEscalation: new(false),
+		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+	}
 }
 
 // jobVolumes turns the FrameJob's narrow volume list into pod volumes and
@@ -459,6 +466,28 @@ func (r *FrameJobReconciler) reconcileContainer(ctx context.Context, job *framev
 			job.Status.ObservedGeneration = job.Generation
 			setJobReady(job, jobPhaseSuspended, "creation held: spec.suspended is true")
 			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Patch(ctx, job, patch)
+		}
+
+		// Authoritative check: the webhook only sees v1beta1 writes it is
+		// reached for, this runs for every object, whatever its version.
+		if job.Spec.Container.MountsClaim() {
+			var nsObj corev1.Namespace
+			if err := r.Get(ctx, types.NamespacedName{Name: ns}, &nsObj); err != nil {
+				return ctrl.Result{}, fmt.Errorf("reading namespace %q for the volume opt-in: %w", ns, err)
+			}
+			if !framev1beta1.NamespaceAllowsClaims(nsObj.Labels) {
+				msg := fmt.Sprintf("not created: this job mounts a PersistentVolumeClaim and namespace %q is not opted in; a cluster administrator must label it %s=%s",
+					ns, framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed)
+				patch := client.MergeFrom(job.DeepCopy())
+				job.Status.ObservedGeneration = job.Generation
+				meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{
+					Type: conditionTypeVolumesAllowed, Status: metav1.ConditionFalse,
+					Reason: "NamespaceNotOptedIn", Message: msg, ObservedGeneration: job.Generation,
+				})
+				setJobReady(job, jobPhaseSubmitted, msg)
+				return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Patch(ctx, job, patch)
+			}
+			meta.RemoveStatusCondition(&job.Status.Conditions, conditionTypeVolumesAllowed)
 		}
 
 		obj, schedCond, buildErr := r.buildContainerObject(ctx, job)

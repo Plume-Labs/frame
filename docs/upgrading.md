@@ -471,12 +471,13 @@ schema-stability gap, is met.
 
 `spec.container` gains `activeDeadlineSeconds`, `nodeSelector` and
 `volumes` (PVC or emptyDir), all optional: apply the CRD before the manager
-or a new field is pruned. The manager now creates every container pod
-without a ServiceAccount token, with seccomp `RuntimeDefault`, no privilege
-escalation and all capabilities dropped. An image that calls the Kubernetes
-API, changes file owners, switches user (`gosu`, `su`), installs packages at
-start or listens below port 1024 stops working as a FrameJob; there is no
-opt-out field. Workloads that already exist keep their pod. Details and the
+or a new field is pruned. Every container pod now runs without a
+ServiceAccount token and with seccomp `RuntimeDefault`: an image that calls
+the Kubernetes API stops working as a FrameJob. A pod that mounts volumes is
+also run with no privilege escalation and all capabilities dropped. A PVC
+volume is refused unless a cluster administrator labels the namespace
+`frame.plume-labs.io/job-volumes=allowed`. Workloads that already exist keep
+their pod. Details and the
 volume reach rule: [crd-reference.md](crd-reference.md), FrameJob.
 
 ## 2026-12-23 — The updater reads Ceph health

@@ -21,7 +21,9 @@ import (
 	"fmt"
 	"sort"
 
+	corev1 "k8s.io/api/core/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
@@ -40,7 +42,7 @@ var knownPipelines = map[string]bool{
 // SetupFrameJobWebhookWithManager registers the webhook for FrameJob in the manager.
 func SetupFrameJobWebhookWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewWebhookManagedBy(mgr, &framev1beta1.FrameJob{}).
-		WithValidator(&FrameJobCustomValidator{}).
+		WithValidator(&FrameJobCustomValidator{Client: mgr.GetClient()}).
 		WithDefaulter(&FrameJobCustomDefaulter{}).
 		Complete()
 }
@@ -61,14 +63,42 @@ func (d *FrameJobCustomDefaulter) Default(_ context.Context, obj *framev1beta1.F
 
 // +kubebuilder:webhook:path=/validate-frame-plume-labs-io-v1beta1-framejob,mutating=false,failurePolicy=fail,sideEffects=None,groups=frame.plume-labs.io,resources=framejobs,verbs=create;update,versions=v1beta1,name=vframejob-v1beta1.kb.io,admissionReviewVersions=v1
 
-type FrameJobCustomValidator struct{}
+type FrameJobCustomValidator struct {
+	// Client reads the namespace's volume opt-in label. Only used for a job
+	// that mounts a PersistentVolumeClaim.
+	Client client.Reader
+}
 
-func (v *FrameJobCustomValidator) ValidateCreate(_ context.Context, obj *framev1beta1.FrameJob) (admission.Warnings, error) {
+func (v *FrameJobCustomValidator) ValidateCreate(ctx context.Context, obj *framev1beta1.FrameJob) (admission.Warnings, error) {
+	if err := v.validateClaimOptIn(ctx, obj); err != nil {
+		return nil, err
+	}
 	return validateFrameJob(obj)
 }
 
-func (v *FrameJobCustomValidator) ValidateUpdate(_ context.Context, _, newObj *framev1beta1.FrameJob) (admission.Warnings, error) {
+func (v *FrameJobCustomValidator) ValidateUpdate(ctx context.Context, _, newObj *framev1beta1.FrameJob) (admission.Warnings, error) {
+	if err := v.validateClaimOptIn(ctx, newObj); err != nil {
+		return nil, err
+	}
 	return validateFrameJob(newObj)
+}
+
+// validateClaimOptIn refuses early a job that mounts a PersistentVolumeClaim
+// in a namespace not opted in. The controller enforces the same rule on every
+// object; this only spares the caller a job that would wait forever.
+func (v *FrameJobCustomValidator) validateClaimOptIn(ctx context.Context, job *framev1beta1.FrameJob) error {
+	if !job.Spec.Container.MountsClaim() {
+		return nil
+	}
+	var ns corev1.Namespace
+	if err := v.Client.Get(ctx, client.ObjectKey{Name: job.Namespace}, &ns); err != nil {
+		return fmt.Errorf("reading namespace %q for the volume opt-in: %w", job.Namespace, err)
+	}
+	if !framev1beta1.NamespaceAllowsClaims(ns.Labels) {
+		return fmt.Errorf("spec.container.volumes mounts a PersistentVolumeClaim, and namespace %q is not opted in: a cluster administrator must label it %s=%s",
+			job.Namespace, framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed)
+	}
+	return nil
 }
 
 func (v *FrameJobCustomValidator) ValidateDelete(_ context.Context, _ *framev1beta1.FrameJob) (admission.Warnings, error) {

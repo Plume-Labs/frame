@@ -286,28 +286,43 @@ all optional and additive under the freeze:
   projected token, and no field that names a namespace. A key the schema does
   not know is pruned at admission.
 
-Every container pod is created with `automountServiceAccountToken: false`,
-seccomp `RuntimeDefault`, `allowPrivilegeEscalation: false` and all
-capabilities dropped. It is not forced to run as non-root: the demo jobs and
-most ML images run as root, and the `default` and `inference` namespaces
-enforce the `baseline` Pod Security level, which allows it (a `restricted`
-namespace refuses these pods). There is no opt-out field. What an image loses:
-calling the Kubernetes API, changing file owners, switching user (`gosu`,
-`su`), installing packages at start, listening below port 1024, and writing
-into a PVC directory owned by another user, so the data on a claim must be
-writable by the uid the image runs as. Jobs created before this change keep
-the pod they were created with: the controller only builds a workload when
-none exists.
+Every container pod is created with `automountServiceAccountToken: false` and
+seccomp `RuntimeDefault`. A pod that mounts volumes is also locked down:
+`allowPrivilegeEscalation: false` and all capabilities dropped. A job without
+volumes keeps root's default capabilities, because software builds run
+`apt-get` and `chown` as root. No pod is forced to run as non-root: most images
+here run as root, and the `default` and `inference` namespaces enforce the
+`baseline` Pod Security level, which allows it (a `restricted` namespace
+refuses these pods). What every container job loses is the Kubernetes API
+token. A job with volumes also loses changing file owners, switching user
+(`gosu`, `su`), installing packages at start, listening below port 1024 and
+writing into a PVC directory owned by another user: the data on a claim must
+be writable by the uid the image runs as. There is no opt-out field. Jobs
+created before this change keep their pod: the controller only builds a
+workload when none exists.
 
-**Volume reach and the namespace rule.** The workload is always created in
+**PVC volumes need a namespace opt-in.** The workload is always created in
 the FrameJob's namespace, and Kubernetes resolves `claimName` in the pod's
 namespace, so a FrameJob cannot reach a claim in another namespace. Inside
-its own namespace it reaches every claim: whoever may create a FrameJob there
-can read and write any PVC there through the controller, even without the
-right to create pods. Unlike `envFrom`, this is new reach. The answer is
-isolation: run FrameJobs that mount volumes in a dedicated namespace that
-holds only their own claims, and grant FrameJob creation there only to the
-people allowed to see that data. Results leave through object storage
+its own namespace it reaches every claim, through the controller, even for
+someone without the right to create pods; and `frame:operators` may create
+FrameJobs in every namespace. So a PVC volume fails closed: it is allowed only
+in a namespace labelled `frame.plume-labs.io/job-volumes=allowed`. The shipped
+RBAC gives `frame:operators` no `update` or `patch` on namespaces
+(`test/manifests/operators_cannot_label_namespaces_test.go`), so only a cluster
+administrator can set it:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-volumes=allowed
+
+Label only a dedicated namespace that holds the job's own claims, never one
+holding data other people should not read. The validating webhook refuses
+such a job early; the controller is the authority (it also covers `v1alpha1`
+writes): it creates no workload, sets the condition `VolumesAllowed=False`
+(reason `NamespaceNotOptedIn`, the message names the label and says a cluster
+administrator must set it), keeps `Ready` at `Submitted`, and retries every
+30 seconds, so labelling the namespace releases the job. The check runs when
+the workload is created; removing the label later does not stop a running
+job. An `emptyDir` needs no opt-in. Results leave through object storage
 (credentials by `envFrom`) or a per-run claim in that namespace; CephFS
 shared volumes are not used.
 
