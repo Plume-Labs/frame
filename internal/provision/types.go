@@ -30,6 +30,14 @@ type Spec struct {
 	// KeyboardLayouts). Empty means "us". It matters for the local login: a
 	// security key's PIN is typed on this layout.
 	Keyboard string
+	// NodeZero makes the installed system start a new cluster on its first
+	// boot and serve the console: the node-zero bundle the guided-installer
+	// medium carries (hack/build-node-zero-bundle.sh, at /frame/node-zero) is
+	// copied to the target and its first-boot unit enabled. Control-plane
+	// roles only. Set by the guided installer, never from JSON: provisiond's
+	// images carry no bundle, and a second node starting its own cluster
+	// would split it.
+	NodeZero bool `json:"-"`
 	Cluster  ClusterTarget
 	// BootMode is "UEFI" or "Legacy". Set by Install from Options.BootMode,
 	// not by callers: the image's disk layout depends on it.

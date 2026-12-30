@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/hearthrack/hearthrack/internal/provision"
 )
@@ -21,6 +23,7 @@ import (
 // when the installation has started or the input ends.
 func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) error {
 	r := bufio.NewReader(in)
+	out = &lockedWriter{w: out} // the page-start notice below writes from its own goroutine
 	say := func(format string, a ...any) { _, _ = fmt.Fprintf(out, format+"\n", a...) }
 	ask := func(prompt, def string) (string, error) {
 		if def != "" {
@@ -38,6 +41,18 @@ func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) e
 	}
 
 	say("\n=== Hearthrack guided installer (text mode) ===")
+	// An installation started from the page must show here too: otherwise this
+	// terminal keeps asking questions over a disk that is being erased.
+	var ours atomic.Bool
+	go func() {
+		select {
+		case <-srv.Started():
+			if !ours.Load() {
+				say("\n\n*** An installation was started from the page. This terminal no longer takes answers;\n*** the machine restarts by itself when it is done: remove the USB key at the first restart.")
+			}
+		case <-ctx.Done():
+		}
+	}()
 	prev := Answers{}
 	for {
 		hw, err := srv.Hardware(ctx)
@@ -72,6 +87,7 @@ func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) e
 			continue
 		}
 		say("Starting the installer (this can take a few minutes)...")
+		ours.Store(true)
 		if status, err := srv.Run(ctx, plan); err != nil {
 			if status == http.StatusConflict {
 				say("An installation was already started from the page. Nothing more to do here.")
@@ -83,6 +99,24 @@ func RunConsole(ctx context.Context, in io.Reader, out io.Writer, srv *Server) e
 		say("\nInstallation started. The machine restarts by itself: remove the USB key at the first restart.")
 		return nil
 	}
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
+
+func yesNo(b bool) string {
+	if b {
+		return "yes"
+	}
+	return ""
 }
 
 type asker func(prompt, def string) (string, error)
@@ -113,6 +147,13 @@ func askAnswers(ask asker, say func(string, ...any), keymap func(string) error, 
 	}
 	if a.Role, err = p.role(); err != nil {
 		return a, err
+	}
+	if hw.NodeZero && (a.Role == provision.RoleControlPlane || a.Role == provision.RoleControlPlaneCeph) {
+		yn, err := ask("Start a NEW cluster on this machine (k3s and the console at first boot; first node only) yes/no", valueOr(yesNo(prev.NewCluster), "no"))
+		if err != nil {
+			return a, err
+		}
+		a.NewCluster = strings.EqualFold(yn, "yes")
 	}
 	if a.Disks, err = p.disks(hw); err != nil {
 		return a, err

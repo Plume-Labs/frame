@@ -42,6 +42,17 @@ type Server struct {
 	mu      sync.Mutex
 	started bool
 	failed  string
+	startCh chan struct{} // closed when an installation starts
+}
+
+// Started is closed once an installation has started, from either face.
+func (s *Server) Started() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.startCh == nil {
+		s.startCh = make(chan struct{})
+	}
+	return s.startCh
 }
 
 // Handler serves the screens and their JSON endpoints.
@@ -149,6 +160,10 @@ func (s *Server) Run(ctx context.Context, plan Plan) (int, error) {
 	}
 	s.started = true
 	s.failed = ""
+	if s.startCh == nil {
+		s.startCh = make(chan struct{})
+	}
+	close(s.startCh)
 	s.mu.Unlock()
 
 	// Not the request's context: the installer must keep going if the page is closed.

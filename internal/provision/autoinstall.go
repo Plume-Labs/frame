@@ -108,6 +108,9 @@ func validate(s Spec) (validated, error) {
 	if err := validateKeyboard(s.Keyboard); err != nil {
 		return validated{}, err
 	}
+	if s.NodeZero && s.Role != RoleControlPlane && s.Role != RoleControlPlaneCeph {
+		return validated{}, fmt.Errorf("spec: only a control-plane role can start a new cluster, not %q", s.Role)
+	}
 
 	if s.Network.DHCP {
 		if err := validateDHCP(s.Network); err != nil {
@@ -292,6 +295,9 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 	if s.Role != "" {
 		late = slices.Insert(late, len(late)-1, writeFileCommand(targetRoot+rolePath, s.Role+"\n"))
 	}
+	if s.NodeZero {
+		late = slices.Insert(late, len(late)-1, nodeZeroCommand(liveMedium, targetRoot))
+	}
 	var packages []string
 	if len(s.U2FKeys) > 0 {
 		// Installed from the archive during the install, before late-commands
@@ -358,6 +364,32 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 // literal inside them, so the tests can run those commands against a
 // temporary directory.
 const targetRoot = "/target"
+
+// liveMedium is where the live system mounts the installer medium.
+const liveMedium = "/cdrom"
+
+// NodeZeroBundle is where the guided-installer medium carries the node-zero
+// bundle, and nodeZeroInstalled where the installed system keeps it.
+const (
+	NodeZeroBundle    = "/frame/node-zero"
+	nodeZeroInstalled = "/opt/hearthrack/node-zero"
+)
+
+// nodeZeroCommand copies the node-zero bundle onto the target and enables its
+// first-boot unit (a link in multi-user.target.wants, which is all `systemctl
+// enable` does for it). The copy is root's and not group- or world-writable: the
+// medium carries the builder's uid, and node-zero.sh runs as root. Refuses (exit 1, install aborted) when the medium
+// carries no bundle: a node asked to start the cluster must not come up as a
+// plain machine that looks finished. medium and target are parameters for the
+// tests.
+func nodeZeroCommand(medium, target string) string {
+	return fmt.Sprintf("[ -f '%[1]s/node-zero.sh' ] || { echo 'FRAME: this image carries no node-zero bundle, refusing' > /dev/console; exit 1; }; "+
+		"mkdir -p '%[2]s' '%[3]s/etc/systemd/system/multi-user.target.wants' && cp -R '%[1]s/.' '%[2]s/' && "+
+		"chown -R 0:0 '%[2]s' && chmod -R go-w '%[2]s' && "+
+		"cp '%[1]s/hearthrack-node-zero.service' '%[1]s/hearthrack-console.service' '%[3]s/etc/systemd/system/' && "+
+		"ln -sf /etc/systemd/system/hearthrack-node-zero.service '%[3]s/etc/systemd/system/multi-user.target.wants/hearthrack-node-zero.service'",
+		medium+NodeZeroBundle, target+nodeZeroInstalled, target)
+}
 
 // writeFileCommand writes content to path, world-readable (0644): everything
 // Frame writes this way is configuration, never a secret. The content

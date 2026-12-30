@@ -28,6 +28,9 @@ type Answers struct {
 	DNS          []string     `json:"dns"`
 	SSHPublicKey string       `json:"sshPublicKey"`
 	U2FKeys      []string     `json:"u2fKeys"`
+	// NewCluster: this machine starts a new cluster on its first boot and
+	// serves the console (control-plane roles, a medium with the bundle).
+	NewCluster bool `json:"newCluster"`
 }
 
 // Plan is a validated Answers: the Spec it makes, and a plain description of
@@ -76,6 +79,9 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 		}
 		lines = append(lines, line)
 	}
+	if a.NewCluster && !hw.NodeZero {
+		return Plan{}, fmt.Errorf("this installer image carries no cluster bundle: it cannot start a new cluster (build it with --node-zero)")
+	}
 	kind := provision.LayoutSingleDisk
 	if len(disks) == 2 {
 		kind = provision.LayoutMirror
@@ -92,6 +98,7 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 		BootMode:     boot,
 		SSHPublicKey: strings.TrimSpace(a.SSHPublicKey),
 		U2FKeys:      a.U2FKeys,
+		NodeZero:     a.NewCluster,
 		Layout:       provision.Layout{Kind: kind, Disks: disks},
 		Network: provision.Network{
 			DHCP: a.DHCP, Address: strings.TrimSpace(a.Address),
@@ -107,7 +114,10 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 	} else {
 		lines = append(lines, fmt.Sprintf("Network: %s via %s, DNS %s", spec.Network.Address, spec.Network.Gateway, strings.Join(spec.Network.DNS, ", ")))
 	}
-	if spec.Role != "" {
+	switch {
+	case spec.NodeZero:
+		lines = append(lines, "Role: "+spec.Role+", starts a NEW cluster at first boot (k3s, operator, console on this machine's 127.0.0.1:8080; needs internet)")
+	case spec.Role != "":
 		lines = append(lines, "Role recorded: "+spec.Role+" (joining the cluster stays a separate step after the install)")
 	}
 	if spec.Keyboard != "" && spec.Keyboard != "us" {
