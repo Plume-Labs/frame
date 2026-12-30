@@ -141,6 +141,14 @@ func cluster(t *testing.T, c client.Client) *unstructured.Unstructured {
 	return u
 }
 
+// addPod stands for the operator's StatefulSet bringing an instance up.
+func addPod(t *testing.T, c client.Client, name string) {
+	t.Helper()
+	if err := c.Create(context.Background(), &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func specOf(t *testing.T, u *unstructured.Unstructured) map[string]any {
 	t.Helper()
 	s, _, err := unstructured.NestedMap(u.Object, "spec")
@@ -558,9 +566,13 @@ func TestMovesOnlyWhatMayMove(t *testing.T) {
 
 	params := adopting()
 	params["instances"], params["volumeSize"], params["nodes"] = "2", "8Gi", "a,b"
-	res := reconcile(t, p, service(params))
-	if res.Ready || res.Reason != ReasonProvisioning {
-		t.Fatalf("%+v", res)
+	for pass := range 2 { // placement moves once the replica's pod exists
+		if res := reconcile(t, p, service(params)); res.Ready || res.Reason != ReasonProvisioning {
+			t.Fatalf("%+v", res)
+		}
+		if pass == 0 {
+			addPod(t, c, "shop-db-1")
+		}
 	}
 	after := specOf(t, cluster(t, c))
 	if after["numberOfInstances"] != int64(2) {
@@ -584,6 +596,46 @@ func TestMovesOnlyWhatMayMove(t *testing.T) {
 		if !equalJSON(before[field], after[field]) {
 			t.Errorf("%s moved", field)
 		}
+	}
+}
+
+// The operator rolls a changed pod template with the pods it listed before
+// scaling: written with the scale, placement would restart the lone primary
+// with no replica to switch over to.
+func TestScalingMovesPlacementOnlyOnceTheReplicaPodExists(t *testing.T) {
+	p, c, w := newProvider(t, liveCluster(), liveBucket())
+	reconcile(t, p, service(adopting()))
+	params := adopting()
+	params["instances"], params["nodes"] = "2", "a,b"
+	movesPlacement := func(patch string) bool {
+		return strings.Contains(patch, "nodeAffinity") || strings.Contains(patch, "topologySpreadConstraints")
+	}
+
+	// The scale pass, and a pass where the count has moved but the operator
+	// has not made the pod yet: no placement written, and the deferral said.
+	for pass := range 2 {
+		w.patches = nil
+		res := reconcile(t, p, service(params))
+		for _, patch := range w.patches {
+			if movesPlacement(patch) {
+				t.Fatalf("pass %d: placement moved with no replica pod: %s", pass, patch)
+			}
+		}
+		if !strings.Contains(res.Message, "deferred") || res.Ready {
+			t.Errorf("pass %d: deferred placement not reported: %+v", pass, res)
+		}
+	}
+
+	addPod(t, c, "shop-db-1")
+	w.patches = nil
+	reconcile(t, p, service(params))
+	if len(w.patches) != 1 || !movesPlacement(w.patches[0]) || strings.Contains(w.patches[0], "numberOfInstances") {
+		t.Fatalf("placement should move alone once the pod exists: %v", w.patches)
+	}
+	after := specOf(t, cluster(t, c))
+	if after["numberOfInstances"] != int64(2) || after["topologySpreadConstraints"] == nil ||
+		!strings.Contains(toJSON(after["nodeAffinity"]), `"values":["a","b"]`) {
+		t.Errorf("did not converge: %v", after)
 	}
 }
 

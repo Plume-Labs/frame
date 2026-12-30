@@ -59,6 +59,7 @@ import (
 // +kubebuilder:rbac:groups=acid.zalan.do,resources=postgresqls,verbs=get;create;patch
 // objectbucketclaims: get, create, patch, granted by the bucketclaim package's marker.
 // persistentvolumeclaims: get, granted by the FrameService controller's marker.
+// +kubebuilder:rbac:groups="",resources=pods,verbs=get
 
 var (
 	clusterGVK = schema.GroupVersionKind{Group: "acid.zalan.do", Version: "v1", Kind: "postgresql"}
@@ -532,13 +533,35 @@ func (p *Provider) converge(ctx context.Context, cr *unstructured.Unstructured, 
 	if n, _, _ := unstructured.NestedInt64(cr.Object, "spec", "numberOfInstances"); n != s.instances {
 		spec["numberOfInstances"] = s.instances
 	}
+	moved := map[string]any{}
 	for k, v := range placement(cr.GetName(), s) {
 		if live, _, _ := unstructured.NestedFieldNoCopy(cr.Object, "spec", k); !reflect.DeepEqual(live, v) {
-			spec[k] = v
+			moved[k] = v
 		}
 	}
-	if len(spec) == 0 {
+	// The operator (v2.0.0 syncStatefulSet) rolls a changed pod template over
+	// the pods it listed before scaling: with only the primary listed, it
+	// deletes it with no replica to switch over to. Placement waits for the
+	// count to be the cluster's and its last pod to exist.
+	var deferred []string
+	if len(moved) > 0 {
+		_, scaling := spec["numberOfInstances"]
+		ready, err := p.lastPodExists(ctx, cr.GetNamespace(), cr.GetName(), s.instances)
+		if err != nil {
+			return provider.Result{}, false, err
+		}
+		if scaling || !ready {
+			deferred = slices.Sorted(maps.Keys(moved))
+		} else {
+			maps.Copy(spec, moved)
+		}
+	}
+	if len(spec) == 0 && len(deferred) == 0 {
 		return provider.Result{}, false, nil
+	}
+	if len(spec) == 0 {
+		return degraded(ReasonProvisioning, "cluster %s: %s deferred until pod %s-%d exists, so the operator can switch over before it restarts the primary",
+			cr.GetName(), strings.Join(deferred, ", "), cr.GetName(), s.instances-1), true, nil
 	}
 	if err := p.merge(ctx, cr, map[string]any{"spec": spec}); err != nil {
 		return provider.Result{}, false, fmt.Errorf("updating the cluster: %w", err)
@@ -548,7 +571,30 @@ func (p *Provider) converge(ctx context.Context, cr *unstructured.Unstructured, 
 		names = append(names, k)
 	}
 	slices.Sort(names)
-	return degraded(ReasonProvisioning, "cluster %s updated (%s), waiting for the operator", cr.GetName(), strings.Join(names, ", ")), true, nil
+	msg := fmt.Sprintf("cluster %s updated (%s), waiting for the operator", cr.GetName(), strings.Join(names, ", "))
+	if len(deferred) > 0 {
+		msg += fmt.Sprintf("; %s deferred until pod %s-%d exists", strings.Join(deferred, ", "), cr.GetName(), s.instances-1)
+	}
+	return degraded(ReasonProvisioning, "%s", msg), true, nil
+}
+
+// lastPodExists says whether the operator would list a replica beside the
+// primary. A single instance has none to wait for: moving its placement
+// restarts it, as the nodes parameter says.
+func (p *Provider) lastPodExists(ctx context.Context, namespace, cluster string, instances int64) (bool, error) {
+	if instances == 1 {
+		return true, nil
+	}
+	pod := &unstructured.Unstructured{}
+	pod.SetGroupVersionKind(corev1.SchemeGroupVersion.WithKind("Pod"))
+	err := p.client.Get(ctx, client.ObjectKey{Namespace: namespace, Name: fmt.Sprintf("%s-%d", cluster, instances-1)}, pod)
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("checking for the cluster's last pod: %w", err)
+	}
+	return true, nil
 }
 
 // claim marks the cluster as this FrameService's. Metadata only: the operator
