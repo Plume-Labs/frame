@@ -25,6 +25,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { ongoingAlerts } from '@/lib/alert-registry'
+import { fresh } from '@/lib/findings'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { BellSlash, BellRinging } from '@phosphor-icons/react'
@@ -72,8 +73,8 @@ export function AlertsView() {
   const subscriptions = subsState.phase === 'ready' ? subsState.data : []
   const data = state.phase === 'ready' ? state.data : null
   // The count covers both active lists below, as the Overview's does; "?" while one of them is unread.
-  const ongoing = ongoingAlerts(data, registry)
-  const complete = state.phase === 'ready' && registryState.phase === 'ready'
+  const ongoing = ongoingAlerts(data, registry, undefined, !!fresh(state))
+  const complete = fresh(state) !== undefined && fresh(registryState) !== undefined
   const rows = {
     Firing: registry.filter((a) => a.state === 'Firing' && !ongoing.unconfirmed.includes(a)),
     Resolved: registry.filter((a) => a.state === 'Resolved'),

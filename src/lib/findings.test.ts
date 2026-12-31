@@ -291,9 +291,16 @@ describe('collectFindings: alert registry', () => {
     expect(f).toHaveLength(1)
   })
 
-  it('does not report an alert the registry kept open after Alertmanager dropped it', () => {
+  it('mentions, without raising it, an alert the registry kept open after Alertmanager dropped it', () => {
     const stuck = reg({ fingerprint: '00000000000000aa', lastReceivedAt: new Date(NOW - 60_000).toISOString() })
-    expect(collectFindings({ alerts: { alerts: [] }, registry: [stuck] }, NOW)).toEqual([])
+    const f = collectFindings({ alerts: { alerts: [] }, registry: [stuck] }, NOW)
+    expect(f).toMatchObject([{ key: 'alerts-unconfirmed', tone: 'primary', label: { params: { count: 1 } } }])
+  })
+
+  it('reports a new registry alert when the Alertmanager list predates a failed refresh', () => {
+    const fresh = reg({ fingerprint: '00000000000000aa', alertName: 'New', lastReceivedAt: new Date(NOW - 60_000).toISOString() })
+    const f = collectFindings({ alerts: { alerts: [] }, alertsStale: true, registry: [fresh] }, NOW)
+    expect(f.map((x) => x.label)).toEqual(['New'])
   })
 
   it('without Alertmanager, reports only what it said within the last day', () => {
@@ -301,7 +308,7 @@ describe('collectFindings: alert registry', () => {
     const recent = reg({ name: 'r', fingerprint: '00000000000000aa', alertName: 'Recent', lastReceivedAt: at(5) })
     const old = reg({ name: 'o', fingerprint: '00000000000000bb', alertName: 'Old', lastReceivedAt: at(24 * 30) })
     for (const alerts of [undefined, null]) {
-      expect(collectFindings({ alerts, registry: [recent, old] }, NOW).map((f) => f.label)).toEqual(['Recent'])
+      expect(collectFindings({ alerts, registry: [recent, old] }, NOW).filter((f) => f.tone !== 'primary').map((f) => f.label)).toEqual(['Recent'])
     }
   })
 

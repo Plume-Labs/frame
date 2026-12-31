@@ -89,19 +89,20 @@ const raisedHere = (a: RegistryAlert) => a.fingerprint.length === 32
  * screen both count from here. Alertmanager says what is active; the registry
  * adds what the manager raised itself. The registry can miss a resolution, so an
  * entry Alertmanager does not back is `unconfirmed`, never counted. When
- * Alertmanager cannot be asked (`status` not read), what it reported within the
- * last day still counts. The fingerprint is Alertmanager's hash of the labels,
+ * Alertmanager gave no current answer (none read, or `answered` false for a list
+ * kept from before a failed refresh), what it reported within the last day still counts. The fingerprint is Alertmanager's hash of the labels,
  * so two pods failing the same rule stay two alerts.
  */
 export function ongoingAlerts(
   status: AlertsStatus | null | undefined,
   registry: RegistryAlert[] | undefined,
   now: number = Date.now(),
+  answered: boolean = !!status,
 ) {
   const live = status?.alerts ?? []
   const seen = new Set(live.map((a) => a.fingerprint))
   const rest = (registry ?? []).filter((a) => a.state === 'Firing' && !seen.has(a.fingerprint))
-  const counts = (a: RegistryAlert) => raisedHere(a) || (!status && now - Date.parse(a.lastReceivedAt) < UNHEARD_MS)
+  const counts = (a: RegistryAlert) => raisedHere(a) || (!answered && now - Date.parse(a.lastReceivedAt) < UNHEARD_MS)
   const registryOnly = rest.filter(counts)
   const unconfirmed = rest.filter((a) => !counts(a))
   const bySeverity: Record<string, number> = {}

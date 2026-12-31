@@ -77,6 +77,8 @@ export function collectFindings(
   input: {
     nodes?: ClusterNodeInfo[]
     alerts?: AlertsStatus | null
+    /** `alerts` was kept from before a failed refresh: it says nothing of what came since. */
+    alertsStale?: boolean
     /** The alert registry (FrameAlert): `ongoingAlerts` says which of its entries count. */
     registry?: RegistryAlert[]
     ceph?: CephStatus | null
@@ -98,7 +100,7 @@ export function collectFindings(
 ): Finding[] {
   const findings: Finding[] = []
 
-  const alerts = ongoingAlerts(input.alerts, input.registry, now)
+  const alerts = ongoingAlerts(input.alerts, input.registry, now, !!input.alerts && !input.alertsStale)
   const rows = [
     ...alerts.live.map((a) => ({
       key: `alert-${a.fingerprint}`,
@@ -126,6 +128,18 @@ export function collectFindings(
       tone: more.some((a) => a.severity === 'critical') ? 'destructive' : 'warning',
       label: { key: 'find.moreAlerts', params: { count: more.length } },
       detail: { key: 'find.moreAlertsDetail', params: { total: alerts.total } },
+      screen: 'alerts',
+      tab: 'alerts',
+    })
+  }
+
+  // Information, not a problem: nothing says these are still going on, but they are not hidden either.
+  if (alerts.unconfirmed.length > 0) {
+    findings.push({
+      key: 'alerts-unconfirmed',
+      tone: 'primary',
+      label: { key: 'find.unconfirmedAlerts', params: { count: alerts.unconfirmed.length } },
+      detail: { key: 'find.unconfirmedAlertsDetail' },
       screen: 'alerts',
       tab: 'alerts',
     })

@@ -134,6 +134,7 @@ export function findingsInput(
   return {
     nodes: read(s.nodes.state),
     alerts: read(s.alerts.state),
+    alertsStale: s.alerts.state.phase === 'ready' && !!s.alerts.state.staleError,
     registry: read(s.registry.state),
     ceph: read(s.ceph.state),
     backups: read(s.backups.state),

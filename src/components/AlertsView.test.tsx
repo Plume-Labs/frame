@@ -8,15 +8,25 @@ import type { ActiveAlert, RegistryAlert } from '@/lib/frame-sdk'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('@/lib/k8s-watch', () => ({ watchPaths: () => () => {}, pollInterval: () => () => {} }))
+const polls = vi.hoisted(() => [] as (() => void)[])
+vi.mock('@/lib/k8s-watch', () => ({
+  watchPaths: () => () => {},
+  pollInterval: (_ms: number, load: () => void) => {
+    polls.push(load)
+    return () => {}
+  },
+}))
 
-const fake = vi.hoisted(() => ({ live: [] as unknown[] | null, registry: [] as unknown[] | null }))
+const fake = vi.hoisted(() => ({ live: [] as unknown[] | null, down: false, registry: [] as unknown[] | null }))
 vi.mock('@/lib/frame-sdk', () => ({
   alertRegistryPath: () => '/r',
   alertSubscriptionsPath: () => '/s',
   createFrameClient: () => ({
     cluster: {
-      alerts: async () => fake.live && { alerts: fake.live },
+      alerts: async () => {
+        if (fake.down) throw new Error('down')
+        return fake.live && { alerts: fake.live }
+      },
       silences: async () => [],
       alertRegistry: async () => {
         if (!fake.registry) throw new Error('down')
@@ -71,5 +81,20 @@ describe('AlertsView: the count is that of the alerts listed as active', () => {
 
   it('marks the count while the registry could not be read', async () => {
     expect(await render([], null)).toContain(firing('0?'))
+  })
+
+  it('does not take the list from before a failed refresh for an answer', async () => {
+    fake.live = []
+    fake.registry = [{ ...reg('a'), lastReceivedAt: new Date().toISOString() }]
+    polls.length = 0
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    await act(async () => root.render(<AlertsView />))
+    expect(host.textContent).toContain(firing('0'))
+    fake.down = true
+    await act(async () => polls.forEach((load) => load()))
+    fake.down = false
+    expect(host.textContent).toContain(firing('1?'))
+    act(() => root.unmount())
   })
 })
