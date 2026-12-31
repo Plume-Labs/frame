@@ -692,6 +692,8 @@ export interface CephDiagnosticRaw {
   /** Null when Prometheus is not deployed or unreachable. */
   prom: PromSnapshot | null
   pods: OsdPod[]
+  /** `status.ceph.health`; '' when the CR does not report it. */
+  health: string
   healthDetails: Record<string, { message?: string; severity?: string }>
   /** Device paths the CephCluster spec declares (`spec.storage.devices` and per-node lists). */
   cephDevices: string[]
@@ -1952,12 +1954,13 @@ class ClusterClient {
       k8sFetch<
         ListResponse<{
           spec?: { storage?: { devices?: Array<{ name?: string }>; nodes?: Array<{ devices?: Array<{ name?: string }> }> } }
-          status?: { ceph?: { details?: Record<string, { message?: string; severity?: string }> } }
+          status?: { ceph?: { health?: string; details?: Record<string, { message?: string; severity?: string }> } }
         }>
       >(`/apis/ceph.rook.io/v1/namespaces/${cfg.namespaces.ceph}/cephclusters`),
     ])
     return {
       prom,
+      health: clusters.items?.[0]?.status?.ceph?.health ?? '',
       pods: (pods.items ?? []).map(toOsdPod).filter((p): p is OsdPod => p !== null),
       healthDetails: clusters.items?.[0]?.status?.ceph?.details ?? {},
       cephDevices: [

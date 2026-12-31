@@ -21,6 +21,7 @@ function inputs(prom = healthyProm(), pods = healthyPods(), over: Partial<Attent
     osds: buildOsdRows({ prom, pods, machines: [machine], now: NOW }),
     pools,
     flags: setFlags(prom.flags),
+    health: 'HEALTH_OK',
     healthDetails: {},
     quorum: daemonQuorum(prom),
     objects: objectHealth(prom, pools),
@@ -74,6 +75,11 @@ describe('bandeau À traiter', () => {
     const details = { BLUESTORE_SLOW_OP_ALERT: { message: '1 OSD(s) experiencing slow operations in BlueStore' } }
     const item = attentionItems(inputs(prom, healthyPods(), { healthDetails: details })).find((a) => a.code === 'slow-ops')
     expect(txt(item)).toContain('→ osd.0')
+    expect(item?.severity).toBe('info')
+    for (const health of ['HEALTH_WARN', '']) {
+      const warned = attentionItems(inputs(prom, healthyPods(), { health, healthDetails: details })).find((a) => a.code === 'slow-ops')
+      expect(warned?.severity).toBe('warning')
+    }
   })
 
   it('dit quand les slow ops ne sont attribuées à aucun OSD', () => {
@@ -87,6 +93,33 @@ describe('bandeau À traiter', () => {
     setSample(prom, 'pgStates', { __name__: 'ceph_pg_degraded', pool_id: '2' }, 5)
     const item = attentionItems(inputs(prom)).find((a) => a.code === 'pool-pg-trouble')
     expect(txt(item)).toBe('Pool replicapool: 5 degraded')
+  })
+
+  it('ne demande rien pour des PG qui se déplacent, sauf si une copie manque', () => {
+    const prom = healthyProm()
+    setSample(prom, 'pgStates', { __name__: 'ceph_pg_remapped', pool_id: '2' }, 5)
+    setSample(prom, 'pgStates', { __name__: 'ceph_pg_backfilling', pool_id: '2' }, 5)
+    const severity = () => attentionItems(inputs(prom)).find((a) => a.code === 'pool-pg-trouble')?.severity
+    expect(severity()).toBe('info')
+    setSample(prom, 'pgStates', { __name__: 'ceph_pg_undersized', pool_id: '2' }, 1)
+    expect(severity()).toBe('warning')
+  })
+
+  it('compte un disque que le BMC ou SMART dit défaillant, même masqué à l-OS', () => {
+    const m = hwMachine()
+    m.inventory!.drives.find((d) => d.serialNumber === 'SER-MASK')!.health = 'Critical'
+    m.inventory!.drives.find((d) => d.serialNumber === 'SER-HDD1')!.health = 'Warning'
+    for (const serial of ['SER-HDD1', 'SER-SSD1']) m.storage!.observed.find((d) => d.serialNumber === serial)!.smart = { passed: false }
+    const failing = attentionItems(inputs(healthyProm(), healthyPods(), { machines: [m] })).filter((a) => a.code === 'disk-failing')
+    expect(failing.map((a) => a.severity)).toEqual(['critical', 'critical', 'critical'])
+    for (const serial of ['SER-MASK', 'SER-HDD1', 'SER-SSD1']) expect(failing.filter((a) => txt(a).includes(serial))).toHaveLength(1)
+  })
+
+  it('reprend le motif de Ceph quand aucune règle ne le nomme', () => {
+    const over = { health: 'HEALTH_WARN', healthDetails: { MON_DISK_LOW: { message: 'mon a is low on space' } } }
+    expect(attentionItems(inputs(healthyProm(), healthyPods(), over))).toEqual([
+      { severity: 'warning', code: 'ceph-health', text: 'mon a is low on space' },
+    ])
   })
 
   it('met un OSD down avant tout le reste', () => {

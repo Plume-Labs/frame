@@ -111,6 +111,7 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
             osds,
             pools,
             flags,
+            health: raw.health,
             healthDetails: raw.healthDetails,
             quorum,
             objects,

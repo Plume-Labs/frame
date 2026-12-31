@@ -90,6 +90,7 @@ describe('bandeau et poids CRUSH', () => {
       osds: buildOsdRows({ prom, pods: healthyPods(), machines: [machine], now: 0, crushWeights: weights }),
       pools,
       flags: setFlags(prom.flags),
+      health: 'HEALTH_OK',
       healthDetails: {},
       quorum: daemonQuorum(prom),
       objects: objectHealth(prom, pools),
