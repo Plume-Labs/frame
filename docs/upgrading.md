@@ -118,7 +118,7 @@ lease, the certificate, and the webhook CA match this doc does not repeat.
 
 ```bash
 helm upgrade frame charts/hearthrack -n frame-system \
-  --set image.repository=<registry>/frame-controller \
+  --set image.repository=<registry>/hearthrack-controller \
   --set image.tag=<new-tag>
 ```
 
