@@ -225,7 +225,7 @@ are not the same namespace:
 
 | Field | Default | Must match |
 |---|---|---|
-| `frameNamespace` | `default` | Wherever the Frame CRs (`FrameJob`, `FrameNode`, `SchedulingPolicy`, `FrameResourceQuota`) are created. |
+| `frameNamespace` | `default` | Wherever the Hearthrack objects (`FrameJob`, `FrameNode`, `SchedulingPolicy`, `FrameResourceQuota`) are created. |
 | `taskNamespace` | `frame-system` | `frame-uiproxy`'s `TASK_NAMESPACE` (`deploy/kubernetes/base/deployment.yaml`), which is where every `FrameTask` is written. |
 
 `taskNamespace` exists because those two were one value until 2026-09-09 and
@@ -1758,11 +1758,11 @@ kubectl get secret ml350-g9-install-kubeconfig -n default \
 KUBECONFIG=./ml350-g9.kubeconfig kubectl get nodes
 ```
 
-### 6. Reinstall a node of an existing cluster from a laptop (`frame bootstrap`, join)
+### 6. Reinstall a node of an existing cluster from a laptop (`hearthrack bootstrap`, join)
 
 When a `FrameInstall` cannot do it — the machine being reinstalled is the
 one the controller runs on, or the cluster is too degraded to host it —
-`frame bootstrap` reinstalls the machine from a laptop and has it rejoin
+`hearthrack bootstrap` reinstalls the machine from a laptop and has it rejoin
 the cluster that still exists. With `cluster.mode: join`,
 `internal/provision/join.go` runs, over SSH on the freshly installed
 system:
@@ -1895,7 +1895,7 @@ existing cluster and is Ready there`.
 - [ ] Hostname and `/etc/hosts`: `sudo -n true` prints nothing on stderr.
 - [ ] **The whole `Installing` gate has never run on hardware.** The
       installed machine answers SSH with Hearthrack's key, the
-      `sudoers.d/frame` drop-in landed with mode 440, and
+      `sudoers.d/hearthrack` drop-in landed with mode 440, and
       `/etc/frame-install-uid` holds the UID this run generated. Any one
       failing looks identical from Hearthrack: a silence ending in the
       `Installing` timeout.
@@ -1924,7 +1924,7 @@ existing cluster and is Ready there`.
       30 min, postinstall with `updates: security` 6 min), plus a POST on
       each side, and passed only under a 60-minute override. The default is
       now 90 minutes; `installTimeout` still overrides it per run.
-- [ ] **`frame bootstrap` with `cluster.mode: join` has never run.** The
+- [ ] **`hearthrack bootstrap` with `cluster.mode: join` has never run.** The
       node-password secret deletion, the rejoin under the same name and
       the labels surviving it are documented from k3s's behaviour, not
       observed. Nor is the install script's handling of
@@ -1934,7 +1934,7 @@ existing cluster and is Ready there`.
       config loading, its listener start-up and its post-`Install`
       decision are each tested in isolation (`LoadConfig`,
       `startMediaListener`, `finish`), and the function that wires them
-      together is only ever read. `frame bootstrap` is the path that exists
+      together is only ever read. `hearthrack bootstrap` is the path that exists
       for the day a single-node cluster dies, which is the worst possible
       day to discover a wiring mistake.
 

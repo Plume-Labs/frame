@@ -51,11 +51,6 @@ import (
 // left in the cluster that knows to eject it (design §10).
 const frameInstallFinalizer = "frame.plume-labs.io/frameinstall"
 
-// frameInstallSSHUser is the account the installer creates on every installed
-// machine (design §7), with the public half of SSHKeyRef and sudo, no
-// password login at all.
-const frameInstallSSHUser = "frame"
-
 // frameInstallControllerUser is FrameTaskSpec.User for the two audit
 // entries this controller writes itself, rather than through the UI proxy's
 // TaskRecorder: creating a FrameInstall and reaching a terminal phase are
@@ -205,7 +200,7 @@ func installerRespondingCondition(st provision.BeaconState, known, everKnown boo
 //
 // It is thin on purpose: every judgment about what an installation does --
 // phase order, cleanup, retry-or-not -- lives in internal/provision, which
-// Task 10's frame bootstrap command reaches the same way. This reconciler's
+// Task 10's hearthrack bootstrap command reaches the same way. This reconciler's
 // own job is narrower: translate the CRD into a provision.Spec, refuse the
 // three things a CEL rule cannot check because CEL sees only the object
 // being validated and never another one (a missing FrameMachine, an
@@ -1242,7 +1237,7 @@ func (r *FrameInstallReconciler) options(fi *framev1beta1.FrameInstall, sshKey [
 	}
 	return provision.Options{
 		BootMode:      fi.Spec.BootMode,
-		SSHUser:       frameInstallSSHUser,
+		SSHUser:       provision.NodeUser,
 		SSHKey:        sshKey,
 		NodeAddress:   addressWithoutCIDR(fi.Spec.Network.Address),
 		ConfirmSerial: fi.Spec.ConfirmSerial,

@@ -122,7 +122,7 @@ type FrameAlertStatus struct {
 // +kubebuilder:printcolumn:name="State",type=string,JSONPath=`.status.state`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
-// FrameAlert is one cluster alert as Frame received it, with its relay record.
+// FrameAlert is one cluster alert as Hearthrack received it, with its relay record.
 type FrameAlert struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

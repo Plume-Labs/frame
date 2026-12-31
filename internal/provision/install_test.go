@@ -144,7 +144,7 @@ func happyDeps() (Deps, *fakeBMC, *fakeImages) {
 
 func opts() Options {
 	return Options{
-		BootMode: "UEFI", SSHUser: "frame", NodeAddress: "192.0.2.210",
+		BootMode: "UEFI", SSHUser: NodeUser, NodeAddress: "192.0.2.210",
 		ConfirmSerial: "CZ3xxxxxxx", Poll: time.Millisecond,
 		PhaseTimeout: map[Phase]time.Duration{
 			PhasePending: time.Second, PhasePreparing: time.Second, PhaseMediaAttached: time.Second,

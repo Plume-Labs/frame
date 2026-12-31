@@ -16,7 +16,15 @@ release tags follow [Semantic Versioning](https://semver.org/).
 - Images are published as `ghcr.io/hearthrack/hearthrack-<name>` only. **Action needed** if a manifest
   or a values file still pulls `ghcr.io/hearthrack/frame-<name>`: published tags stay, new versions
   are not pushed there.
-- Settings: the namespace field "Frame CRs" is labelled "Hearthrack".
+- Settings: the namespace field "Frame CRs" is labelled "Hearthrack". Installer refusals on the
+  machine's screen, `hearthrack bootstrap` output and `kubectl explain` say Hearthrack too.
+
+### Changed (breaking) — installed machines get the account `hearthrack`
+
+- The installer creates the account `hearthrack` instead of `frame` (same SSH key, passwordless sudo,
+  no password). **Action needed** for scripts that log into newly installed machines: use
+  `ssh hearthrack@<node>`. Machines already installed keep `frame`, and Hearthrack still logs into
+  them: it tries `hearthrack`, then `frame`. No reinstallation is needed.
 
 ### Changed — the Security screen counts what needs a look, and says who acted
 

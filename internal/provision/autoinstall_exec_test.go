@@ -154,7 +154,7 @@ func TestFirstBootRelocksTheAccountWhenRun(t *testing.T) {
 	if !strings.Contains(strings.Join(late, "\n"), relockCommand(targetRoot)) {
 		t.Fatalf("no late-command writes the first-boot relock:\n%s", strings.Join(late, "\n"))
 	}
-	if !strings.Contains(strings.Join(late, "\n"), "curtin in-target --target=/target -- passwd -l frame") {
+	if !strings.Contains(strings.Join(late, "\n"), "curtin in-target --target=/target -- passwd -l "+NodeUser) {
 		t.Error("the install-time lock is gone; the relock is in addition to it, not instead")
 	}
 
@@ -176,7 +176,7 @@ func TestFirstBootRelocksTheAccountWhenRun(t *testing.T) {
 	if err := yaml.Unmarshal(b, &cfg); err != nil {
 		t.Fatalf("%s is not YAML: %v\n%s", path, err, b)
 	}
-	if want := [][]string{{"passwd", "-l", "frame"}}; !reflect.DeepEqual(cfg.RunCmd, want) {
+	if want := [][]string{{"passwd", "-l", NodeUser}}; !reflect.DeepEqual(cfg.RunCmd, want) {
 		t.Errorf("runcmd = %v, want %v\n%s", cfg.RunCmd, want, b)
 	}
 }

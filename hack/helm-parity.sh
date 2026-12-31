@@ -448,7 +448,7 @@ pv_delete_fail=0
 for side in kustomize helm-default; do
   offenders="$(pv_delete_rules "$tmpdir/$side.jsonl")"
   if [ -n "$offenders" ]; then
-    echo "FAIL: $side grants deletion on a persistentvolume(claim) resource. Frame must never delete a PV or PVC -- the absent verb is the guarantee, not a comment. Offending rules:" >&2
+    echo "FAIL: $side grants deletion on a persistentvolume(claim) resource. Hearthrack must never delete a PV or PVC -- the absent verb is the guarantee, not a comment. Offending rules:" >&2
     echo "$offenders" >&2
     pv_delete_fail=1
   fi

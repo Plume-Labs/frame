@@ -17,7 +17,7 @@ import (
 // it. Frame reads it over SSH before believing the machine is its own.
 const markerPath = "/etc/frame-install-uid"
 
-// lockedPasswordHash is the `frame` user's password as subiquity's identity
+// lockedPasswordHash is the NodeUser account's password as subiquity's identity
 // section requires one: a crypt(3) hash "conforming to what passwd requires".
 // It is the SHA-512 hash of 48 random bytes that were discarded the moment it
 // was computed, so no password opens it. Frame logs in with its key only;
@@ -27,8 +27,8 @@ const markerPath = "/etc/frame-install-uid"
 // install-time lock alone. The late-command `passwd -l` does lock it in
 // /target, but subiquity also writes the user into
 // /etc/cloud/cloud.cfg.d/99-installer.cfg with `lock_passwd: false`, and
-// cloud-init's users_groups module runs `passwd -u frame` on first boot (seen
-// in the QEMU rehearsal: `passwd -S frame` read P after the first boot). So a
+// cloud-init's users_groups module runs `passwd -u` on it on first boot (seen
+// in the QEMU rehearsal: `passwd -S` read P after the first boot). So a
 // second late-command (relockCommand) leaves a runcmd that locks it again;
 // runcmd runs after users_groups, in the same first boot.
 //
@@ -62,7 +62,7 @@ const (
 var hostnameShape = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // uidShape is what an install UID is allowed to look like: the controller and
-// `frame bootstrap` generate UUID-shaped values. Anything else is refused,
+// `hearthrack bootstrap` generate UUID-shaped values. Anything else is refused,
 // because it is written into a shell command and a file on the target.
 var uidShape = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
@@ -285,7 +285,7 @@ type sshSection struct {
 //
 // beaconBase and token are where the machine reports progress. An empty
 // beaconBase renders no beacon commands at all -- the cold-start path
-// (`frame bootstrap`) has nothing reading a beacon.
+// (`hearthrack bootstrap`) has nothing reading a beacon.
 func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 	v, err := validate(s)
 	if err != nil {
@@ -300,7 +300,7 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 		// aborts the install, which is what makes this a guard. The early
 		// beacon comes after it, so a refused machine never reports `early`;
 		// subiquity runs error-commands on the abort, so it reports `failed`.
-		fmt.Sprintf("if ! ( %s ); then echo 'FRAME: named disk is not the expected size, refusing' > /dev/console; exit 1; fi",
+		fmt.Sprintf("if ! ( %s ); then echo 'HEARTHRACK: named disk is not the expected size, refusing' > /dev/console; exit 1; fi",
 			diskSizeAssertion(s.Layout)),
 		diskResolution(s.Layout),
 	}
@@ -308,13 +308,13 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 		early = append(early, macGuard(v.macs, "/sys/class/net"))
 	}
 	late := []string{
-		"echo 'frame ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/frame && chmod 440 /target/etc/sudoers.d/frame",
+		"echo '" + NodeUser + " ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/" + NodeUser + " && chmod 440 /target/etc/sudoers.d/" + NodeUser,
 		fmt.Sprintf("echo '%s' > /target%s && chmod 444 /target%s", s.UID, markerPath, markerPath),
 		// Written by Frame, not left to subiquity: join.go reads the new
 		// cluster's kubeconfig over sudo, and without a 127.0.1.1 line for the
 		// machine's own name every sudo prints "unable to resolve host".
 		fmt.Sprintf("echo '%[1]s' > /target/etc/hostname && (grep -qx '127.0.1.1 %[1]s' /target/etc/hosts || echo '127.0.1.1 %[1]s' >> /target/etc/hosts)", s.Hostname),
-		"curtin in-target --target=/target -- passwd -l frame",
+		"curtin in-target --target=/target -- passwd -l " + NodeUser,
 		relockCommand(targetRoot),
 	}
 	if s.Role != "" {
@@ -370,7 +370,7 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 			Swap:   map[string]int{"size": 0},
 			Config: storageConfig(s.Layout, s.BootMode),
 		},
-		Identity: identity{Hostname: s.Hostname, Username: "frame", Realname: "Frame", Password: lockedPasswordHash},
+		Identity: identity{Hostname: s.Hostname, Username: NodeUser, Realname: "Hearthrack", Password: lockedPasswordHash},
 		SSH: sshSection{
 			InstallServer:  true,
 			AllowPW:        false,
@@ -413,7 +413,7 @@ const (
 // plain machine that looks finished. medium and target are parameters for the
 // tests.
 func nodeZeroCommand(medium, target string) string {
-	return fmt.Sprintf("[ -f '%[1]s/node-zero.sh' ] || { echo 'FRAME: this image carries no node-zero bundle, refusing' > /dev/console; exit 1; }; "+
+	return fmt.Sprintf("[ -f '%[1]s/node-zero.sh' ] || { echo 'HEARTHRACK: this image carries no node-zero bundle, refusing' > /dev/console; exit 1; }; "+
 		"mkdir -p '%[2]s' '%[3]s/etc/systemd/system/multi-user.target.wants' && cp -R '%[1]s/.' '%[2]s/' && "+
 		"chown -R 0:0 '%[2]s' && chmod -R go-w '%[2]s' && "+
 		"cp '%[1]s/hearthrack-node-zero.service' '%[1]s/hearthrack-console.service' '%[3]s/etc/systemd/system/' && "+
@@ -432,14 +432,14 @@ func writeFileCommand(path, content string) string {
 }
 
 // relockCommand leaves a cloud-init config on the target whose runcmd locks
-// `frame` again on first boot, after users_groups has unlocked it (see
+// NodeUser again on first boot, after users_groups has unlocked it (see
 // lockedPasswordHash). 99-zz sorts after subiquity's 99-installer.cfg.
 //
 // Not proven: that 99-installer.cfg carries no runcmd of its own. cloud.cfg.d
 // files merge top-level keys by replacement, so if it ever did, this file
 // would silently replace it. The rehearsal's 99-installer.cfg had none.
 func relockCommand(target string) string {
-	b, err := yaml.Marshal(map[string][][]string{"runcmd": {{"passwd", "-l", "frame"}}})
+	b, err := yaml.Marshal(map[string][][]string{"runcmd": {{"passwd", "-l", NodeUser}}})
 	if err != nil {
 		panic(err) // a constant map; cannot fail
 	}
@@ -516,7 +516,7 @@ func netplanPin(v validated, s Spec, target, sysClassNet string) string {
 	}
 	pinned := target + "/etc/netplan/60-frame.yaml"
 	refuse := func(why string) string {
-		return fmt.Sprintf("echo 'FRAME: %s, refusing' > /dev/console; exit 1", why)
+		return fmt.Sprintf("echo 'HEARTHRACK: %s, refusing' > /dev/console; exit 1", why)
 	}
 	return strings.Join([]string{
 		fmt.Sprintf("dev=$(ip -o route get '%s' 2>/dev/null | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p')", s.Network.Gateway),
@@ -552,12 +552,12 @@ func diskResolution(l Layout) string {
 	parts := make([]string, 0, 2*len(l.Disks)+1)
 	for i, d := range l.Disks {
 		parts = append(parts, fmt.Sprintf(
-			"p%[1]d=$(readlink -f '%[2]s') && [ -b \"$p%[1]d\" ] || { echo 'FRAME: %[2]s is not a block device, refusing' > /dev/console; exit 1; }",
+			"p%[1]d=$(readlink -f '%[2]s') && [ -b \"$p%[1]d\" ] || { echo 'HEARTHRACK: %[2]s is not a block device, refusing' > /dev/console; exit 1; }",
 			i, d.ByID))
 	}
 	for i := 1; i < len(l.Disks); i++ {
 		parts = append(parts, fmt.Sprintf(
-			"[ \"$p0\" != \"$p%[1]d\" ] || { echo 'FRAME: %[2]s and %[3]s are the same disk, refusing' > /dev/console; exit 1; }",
+			"[ \"$p0\" != \"$p%[1]d\" ] || { echo 'HEARTHRACK: %[2]s and %[3]s are the same disk, refusing' > /dev/console; exit 1; }",
 			i, l.Disks[0].ByID, l.Disks[i].ByID))
 	}
 	for i := range l.Disks {
@@ -655,7 +655,7 @@ func checkPublicKeyOnly(key string) error {
 	if err != nil {
 		return fmt.Errorf("ssh key: not a usable authorized_keys line: %w", err)
 	}
-	// An options prefix (command=, no-pty…) would run as `frame`, who has
+	// An options prefix (command=, no-pty…) would run as NodeUser, who has
 	// NOPASSWD:ALL.
 	if len(options) != 0 {
 		return fmt.Errorf("ssh key: carries authorized_keys options (%q); this value must be a bare key", strings.Join(options, ","))

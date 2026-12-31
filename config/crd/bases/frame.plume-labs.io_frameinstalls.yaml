@@ -345,7 +345,7 @@ spec:
                 type: string
               hostKey:
                 description: |-
-                  HostKey is pinned on first contact. Frame cannot know it in advance:
+                  HostKey is pinned on first contact. Hearthrack cannot know it in advance:
                   baking it into the image would make the image a secret carrier.
                 maxLength: 512
                 type: string

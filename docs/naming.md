@@ -7,7 +7,7 @@ person as the product name.
 
 ## What changed
 
-- README, documentation, `SECURITY.md`, and the product name in the texts the console shows to people (a few comments and API-side labels still say Frame).
+- README, documentation, `SECURITY.md`, and the product name in the texts the console shows to people and `kubectl explain` prints (code comments may still say Frame).
 - The container images are published under their new names,
   `ghcr.io/hearthrack/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
   The former names, `ghcr.io/hearthrack/frame-<name>`, are no longer pushed: tags already
@@ -18,6 +18,9 @@ person as the product name.
   their names, namespaces and selectors: only the informational label `helm.sh/chart` changes.
   An existing release upgrades in place, under the release name it already has:
   `helm upgrade frame oci://ghcr.io/hearthrack/charts/hearthrack …`.
+- Machines are installed with the account `hearthrack`; it was `frame`. A machine that is
+  already installed keeps `frame`: nothing renames it. Hearthrack logs in as `hearthrack` and
+  tries `frame` when the machine refuses it, with the same key and the same host key.
 - The namespace field for the `Frame*` objects in Settings is labelled `Hearthrack`.
 - The repository moved to `github.com/hearthrack/hearthrack`, and the Go module path with it.
   Images, the chart and the release artefact are published under `ghcr.io/hearthrack/`.

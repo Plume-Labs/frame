@@ -40,7 +40,7 @@ type nodeIdentity struct {
 
 // preflightJoin checks the existing cluster against the config before the
 // machine is touched, and records the existing Node's identity for the
-// Ready check. It is the only thing frame bootstrap does against a cluster
+// Ready check. It is the only thing hearthrack bootstrap does against a cluster
 // before the disk is wiped; LoadConfig itself never leaves this laptop.
 //
 // Each refusal is one a join would otherwise meet only after the wipe:
@@ -99,7 +99,7 @@ func preflightJoin(ctx context.Context, stdout io.Writer, cfg Config) (nodeIdent
 				"set k3sVersion to %s", cfg.Cluster.K3sVersion, sv.GitVersion, sv.GitVersion)
 	case c < 0:
 		_, _ = fmt.Fprintf(stdout,
-			"frame bootstrap: warning: cluster.k3sVersion %s is older than the server's %s; allowed, but the "+
+			"hearthrack bootstrap: warning: cluster.k3sVersion %s is older than the server's %s; allowed, but the "+
 				"same version is what this path expects\n", cfg.Cluster.K3sVersion, sv.GitVersion)
 	}
 
@@ -120,12 +120,12 @@ func preflightJoin(ctx context.Context, stdout io.Writer, cfg Config) (nodeIdent
 	// operator needs.
 	if id.BootID == "" || id.MachineID == "" {
 		_, _ = fmt.Fprintf(stdout,
-			"frame bootstrap: warning: Node %s reports no %s; the Ready check cannot compare it, and telling the "+
+			"hearthrack bootstrap: warning: Node %s reports no %s; the Ready check cannot compare it, and telling the "+
 				"reinstalled machine from the old Node rests on the Ready heartbeat being newer than the start of "+
 				"Joining\n", name, missingIdentity(id))
 	}
 	_, _ = fmt.Fprintf(stdout,
-		"frame bootstrap: preflight: Node %s (uid %s) exists at %s, no stale node password, server %s; "+
+		"hearthrack bootstrap: preflight: Node %s (uid %s) exists at %s, no stale node password, server %s; "+
 			"its boot ID and machine ID must both change before Ready counts\n",
 		name, id.UID, want, sv.GitVersion)
 	return id, nil

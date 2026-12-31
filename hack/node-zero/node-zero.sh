@@ -64,19 +64,20 @@ serve_console() {
   fi
   systemctl enable hearthrack-console.service
   systemctl restart hearthrack-console.service
+  account=hearthrack; id -u "$account" >/dev/null 2>&1 || account=frame # nodes installed before the rename
   install -d -m 755 /etc/issue.d # not under umask 077: getty reads it as an unprivileged user
   {
     if [ -z "$name" ]; then
       echo "Hearthrack console: on this machine at $origin"
-      echo "From another machine: ssh -L $port:127.0.0.1:$port frame@<this machine>, then $origin"
+      echo "From another machine: ssh -L $port:127.0.0.1:$port $account@<this machine>, then $origin"
     else
       echo "Hearthrack console: $origin"
       if [ "$publish" = true ]; then
         echo "  1. DNS: $name must point at this machine"
       else
-        echo "  1. on your computer: '127.0.0.1 $name' in its hosts file, then ssh -L $port:127.0.0.1:$port frame@<this machine>"
+        echo "  1. on your computer: '127.0.0.1 $name' in its hosts file, then ssh -L $port:127.0.0.1:$port $account@<this machine>"
       fi
-      echo "  2. trust its CA: scp frame@<this machine>:/etc/hearthrack/console-ca.crt . and import it as an authority"
+      echo "  2. trust its CA: scp $account@<this machine>:/etc/hearthrack/console-ca.crt . and import it as an authority"
       echo "     SHA-256 $(openssl x509 -in /etc/hearthrack/console-ca.crt -noout -fingerprint -sha256 | cut -d= -f2)"
     fi
     echo "First administrator: sudo cat $state/bootstrap-token (single use; removed at the next boot once used)"

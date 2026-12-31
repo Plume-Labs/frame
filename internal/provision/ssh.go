@@ -20,6 +20,9 @@ type SSHClient interface {
 	// presents is accepted and captured. Non-empty means the machine must
 	// present that key, and a mismatch is refused -- which is what makes the
 	// captured value worth capturing.
+	//
+	// When user is NodeUser and the machine refuses it, the account of
+	// earlier installs is tried with the same key and host key.
 	Dial(ctx context.Context, addr, user string, key []byte, expectedHostKey string) (Session, error)
 }
 
@@ -71,10 +74,29 @@ func NewSSHClient() SSHClient {
 	return sshClient{}
 }
 
-func (sshClient) Dial(ctx context.Context, addr, user string, key []byte, expectedHostKey string) (Session, error) {
+func (c sshClient) Dial(ctx context.Context, addr, user string, key []byte, expectedHostKey string) (Session, error) {
+	sess, hostKey, err := c.dial(ctx, addr, user, key, expectedHostKey)
+	if err == nil {
+		return sess, nil
+	}
+	if user != NodeUser || hostKey == "" {
+		return nil, err
+	}
+	// Pinned to the host key just seen: both attempts must reach one machine.
+	legacy, _, legacyErr := c.dial(ctx, addr, legacyNodeUser, key, hostKey)
+	if legacyErr != nil {
+		return nil, err
+	}
+	return legacy, nil
+}
+
+// dial makes one attempt as user. On failure it still returns the host key
+// when the machine presented an acceptable one, which means the connection
+// got as far as authentication.
+func (sshClient) dial(ctx context.Context, addr, user string, key []byte, expectedHostKey string) (*sshSession, string, error) {
 	signer, err := ssh.ParsePrivateKey(key)
 	if err != nil {
-		return nil, fmt.Errorf("parsing SSH key: %w", err)
+		return nil, "", fmt.Errorf("parsing SSH key: %w", err)
 	}
 
 	// Trimmed once so the comparison below is never fooled by whitespace on
@@ -96,10 +118,11 @@ func (sshClient) Dial(ctx context.Context, addr, user string, key []byte, expect
 		// caller has a key to compare against, a mismatch here aborts the
 		// handshake instead of silently reconnecting to whatever answered.
 		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			hostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
-			if wantHostKey != "" && hostKey != wantHostKey {
-				return fmt.Errorf("host key changed for %s: presented host key %s, expected %s", addr, hostKey, wantHostKey)
+			presented := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
+			if wantHostKey != "" && presented != wantHostKey {
+				return fmt.Errorf("host key changed for %s: presented host key %s, expected %s", addr, presented, wantHostKey)
 			}
+			hostKey = presented
 			return nil
 		},
 		Timeout: 5 * time.Second,
@@ -108,17 +131,17 @@ func (sshClient) Dial(ctx context.Context, addr, user string, key []byte, expect
 	d := net.Dialer{}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 	if err != nil {
 		_ = conn.Close()
-		return nil, err
+		return nil, hostKey, err
 	}
 
 	client := ssh.NewClient(c, chans, reqs)
-	return &sshSession{client: client, hostKey: hostKey}, nil
+	return &sshSession{client: client, hostKey: hostKey}, hostKey, nil
 }
 
 type sshSession struct {

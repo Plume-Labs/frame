@@ -8,7 +8,7 @@ import (
 
 // Console login with a FIDO2 key (pam_u2f), instead of a password.
 //
-// The `frame` account has no password, so before this the local console was a
+// The NodeUser account has no password, so before this the local console was a
 // login prompt nobody could pass: the machine could be reached by SSH key only.
 // With U2FKeys set, the console accepts a key plus its PIN. Nothing else
 // changes: SSH stays key-only, sudo stays as it was, and /etc/pam.d/login is the
@@ -39,7 +39,7 @@ const (
 // two blobs, a COSE type name, and options like "+presence+pin". Nothing else
 // can reach the shell command that writes it: the file travels base64-encoded
 // anyway, but a shape that cannot hold a newline, colon or quote is also what
-// makes the `frame:k1:k2` file unambiguous.
+// makes the `<account>:k1:k2` file unambiguous.
 var u2fKeyShape = regexp.MustCompile(`^[A-Za-z0-9+/_=-]{16,1000},[A-Za-z0-9+/_=-]{16,512},(es256|rs256|eddsa),[a-z+-]{0,40}$`)
 
 func validateU2FKeys(keys []string) error {
@@ -49,7 +49,7 @@ func validateU2FKeys(keys []string) error {
 	seen := map[string]bool{}
 	for i, k := range keys {
 		if !u2fKeyShape.MatchString(k) {
-			return fmt.Errorf("u2f key %d: not a pam_u2f credential (keyHandle,publicKey,es256|rs256|eddsa,options); pass the part pamu2fcfg prints after \"frame:\"", i+1)
+			return fmt.Errorf("u2f key %d: not a pam_u2f credential (keyHandle,publicKey,es256|rs256|eddsa,options); pass the part pamu2fcfg prints after \"<account>:\"", i+1)
 		}
 		if seen[k] {
 			return fmt.Errorf("u2f key %d: listed twice", i+1)
@@ -77,10 +77,10 @@ func u2fAuthLine() string {
 // without the line, rather than leaving a node that looks configured and is
 // not. target is a parameter so the tests run it against a temporary tree.
 func u2fConsoleLogin(keys []string, target string) string {
-	file := "frame:" + strings.Join(keys, ":") + "\n"
+	file := NodeUser + ":" + strings.Join(keys, ":") + "\n"
 	pam := target + "/etc/pam.d/login"
 	refuse := func(why string) string {
-		return fmt.Sprintf("echo 'FRAME: %s, refusing' > /dev/console; exit 1", why)
+		return fmt.Sprintf("echo 'HEARTHRACK: %s, refusing' > /dev/console; exit 1", why)
 	}
 	return strings.Join([]string{
 		fmt.Sprintf("[ -f '%s%s' ] || { %s; }", target, pamU2FModule, refuse("libpam-u2f is not installed in the target")),

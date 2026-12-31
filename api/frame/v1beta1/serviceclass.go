@@ -16,7 +16,7 @@ limitations under the License.
 
 package v1beta1
 
-// ServiceClass is the tier a Frame object belongs to. One named type, used by
+// ServiceClass is the tier a Hearthrack object belongs to. One named type, used by
 // FrameJob, FrameNode, FrameResourceQuota and (through an import)
 // FrameService — before v1beta1 the same three-valued concept was declared
 // four times, no two alike: different enums, different optionality,
@@ -58,13 +58,13 @@ type ParameterValue string
 // job-submission design (2026-08-19, section 3.1) this field materialises,
 // kept outside this repository. Before
 // this field existed, "substrate" was implicit in which controller a caller
-// happened to talk to: Argo for a pipeline, or straight past Frame to
-// Volcano/the Kubernetes Job API for anything else, because Frame offered no
+// happened to talk to: Argo for a pipeline, or straight past Hearthrack to
+// Volcano/the Kubernetes Job API for anything else, because Hearthrack offered no
 // typed way to ask for a container workload. That gap, not a stability
 // concern, is why the type is new rather than always having been here.
 //
 // The default is `background`, not `realtime`. An unspecified job is the
-// common case — the bulk of what Frame runs is fire-and-forget batch/back-
+// common case — the bulk of what Hearthrack runs is fire-and-forget batch/back-
 // ground work, not something a user is actively waiting on — and defaulting
 // to `realtime` would hand every caller that never set the field a
 // scheduling priority and preemption exemption it never asked for. Getting

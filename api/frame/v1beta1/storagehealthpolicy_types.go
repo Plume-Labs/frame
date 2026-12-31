@@ -55,7 +55,7 @@ type StorageHealthPolicySpec struct {
 	// +optional
 	SSDWearPercent int32 `json:"ssdWearPercent,omitempty"`
 
-	// Scrub plans the ZFS scrub of the nodes' pools. Nil means Frame starts
+	// Scrub plans the ZFS scrub of the nodes' pools. Nil means Hearthrack starts
 	// none: the distribution's own cron (zfsutils-linux), if any, stays the
 	// only one. It is a maintenance setting rather than a threshold, but it
 	// lives here because its result is what ScrubErrors judges, and a single
@@ -71,9 +71,9 @@ type StorageHealthPolicySpec struct {
 // bounds when one starts, not how long it lasts.
 //
 // Disable the distribution's cron on the selected nodes (Ubuntu:
-// /etc/cron.d/zfsutils-linux), or two schedules will share the pools: Frame
+// /etc/cron.d/zfsutils-linux), or two schedules will share the pools: Hearthrack
 // still never starts a second scrub beside one in progress, but it cannot
-// stop the cron from starting one beside Frame's.
+// stop the cron from starting one beside Hearthrack's.
 type ZFSScrubSchedule struct {
 	// NodeSelector picks the nodes. Nil matches none, like NodeTuning's: a
 	// schedule written without one is inert, not fleet-wide by accident. A

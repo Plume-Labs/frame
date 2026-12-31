@@ -443,16 +443,10 @@ scalar dereferences after that; `preemption` was the only one.
 
 ## 4. What is still not covered
 
-- **The chart is versioned, but not yet published.** `Chart.yaml` is at
-  `version: 1.0.0`/`appVersion: 1.0.0` since the `v1.0.0` release was
-  prepared (2026-09-24), but nothing in this repository publishes it — no
-  chart repository, no CI job — and `image.repository` still has no
-  default because no operator image is published anywhere. Until the
-  publication steps in `docs/release-v1.0.0-publication.md` are carried
-  out, "upgrading" the chart means moving between two locally built
-  versions, not pulling a release from a chart repository — the "one-command
-  install from a published, versioned Helm chart" in the roadmap's V1
-  definition of done has not happened yet.
+- **No stable chart release yet.** A `v*` tag publishes the chart to
+  `oci://ghcr.io/hearthrack/charts/hearthrack` (`.github/workflows/build.yml`),
+  but only a release candidate has been tagged. `image.repository` still has
+  no default: set it to `ghcr.io/hearthrack/hearthrack-controller`.
 - **Nothing has upgraded across the freeze for real.** Section 3's ordering,
   script and rollback story are rehearsed, asserted in the Kind e2e suite,
   and unexercised on any cluster that matters. Test against a disposable

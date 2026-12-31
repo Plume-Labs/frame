@@ -2317,7 +2317,7 @@ class ClusterClient {
           uid: queue.metadata.uid,
         },
         reason: 'FrameUI',
-        message: `${state === 'Open' ? 'Opened' : 'Closed'} from the Frame UI`,
+        message: `${state === 'Open' ? 'Opened' : 'Closed'} from the Hearthrack UI`,
       },
     })
 
@@ -3105,7 +3105,7 @@ class ClusterClient {
         startsAt: startsAt.toISOString(),
         endsAt: endsAt.toISOString(),
         createdBy,
-        comment: `Silenced from Frame UI (${durationMinutes}m)`,
+        comment: `Silenced from Hearthrack UI (${durationMinutes}m)`,
       }),
     })
     if (!res.ok) throw new FrameAPIError(res.status, `cannot create silence: ${await res.text()}`)

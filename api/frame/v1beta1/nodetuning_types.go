@@ -22,7 +22,7 @@ import (
 
 // NodeTuningPhase is the reconciliation phase for one node under a
 // NodeTuning. It lives per-node in status.nodes, not as a single
-// object-level phase (F2, followed here as in every other Frame type): a
+// object-level phase (F2, followed here as in every other Hearthrack type): a
 // fleet applying a change to twenty nodes is not one phase, it is twenty.
 type NodeTuningPhase string
 
@@ -157,7 +157,7 @@ type NodeTuningSpec struct {
 	// +optional
 	NodeSelector *metav1.LabelSelector `json:"nodeSelector,omitempty"`
 
-	// TunedProfile owns sysctls, kernel modules, governor and scheduler. Frame
+	// TunedProfile owns sysctls, kernel modules, governor and scheduler. Hearthrack
 	// declares which profile runs and never restates its contents: tuned
 	// re-applies at boot and on every change, so a second writer has no owner.
 	// +optional
@@ -169,7 +169,7 @@ type NodeTuningSpec struct {
 	KSM *KSMSpec `json:"ksm,omitempty"`
 
 	// No cpuManagerPolicy field, deliberately — see the design doc's Scope
-	// section. Setting it would need Frame to write k3s's kubelet
+	// section. Setting it would need Hearthrack to write k3s's kubelet
 	// configuration, which nothing here does; the field as first drafted only
 	// wrote an agent-side cache file, so a node would cordon, drain and
 	// restart for a policy that never changed and then sit Drifted forever.
@@ -233,7 +233,7 @@ type NodeTuningNodeStatus struct {
 // NodeTuningStatus defines the observed state of NodeTuning.
 //
 // No status.phase at the object level (F2, followed here as in every other
-// Frame type): the per-node phase lives in status.nodes[].phase, since one
+// Hearthrack type): the per-node phase lives in status.nodes[].phase, since one
 // NodeTuning can have some nodes InSync and others Drifted at once.
 type NodeTuningStatus struct {
 	// ObservedGeneration is the metadata.generation this status was computed

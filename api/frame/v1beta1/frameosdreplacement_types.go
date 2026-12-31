@@ -58,7 +58,7 @@ type FrameOSDReplacementSpec struct {
 	PurgeApproval *SerialApproval `json:"purgeApproval,omitempty"`
 
 	// WipeApproval is approval no. 2: the new disk's serial, read on its
-	// label and retyped once Frame shows the disk it found. The wipe is
+	// label and retyped once Hearthrack shows the disk it found. The wipe is
 	// irreversible. Armed like PurgeApproval: an approval written before
 	// the step is cleared, and it cannot be set at creation.
 	// +optional

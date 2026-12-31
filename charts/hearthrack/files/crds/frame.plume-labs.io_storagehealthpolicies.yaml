@@ -54,7 +54,7 @@ spec:
             properties:
               scrub:
                 description: |-
-                  Scrub plans the ZFS scrub of the nodes' pools. Nil means Frame starts
+                  Scrub plans the ZFS scrub of the nodes' pools. Nil means Hearthrack starts
                   none: the distribution's own cron (zfsutils-linux), if any, stays the
                   only one. It is a maintenance setting rather than a threshold, but it
                   lives here because its result is what ScrubErrors judges, and a single

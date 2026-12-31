@@ -111,7 +111,7 @@ func Join(ctx context.Context, sess Session, t ClusterTarget, nodeAddress string
 			"server --cluster-init --disable local-storage --node-ip "+shellQuote(nodeAddress)); err != nil {
 			return nil, fmt.Errorf("k3s server --cluster-init: %w", err)
 		}
-		// sudo, not Session.ReadFile. ReadFile is `cat` as the frame user,
+		// sudo, not Session.ReadFile. ReadFile is `cat` as NodeUser,
 		// and k3s writes this file root-owned 0600 -- this install sets no
 		// --write-kubeconfig-mode, so a bare cat cannot read it. Every
 		// cluster-init install failed here, which is every `frame
@@ -122,7 +122,7 @@ func Join(ctx context.Context, sess Session, t ClusterTarget, nodeAddress string
 		// machine: --write-kubeconfig-mode 0644 would leave the cluster's
 		// admin credential readable by anything that ever gets a shell on
 		// that node, permanently, to serve one read that happens once. The
-		// autoinstall late-commands already grant frame NOPASSWD:ALL
+		// autoinstall late-commands already grant NodeUser NOPASSWD:ALL
 		// (autoinstall.go).
 		//
 		// -n so a machine where that sudoers drop-in did not land fails
@@ -184,7 +184,7 @@ func Join(ctx context.Context, sess Session, t ClusterTarget, nodeAddress string
 
 // ValidateClusterTarget runs every shape check Join makes on t, without a
 // machine. It is exported for the one caller that must refuse a bad target
-// even earlier than Install's own Pending phase does: `frame bootstrap`,
+// even earlier than Install's own Pending phase does: `hearthrack bootstrap`,
 // which reads its target from a hand-written file and should say so while
 // the operator is still at the keyboard, before a BMC is ever dialled.
 // Install runs it too (validatePendingSpec), so the controller path and the

@@ -35,7 +35,7 @@ import (
 )
 
 // Config is the flat file that stands in for a FrameInstall when there is no
-// apiserver to hold one. frame bootstrap reads it once, from a laptop, to
+// apiserver to hold one. hearthrack bootstrap reads it once, from a laptop, to
 // install node zero -- the one machine no operator running inside a cluster
 // could ever have installed, because the cluster it would run in does not
 // exist yet -- or to reinstall a machine and have it rejoin a cluster that
@@ -75,7 +75,7 @@ type Config struct {
 	Out string `yaml:"out"`
 	// Kubeconfig names the EXISTING cluster's kubeconfig. join only, and
 	// required there: it is what the Ready phase checks the rejoined node
-	// against. frame bootstrap has no cluster of its own to fall back to,
+	// against. hearthrack bootstrap has no cluster of its own to fall back to,
 	// so without it a join could wipe the disk, install k3s, and only then
 	// discover it has no way to tell whether the node ever came back.
 	Kubeconfig string `yaml:"kubeconfig"`
@@ -287,7 +287,7 @@ func LoadConfig(path string) (Config, error) {
 // validateMediaBaseURL refuses anything that is not a usable http(s) base
 // URL a BMC on the management network can actually reach -- the same shape
 // cmd/provisiond/main.go's validateMediaURL already enforces for MEDIA_URL,
-// plus one rule that command has no reason to carry: frame bootstrap runs
+// plus one rule that command has no reason to carry: hearthrack bootstrap runs
 // on the same laptop it serves media from, which makes localhost and
 // 127.0.0.1 a value that parses cleanly, resolves on this machine, and
 // means nothing at all to a BMC on a different network. Accepting either
@@ -329,7 +329,7 @@ func validateMediaBaseURL(raw string) error {
 	}
 	if u.Port() != listenPort {
 		return fmt.Errorf(
-			"mediaBaseURL %q names port %q, but frame bootstrap serves the installer image and seed on "+
+			"mediaBaseURL %q names port %q, but hearthrack bootstrap serves the installer image and seed on "+
 				"port %s; the BMC would fetch from somewhere nothing is listening",
 			raw, u.Port(), listenPort)
 	}
@@ -515,7 +515,7 @@ func loadExistingKubeconfig(path string) ([]byte, string, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, "", errors.New(
 			"cluster.mode is join but kubeconfig is not set: it names the existing cluster's kubeconfig, " +
-				"which is what the Ready phase checks the rejoined node against -- frame bootstrap has no " +
+				"which is what the Ready phase checks the rejoined node against -- hearthrack bootstrap has no " +
 				"cluster of its own to ask")
 	}
 	b, err := readPrivateFile("kubeconfig", path)

@@ -44,7 +44,7 @@ type FrameStorageSpec struct {
 	StorageClassName string `json:"storageClassName"`
 
 	// AdoptExisting must be set explicitly for an entry naming a
-	// StorageClass Frame did not create. Without it, admission refuses:
+	// StorageClass Hearthrack did not create. Without it, admission refuses:
 	// the cluster's existing classes carry production volumes, and an
 	// entry that silently took ownership of one would delete it on its own
 	// deletion. An adopted entry owns nothing and deletes nothing.
@@ -89,7 +89,7 @@ type FrameStorageStatus struct {
 
 	// Shared is derived from Type, never declared. ceph-* entries are
 	// shared; local-path is not. It lives in status because a user who
-	// could write it could declare a local disk shared and have Frame
+	// could write it could declare a local disk shared and have Hearthrack
 	// believe it.
 	// +optional
 	Shared bool `json:"shared,omitempty"`

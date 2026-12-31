@@ -3,7 +3,7 @@
 For a machine with no virtual media (older BMCs, no BMC): you build one
 unattended Ubuntu Server 24.04 installer image for that machine, burn it on a USB
 key, boot from it, and the machine installs itself and comes up on SSH. Nothing
-is typed on the machine. This is the same installer `frame bootstrap` and the
+is typed on the machine. This is the same installer `hearthrack bootstrap` and the
 `FrameInstall` controller use (`internal/provision`); only the delivery differs.
 
 What the image contains: the stock Ubuntu live-server ISO, byte for byte, plus
@@ -87,12 +87,13 @@ screen shows the first reboot.
 ## 4. Check, then stop provisiond
 
 ```
-ssh frame@<address>            # key only; the account has no password
+ssh hearthrack@<address>            # key only; the account has no password
 cat /etc/frame-install-uid     # must equal the "install UID" the build printed
 hack/build-iso.sh --stop
 ```
 
-`frame` has passwordless `sudo`. The node is a plain Ubuntu 24.04 host: it is
+`hearthrack` has passwordless `sudo`. (A machine installed before the rename has the account `frame`
+instead: use `frame@` there.) The node is a plain Ubuntu 24.04 host: it is
 **not** in any cluster yet.
 
 ## 5. Join it to a cluster (a separate, deliberate step)
@@ -111,7 +112,7 @@ that is committed or copied:
 
 ## Optional: YubiKey login on the local console
 
-By default the `frame` account has no password, so the machine's own keyboard and
+By default the `hearthrack` account has no password, so the machine's own keyboard and
 screen cannot log in at all: SSH (your key) is the only way in. If you want to log in at
 the console too, without a password, enrol a FIDO2 key (a YubiKey) **before building**:
 
@@ -215,8 +216,8 @@ signed-release chain the updater trusts (a release-built bundle is still to do).
 Without a console name (see below), the console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
 load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your machine:
 
-    ssh -L 8080:127.0.0.1:8080 frame@<node>      # then http://localhost:8080
-    ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token     # single use: the first administrator
+    ssh -L 8080:127.0.0.1:8080 hearthrack@<node>      # then http://localhost:8080
+    ssh hearthrack@<node> sudo cat /var/lib/hearthrack/bootstrap-token     # single use: the first administrator
 
 The token file is removed at the first boot after the first administrator exists (authd drops its
 own copy at once); `sudo rm` it sooner if you like. authd's keys live only in their Secret.
@@ -238,14 +239,14 @@ only; any other name, or the bare address, gets no certificate.
 
 | Choice | Console | On your computer |
 |---|---|---|
-| no name | `http://localhost:8080` | `ssh -L 8080:127.0.0.1:8080 frame@<node>` |
-| name, network box **not** ticked (default) | `https://<name>:8443`, on the node's loopback | `127.0.0.1 <name>` in the hosts file, `ssh -L 8443:127.0.0.1:8443 frame@<node>`, the CA |
+| no name | `http://localhost:8080` | `ssh -L 8080:127.0.0.1:8080 hearthrack@<node>` |
+| name, network box **not** ticked (default) | `https://<name>:8443`, on the node's loopback | `127.0.0.1 <name>` in the hosts file, `ssh -L 8443:127.0.0.1:8443 hearthrack@<node>`, the CA |
 | name, network box ticked | `https://<name>`, port 443 on **every address of the node**, storage networks included | a DNS record for `<name>` pointing at the node, the CA |
 
 **Trust the CA** once per computer. Fetch it over SSH, never from a page that asks you to ignore a
 warning:
 
-    scp frame@<node>:/etc/hearthrack/console-ca.crt .
+    scp hearthrack@<node>:/etc/hearthrack/console-ca.crt .
     openssl x509 -in console-ca.crt -noout -fingerprint -sha256     # the login screen of the node shows the same
 
 then import it as a certificate authority: in the browser's certificate settings (Firefox, and Chrome
@@ -255,7 +256,7 @@ enforces name constraints refuses anything else it signs (OpenSSL does; browsers
 
 **The first administrator.** The one-shot token stays on the node, readable by root only:
 
-    ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token
+    ssh hearthrack@<node> sudo cat /var/lib/hearthrack/bootstrap-token
 
 Open the console, and in the browser's developer tools (F12, Console), on that page:
 

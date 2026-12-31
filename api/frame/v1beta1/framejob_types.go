@@ -39,7 +39,7 @@ import (
 // any namespace, referencing any WorkflowTemplate there, executed under that
 // namespace's ServiceAccount. A confused deputy (security review I4). The
 // Workflow is now created beside its FrameJob. The rule this follows: no
-// field in a Frame spec may name a namespace the CR does not live in, except
+// field in a Hearthrack spec may name a namespace the CR does not live in, except
 // through a mechanism that records what it wrote and refuses to touch
 // anything it did not create — see internal/services/binding.go, whose
 // spec.binding.projectTo does pass that test.
@@ -50,7 +50,7 @@ import (
 // by having pipeline and never having heard of container — the rule widens
 // what the API accepts, it narrows nothing a stored object already relies
 // on. The typed job-submission design (2026-08-19, section 3.2, kept outside
-// this repository) is why container exists at all: Frame had no
+// this repository) is why container exists at all: Hearthrack had no
 // typed way to accept a container workload, so callers reached past it to
 // Volcano and the Kubernetes Job API directly.
 // +kubebuilder:validation:XValidation:rule="has(self.pipeline) != has(self.container)",message="exactly one of pipeline or container must be set"
@@ -58,14 +58,14 @@ type FrameJobSpec struct {
 	// Pipeline names the Argo WorkflowTemplate to run.
 	//
 	// Deliberately an open string with only form validation (F9). It names an
-	// object that lives in the cluster and that Frame does not own; a closed
-	// enum would make Frame's API the gatekeeper for a namespace of objects
+	// object that lives in the cluster and that Hearthrack does not own; a closed
+	// enum would make Hearthrack's API the gatekeeper for a namespace of objects
 	// someone else creates. The validating webhook warns — and only warns —
-	// when the value is outside the list Frame knows about.
+	// when the value is outside the list Hearthrack knows about.
 	//
 	// Required -> optional (loosened, not tightened, so every stored object
 	// stays valid): a FrameJob now names exactly one of pipeline or
-	// container, and this is the one Frame has always supported. Argo
+	// container, and this is the one Hearthrack has always supported. Argo
 	// remains the substrate for every pipeline job regardless of the new
 	// `type` field — `type` only steers container jobs, see the note there.
 	// +optional
@@ -162,9 +162,9 @@ type FrameJobSpec struct {
 // three, and MaxLength on each string is the same reasoning ParameterValue
 // documents: unconstrained string length inside a bounded list is still an
 // unbounded object. Env is a corev1.EnvVar slice rather than a local type
-// because Frame does not own the semantics of an environment variable the
+// because Hearthrack does not own the semantics of an environment variable the
 // way it owns a parameter map; the ceiling is on the list, not on
-// corev1.EnvVar's own fields, which Frame has no marker access to.
+// corev1.EnvVar's own fields, which Hearthrack has no marker access to.
 type ContainerSpec struct {
 	// Image is the container image to run. Required: unlike Pipeline, there
 	// is no sensible default for "which image" the way there is for
@@ -197,7 +197,7 @@ type ContainerSpec struct {
 
 	// EnvFrom populates environment variables from a Secret or ConfigMap that
 	// already exists — corev1.EnvFromSource covers both secretRef and
-	// configMapRef, so this does not need two separate fields the way Frame
+	// configMapRef, so this does not need two separate fields the way Hearthrack
 	// would if it minted its own type. It exists alongside Env for the same
 	// reason other container workloads need it: object-store
 	// credentials and similar bulk config are handed to a workload as a

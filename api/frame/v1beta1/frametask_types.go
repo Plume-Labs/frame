@@ -142,7 +142,7 @@ type FrameTaskStatus struct {
 // +kubebuilder:printcolumn:name="Code",type=integer,JSONPath=`.status.httpCode`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=`.metadata.creationTimestamp`
 
-// FrameTask is the trace of one write made through the Frame UI.
+// FrameTask is the trace of one write made through the Hearthrack UI.
 type FrameTask struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

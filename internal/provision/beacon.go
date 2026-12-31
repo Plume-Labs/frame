@@ -58,7 +58,7 @@ var checkpointRank = map[string]int{
 // value gets.
 //
 // An empty base is accepted and means "emit no beacons at all". That is how
-// LocalImageStore (`frame bootstrap`) opts out: there is no controller in
+// LocalImageStore (`hearthrack bootstrap`) opts out: there is no controller in
 // the cold-start path to read a beacon, and that path gets no new moving
 // parts.
 func ValidateBeaconBase(base string) error {

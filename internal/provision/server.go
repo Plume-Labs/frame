@@ -557,7 +557,7 @@ func ValidateMediaURL(raw string) error {
 	return nil
 }
 
-// LocalImageStore is the ImageStore `frame bootstrap` uses: it calls
+// LocalImageStore is the ImageStore `hearthrack bootstrap` uses: it calls
 // FetchBase and Remaster directly, because when no cluster exists there is
 // nothing to host a build API.
 type LocalImageStore struct {

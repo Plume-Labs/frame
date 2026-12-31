@@ -29,8 +29,8 @@ origin=pam://hearthrack
 trap 'rm -f "$out.tmp"' EXIT
 for i in $(seq "$count"); do
   echo "Key $i of $count: plug it in (a DIFFERENT physical key each round, and no other key plugged in), enter its PIN if asked, then touch it when it blinks."
-  line=$(pamu2fcfg -u frame -o "$origin" -i "$origin" -N) || { echo "enroll-yubikey: enrolment of key $i failed (no PIN set on it?)" >&2; exit 1; }
-  cred=${line#frame:}
+  line=$(pamu2fcfg -u hearthrack -o "$origin" -i "$origin" -N) || { echo "enroll-yubikey: enrolment of key $i failed (no PIN set on it?)" >&2; exit 1; }
+  cred=${line#hearthrack:}
   [ "$cred" != "$line" ] && [[ "$cred" != *$'\n'* ]] && [[ "$cred" =~ ^[A-Za-z0-9+/_=-]+,[A-Za-z0-9+/_=-]+,(es256|rs256|eddsa),[a-z+-]*$ ]] \
     || { echo "enroll-yubikey: unexpected pamu2fcfg output for key $i" >&2; exit 1; }
   echo "$cred" >>"$out.tmp"

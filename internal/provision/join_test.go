@@ -553,7 +553,7 @@ func TestSudoPreambleOnlyLooksAtTheFirstNonEmptyLine(t *testing.T) {
 
 // --- ValidateClusterTarget ---
 //
-// The one entry point `frame bootstrap` calls at load time, so a join
+// The one entry point `hearthrack bootstrap` calls at load time, so a join
 // config missing its token or its server is refused while the operator is
 // still at the keyboard. Each case below differs from goodJoinTarget() in
 // exactly one field, so each one isolates one refusal.

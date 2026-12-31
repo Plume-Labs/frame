@@ -85,7 +85,7 @@ func Install(ctx context.Context, d Deps, s Spec, o Options) (res Result, err er
 	// The boot mode is an Install option (never inherited from the machine),
 	// and the disk layout the image carries depends on it: an ESP for UEFI,
 	// a bios_grub partition for Legacy. Copied onto the Spec here, the one
-	// place both callers -- the controller and `frame bootstrap` -- pass
+	// place both callers -- the controller and `hearthrack bootstrap` -- pass
 	// through, so no caller can build an image for the other mode.
 	s.BootMode = o.BootMode
 	report := func(p Phase) {

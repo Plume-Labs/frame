@@ -124,10 +124,10 @@ func TestRenderAutoinstallLogsInByKeyOnly(t *testing.T) {
 		t.Errorf("authorized-keys = %v", k)
 	}
 	id := ai["identity"].(map[string]any)
-	if id["username"] != "frame" || id["hostname"] != "g9" || !strings.HasPrefix(id["password"].(string), "$6$") {
+	if id["username"] != NodeUser || id["hostname"] != "g9" || !strings.HasPrefix(id["password"].(string), "$6$") {
 		t.Errorf("identity = %v", id)
 	}
-	if !strings.Contains(strings.Join(commands(t, ai, "late-commands"), "\n"), "passwd -l frame") {
+	if !strings.Contains(strings.Join(commands(t, ai, "late-commands"), "\n"), "passwd -l "+NodeUser) {
 		t.Error("the account's password is not locked")
 	}
 }
@@ -138,8 +138,8 @@ func TestRenderAutoinstallLogsInByKeyOnly(t *testing.T) {
 func TestRenderAutoinstallWritesWhatFrameChecksAfterReboot(t *testing.T) {
 	late := strings.Join(commands(t, parsed(t, goodSpec(), ""), "late-commands"), "\n")
 	for _, want := range []string{
-		"echo 'frame ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/frame",
-		"chmod 440 /target/etc/sudoers.d/frame",
+		"echo 'hearthrack ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/hearthrack",
+		"chmod 440 /target/etc/sudoers.d/hearthrack",
 		"echo '" + goodSpec().UID + "' > /target" + markerPath,
 		"chmod 444 /target" + markerPath,
 		"echo 'g9' > /target/etc/hostname",

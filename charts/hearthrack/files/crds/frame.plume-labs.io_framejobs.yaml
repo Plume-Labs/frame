@@ -459,7 +459,7 @@ spec:
                     description: |-
                       EnvFrom populates environment variables from a Secret or ConfigMap that
                       already exists — corev1.EnvFromSource covers both secretRef and
-                      configMapRef, so this does not need two separate fields the way Frame
+                      configMapRef, so this does not need two separate fields the way Hearthrack
                       would if it minted its own type. It exists alongside Env for the same
                       reason other container workloads need it: object-store
                       credentials and similar bulk config are handed to a workload as a
@@ -710,14 +710,14 @@ spec:
                   Pipeline names the Argo WorkflowTemplate to run.
 
                   Deliberately an open string with only form validation (F9). It names an
-                  object that lives in the cluster and that Frame does not own; a closed
-                  enum would make Frame's API the gatekeeper for a namespace of objects
+                  object that lives in the cluster and that Hearthrack does not own; a closed
+                  enum would make Hearthrack's API the gatekeeper for a namespace of objects
                   someone else creates. The validating webhook warns — and only warns —
-                  when the value is outside the list Frame knows about.
+                  when the value is outside the list Hearthrack knows about.
 
                   Required -> optional (loosened, not tightened, so every stored object
                   stays valid): a FrameJob now names exactly one of pipeline or
-                  container, and this is the one Frame has always supported. Argo
+                  container, and this is the one Hearthrack has always supported. Argo
                   remains the substrate for every pipeline job regardless of the new
                   `type` field — `type` only steers container jobs, see the note there.
                 maxLength: 253

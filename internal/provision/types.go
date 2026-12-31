@@ -16,7 +16,7 @@ type Spec struct {
 	Layout       Layout
 	SSHPublicKey string // an authorized_keys line; never a private key
 	// U2FKeys are pam_u2f credentials (hack/enroll-yubikey.sh) that let the
-	// `frame` account log in on the local console with a FIDO2 key and its PIN
+	// NodeUser account log in on the local console with a FIDO2 key and its PIN
 	// instead of a password. Each is "keyHandle,publicKey,type,options": public
 	// material, written to the installed system's /etc/Yubico/u2f_keys. Empty:
 	// no console login at all (the account has no password). SSH is unaffected.
@@ -205,10 +205,19 @@ type Deps struct {
 	BeforeMediaAttached func(ctx context.Context) error
 }
 
+// NodeUser is the account the installer creates on every machine: the caller's
+// SSH key, passwordless sudo, no password.
+const NodeUser = "hearthrack"
+
+// legacyNodeUser is what installers before the rename created. Existing nodes
+// keep it, and a seed served by an older provisiond still creates it, so Dial
+// tries it when NodeUser is refused.
+const legacyNodeUser = "frame"
+
 // Options configures one Install call.
 type Options struct {
 	BootMode      string // "UEFI" or "Legacy"; never inherited from the machine
-	SSHUser       string // "frame"
+	SSHUser       string // NodeUser
 	SSHKey        []byte // the private half; never enters an image
 	NodeAddress   string // the address the installed system answers on
 	ConfirmSerial string // must equal BMC.Serial(); the destructive guard

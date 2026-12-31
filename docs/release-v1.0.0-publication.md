@@ -1,5 +1,9 @@
 # Publishing v1.0.0
 
+> **Historical (September 2026): do not follow these steps.** A `v*` tag now publishes the images,
+> the chart and the release by itself (`.github/workflows/build.yml`). The chart is now named
+> `hearthrack` and the images `hearthrack-<name>`: see [naming.md](naming.md).
+
 The release was **prepared locally** on 2026-09-24: branch `release/v1.0.0`
 (from `main` at `0ebb2ac`), annotated tag `v1.0.0` on its last commit,
 `Chart.yaml` at `version: 1.0.0` / `appVersion: 1.0.0`, and `CHANGELOG.md`.
@@ -83,14 +87,14 @@ in CI publishes either, so they are pushed by hand, from the tagged commit:
 git switch --detach v1.0.0
 podman login ghcr.io -u <github-user>          # token with write:packages
 make docker-build docker-push CONTAINER_TOOL=podman \
-  IMG=ghcr.io/hearthrack/hearthrack-controller:1.0.0
+  IMG=ghcr.io/hearthrack/frame-controller:1.0.0
 make docker-build-provisiond docker-push-provisiond CONTAINER_TOOL=podman \
-  IMG_PROVISIOND=ghcr.io/hearthrack/hearthrack-provisiond:1.0.0
+  IMG_PROVISIOND=ghcr.io/hearthrack/frame-provisiond:1.0.0
 # Optional, for the kustomize-deployed parts (UI, authd, uiproxy, agent):
-make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/hearthrack/hearthrack-ui:1.0.0
-make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/hearthrack/hearthrack-authd:1.0.0
-make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/hearthrack/hearthrack-uiproxy:1.0.0
-make docker-build-agent    docker-push-agent    CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/hearthrack/hearthrack-agent:1.0.0
+make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/hearthrack/frame-ui:1.0.0
+make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/hearthrack/frame-authd:1.0.0
+make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/hearthrack/frame-uiproxy:1.0.0
+make docker-build-agent    docker-push-agent    CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/hearthrack/frame-agent:1.0.0
 git switch main
 ```
 
@@ -101,34 +105,34 @@ Change visibility), or every install needs an `imagePullSecret`.
 
 **The repository provides no chart-publishing mechanism**: no workflow step,
 no `hack/` script, no `make` target, and `docs/deployment.md` only installs
-from the local `charts/hearthrack` path. The commands below are a proposal — an
+from the local `charts/frame` path. The commands below are a proposal — an
 OCI chart on GHCR, next to the images — not an existing procedure.
 
 ```bash
 git switch --detach v1.0.0
 mkdir -p /tmp/frame-chart
-helm lint charts/hearthrack --set image.repository=ghcr.io/hearthrack/hearthrack-controller
-helm package charts/hearthrack -d /tmp/frame-chart          # -> /tmp/frame-chart/hearthrack-1.0.0.tgz
+helm lint charts/frame --set image.repository=ghcr.io/hearthrack/frame-controller
+helm package charts/frame -d /tmp/frame-chart          # -> /tmp/frame-chart/frame-1.0.0.tgz
 helm registry login ghcr.io -u <github-user>           # token with write:packages
-helm push /tmp/frame-chart/hearthrack-1.0.0.tgz oci://ghcr.io/hearthrack/charts
+helm push /tmp/frame-chart/frame-1.0.0.tgz oci://ghcr.io/hearthrack/charts
 git switch main
 ```
 
-Make the `charts/hearthrack` package public as for the images. Check it can be
+Make the `charts/frame` package public as for the images. Check it can be
 fetched:
 
 ```bash
-helm show chart oci://ghcr.io/hearthrack/charts/hearthrack --version 1.0.0
+helm show chart oci://ghcr.io/hearthrack/charts/frame --version 1.0.0
 ```
 
 The resulting install command (not "one command" in the bare sense: two values
 have no default and are required):
 
 ```bash
-helm install frame oci://ghcr.io/hearthrack/charts/hearthrack --version 1.0.0 \
+helm install frame oci://ghcr.io/hearthrack/charts/frame --version 1.0.0 \
   --namespace frame-system --create-namespace \
-  --set image.repository=ghcr.io/hearthrack/hearthrack-controller \
-  --set provisiond.image.repository=ghcr.io/hearthrack/hearthrack-provisiond \
+  --set image.repository=ghcr.io/hearthrack/frame-controller \
+  --set provisiond.image.repository=ghcr.io/hearthrack/frame-provisiond \
   --set provisiond.image.tag=1.0.0 \
   --set provisiond.media.url=http://<management-ip>:30581
 ```
@@ -145,7 +149,7 @@ archive and replace the generated notes with the changelog section:
 
 ```bash
 awk '/^## \[1.0.0\]/{p=1;next} /^## \[/{p=0} /^\[1.0.0\]:/{p=0} p' CHANGELOG.md > /tmp/frame-v1.0.0-notes.md
-gh release upload v1.0.0 /tmp/frame-chart/hearthrack-1.0.0.tgz -R hearthrack/hearthrack
+gh release upload v1.0.0 /tmp/frame-chart/frame-1.0.0.tgz -R hearthrack/hearthrack
 gh release edit v1.0.0 -R hearthrack/hearthrack --title "Hearthrack v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md
 ```
 
@@ -166,7 +170,7 @@ oras pull "$ref@$digest" -o /tmp/frame-release
 hack/release-bundle.sh /tmp/frame-release/release.json > /tmp/hearthrack-v1.0.0.yaml
 gh release create v1.0.0 -R hearthrack/hearthrack --verify-tag \
   --title "Hearthrack v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
-  /tmp/frame-chart/hearthrack-1.0.0.tgz /tmp/hearthrack-v1.0.0.yaml
+  /tmp/frame-chart/frame-1.0.0.tgz /tmp/hearthrack-v1.0.0.yaml
 ```
 
 Check: `gh release view v1.0.0 -R hearthrack/hearthrack`.

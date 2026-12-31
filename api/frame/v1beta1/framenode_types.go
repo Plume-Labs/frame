@@ -102,7 +102,7 @@ type FrameNodeSpec struct {
 	// +optional
 	Role string `json:"role,omitempty"`
 
-	// Network configuration, descriptive only: Frame installs machines through
+	// Network configuration, descriptive only: Hearthrack installs machines through
 	// FrameInstall, not through FrameNode.
 	// +optional
 	Network NetworkSpec `json:"network,omitempty"`
