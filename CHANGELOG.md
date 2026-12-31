@@ -19,6 +19,13 @@ release tags follow [Semantic Versioning](https://semver.org/).
   new repository. A site that set either flag changes both together.
 - API groups (`*.plume-labs.io`), kinds, labels, annotations and resource names do not change.
 
+### Added — the guided installer's page on the machine's own screen
+
+- `hack/build-kiosk.sh` and `hack/build-installer-iso.sh --kiosk`: the installer ISO shows its page
+  full screen on the machine's display (keyboard and mouse, 800x600 and up), with nothing offered to
+  the network; the text assistant takes the screen back when graphics fail. The page asks the
+  keyboard layout first. Adds about 182 MiB to the ISO.
+
 ### Added — optional sign-in throttling in authd
 
 - `TRUSTED_PROXY_HOPS`, off (`0`) by default and as shipped: when set, the sign-in routes (bootstrap,
