@@ -52,6 +52,7 @@ const event = (type: string) =>
 
 afterEach(() => {
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
 })
 
@@ -63,6 +64,24 @@ async function settle() {
 }
 
 describe('watchPaths', () => {
+  it('opens no stream without TLS (HTTP/1.1), where each one takes a browser connection, and polls instead', () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('location', { protocol: 'http:' })
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    const onChange = vi.fn()
+
+    const stop = watchPaths([PATH, '/api/v1/nodes'], onChange)
+    vi.advanceTimersByTime(15_000)
+    expect(fetchMock).not.toHaveBeenCalled()
+    // One refresh for the resource, not one per path.
+    expect(onChange).toHaveBeenCalledTimes(1)
+
+    stop()
+    vi.advanceTimersByTime(60_000)
+    expect(onChange).toHaveBeenCalledTimes(1)
+  })
+
   it('fires once for a change, after the coalescing window', async () => {
     vi.stubGlobal('fetch', fetchOnce([event('MODIFIED')]))
     const onChange = vi.fn()

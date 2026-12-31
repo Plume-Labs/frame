@@ -90,6 +90,11 @@ export function watchPaths(paths: string[], onChange: () => void): () => void {
     }, wait)
   }
 
+  if (servedWithoutTls()) {
+    pollUntilAborted(onChange, controller.signal)
+    return () => controller.abort()
+  }
+
   for (const path of paths) {
     void runWatchLoop(path, signalChange, controller.signal)
   }
@@ -98,6 +103,18 @@ export function watchPaths(paths: string[], onChange: () => void): () => void {
     controller.abort()
     if (coalesceTimer !== undefined) clearTimeout(coalesceTimer)
   }
+}
+
+/**
+ * Whether this page is served without TLS (the loopback console, a NodePort).
+ * Browsers speak HTTP/2 over TLS only, so this means HTTP/1.1: six connections to
+ * the host, all tabs together, and each watch holds one for good. A screen's worth
+ * of watches leaves none, and every later request, passkey registration included,
+ * waits forever. Not read from `nextHopProtocol`, which is empty for a cached page.
+ * shortcut: a TLS proxy that offers only HTTP/1.1 is not detected, probe the protocol if one shows up.
+ */
+function servedWithoutTls(): boolean {
+  return typeof location !== 'undefined' && location.protocol === 'http:'
 }
 
 /**
@@ -217,7 +234,7 @@ function parseEvent(line: string): WatchEvent | undefined {
   }
 }
 
-/** Last resort when a watch cannot be established at all. */
+/** When a watch cannot be established at all, or would starve every other request. */
 function pollUntilAborted(onChange: () => void, signal: AbortSignal): void {
   const timer = setInterval(() => {
     if (signal.aborted) {
