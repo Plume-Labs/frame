@@ -1,4 +1,5 @@
-import { PostureStatus, SecurityStatus, TetragonActivity, createFrameClient, crdListPath } from '@/lib/frame-sdk'
+import { useMemo } from 'react'
+import { PostureStatus, TetragonActivity, createFrameClient, crdListPath } from '@/lib/frame-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -7,6 +8,17 @@ import { Warning, Package, Wrench, Network } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { PageHeader } from '@/components/Primitives'
+import { useListWindow } from '@/components/ListWindow'
+import { config } from '@/lib/frame-config'
+import {
+  actorOf,
+  groupDetections,
+  SEEN_WINDOW_HOURS,
+  type SecurityGroup,
+  type SecurityStatus,
+  type SecurityTimes,
+  type SeenAt,
+} from '@/lib/security-groups'
 
 const frame = createFrameClient()
 
@@ -39,10 +51,25 @@ const SEV_LABEL: Record<'critical' | 'high' | 'medium' | 'low', MessageKey> = {
 export function SecurityView() {
   const { t, tn, locale } = useI18n()
   // Falco's Prometheus metrics, not a Kubernetes object — nothing to watch.
-  // Runtime detections are worth surfacing faster than a passive storage
-  // gauge, so this sits below the 30s default.
-  const { state, reload } = useLiveResource<SecurityStatus | null>(() => frame.cluster.security(), [], [], 20_000)
+  // The page is one line per pod and rule, so large on a large cluster: once a minute, on a visible tab.
+  const { state, reload } = useLiveResource<SecurityStatus | null>(() => frame.cluster.security(), [], [], 60_000, true)
   const sec = state.phase === 'ready' ? state.data : null
+  // A day of history per counter: heavier still, and precise to five minutes anyway.
+  const { state: timesState, reload: reloadTimes } = useLiveResource<SecurityTimes | null>(
+    () => frame.cluster.securityTimes(),
+    [],
+    [],
+    300_000,
+    true,
+  )
+  const times = timesState.phase === 'ready' ? timesState.data : null
+  const groups = useMemo(() => groupDetections(sec?.events ?? [], config().security.expected, times), [sec, times])
+  const attention = groups.filter((g) => g.bucket === 'attention')
+  const info = groups.filter((g) => g.bucket === 'info')
+  const expected = groups.filter((g) => g.bucket === 'expected')
+  const byPriority = new Map<string, number>()
+  for (const g of attention) byPriority.set(g.priority, (byPriority.get(g.priority) ?? 0) + 1)
+  const events = (gs: SecurityGroup[]) => gs.reduce((n, g) => n + g.count, 0).toLocaleString(locale)
   // trivy-operator's VulnerabilityReport/ConfigAuditReport are real CRs.
   const { state: postureState, reload: reloadPosture } = useLiveResource<PostureStatus | null>(
     () => frame.cluster.posture(),
@@ -69,45 +96,77 @@ export function SecurityView() {
         summary={sec && t('sec.source')}
         onReload={() => {
                 reload()
+                reloadTimes()
                 reloadPosture()
                 reloadTetra()
               }}
       >
         {sec && (
-          <CardContent className="flex flex-wrap items-center gap-3">
-            <div className="mr-4">
-              <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('sec.detections')}</div>
-              <div className="font-bold text-2xl text-foreground">{sec.total}</div>
-            </div>
-            {Object.entries(sec.byPriority)
-              .sort()
-              .map(([p, n]) => (
+          <CardContent className="space-y-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="mr-4">
+                <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('sec.attention')}</div>
+                <div className="font-bold text-2xl text-foreground" data-testid="sec-attention">{attention.length}</div>
+              </div>
+              {[...byPriority].map(([p, n]) => (
                 <Badge key={p} variant="outline" className={`text-xs border-current ${TONE[p.toLowerCase()] ?? 'text-foreground'}`}>
                   {n} {p}
                 </Badge>
               ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {sec.since
+                ? t('sec.eventsSince', { n: sec.total.toLocaleString(locale), date: new Date(sec.since).toLocaleString(locale) })
+                : t('sec.events', { n: sec.total.toLocaleString(locale) })}{' '}
+              {t('sec.split', { attention: events(attention), expected: events(expected), info: events(info) })}
+            </p>
+            {!sec.actorReported && <p className="text-xs text-warning">{t('sec.actorMissing')}</p>}
+            {sec.events.length > 0 && timesState.phase !== 'loading' && !times?.first?.length && (
+              <p className="text-xs text-muted-foreground">{t('sec.timesMissing')}</p>
+            )}
           </CardContent>
         )}
       </PageHeader>
 
       <LiveStates state={state} emptyLabel={t('sec.empty')} />
 
-      {sec && sec.events.length > 0 && (
+      {sec && (
         <Card>
-          <CardHeader><CardTitle className="text-base">{t('sec.byRule')}</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">{t('sec.attentionTitle')}</CardTitle></CardHeader>
           <CardContent className="space-y-2">
-            {sec.events.map((e, i) => (
-              <div key={`${e.rule}-${e.pod}-${i}`} className="flex flex-wrap items-center gap-2 rounded border border-border bg-secondary/30 px-3 py-2">
-                <Warning size={14} className={TONE[e.priority.toLowerCase()] ?? 'text-foreground'} />
-                <span className="font-mono text-xs font-bold flex-1 min-w-[12rem]">{e.rule}</span>
-                <Badge variant="outline" className={`text-xs border-current ${TONE[e.priority.toLowerCase()] ?? 'text-foreground'}`}>{e.priority}</Badge>
-                <span className="text-xs text-muted-foreground">{e.source}</span>
-                <span className="font-mono text-xs text-muted-foreground truncate max-w-[16rem]">
-                  {e.namespace ? `${e.namespace}/${e.pod}` : e.node}
-                </span>
-                <Badge variant="secondary" className="text-xs">×{e.count}</Badge>
-              </div>
-            ))}
+            {attention.length === 0 ? (
+              <p className="text-xs text-muted-foreground">{t('sec.attentionNone')}</p>
+            ) : (
+              <GroupList groups={attention} />
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {expected.length > 0 && (
+        <Card>
+          <CardContent>
+            <details>
+              <summary className="cursor-pointer text-sm">
+                {tn('sec.expectedTitle', expected.length)} · {t('sec.events', { n: events(expected) })}
+              </summary>
+              <p className="my-2 text-xs text-muted-foreground">{t('sec.expectedHint')}</p>
+              <GroupList groups={expected} />
+            </details>
+          </CardContent>
+        </Card>
+      )}
+
+      {info.length > 0 && (
+        <Card>
+          <CardContent>
+            <details>
+              <summary className="cursor-pointer text-sm">
+                {tn('sec.infoTitle', info.length)} · {t('sec.events', { n: events(info) })}
+              </summary>
+              <p className="my-2 text-xs text-muted-foreground">{t('sec.infoHint')}</p>
+              <GroupList groups={info} />
+            </details>
           </CardContent>
         </Card>
       )}
@@ -212,6 +271,85 @@ export function SecurityView() {
           )}
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+/** Targets rendered per group: the filter reaches the others by name. */
+const TARGETS_SHOWN = 50
+
+function GroupList({ groups }: { groups: SecurityGroup[] }) {
+  const { t } = useI18n()
+  const { rows, filter, more } = useListWindow(groups, {
+    label: 'sec.filter',
+    text: (g) => [g.rule, g.namespace, g.user, g.impersonated, ...g.targets, ...g.nodes],
+  })
+  return (
+    <div className="space-y-2">
+      {filter}
+      {rows.map((g) => (
+        <GroupRow key={g.key} g={g} />
+      ))}
+      {rows.length === 0 && <p className="text-xs text-muted-foreground">{t('sec.filterNone')}</p>}
+      {more}
+    </div>
+  )
+}
+
+function GroupRow({ g }: { g: SecurityGroup }) {
+  const { t, tn, locale } = useI18n()
+  const tone = TONE[g.priority.toLowerCase()] ?? 'text-foreground'
+  const when = (at: SeenAt) =>
+    at === 'before' ? t('sec.before', { h: SEEN_WINDOW_HOURS }) : new Date(at).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })
+  const actor = (user: string) => {
+    const a = actorOf(user)
+    if (a.kind === 'unknown') return t('sec.actor.unknown')
+    return a.kind === 'user' ? a.name : t(`sec.actor.${a.kind}`, { name: a.name })
+  }
+  const where = g.source === 'k8s_audit'
+    ? g.namespace
+    : g.namespace || g.workload ? `${g.namespace || '?'}/${g.workload || '?'}` : t('sec.noWorkload')
+  const list = (names: string[]) =>
+    names.slice(0, TARGETS_SHOWN).join(', ') + (names.length > TARGETS_SHOWN ? ` ${t('sec.andMore', { n: names.length - TARGETS_SHOWN })}` : '')
+  return (
+    <div className="space-y-1 rounded border border-border bg-secondary/30 px-3 py-2 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <Warning size={14} className={tone} />
+        <span className="font-mono font-bold flex-1 min-w-[12rem]">{g.rule}</span>
+        <Badge variant="outline" className={`text-xs border-current ${tone}`}>{g.priority}</Badge>
+        <span className="text-muted-foreground">{g.source}</span>
+        <span className="font-mono text-muted-foreground break-all">{where}</span>
+        <Badge variant="secondary" className="text-xs">×{g.count.toLocaleString(locale)}</Badge>
+      </div>
+      {g.source === 'k8s_audit' && (
+        <p className="break-all">
+          {t('sec.by')}{' '}
+          {g.impersonated ? t('sec.actor.through', { person: actor(g.impersonated), via: actor(g.user) }) : actor(g.user)}
+        </p>
+      )}
+      {g.firstSeen !== undefined && g.lastSeen !== undefined && (
+        <p className="text-muted-foreground">{t('sec.seen', { first: when(g.firstSeen), last: when(g.lastSeen) })}</p>
+      )}
+      {g.expected && (
+        <p className="text-muted-foreground">
+          {t('sec.foldedBecause', {
+            // A shipped reason is a message key; a site's own text comes back as it is.
+            reason: t(g.expected.reason as MessageKey),
+            match: [...g.expected.namespaces, ...g.expected.users].join(', '),
+          })}
+        </p>
+      )}
+      {(g.targets.length > 0 || g.nodes.length > 0) && (
+        <details className="text-muted-foreground">
+          <summary className="cursor-pointer">
+            {[g.targets.length > 0 && tn('sec.targets', g.targets.length), g.nodes.length > 0 && tn('sec.nodes', g.nodes.length)]
+              .filter(Boolean)
+              .join(' · ')}
+          </summary>
+          {g.targets.length > 0 && <p className="font-mono break-all">{list(g.targets)}</p>}
+          {g.nodes.length > 0 && <p className="font-mono break-all">{list(g.nodes)}</p>}
+        </details>
+      )}
     </div>
   )
 }

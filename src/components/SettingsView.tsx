@@ -15,6 +15,9 @@ import {
   isPrepareCommands,
   UPDATE_APPS_MAX,
   type UpdateApp,
+  EXPECTED_MAX,
+  type ExpectedActivity,
+  sanitizeExpected,
 } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -87,6 +90,7 @@ export function SettingsView() {
     (draft.updates.gitopsUrl.trim() !== '' && !isGitopsUrl(draft.updates.gitopsUrl)) ||
     (draft.updates.prepareCommands !== '' && !isPrepareCommands(draft.updates.prepareCommands)) ||
     draft.updates.apps.some((a, i) => appProblem(a, draft.updates.apps, i) !== null)
+  const expectedInvalid = draft.security.expected.some((e) => sanitizeExpected([e]).length === 0)
   const dirty = JSON.stringify(draft) !== JSON.stringify(config())
 
   function setIntegration(key: IntegrationKey, patch: Partial<Integration>) {
@@ -94,6 +98,10 @@ export function SettingsView() {
       ...d,
       integrations: { ...d.integrations, [key]: { ...d.integrations[key], ...patch } },
     }))
+  }
+
+  function setExpected(change: (list: ExpectedActivity[]) => ExpectedActivity[]) {
+    setDraft((d) => ({ ...d, security: { expected: change(d.security.expected) } }))
   }
 
   async function save() {
@@ -127,7 +135,7 @@ export function SettingsView() {
               <ArrowCounterClockwise />
               {t('common.defaults')}
             </Button>
-            <Button size="sm" className="gap-1.5" onClick={save} disabled={!dirty || saving || updatesInvalid}>
+            <Button size="sm" className="gap-1.5" onClick={save} disabled={!dirty || saving || updatesInvalid || expectedInvalid}>
               <FloppyDisk />
               {saving ? t('common.saving') : t('common.save')}
             </Button>
@@ -308,6 +316,46 @@ export function SettingsView() {
               }))
             }
           />
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">{t('settings.expected')}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{t('settings.expectedHint')}</p>
+            <Button
+              size="sm"
+              variant="outline"
+              className="font-mono"
+              disabled={draft.security.expected.length >= EXPECTED_MAX}
+              onClick={() => setExpected((list) => [...list, { rules: [], namespaces: [], users: [], reason: '' }])}
+            >
+              {t('settings.expectedAdd')}
+            </Button>
+          </div>
+          {draft.security.expected.map((e, i) => {
+            const set = (patch: Partial<ExpectedActivity>) => setExpected((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+            return (
+              <div key={i} className="space-y-3 rounded-md border border-border p-3">
+                {/* Split and joined untouched so a comma can be typed; the loader trims. */}
+                <Field id={`expected-rules-${i}`} label={t('settings.expectedRules')} value={e.rules.join(',')} onChange={(v) => set({ rules: v.split(',') })} />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field id={`expected-ns-${i}`} label={t('settings.expectedNamespaces')} value={e.namespaces.join(',')} onChange={(v) => set({ namespaces: v.split(',') })} />
+                  <Field id={`expected-users-${i}`} label={t('settings.expectedUsers')} value={e.users.join(',')} onChange={(v) => set({ users: v.split(',') })} />
+                </div>
+                <Field id={`expected-reason-${i}`} label={t('settings.expectedReason')} value={t(e.reason as MessageKey)} onChange={(v) => set({ reason: v })} />
+                {sanitizeExpected([e]).length === 0 && (
+                  <p role="alert" className="text-xs text-destructive">{t('settings.expectedInvalid')}</p>
+                )}
+                <Button size="sm" variant="outline" className="font-mono" onClick={() => setExpected((list) => list.filter((_, j) => j !== i))}>
+                  {t('settings.expectedRemove')}
+                </Button>
+              </div>
+            )
+          })}
         </CardContent>
       </Card>
 

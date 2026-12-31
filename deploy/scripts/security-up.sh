@@ -50,11 +50,17 @@ helm repo update falcosecurity >/dev/null 2>&1 || true
 #   4. Even if loaded, the module is tied to the exact kernel build and has to be
 #      recompiled and reloaded on every kernel upgrade.
 # A flapping modern_ebpf is the cheaper failure until upstream fixes the parser.
+#
+# extralabels: who did an audited action and on what. Without them the Security
+# screen counts exec sessions and role creations but cannot say whose they are.
+# They put user names in Prometheus, and one series per object acted on: drop
+# ka.target.name if that is too many.
 helm upgrade -i falco falcosecurity/falco -n falco --create-namespace \
   --set driver.kind=modern_ebpf \
   --set falcosidekick.enabled=true \
   --set falcosidekick.replicaCount=1 \
   --set falcosidekick.webui.enabled=false \
+  --set-string 'falcosidekick.config.prometheus.extralabels=ka.user.name\,ka.impuser.name\,ka.target.namespace\,ka.target.name' \
   --set collectors.kubernetes.enabled=true \
   --set falco.json_output=true \
   --set resources.requests.cpu=100m \

@@ -127,6 +127,7 @@ import {
 } from './volume-load'
 import { parseExposition, samplesByNode, valueOf } from './node-exporter'
 import { CEPH_DIAG_QUERIES, promAnswered, toOsdPod, type OsdPod, type OsdPodCR, type PromSample, type PromSnapshot } from './ceph-diagnostic'
+import { parseFalcoMetrics, SEEN_QUERIES, type SecurityStatus, type SecurityTimes } from './security-groups'
 import { projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
 
 export type { RegistryAlert, AlertSubscriptionHealth }
@@ -472,24 +473,6 @@ export interface GpuInfo {
   pod?: string
   /** Read from a single exporter, Prometheus giving nothing: other nodes are missing. */
   oneNode?: boolean
-}
-
-/** A Falco runtime-security detection, aggregated by rule + workload. */
-export interface SecurityEvent {
-  rule: string
-  priority: string // warning | error | critical | notice | …
-  priorityRank: number // Falco numeric (0 = emergency … 7 = debug); lower = worse
-  node: string
-  namespace: string
-  pod: string
-  source: string // syscall | k8s_audit | …
-  count: number
-}
-
-export interface SecurityStatus {
-  events: SecurityEvent[]
-  total: number
-  byPriority: Record<string, number>
 }
 
 /** trivy-operator security posture (image vulnerabilities + config misconfigs). */
@@ -2692,34 +2675,14 @@ class ClusterClient {
     if (!name) return null
     const res = await proxyFetch(integrationProxy(falco, name, '/metrics'))
     if (!res.ok) throw new FrameAPIError(res.status, 'cannot read Falco metrics')
-    const text = await res.text()
+    return parseFalcoMetrics(await res.text())
+  }
 
-    const lbl = (labels: string, k: string) =>
-      labels.match(new RegExp(`${k}="([^"]*)"`))?.[1] ?? ''
-    const re = /^falcosecurity_falcosidekick_falco_events_total\{([^}]*)\}\s+([0-9.e+-]+)/gm
-    const events: SecurityEvent[] = []
-    const byPriority: Record<string, number> = {}
-    let m: RegExpExecArray | null
-    let total = 0
-    while ((m = re.exec(text))) {
-      const [, labels, valStr] = m
-      const count = Number(valStr)
-      const priority = lbl(labels, 'priority_raw') || lbl(labels, 'priority')
-      events.push({
-        rule: lbl(labels, 'rule'),
-        priority,
-        priorityRank: Number(lbl(labels, 'priority') || 7),
-        node: lbl(labels, 'hostname'),
-        namespace: lbl(labels, 'k8s_ns_name'),
-        pod: lbl(labels, 'k8s_pod_name'),
-        source: lbl(labels, 'source'),
-        count,
-      })
-      byPriority[priority] = (byPriority[priority] ?? 0) + count
-      total += count
-    }
-    events.sort((a, b) => a.priorityRank - b.priorityRank || b.count - a.count)
-    return { events, total, byPriority }
+  /** When each detection was first and last seen; null without Prometheus. */
+  async securityTimes(): Promise<SecurityTimes | null> {
+    const at = Date.now()
+    const res = await this.promInstant(SEEN_QUERIES)
+    return res && { ...res, at }
   }
 
   /**

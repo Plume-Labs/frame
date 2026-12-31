@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
+import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, sanitizeExpected, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
 
 /**
  * `authHeaders()` in frame-config.ts reads a bare `window`, which does not
@@ -195,5 +195,42 @@ describe('sanitizeUpdateApps', () => {
     expect(sanitizeUpdateApps('x')).toEqual([])
     const many = Array.from({ length: UPDATE_APPS_MAX + 5 }, (_, i) => ({ ...ok, namespace: `app-${i}` }))
     expect(sanitizeUpdateApps(many)).toHaveLength(UPDATE_APPS_MAX)
+  })
+})
+
+describe('security.expected', () => {
+  const entry = { rules: ['R'], namespaces: ['ci'], users: [], reason: 'why' }
+
+  it('ships entries its own loader keeps', () => {
+    expect(sanitizeExpected(DEFAULT_CONFIG.security.expected)).toEqual(DEFAULT_CONFIG.security.expected)
+  })
+
+  it('takes the stored list, an empty one included, and the default when there is none', async () => {
+    for (const [stored, want] of [
+      [{ expected: [entry] }, [entry]],
+      [{ expected: [] }, []],
+      [undefined, DEFAULT_CONFIG.security.expected],
+    ] as const) {
+      stubConfigMap({ 'config.json': JSON.stringify({ security: stored }) })
+      await loadConfig()
+      expect(config().security.expected).toEqual(want)
+    }
+  })
+
+  it('drops an entry that is unbounded, unexplained, or holds one bad value', () => {
+    for (const bad of [
+      { namespaces: ['*'] },
+      { namespaces: [] },
+      { namespaces: [], users: ['*'] },
+      { namespaces: ['Bad_Name'], users: ['system:serviceaccount:ci:bot'] },
+      { namespaces: 'ci', users: ['system:serviceaccount:ci:bot'] },
+      { rules: [] },
+      { rules: ['Read*'] },
+      { reason: ' ' },
+    ]) expect(sanitizeExpected([{ ...entry, ...bad }]), JSON.stringify(bad)).toEqual([])
+  })
+
+  it('trims what the form leaves around commas', () => {
+    expect(sanitizeExpected([{ ...entry, namespaces: ['ci', ' bench-*', ''] }])[0].namespaces).toEqual(['ci', 'bench-*'])
   })
 })

@@ -404,6 +404,30 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 
 ---
 
+## Runtime detections (Security screen)
+
+The screen reads Falcosidekick's counters. It groups them, and sets expected activity apart
+following `security.expected` in the console's configuration (Settings screen → Expected security
+activity): Falco rules, namespaces and/or users, and a reason. What is set apart stays listed with
+its reason and its count. A critical detection is set apart only by its exact rule and namespace (or
+user), so a bench or CI namespace of your own needs its name in the list. Saving any setting stores
+the list, which then replaces the shipped one for good.
+
+**Who acted.** By default Falcosidekick exports neither the user nor the target of an audit event,
+and the screen says so. `deploy/scripts/security-up.sh` sets both halves:
+
+- Falcosidekick: `config.prometheus.extralabels` =
+  `ka.user.name,ka.impuser.name,ka.target.namespace,ka.target.name`. This puts user names in
+  Prometheus, and one series per object acted on; leave out `ka.target.name` if that is too many.
+- The k8saudit Falco: `append_output` with `ka.impuser.name`, the person the console acted for.
+  Without it, an exec opened from the console shows the console's service account.
+
+An action made with the cluster's admin certificate shows as such: the audit log holds the
+certificate's name, not the person's.
+
+**First and last seen** come from Prometheus scraping Falcosidekick, over 24 hours and to within
+five minutes. The counters themselves start again when Falcosidekick restarts.
+
 ## RBAC
 
 ### The viewer / editor / admin tiers

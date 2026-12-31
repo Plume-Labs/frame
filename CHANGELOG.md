@@ -6,6 +6,19 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed — the Security screen counts what needs a look, and says who acted
+
+- Falco detections are grouped by rule and workload (by rule, namespace and user for audit events),
+  with counts and, when Prometheus scrapes Falcosidekick, first and last seen over 24 hours. The
+  headline counts groups to look at, not events.
+- Expected activity (GPU operator, CI runners, benches, platform controllers) is set apart with its
+  reason, never dropped. The list is `security.expected`, on the Settings screen. A critical
+  detection is set apart only by its exact rule and namespace, never by a wildcard; credential theft,
+  container escape and takeover never are. Until saved, the list follows the shipped defaults.
+- Detections sort worst first: the screen read Falcosidekick's priority number the wrong way round.
+- Exec sessions and role changes show the user or service account, once Falcosidekick exports it:
+  re-run `deploy/scripts/security-up.sh`, or see `docs/deployment.md`.
+
 ### Changed (breaking) — the project moves to the `hearthrack` organisation
 
 - The repository is now `github.com/hearthrack/hearthrack`, and so is the Go module path. A

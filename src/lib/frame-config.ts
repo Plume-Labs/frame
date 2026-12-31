@@ -75,6 +75,50 @@ export function sanitizeUpdateApps(v: unknown): UpdateApp[] {
   return out
 }
 
+/**
+ * Activity the site expects, folded on the Security screen with its reason shown.
+ * Every non-empty list must match. `*` is a wildcard in namespaces and users; a rule
+ * is an exact Falco rule name, or `*`. Wildcards never apply to critical detections.
+ */
+export interface ExpectedActivity {
+  rules: string[]
+  namespaces: string[]
+  /** Kubernetes identities (`system:serviceaccount:ns:name`), for audit detections. */
+  users: string[]
+  /** Shown beside what it folds; the shipped ones are message keys. */
+  reason: string
+}
+
+export const EXPECTED_MAX = 50
+
+/**
+ * The entries the loader keeps, trimmed. One bad value drops its whole entry: dropping
+ * only the value would widen what the rest of the entry folds.
+ */
+export function sanitizeExpected(v: unknown): ExpectedActivity[] {
+  if (!Array.isArray(v)) return []
+  const list = (x: unknown, ok: (s: string) => boolean): string[] | null => {
+    if (x === undefined) return []
+    if (!Array.isArray(x) || !x.every((s) => typeof s === 'string')) return null
+    const values = x.map((s: string) => s.trim()).filter(Boolean)
+    return values.every((s) => s.length <= 253 && ok(s)) ? values : null
+  }
+  const out: ExpectedActivity[] = []
+  for (const e of v) {
+    if (out.length >= EXPECTED_MAX || typeof e !== 'object' || e === null) continue
+    const r = e as Record<string, unknown>
+    const rules = list(r.rules, (s) => s === '*' || !s.includes('*'))
+    // Never a bare wildcard: an entry must say where, or who.
+    const namespaces = list(r.namespaces, (s) => /^[-a-z0-9*]{1,63}$/.test(s) && /[a-z0-9]/.test(s))
+    const users = list(r.users, (s) => /[^*:]/.test(s))
+    const reason = typeof r.reason === 'string' ? r.reason.trim() : ''
+    if (!rules?.length || !namespaces || !users || namespaces.length + users.length === 0) continue
+    if (reason === '' || reason.length > 200) continue
+    out.push({ rules, namespaces, users, reason })
+  }
+  return out
+}
+
 export interface FrameConfig {
   /** Namespace holding the Frame CRs (FrameJob, FrameNode, SchedulingPolicy…). */
   frameNamespace: string
@@ -176,6 +220,10 @@ export interface FrameConfig {
      */
     osdStableAfterMinutes: number
   }
+  security: {
+    /** Replaces the shipped list once saved; an empty list folds nothing. */
+    expected: ExpectedActivity[]
+  }
 }
 
 /** An https link without credentials. Also what the Settings form checks before saving. */
@@ -230,6 +278,40 @@ export const DEFAULT_CONFIG: FrameConfig = {
   workloads: { extraOperableNamespaces: [] },
   updates: { gitopsUrl: '', prepareCommands: '', apps: [] },
   storage: { osdStableAfterMinutes: 60 },
+  security: {
+    expected: [
+      {
+        rules: ['Drop and execute new binary in container', 'Contact K8S API Server From Container'],
+        namespaces: ['gpu-operator'],
+        users: [],
+        reason: 'sec.why.gpu',
+      },
+      {
+        rules: ['ClusterRole With Write Privileges Created'],
+        namespaces: [],
+        users: ['system:serviceaccount:gpu-operator:*'],
+        reason: 'sec.why.gpuRoles',
+      },
+      {
+        rules: ['Drop and execute new binary in container', 'Contact K8S API Server From Container', 'Run shell untrusted'],
+        namespaces: ['actions-runner-system', 'arc-runners', 'gitlab-runner', '*-runner', '*-runners'],
+        users: [],
+        reason: 'sec.why.ci',
+      },
+      {
+        rules: ['Drop and execute new binary in container'],
+        namespaces: ['bench', 'benchmark', 'benchmarks'],
+        users: [],
+        reason: 'sec.why.bench',
+      },
+      {
+        rules: ['Contact K8S API Server From Container'],
+        namespaces: ['argocd', 'rook-ceph', 'cluster-control', 'frame-system', '*-operator'],
+        users: [],
+        reason: 'sec.why.controllers',
+      },
+    ],
+  },
 }
 
 /** Where the stored config lives. Shipped by the kustomize base, so it always exists. */
@@ -333,6 +415,11 @@ function merge(stored: unknown): FrameConfig {
         Number.isFinite(s.storage?.osdStableAfterMinutes) && (s.storage?.osdStableAfterMinutes ?? 0) > 0
           ? (s.storage!.osdStableAfterMinutes as number)
           : DEFAULT_CONFIG.storage.osdStableAfterMinutes,
+    },
+    security: {
+      expected: Array.isArray(s.security?.expected)
+        ? sanitizeExpected(s.security.expected)
+        : DEFAULT_CONFIG.security.expected,
     },
   }
 }
