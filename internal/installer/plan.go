@@ -31,6 +31,10 @@ type Answers struct {
 	// NewCluster: this machine starts a new cluster on its first boot and
 	// serves the console (control-plane roles, a medium with the bundle).
 	NewCluster bool `json:"newCluster"`
+	// ConsoleName (optional) serves that console over HTTPS under a name, so
+	// passkeys work; PublishConsole opens it on the network. See provision.Spec.
+	ConsoleName    string `json:"consoleName"`
+	PublishConsole bool   `json:"publishConsole"`
 }
 
 // Plan is a validated Answers: the Spec it makes, and a plain description of
@@ -102,7 +106,8 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 		SSHPublicKey: strings.TrimSpace(a.SSHPublicKey),
 		U2FKeys:      a.U2FKeys,
 		NodeZero:     a.NewCluster,
-		Layout:       provision.Layout{Kind: kind, Disks: disks},
+		ConsoleName:  strings.ToLower(strings.TrimSpace(a.ConsoleName)), PublishConsole: a.PublishConsole,
+		Layout: provision.Layout{Kind: kind, Disks: disks},
 		Network: provision.Network{
 			DHCP: a.DHCP, Address: strings.TrimSpace(a.Address),
 			Gateway: strings.TrimSpace(a.Gateway), DNS: a.DNS,
@@ -119,7 +124,8 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 	}
 	switch {
 	case spec.NodeZero:
-		lines = append(lines, "Role: "+spec.Role+", starts a NEW cluster at first boot (k3s, operator, console on this machine's 127.0.0.1:8080; needs internet)")
+		lines = append(lines, "Role: "+spec.Role+", starts a NEW cluster at first boot (k3s, operator, console; needs internet)")
+		lines = append(lines, consoleLines(spec)...)
 	case spec.Role != "":
 		lines = append(lines, "Role recorded: "+spec.Role+" (joining the cluster stays a separate step after the install)")
 	}
@@ -133,6 +139,21 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 		lines = append(lines, "Note: this CPU has no AVX; workloads that need it must stay off this node (taint no-avx)")
 	}
 	return Plan{Spec: spec, Summary: lines}, nil
+}
+
+// consoleLines says who will be able to reach the new cluster's console.
+func consoleLines(s provision.Spec) []string {
+	switch {
+	case s.PublishConsole:
+		ip, _, _ := strings.Cut(s.Network.Address, "/")
+		return []string{
+			"Console: https://" + s.ConsoleName + ", OPEN TO THE NETWORK on " + ip + " port 443",
+			"Point the DNS name " + s.ConsoleName + " at " + ip + ", and install the console's CA on each computer (the login screen says how)",
+		}
+	case s.ConsoleName != "":
+		return []string{"Console: https://" + s.ConsoleName + ":8443, on this machine's loopback only (reached through ssh -L)"}
+	}
+	return []string{"Console: http://localhost:8080, on this machine's loopback only (reached through ssh -L)"}
 }
 
 // Render is the autoinstall document for the plan. No beacon: nothing outside

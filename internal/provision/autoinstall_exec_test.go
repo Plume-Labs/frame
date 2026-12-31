@@ -443,3 +443,34 @@ func TestNodeZeroCommandLeavesNoWritableScript(t *testing.T) {
 		t.Error("the bundle is not handed to root")
 	}
 }
+
+// The console name reaches manifests and a script run as root, and decides what
+// the network can reach.
+func TestConsoleNameRefusals(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		nodeZero bool
+		console  string
+		publish  bool
+		ok       bool
+	}{
+		{"none", true, "", false, true},
+		{"name", true, "console.example.com", false, true},
+		{"name, published", true, "console.example.com", true, true},
+		{"published without a name", true, "", true, false},
+		{"not a new cluster", false, "console.example.com", false, false},
+		{"IP address", true, "192.0.2.1", false, false},
+		{"single label", true, "console", false, false},
+		{"URL", true, "https://console.example.com", false, false},
+		{"port", true, "console.example.com:8443", false, false},
+		{"newline", true, "console.example.com\npublish=true", false, false},
+		{"shell", true, "$(id).example.com", false, false},
+		{"upper case", true, "Console.example.com", false, false},
+	} {
+		s := goodSpec()
+		s.Role, s.NodeZero, s.ConsoleName, s.PublishConsole = RoleControlPlane, c.nodeZero, c.console, c.publish
+		if err := ValidateSpec(s); (err == nil) != c.ok {
+			t.Errorf("%s: %v", c.name, err)
+		}
+	}
+}

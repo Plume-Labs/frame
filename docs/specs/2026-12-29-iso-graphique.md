@@ -61,6 +61,10 @@ Neutre vis-à-vis de qui joint la page :
 
 ## Console du premier nœud : nom, TLS, accès
 
+**Arbitré le 30/12 : option 2**, nom facultatif saisi à l'installation, CA privée limitée à ce nom,
+publication réseau décochée par défaut. Livré par `hack/node-zero/console-tls.yaml` ; mode d'emploi
+dans `docs/install/README.md`. La suite est la proposition telle qu'elle a été soumise.
+
 Aujourd'hui (cette PR) la console n'écoute que sur `127.0.0.1:8080` du nœud, avec
 `http://localhost:8080` comme origine des clés d'accès (passkeys) ; on la joint par
 `ssh -L 8080:127.0.0.1:8080 frame@<nœud>`. Une clé d'accès est liée à son origine : il faut un

@@ -152,6 +152,11 @@ func askAnswers(ask asker, say func(string, ...any), keymap func(string) error, 
 		}
 		a.NewCluster = strings.EqualFold(yn, "yes")
 	}
+	if a.NewCluster {
+		if err = p.console(&a, prev); err != nil {
+			return a, err
+		}
+	}
 	if a.Disks, err = p.disks(hw); err != nil {
 		return a, err
 	}
@@ -200,6 +205,20 @@ func (p prompt) role() (string, error) {
 	}
 	p.say("  %q is not a role number: no role recorded.", clean(n))
 	return "", nil
+}
+
+// console asks for the new cluster's console name and, only with one, whether to
+// open it on the network.
+func (p prompt) console(a *Answers, prev Answers) error {
+	p.say("Console name: a DNS name (console.example.com) gives HTTPS with a private CA, which passkeys need.")
+	name, err := p.ask("Console name (empty: http://localhost:8080 only)", prev.ConsoleName)
+	if err != nil || name == "" {
+		return err
+	}
+	a.ConsoleName = name
+	yn, err := p.ask("Open the console to the network, port 443 (otherwise on this machine's loopback only) yes/no", valueOr(yesNo(prev.PublishConsole), "no"))
+	a.PublishConsole = strings.EqualFold(yn, "yes")
+	return err
 }
 
 func (p prompt) disks(hw Hardware) ([]DiskChoice, error) {

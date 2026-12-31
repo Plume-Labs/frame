@@ -38,7 +38,14 @@ type Spec struct {
 	// images carry no bundle, and a second node starting its own cluster
 	// would split it.
 	NodeZero bool `json:"-"`
-	Cluster  ClusterTarget
+	// ConsoleName is the DNS name the new cluster's console is served under, over
+	// HTTPS with a private CA. Empty: the console stays on http://localhost:8080.
+	// PublishConsole also opens it on the machine's own address (port 443);
+	// without it the console listens on loopback only, whatever its name.
+	// NodeZero only.
+	ConsoleName    string `json:"-"`
+	PublishConsole bool   `json:"-"`
+	Cluster        ClusterTarget
 	// BootMode is "UEFI" or "Legacy". Set by Install from Options.BootMode,
 	// not by callers: the image's disk layout depends on it.
 	BootMode string

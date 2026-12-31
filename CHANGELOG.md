@@ -31,6 +31,12 @@ release tags follow [Semantic Versioning](https://semver.org/).
   `docs/api.md`.
 - A failed `/auth/login/begin` is now logged.
 
+### Added — a name and HTTPS for a new cluster's console
+
+- The guided installer asks an optional console name when it starts a new cluster. With one, the
+  console answers over HTTPS under that name with a private CA (cert-manager, constrained to the
+  name), so passkeys work. It stays on the machine's loopback unless the network box is ticked.
+
 ### Added — `cpuRequest` on an inference FrameService
 
 - `parameters.cpuRequest` sets the CPU the pod asks the scheduler for, below its limit, on llama.cpp,

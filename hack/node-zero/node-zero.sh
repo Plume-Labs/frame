@@ -2,12 +2,12 @@
 # First boot of node zero, installed from the guided-installer ISO with "start a
 # new cluster" chosen: starts k3s (--cluster-init), installs cert-manager, the
 # operator and the console from this bundle (hack/build-node-zero-bundle.sh),
-# and serves the console on this machine's loopback, port 8080. Nothing is
-# published on the network beyond what any k3s server listens on (API 6443,
-# kubelet 10250, etcd 2379-2380): no ingress controller, no load balancer, no
-# NodePort. Reaching the
-# console from another machine is `ssh -L 8080:127.0.0.1:8080 frame@<node>`
-# until a hostname and TLS are chosen (docs/install/README.md).
+# and serves the console on this machine's loopback. Nothing is published on the
+# network beyond what any k3s server listens on (API 6443, kubelet 10250, etcd
+# 2379-2380): no ingress controller, no load balancer, no NodePort. The one
+# exception was asked for during the installation: console.conf (name=, publish=)
+# gives the console a name and HTTPS, and with publish=true port 443 of this
+# machine (docs/install/README.md).
 #
 # Run by hearthrack-node-zero.service, as root, until it has succeeded once.
 # Idempotent: a rerun after a failure picks up where the cluster stands.
@@ -16,7 +16,6 @@
 set -eu
 b=${NODE_ZERO_BUNDLE:-/opt/hearthrack/node-zero}
 state=${NODE_ZERO_STATE:-/var/lib/hearthrack}
-port=8080
 say() { echo "hearthrack node-zero: $*"; }
 k() { /usr/local/bin/k3s kubectl "$@"; }
 # forget-token: run by hearthrack-console.service at each start. Removes the admin token
@@ -30,6 +29,16 @@ fi
 [ -f "$state/node-zero.done" ] && { say "already done"; exit 0; }
 umask 077
 mkdir -p "$state"
+
+# The console's name, if one was given. Checked again: it goes into manifests below.
+name=; publish=false; port=8080; origin=http://localhost:8080
+if [ -f "$b/console.conf" ]; then
+  name=$(sed -n 's/^name=//p' "$b/console.conf"); publish=$(sed -n 's/^publish=//p' "$b/console.conf")
+  case "$name" in ''|*[!a-z0-9.-]*) say "bad console name '$name'"; exit 1 ;; esac
+  # Published: the ordinary HTTPS port. Otherwise the loopback port ssh -L forwards.
+  port=8443; origin=https://$name:$port
+  if [ "$publish" = true ]; then origin=https://$name; fi
+fi
 
 ver=$(cat "$b/k3s-version")
 case "$ver" in v[0-9]*.[0-9]*.[0-9]*+k3s[0-9]*) ;; *) say "bad k3s version '$ver' in the bundle"; exit 1 ;; esac
@@ -88,19 +97,52 @@ if [ -z "$users" ]; then
 else
   rm -f "$state/bootstrap-token"
 fi
-retry 30 k apply -f "$b/authd.yaml"
+# A passkey is tied to the name (RP_ID), not to the port: publishing later keeps the keys.
+sed -e "s#value: localhost\$#value: ${name:-localhost}#" -e "s#value: http://localhost:8080\$#value: $origin#" "$b/authd.yaml" >"$state/authd.yaml"
+# A wrong name here would only show when the first administrator enrols a key.
+grep -q "value: ${name:-localhost}\$" "$state/authd.yaml" && grep -q "value: $origin\$" "$state/authd.yaml" \
+  || { say "the bundle's authd.yaml does not carry the expected origin"; exit 1; }
+retry 30 k apply -f "$state/authd.yaml"
 k -n cluster-control wait --for=condition=Ready certificate/frame-auth-tls --timeout=600s
 k -n cluster-control rollout status deployment/cluster-control-auth --timeout=600s
 retry 12 k apply -f "$b/console.yaml"
 k -n cluster-control rollout status deployment/cluster-control-ui --timeout=600s
 
-systemctl enable --now hearthrack-console.service
+if [ -n "$name" ]; then
+  say "HTTPS for $name"
+  node=$(k get node -l node-role.kubernetes.io/control-plane -o jsonpath='{.items[0].metadata.name}')
+  [ "$publish" = true ] && pub='s/#PUBLISH //' || pub='/#PUBLISH /d'
+  sed -e "s/CONSOLE_NAME/$name/" -e "s/NODE_NAME/$node/" -e "$pub" "$b/console-tls.yaml" >"$state/console-tls.yaml"
+  retry 12 k apply -f "$state/console-tls.yaml"
+  k -n cluster-control wait --for=condition=Ready certificate/hearthrack-console-tls --timeout=600s
+  # On a rerun: nginx would otherwise keep the configuration it started with.
+  k -n cluster-control rollout restart deployment/hearthrack-console-tls
+  k -n cluster-control rollout status deployment/hearthrack-console-tls --timeout=600s
+  # The CA's certificate, for people's computers. Public: fetched over ssh so that it is the right one.
+  install -d -m 755 /etc/hearthrack
+  k -n cluster-control get secret hearthrack-console-ca -o jsonpath='{.data.tls\.crt}' | base64 -d >"$state/console-ca.crt"
+  install -m 644 "$state/console-ca.crt" /etc/hearthrack/console-ca.crt
+  echo "FORWARD=svc/hearthrack-console-tls $port:443" >"$state/console-forward"
+fi
+systemctl enable hearthrack-console.service
+systemctl restart hearthrack-console.service
 install -d -m 755 /etc/issue.d # not under umask 077: getty reads it as an unprivileged user
-cat >/etc/issue.d/hearthrack.issue <<EOF
-Hearthrack console: on this machine at http://localhost:$port
-From another machine: ssh -L $port:127.0.0.1:$port frame@<this machine>, then http://localhost:$port
-First administrator: sudo cat $state/bootstrap-token (single use; removed at the next boot once used)
-EOF
+{
+  if [ -z "$name" ]; then
+    echo "Hearthrack console: on this machine at $origin"
+    echo "From another machine: ssh -L $port:127.0.0.1:$port frame@<this machine>, then $origin"
+  else
+    echo "Hearthrack console: $origin"
+    if [ "$publish" = true ]; then
+      echo "  1. DNS: $name must point at this machine"
+    else
+      echo "  1. on your computer: '127.0.0.1 $name' in its hosts file, then ssh -L $port:127.0.0.1:$port frame@<this machine>"
+    fi
+    echo "  2. trust its CA: scp frame@<this machine>:/etc/hearthrack/console-ca.crt . and import it as an authority"
+    echo "     SHA-256 $(openssl x509 -in /etc/hearthrack/console-ca.crt -noout -fingerprint -sha256 | cut -d= -f2)"
+  fi
+  echo "First administrator: sudo cat $state/bootstrap-token (single use; removed at the next boot once used)"
+} >/etc/issue.d/hearthrack.issue
 chmod 644 /etc/issue.d/hearthrack.issue
 touch "$state/node-zero.done"
-say "done: console on http://127.0.0.1:$port"
+say "done: console on $origin"
