@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -150,7 +151,7 @@ func (r *Receiver) Record(ctx context.Context, a Alert) error {
 	// notification would issue an empty PATCH.
 	spec := framev1beta1.FrameAlertSpec{
 		Fingerprint:  a.Fingerprint,
-		AlertName:    truncate(a.Labels["alertname"], 256),
+		AlertName:    truncate(cmp.Or(a.Labels["alertname"], a.Labels["rule"]), 256), // Falco names its rule only
 		Severity:     truncate(a.Labels["severity"], 64),
 		Namespace:    truncate(a.Labels["namespace"], 63),
 		Labels:       BoundMap(a.Labels),

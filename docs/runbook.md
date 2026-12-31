@@ -283,6 +283,31 @@ If instead the driver pod is in `ImagePullBackOff`, the running kernel has no pr
 kernel on GPU nodes and upgrade it on purpose, after checking the tag:
 `apt-mark hold linux-generic linux-image-generic linux-headers-generic`.
 
+## Alerts that stay open in the registry
+
+Alertmanager's webhook tells the manager each resolution once. One it withholds (the alert was
+silenced or inhibited at that moment) or loses in a restart never comes again. Every 5 minutes the
+leader therefore asks Alertmanager which alerts it holds and closes the FrameAlerts it does not.
+Point-in-time events (Falco) close the same way, once Alertmanager's `resolve_timeout` has passed.
+Subscribers get the resolution like any other.
+
+An alert is closed only when all of this holds:
+
+- Alertmanager answered a complete list, silenced and inhibited alerts included, without this one;
+- it has been up for 15 minutes: a fresh one holds nothing until its sources send again;
+- the manager has not received the alert for 15 minutes, nor while it was asking;
+- the alert came from Alertmanager. Those Frame raises itself (disks) are closed by their own reads.
+
+**When Alertmanager cannot be reached, nothing is closed**: open alerts stay open. The manager logs
+`Left the open FrameAlerts unchecked` with the reason, and counts
+`frame_alert_stale_checks_total{result="skipped"}`. `frame_alerts_stale_resolved_total` counts the
+alerts closed; one that keeps rising means resolutions keep getting lost.
+
+`--alertmanager-url` defaults to `http://alertmanager-operated.monitoring.svc:9093`, the Service the
+Prometheus Operator creates. Set it for another address, or empty to turn the check off. Point it at
+the Alertmanager that calls the webhook: another one would not hold these alerts. A NetworkPolicy
+on Alertmanager must let the manager in on port 9093.
+
 ## Updating a GPU node (kernel, driver, operator)
 
 The kernel is held on GPU nodes, so nothing moves by itself. To move it, one node at a time:
