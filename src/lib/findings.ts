@@ -8,7 +8,7 @@ import {
   TaskRecord,
   UpdateRequestView,
 } from './frame-sdk'
-import type { RegistryAlert } from './alert-registry'
+import { ongoingAlerts, type RegistryAlert } from './alert-registry'
 import type { Cache } from './caches'
 import type { Database } from './databases'
 import { activeFlags, type CephAction } from './ceph-action'
@@ -103,10 +103,11 @@ export function collectFindings(
 ): Finding[] {
   const findings: Finding[] = []
 
-  const live = input.alerts?.alerts.slice(0, MAX_ALERTS) ?? []
+  const alerts = ongoingAlerts(input.alerts, input.registry)
+  const live = alerts.live.slice(0, MAX_ALERTS)
   for (const a of live) {
     findings.push({
-      key: `alert-${a.name}-${a.startsAt}`,
+      key: `alert-${a.fingerprint}`,
       tone: a.severity === 'critical' ? 'destructive' : 'warning',
       label: a.name,
       detail: a.summary || `${a.namespace} · ${a.severity}`,
@@ -115,19 +116,26 @@ export function collectFindings(
     })
   }
 
-  // Same alert, same namespace = same finding; the registry is a second view of
-  // what Alertmanager already shows, not a second alert.
-  const seen = new Set((input.alerts?.alerts ?? []).map((a) => `${a.name}/${a.namespace}`))
-  // The registry is sorted by time; the few slots left should go to the worst first.
-  const registryOnly = (input.registry ?? [])
-    .filter((a) => a.state === 'Firing' && !seen.has(`${a.alertName}/${a.namespace}`))
-    .sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical'))
-  for (const a of registryOnly.slice(0, Math.max(0, MAX_ALERTS - live.length))) {
+  const registryOnly = alerts.registryOnly.slice(0, MAX_ALERTS - live.length)
+  for (const a of registryOnly) {
     findings.push({
       key: `registry-${a.name || a.fingerprint}`,
       tone: a.severity === 'critical' ? 'destructive' : 'warning',
       label: a.alertName,
       detail: { key: 'find.registryOnly', params: { where: a.namespace ? `${a.namespace} · ` : '', severity: a.severity } },
+      screen: 'alerts',
+      tab: 'alerts',
+    })
+  }
+
+  // Said, not dropped: the Alerts screen counts them all.
+  const more = [...alerts.live.slice(live.length), ...alerts.registryOnly.slice(registryOnly.length)]
+  if (more.length > 0) {
+    findings.push({
+      key: 'alerts-more',
+      tone: more.some((a) => a.severity === 'critical') ? 'destructive' : 'warning',
+      label: { key: 'find.moreAlerts', params: { count: more.length } },
+      detail: { key: 'find.moreAlertsDetail', params: { total: alerts.total } },
       screen: 'alerts',
       tab: 'alerts',
     })

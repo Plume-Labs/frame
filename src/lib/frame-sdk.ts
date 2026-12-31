@@ -128,7 +128,7 @@ import {
 import { parseExposition, samplesByNode, valueOf } from './node-exporter'
 import { CEPH_DIAG_QUERIES, promAnswered, toOsdPod, type OsdPod, type OsdPodCR, type PromSample, type PromSnapshot } from './ceph-diagnostic'
 import { parseFalcoMetrics, SEEN_QUERIES, type SecurityStatus, type SecurityTimes } from './security-groups'
-import { projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
+import { META_ALERTS, projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
 
 export type { RegistryAlert, AlertSubscriptionHealth }
 
@@ -518,6 +518,8 @@ export interface BackupStatus {
 
 /** An active alert from Alertmanager. */
 export interface ActiveAlert {
+  /** Alertmanager's hash of the labels, the same one the registry files it under. */
+  fingerprint: string
   name: string
   severity: string
   state: string
@@ -541,7 +543,6 @@ export interface AlertSilence {
 }
 export interface AlertsStatus {
   alerts: ActiveAlert[]
-  bySeverity: Record<string, number>
 }
 
 /** One metric's recent history, from a Prometheus range query. */
@@ -2993,6 +2994,7 @@ class ClusterClient {
     )
     if (!res.ok) throw new FrameAPIError(res.status, 'cannot read Alertmanager alerts')
     const raw: Array<{
+      fingerprint?: string
       labels?: Record<string, string>
       annotations?: Record<string, string>
       status?: { state?: string }
@@ -3000,10 +3002,10 @@ class ClusterClient {
     }> = await res.json()
 
     const rank: Record<string, number> = { critical: 0, warning: 1, info: 2, none: 3 }
-    const bySeverity: Record<string, number> = {}
     const alerts: ActiveAlert[] = raw
-      .filter((a) => !['Watchdog', 'InfoInhibitor'].includes(a.labels?.alertname ?? ''))
+      .filter((a) => !META_ALERTS.includes(a.labels?.alertname ?? ''))
       .map((a) => ({
+        fingerprint: a.fingerprint ?? '',
         name: a.labels?.alertname ?? a.labels?.rule ?? 'Unknown',
         severity: a.labels?.severity ?? 'none',
         state: a.status?.state ?? '',
@@ -3012,11 +3014,10 @@ class ClusterClient {
         startsAt: a.startsAt ?? '',
         labels: a.labels ?? {},
       }))
-    for (const a of alerts) bySeverity[a.severity] = (bySeverity[a.severity] ?? 0) + 1
     alerts.sort(
       (a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9) || b.startsAt.localeCompare(a.startsAt),
     )
-    return { alerts, bySeverity }
+    return { alerts }
   }
 
   /** The alert registry (FrameAlert), active and resolved, with relay state. */

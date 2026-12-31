@@ -4,6 +4,11 @@
  * objects is testable without an apiserver.
  */
 
+import type { ActiveAlert, AlertsStatus } from './frame-sdk'
+
+/** Alertmanager's own plumbing: always firing, never a problem. Hidden from both sources. */
+export const META_ALERTS = ['Watchdog', 'InfoInhibitor']
+
 export type AlertDeliveryView = { subscription: string; delivered: boolean; lastError: string; permanent: boolean }
 
 export type RegistryAlert = {
@@ -40,6 +45,7 @@ type RawAlert = {
 export function projectAlerts(items: unknown[]): RegistryAlert[] {
   return (items as RawAlert[])
     .filter((i) => i.status?.state === 'Firing' || i.status?.state === 'Resolved')
+    .filter((i) => !META_ALERTS.includes(i.spec?.alertName ?? ''))
     .map((i) => {
       const state = i.status!.state as 'Firing' | 'Resolved'
       return {
@@ -66,6 +72,26 @@ export function projectAlerts(items: unknown[]): RegistryAlert[] {
       }
     })
     .sort((a, b) => (a.state === b.state ? b.startsAt.localeCompare(a.startsAt) : a.state === 'Firing' ? -1 : 1))
+}
+
+/**
+ * The alerts under way, wherever they are known: what Alertmanager reports, then
+ * what only the registry still holds as firing (critical first). The Overview and
+ * the Alerts screen both count from here. The fingerprint is Alertmanager's hash
+ * of the labels, so two pods failing the same rule stay two alerts.
+ */
+export function ongoingAlerts(
+  status: AlertsStatus | null | undefined,
+  registry: RegistryAlert[] | undefined,
+): { live: ActiveAlert[]; registryOnly: RegistryAlert[]; total: number; bySeverity: Record<string, number> } {
+  const live = status?.alerts ?? []
+  const seen = new Set(live.map((a) => a.fingerprint))
+  const registryOnly = (registry ?? [])
+    .filter((a) => a.state === 'Firing' && !seen.has(a.fingerprint))
+    .sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical'))
+  const bySeverity: Record<string, number> = {}
+  for (const a of [...live, ...registryOnly]) bySeverity[a.severity] = (bySeverity[a.severity] ?? 0) + 1
+  return { live, registryOnly, total: live.length + registryOnly.length, bySeverity }
 }
 
 type RawSubscription = {

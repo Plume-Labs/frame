@@ -24,6 +24,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { ongoingAlerts } from '@/lib/alert-registry'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { BellSlash, BellRinging } from '@phosphor-icons/react'
@@ -47,7 +48,7 @@ const TONE: Record<string, string> = {
 }
 
 export function AlertsView() {
-  const { t, locale } = useI18n()
+  const { t, tn, locale } = useI18n()
   // Alertmanager's own API, not a Kubernetes object — nothing to watch.
   const { state, reload } = useLiveResource<AlertsStatus | null>(() => frame.cluster.alerts(), [], [], 30_000)
   const { state: silenceState, reload: reloadSilences } = useLiveResource<AlertSilence[]>(
@@ -70,6 +71,9 @@ export function AlertsView() {
   const registry = registryState.phase === 'ready' ? registryState.data : []
   const subscriptions = subsState.phase === 'ready' ? subsState.data : []
   const data = state.phase === 'ready' ? state.data : null
+  // The count covers both lists below, as the Overview's does; "?" while one of them is unread.
+  const ongoing = ongoingAlerts(data, registry)
+  const complete = state.phase === 'ready' && registryState.phase === 'ready'
   const silences = silenceState.phase === 'ready' ? silenceState.data : []
   const [silenceTarget, setSilenceTarget] = useState<ActiveAlert | null>(null)
   const [duration, setDuration] = useState(60)
@@ -112,19 +116,22 @@ export function AlertsView() {
   return (
     <div className="space-y-6">
       <PageHeader state={state} onReload={reloadAll} summary={data && t('al.sources')}>
-        {data && (
+        {(data || ongoing.total > 0) && (
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
               <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('al.firing')}</div>
-              <div className="font-bold text-2xl text-foreground">{data.alerts.length}</div>
+              <div className="font-bold text-2xl text-foreground">{ongoing.total}{!complete && '?'}</div>
             </div>
-            {Object.entries(data.bySeverity)
+            {Object.entries(ongoing.bySeverity)
               .sort()
               .map(([s, n]) => (
                 <Badge key={s} variant="outline" className={`text-xs border-current ${TONE[s] ?? 'text-foreground'}`}>
                   {n} {s}
                 </Badge>
               ))}
+            {data && ongoing.registryOnly.length > 0 && (
+              <p className="basis-full text-xs text-muted-foreground">{tn('al.registryOnly', ongoing.registryOnly.length)}</p>
+            )}
           </CardContent>
         )}
       </PageHeader>

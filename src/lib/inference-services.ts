@@ -15,8 +15,8 @@
  * embedded in a component could not be pinned by a test.
  */
 import type { FrameConfig, Integration } from './frame-config'
-import type { EngineMetrics } from './inference-manager'
-import type { TaskRecord } from './frame-sdk'
+import { addedTitle, type EngineMetrics, type InferenceInstanceCR } from './inference-manager'
+import type { InferenceServiceView, TaskRecord } from './frame-sdk'
 import type { Message, MessageKey } from '@/i18n'
 
 /** The integrations the panel may act on. Anything absent here gets no button. */
@@ -59,6 +59,36 @@ export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
 /** A model added beside those: an inference FrameService that made its own server. */
 export function addedDef(gpu: boolean): InferenceServiceDef {
   return { key: 'llamacpp', label: gpu ? 'mgr.added.gpu' : 'mgr.added.cpu', role: 'added', gpu, engine: 'llamacpp', typicalLoadSeconds: 360 }
+}
+
+// ── What is served ───────────────────────────────────────────────────────────
+
+export const POD_LABEL: Record<PodState, { text: MessageKey; tone: string }> = {
+  ready: { text: 'inf.pod.ready', tone: 'text-accent' },
+  loading: { text: 'inf.pod.loading', tone: 'text-warning' },
+  starting: { text: 'inf.pod.starting', tone: 'text-warning' },
+  stopping: { text: 'inf.pod.stopping', tone: 'text-warning' },
+  stopped: { text: 'inf.pod.stopped', tone: 'text-muted-foreground' },
+}
+
+/** The FrameService behind a server, when there is one. */
+export function instanceOf(v: InferenceServiceView, instances: InferenceInstanceCR[]): InferenceInstanceCR | undefined {
+  return instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
+}
+
+/** The servers there are, in every namespace: the Overview and the Inference screen both read them here. */
+export function splitServers(views: InferenceServiceView[], instances: InferenceInstanceCR[]) {
+  const shown = views.filter((v) => v.state || v.added || v.other)
+  // Stopped on purpose: apart, so it does not read as a second server. A failed start stays in sight.
+  const off = shown.filter(
+    (v) => v.state?.desired === 0 && v.state.pod === 'stopped' && !(v.added ?? instanceOf(v, instances))?.status?.rollout?.failed,
+  )
+  return { shown, off, on: shown.filter((v) => !off.includes(v)) }
+}
+
+/** What a server is called on screen; `label` is its role, for one that names no model. */
+export function serverTitle(v: InferenceServiceView, label: string): string {
+  return v.added ? addedTitle(v.model, v.added.metadata.name) : (v.model ?? label)
 }
 
 // ── Kubernetes shapes (only the fields read here) ────────────────────────────
