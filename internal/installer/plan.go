@@ -147,7 +147,7 @@ func consoleLines(s provision.Spec) []string {
 	case s.PublishConsole:
 		ip, _, _ := strings.Cut(s.Network.Address, "/")
 		return []string{
-			"Console: https://" + s.ConsoleName + ", OPEN TO THE NETWORK on " + ip + " port 443",
+			"Console: https://" + s.ConsoleName + ", OPEN TO THE NETWORK: port 443 on every address of this machine",
 			"Point the DNS name " + s.ConsoleName + " at " + ip + ", and install the console's CA on each computer (the login screen says how)",
 		}
 	case s.ConsoleName != "":

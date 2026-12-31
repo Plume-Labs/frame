@@ -216,7 +216,7 @@ func (p prompt) console(a *Answers, prev Answers) error {
 		return err
 	}
 	a.ConsoleName = name
-	yn, err := p.ask("Open the console to the network, port 443 (otherwise on this machine's loopback only) yes/no", valueOr(yesNo(prev.PublishConsole), "no"))
+	yn, err := p.ask("Open the console to the network, port 443 on every address of this machine (otherwise on this machine's loopback only) yes/no", valueOr(yesNo(prev.PublishConsole), "no"))
 	a.PublishConsole = strings.EqualFold(yn, "yes")
 	return err
 }

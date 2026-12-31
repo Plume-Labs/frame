@@ -216,7 +216,7 @@ only; any other name, or the bare address, gets no certificate.
 |---|---|---|
 | no name | `http://localhost:8080` | `ssh -L 8080:127.0.0.1:8080 frame@<node>` |
 | name, network box **not** ticked (default) | `https://<name>:8443`, on the node's loopback | `127.0.0.1 <name>` in the hosts file, `ssh -L 8443:127.0.0.1:8443 frame@<node>`, the CA |
-| name, network box ticked | `https://<name>`, port 443 of the node, open to its network | a DNS record for `<name>` pointing at the node, the CA |
+| name, network box ticked | `https://<name>`, port 443 on **every address of the node**, storage networks included | a DNS record for `<name>` pointing at the node, the CA |
 
 **Trust the CA** once per computer. Fetch it over SSH, never from a page that asks you to ignore a
 warning:
@@ -226,7 +226,8 @@ warning:
 
 then import it as a certificate authority: in the browser's certificate settings (Firefox, and Chrome
 on Linux), in the system keychain (macOS), or in "Trusted Root Certification Authorities" (Windows).
-The CA is constrained to the console's name, so it cannot vouch for any other site.
+The CA certificate is constrained to the console's name and excludes IP addresses, so a program that
+enforces name constraints refuses anything else it signs (OpenSSL does; browsers were not tested).
 
 **The first administrator.** The one-shot token stays on the node, readable by root only:
 
@@ -257,12 +258,14 @@ ticked:
 | published afterwards: the same passkey signs in on `https://<name>` | yes |
 | after a reboot the console answers and the token file is gone | yes |
 
-Not proven: a physical security key, a real DNS record, importing the CA on Windows, macOS or in
+Not proven: a fresh install with the final first-boot files (HTTP/2 and the address exclusion were
+added after it and applied by running the script again), a physical security key, a real DNS record, importing the CA on Windows, macOS or in
 Firefox, the certificate's renewal after 60 days.
 
-**Known limit without a name**: on `http://localhost:8080`, registering a passkey hangs in Chromium.
-The console's live streams use up the six connections a browser allows over HTTP/1.1. Give the
-console a name (its HTTPS uses HTTP/2) if you need passkeys.
+**Known limit without a name**: on `http://localhost:8080`, registering a passkey hung in the one
+browser tried (headless Chromium). Probable cause: the console's live streams use up the six
+connections a browser allows over HTTP/1.1; the same hang over HTTPS went away with HTTP/2. Give the
+console a name if you need passkeys.
 
 Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh` and
 `hack/qemu-console-test.sh`:

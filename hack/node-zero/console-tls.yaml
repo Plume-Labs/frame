@@ -2,7 +2,7 @@
 # CONSOLE_NAME and NODE_NAME; build-node-zero-bundle.sh sets the image: the console's own nginx).
 #
 # The CA is made on this cluster and is constrained to the one name: a workstation that trusts it
-# trusts it for the console and for nothing else.
+# that enforces name constraints trusts it for the console and for nothing else.
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:

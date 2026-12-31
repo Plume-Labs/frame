@@ -392,7 +392,7 @@ func TestConsoleAsksForTheConsoleNameAndPublishesOnlyWhenTold(t *testing.T) {
 	}{
 		{"no name", []string{""}, "", "http://localhost:8080"},
 		{"name, default", []string{"console.example.com", ""}, "name=console.example.com\npublish=false\n", "loopback only"},
-		{"name, published", []string{"console.example.com", "yes"}, "name=console.example.com\npublish=true\n", "OPEN TO THE NETWORK on 192.0.2.201 port 443"},
+		{"name, published", []string{"console.example.com", "yes"}, "name=console.example.com\npublish=true\n", "OPEN TO THE NETWORK: port 443 on every address of this machine"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var doc string
