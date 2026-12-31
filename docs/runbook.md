@@ -293,20 +293,27 @@ Subscribers get the resolution like any other.
 
 An alert is closed only when all of this holds:
 
-- Alertmanager answered a complete list, silenced and inhibited alerts included, without this one;
-- it has been up for 15 minutes: a fresh one holds nothing until its sources send again;
+- two passes in a row, every Alertmanager replica answered a complete list, silenced and inhibited
+  alerts included, without this one;
+- each has been up for 15 minutes: a fresh one holds nothing until its sources send again;
 - the manager has not received the alert for 15 minutes, nor while it was asking;
 - the alert came from Alertmanager. Those Frame raises itself (disks) are closed by their own reads.
 
-**When Alertmanager cannot be reached, nothing is closed**: open alerts stay open. The manager logs
-`Left the open FrameAlerts unchecked` with the reason, and counts
+A resolved FrameAlert that Alertmanager holds as active is opened again: after a gap in Prometheus,
+Alertmanager says nothing about an alert that comes back before `repeat_interval`.
+
+**When Alertmanager, or one of its replicas, cannot be reached, nothing is closed or reopened.** The
+manager logs `Left the FrameAlerts unchecked` with the reason, and counts
 `frame_alert_stale_checks_total{result="skipped"}`. `frame_alerts_stale_resolved_total` counts the
 alerts closed; one that keeps rising means resolutions keep getting lost.
+`frame_alerts_reopened_total` counts those opened again.
 
-`--alertmanager-url` defaults to `http://alertmanager-operated.monitoring.svc:9093`, the Service the
-Prometheus Operator creates. Set it for another address, or empty to turn the check off. Point it at
-the Alertmanager that calls the webhook: another one would not hold these alerts. A NetworkPolicy
-on Alertmanager must let the manager in on port 9093.
+`--alertmanager-url` (chart: `alerting.alertmanagerURL`) defaults to
+`http://alertmanager-operated.monitoring.svc:9093`, the headless Service the Prometheus Operator
+creates. Set it for another address, or empty to turn the check off. It must be the Alertmanager that
+calls the webhook: another one would not hold these alerts. With several replicas it must be a
+headless Service; behind a single address the manager sees replicas it did not ask and changes
+nothing. A NetworkPolicy on Alertmanager must let the manager in on port 9093.
 
 ## Updating a GPU node (kernel, driver, operator)
 

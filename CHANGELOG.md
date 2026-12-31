@@ -37,10 +37,11 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed — alerts that stayed open in the registry for ever
 
-- The manager now asks Alertmanager every 5 minutes which alerts it holds, and closes the FrameAlerts
-  whose resolution never came. On the first pass after an upgrade, subscribers receive the
-  resolutions they had missed. Nothing is closed while Alertmanager cannot be reached. New flag
-  `--alertmanager-url`; see "Alerts that stay open in the registry" in `docs/runbook.md`.
+- The manager now asks every Alertmanager replica, every 5 minutes, which alerts it holds. It closes
+  the FrameAlerts missing twice in a row, whose resolution never came, and reopens a closed one that
+  Alertmanager still holds. Nothing changes while a replica cannot be reached. Shortly after an
+  upgrade, subscribers receive the resolutions they had missed. New flag `--alertmanager-url`, in the
+  chart `alerting.alertmanagerURL`; see "Alerts that stay open in the registry" in `docs/runbook.md`.
 - An alert without an `alertname` label is recorded under its `rule` label.
 
 ### Added — the guided installer's page on the machine's own screen

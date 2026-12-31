@@ -30,8 +30,12 @@ var (
 		Name: "frame_alerts_stale_resolved_total",
 		Help: "FrameAlerts closed because Alertmanager no longer held them: resolutions the webhook never brought.",
 	})
+	reopened = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "frame_alerts_reopened_total",
+		Help: "Resolved FrameAlerts opened again because Alertmanager still held them.",
+	})
 )
 
 func init() {
-	metrics.Registry.MustRegister(receiverRequests, alertsReceived, deliveries, pendingDeliveries, staleChecks, staleResolved)
+	metrics.Registry.MustRegister(receiverRequests, alertsReceived, deliveries, pendingDeliveries, staleChecks, staleResolved, reopened)
 }

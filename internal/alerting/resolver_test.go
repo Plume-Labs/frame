@@ -3,6 +3,7 @@ package alerting
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -34,34 +35,78 @@ func openAlert(fingerprint string, unheard time.Duration) *framev1beta1.FrameAle
 	}
 }
 
+// answers is what one Alertmanager replica says.
 type answers struct {
 	alerts string
 	code   int
 	up     time.Duration
+	name   string
+	peers  string              // JSON list
 	during func(client.Client) // runs while Alertmanager is being asked
 }
 
-func runResolver(t *testing.T, a answers, objs ...client.Object) (client.Client, error) {
+func listing(state string, fingerprints ...string) string {
+	out := make([]string, len(fingerprints))
+	for i, f := range fingerprints {
+		out[i] = fmt.Sprintf(`{"fingerprint":%q,"startsAt":%q,"status":{"state":%q}}`, f, resolverNow.Format(time.RFC3339), state)
+	}
+	return "[" + strings.Join(out, ",") + "]"
+}
+
+// newResolver asks the replicas given, all on one port as behind a headless Service.
+// Each replica's answer may be changed between passes.
+func newResolver(t *testing.T, replicas []*answers, objs ...client.Object) (*StaleResolver, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
 		WithStatusSubresource(&framev1beta1.FrameAlert{}).WithObjects(objs...).Build()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if strings.HasSuffix(req.URL.Path, "/status") {
-			_, _ = fmt.Fprintf(w, `{"uptime":%q}`, resolverNow.Add(-a.up).Format(time.RFC3339))
-			return
+	addrs := make([]string, 0, len(replicas))
+	port := "0"
+	for i, a := range replicas {
+		addr := fmt.Sprintf("127.0.0.%d", i+1)
+		l, err := net.Listen("tcp", net.JoinHostPort(addr, port))
+		if err != nil {
+			t.Fatal(err)
 		}
-		if a.during != nil {
-			a.during(c)
+		_, port, _ = net.SplitHostPort(l.Addr().String())
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if strings.HasSuffix(req.URL.Path, "/status") {
+				peers := a.peers
+				if peers == "" {
+					peers = "[]"
+				}
+				_, _ = fmt.Fprintf(w, `{"uptime":%q,"cluster":{"name":%q,"peers":%s}}`, resolverNow.Add(-a.up).Format(time.RFC3339), a.name, peers)
+				return
+			}
+			if a.during != nil {
+				a.during(c)
+			}
+			if a.code != 0 {
+				w.WriteHeader(a.code)
+			}
+			_, _ = fmt.Fprint(w, a.alerts)
+		}))
+		_ = srv.Listener.Close()
+		srv.Listener = l
+		srv.Start()
+		t.Cleanup(srv.Close)
+		addrs = append(addrs, addr)
+	}
+	return &StaleResolver{Client: c, Namespace: ns, URL: "http://alertmanager.invalid:" + port,
+		Lookup: func(context.Context, string) ([]string, error) { return addrs, nil },
+		Now:    func() time.Time { return resolverNow }, Log: logr.Discard()}, c
+}
+
+func passes(t *testing.T, r *StaleResolver, n int) {
+	t.Helper()
+	for range n {
+		if err := r.pass(context.Background()); err != nil {
+			t.Fatal(err)
 		}
-		if a.code != 0 {
-			w.WriteHeader(a.code)
-		}
-		_, _ = fmt.Fprint(w, a.alerts)
-	}))
-	defer srv.Close()
-	r := &StaleResolver{Client: c, Namespace: ns, URL: srv.URL, HTTP: srv.Client(),
-		Now: func() time.Time { return resolverNow }, Log: logr.Discard()}
-	return c, r.resolveStale(context.Background())
+	}
+}
+
+func isOpen(fa *framev1beta1.FrameAlert) bool {
+	return fa.Status.State == framev1beta1.AlertStateFiring && fa.Spec.EndsAt == nil
 }
 
 func alertByPrint(t *testing.T, c client.Client, fingerprint string) *framev1beta1.FrameAlert {
@@ -76,52 +121,117 @@ func alertByPrint(t *testing.T, c client.Client, fingerprint string) *framev1bet
 func TestResolverClosesOnlyWhatAlertmanagerNoLongerHolds(t *testing.T) {
 	own := LocalFingerprint("storage", "m")
 	recent := "00000000000000cc"
-	c, err := runResolver(t, answers{alerts: `[{"fingerprint":"` + still + `"}]`, up: time.Hour},
+	r, c := newResolver(t, []*answers{{alerts: listing("suppressed", still), up: time.Hour}},
 		openAlert(gone, 24*time.Hour), openAlert(still, 24*time.Hour), openAlert(own, 24*time.Hour), openAlert(recent, time.Minute))
-	if err != nil {
-		t.Fatal(err)
-	}
+	passes(t, r, 2)
 	if fa := alertByPrint(t, c, gone); fa.Status.State != framev1beta1.AlertStateResolved || fa.Spec.EndsAt == nil {
 		t.Errorf("stale alert not closed: state=%s endsAt=%v", fa.Status.State, fa.Spec.EndsAt)
 	}
 	for name, f := range map[string]string{"held by Alertmanager": still, "raised by Frame": own, "just received": recent} {
-		if fa := alertByPrint(t, c, f); fa.Status.State != framev1beta1.AlertStateFiring || fa.Spec.EndsAt != nil {
+		if !isOpen(alertByPrint(t, c, f)) {
 			t.Errorf("%s: closed", name)
 		}
 	}
 }
 
-func TestResolverClosesNothingWithoutACompleteAnswer(t *testing.T) {
-	for name, a := range map[string]answers{
+func TestResolverNeedsTwoAbsencesInARow(t *testing.T) {
+	am := &answers{alerts: `[]`, up: time.Hour}
+	r, c := newResolver(t, []*answers{am}, openAlert(gone, 24*time.Hour))
+	check := func(when string) {
+		t.Helper()
+		if !isOpen(alertByPrint(t, c, gone)) {
+			t.Fatalf("closed %s", when)
+		}
+	}
+	passes(t, r, 1)
+	check("on one absence")
+	am.alerts = listing("active", gone)
+	passes(t, r, 1)
+	check("although held again")
+	am.alerts = `[]`
+	passes(t, r, 1)
+	check("on absences with a presence between them")
+	am.code = http.StatusServiceUnavailable
+	if r.pass(context.Background()) == nil {
+		t.Fatal("no error")
+	}
+	am.code = 0
+	passes(t, r, 1)
+	check("on absences with an unanswered pass between them")
+}
+
+func TestResolverReopensWhatAlertmanagerHoldsAgain(t *testing.T) {
+	am := &answers{alerts: `[]`, up: time.Hour}
+	r, c := newResolver(t, []*answers{am}, openAlert(gone, 24*time.Hour))
+	passes(t, r, 2)
+	if isOpen(alertByPrint(t, c, gone)) {
+		t.Fatal("not closed")
+	}
+	am.alerts = listing("suppressed", gone)
+	passes(t, r, 1)
+	if isOpen(alertByPrint(t, c, gone)) {
+		t.Fatal("reopened a muted alert")
+	}
+	am.alerts = listing("active", gone)
+	passes(t, r, 1)
+	if !isOpen(alertByPrint(t, c, gone)) {
+		t.Fatal("not reopened")
+	}
+}
+
+func TestResolverChangesNothingWithoutACompleteAnswer(t *testing.T) {
+	for name, a := range map[string]*answers{
 		"error":        {alerts: `[]`, code: http.StatusServiceUnavailable, up: time.Hour},
 		"not JSON":     {alerts: `<html>`, up: time.Hour},
 		"cut":          {alerts: `[{"fingerprint":"` + still, up: time.Hour},
 		"null":         {alerts: `null`, up: time.Hour},
 		"unidentified": {alerts: `[{}]`, up: time.Hour},
 		"just started": {alerts: `[]`, up: time.Minute},
+		"unseen peer":  {alerts: `[]`, up: time.Hour, name: "a", peers: `[{"name":"a"},{"name":"b"}]`},
 	} {
-		c, err := runResolver(t, a, openAlert(gone, 24*time.Hour))
-		if err == nil {
-			t.Errorf("%s: no error", name)
+		r, c := newResolver(t, []*answers{a}, openAlert(gone, 24*time.Hour))
+		for range 2 {
+			if r.pass(context.Background()) == nil {
+				t.Errorf("%s: no error", name)
+			}
 		}
-		if fa := alertByPrint(t, c, gone); fa.Status.State != framev1beta1.AlertStateFiring || fa.Spec.EndsAt != nil {
+		if !isOpen(alertByPrint(t, c, gone)) {
 			t.Errorf("%s: closed", name)
 		}
 	}
 }
 
+func TestResolverAsksEveryReplica(t *testing.T) {
+	peers := `[{"name":"a"},{"name":"b"}]`
+	first := &answers{alerts: `[]`, up: time.Hour, name: "a", peers: peers}
+	second := &answers{alerts: listing("active", still), up: time.Hour, name: "b", peers: peers}
+	r, c := newResolver(t, []*answers{first, second}, openAlert(gone, 24*time.Hour), openAlert(still, 24*time.Hour))
+	passes(t, r, 2)
+	if !isOpen(alertByPrint(t, c, still)) {
+		t.Error("closed an alert the second replica holds")
+	}
+	if isOpen(alertByPrint(t, c, gone)) {
+		t.Error("an alert no replica holds stayed open")
+	}
+	second.code = http.StatusServiceUnavailable
+	if r.pass(context.Background()) == nil {
+		t.Error("a replica that does not answer went unnoticed")
+	}
+}
+
 func TestResolverLeavesAnAlertReceivedWhileItAsks(t *testing.T) {
-	c, err := runResolver(t, answers{alerts: `[]`, up: time.Hour, during: func(c client.Client) {
+	am := &answers{alerts: `[]`, up: time.Hour}
+	r, c := newResolver(t, []*answers{am}, openAlert(gone, 24*time.Hour))
+	passes(t, r, 1)
+	am.during = func(c client.Client) {
 		rec := &Receiver{Client: c, Namespace: ns, Now: func() time.Time { return resolverNow }, Log: logr.Discard()}
 		if err := rec.Record(context.Background(), Alert{Status: StatusFiring, Fingerprint: gone,
 			Labels: map[string]string{"alertname": "A"}, StartsAt: resolverNow}); err != nil {
 			t.Error(err)
 		}
-	}}, openAlert(gone, 24*time.Hour))
-	if err != nil {
-		t.Fatal(err)
 	}
-	if fa := alertByPrint(t, c, gone); fa.Status.State != framev1beta1.AlertStateFiring || fa.Spec.EndsAt != nil {
+	passes(t, r, 1)
+	if !isOpen(alertByPrint(t, c, gone)) {
 		t.Error("closed an alert that fired again")
 	}
 }

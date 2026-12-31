@@ -22,7 +22,6 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"net/http"
 	"os"
 	"sort"
 	"time"
@@ -430,7 +429,8 @@ func main() {
 		"Secret (key `token`) Alertmanager must present as a bearer token.")
 	flag.StringVar(&alertmanagerURL, "alertmanager-url", "http://alertmanager-operated.monitoring.svc:9093",
 		"Alertmanager asked which alerts it still holds, to close the FrameAlerts whose resolution never came. "+
-			"The default is the Service the Prometheus Operator creates. Empty disables the check.")
+			"With several replicas, a headless Service: every address is asked. "+
+			"The default is the one the Prometheus Operator creates. Empty disables the check.")
 	flag.IntVar(&alertRetentionDays, "alert-retention-days", 14,
 		"Days a resolved, fully delivered FrameAlert is kept before purge.")
 	opts := zap.Options{
@@ -895,7 +895,7 @@ func main() {
 		if alertmanagerURL != "" {
 			if err := mgr.Add(&alerting.StaleResolver{
 				Client: mgr.GetClient(), Namespace: alertNamespace, URL: alertmanagerURL,
-				HTTP: &http.Client{Timeout: 10 * time.Second}, Now: time.Now, Log: ctrl.Log.WithName("alert-resolver"),
+				Now: time.Now, Log: ctrl.Log.WithName("alert-resolver"),
 			}); err != nil {
 				setupLog.Error(err, "Failed to add the stale alert check")
 				os.Exit(1)

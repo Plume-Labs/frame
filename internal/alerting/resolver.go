@@ -3,9 +3,12 @@ package alerting
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -29,27 +32,31 @@ const (
 	maxAlertmanagerBody        = 32 << 20
 )
 
-// StaleResolver closes the FrameAlerts Alertmanager no longer holds.
+// StaleResolver brings the registry back in line with what Alertmanager holds.
 //
 // The webhook says each resolution once: one sent while muted, or lost with an
 // Alertmanager restart, never comes again, and the FrameAlert would fire
 // forever. A point-in-time event (Falco) ends here too: Alertmanager drops it
 // after its resolve_timeout.
 //
-// Only a complete answer from an Alertmanager that has been up for resolveGrace
-// closes anything; unreachable, restarting or unreadable, every alert stays as
-// it is. Alerts Frame raises itself are not Alertmanager's to judge.
+// An alert is closed after two passes in a row without it, and opened again if
+// Alertmanager holds it after all: Alertmanager itself stays silent about an
+// alert that comes back within repeat_interval.
 //
-// shortcut: one Alertmanager is asked. Prometheus sends to every replica, but a
-// source that posts to one of several could be missed; ask them all if that comes up.
+// Only a complete answer, from every replica, each up for resolveGrace, changes
+// anything. Alerts Frame raises itself are not Alertmanager's to judge.
 type StaleResolver struct {
 	Client    client.Client
 	Namespace string
-	// URL is Alertmanager's base address.
-	URL  string
-	HTTP *http.Client
-	Now  func() time.Time
-	Log  logr.Logger
+	// URL is Alertmanager's base address. Every address its host resolves to is asked.
+	URL string
+	// Lookup is net.DefaultResolver.LookupHost when nil.
+	Lookup func(ctx context.Context, host string) ([]string, error)
+	Now    func() time.Time
+	Log    logr.Logger
+
+	// absent are the open alerts the last pass did not find. A pass that could not judge empties it.
+	absent map[string]bool
 }
 
 // NeedLeaderElection is true: one replica asks and writes.
@@ -61,16 +68,16 @@ func (r *StaleResolver) Start(ctx context.Context) error {
 	last := ""
 	for {
 		msg, result := "", "ok"
-		if err := r.resolveStale(ctx); err != nil {
+		if err := r.pass(ctx); err != nil {
 			msg, result = err.Error(), "skipped"
 		}
 		staleChecks.WithLabelValues(result).Inc()
 		// Logged on change only: a cluster without Alertmanager fails every pass.
 		if msg != last && ctx.Err() == nil {
 			if msg != "" {
-				r.Log.Info("Left the open FrameAlerts unchecked", "reason", msg)
+				r.Log.Info("Left the FrameAlerts unchecked", "reason", msg)
 			} else {
-				r.Log.Info("Checked the open FrameAlerts against Alertmanager again")
+				r.Log.Info("Checked the FrameAlerts against Alertmanager again")
 			}
 			last = msg
 		}
@@ -82,7 +89,9 @@ func (r *StaleResolver) Start(ctx context.Context) error {
 	}
 }
 
-func (r *StaleResolver) resolveStale(ctx context.Context) error {
+func (r *StaleResolver) pass(ctx context.Context) error {
+	before := r.absent
+	r.absent = nil
 	// Listed before Alertmanager is asked, so an alert it raises meanwhile changes the object.
 	var list framev1beta1.FrameAlertList
 	if err := r.Client.List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
@@ -93,82 +102,195 @@ func (r *StaleResolver) resolveStale(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	absent := map[string]bool{}
 	for i := range list.Items {
 		fa := &list.Items[i]
-		if fa.Status.State != framev1beta1.AlertStateFiring || len(fa.Spec.Fingerprint) != alertmanagerFingerprintLen ||
-			held[fa.Spec.Fingerprint] || fa.Status.LastReceivedAt == nil || now.Sub(fa.Status.LastReceivedAt.Time) < resolveGrace {
+		if len(fa.Spec.Fingerprint) != alertmanagerFingerprintLen {
 			continue
 		}
-		if err := r.resolve(ctx, fa, now); apierrors.IsConflict(err) || apierrors.IsNotFound(err) {
-			continue // written to since the List: judged again on the next pass
-		} else if err != nil {
+		alert, there := held[fa.Spec.Fingerprint]
+		var err error
+		switch fa.Status.State {
+		case framev1beta1.AlertStateResolved:
+			// A silenced or inhibited alert is one the webhook would not have sent either.
+			if !there || alert.Status.State != "active" {
+				continue
+			}
+			err = r.reopen(ctx, fa, alert, now)
+		case framev1beta1.AlertStateFiring:
+			if there || fa.Status.LastReceivedAt == nil || now.Sub(fa.Status.LastReceivedAt.Time) < resolveGrace {
+				continue
+			}
+			if !before[fa.Name] {
+				absent[fa.Name] = true
+				continue
+			}
+			err = r.resolve(ctx, fa, now)
+		default:
+			continue
+		}
+		// A conflict: written to since the List, so judged afresh by the next passes.
+		if err != nil && !apierrors.IsConflict(err) && !apierrors.IsNotFound(err) {
 			return err
 		}
-		staleResolved.Inc()
-		r.Log.Info("Resolved FrameAlert that Alertmanager no longer holds", "name", fa.Name, "alert", fa.Spec.AlertName,
-			"lastReceivedAt", fa.Status.LastReceivedAt.Time)
 	}
+	r.absent = absent
 	return nil
 }
 
-// resolve writes endsAt, then the state, each only on the version that was judged.
 func (r *StaleResolver) resolve(ctx context.Context, fa *framev1beta1.FrameAlert, now time.Time) error {
+	heard := fa.Status.LastReceivedAt.Time
+	endsAt := metav1.NewTime(now.Truncate(time.Second))
+	if err := r.write(ctx, fa, func() { fa.Spec.EndsAt = &endsAt },
+		func() { fa.Status.State = framev1beta1.AlertStateResolved }); err != nil {
+		return err
+	}
+	staleResolved.Inc()
+	r.Log.Info("Resolved FrameAlert that Alertmanager no longer holds",
+		"name", fa.Name, "alert", fa.Spec.AlertName, "lastReceivedAt", heard)
+	return nil
+}
+
+func (r *StaleResolver) reopen(ctx context.Context, fa *framev1beta1.FrameAlert, alert heldAlert, now time.Time) error {
+	if err := r.write(ctx, fa, func() {
+		fa.Spec.EndsAt = nil
+		if !alert.StartsAt.IsZero() {
+			fa.Spec.StartsAt = metav1.NewTime(alert.StartsAt.Truncate(time.Second))
+		}
+	}, func() {
+		fa.Status.State = framev1beta1.AlertStateFiring
+		heard := metav1.NewTime(now)
+		fa.Status.LastReceivedAt = &heard
+	}); err != nil {
+		return err
+	}
+	reopened.Inc()
+	r.Log.Info("Reopened FrameAlert that Alertmanager still holds", "name", fa.Name, "alert", fa.Spec.AlertName)
+	return nil
+}
+
+// write patches the spec, then the status, each only on the version that was judged.
+func (r *StaleResolver) write(ctx context.Context, fa *framev1beta1.FrameAlert, spec, status func()) error {
 	lock := client.MergeFromWithOptimisticLock{}
 	orig := fa.DeepCopy()
-	endsAt := metav1.NewTime(now.Truncate(time.Second))
-	fa.Spec.EndsAt = &endsAt
+	spec()
 	if err := r.Client.Patch(ctx, fa, client.MergeFromWithOptions(orig, lock)); err != nil {
 		return err
 	}
 	orig = fa.DeepCopy()
-	fa.Status.State = framev1beta1.AlertStateResolved
+	status()
 	return r.Client.Status().Patch(ctx, fa, client.MergeFromWithOptions(orig, lock))
 }
 
-// held is every alert Alertmanager has open, silenced and inhibited ones included.
-func (r *StaleResolver) held(ctx context.Context, now time.Time) (map[string]bool, error) {
-	var alerts []struct {
-		Fingerprint string `json:"fingerprint"`
-	}
-	if err := r.get(ctx, "/api/v2/alerts?active=true&silenced=true&inhibited=true&unprocessed=true", &alerts); err != nil {
+type heldAlert struct {
+	Fingerprint string    `json:"fingerprint"`
+	StartsAt    time.Time `json:"startsAt"`
+	Status      struct {
+		State string `json:"state"`
+	} `json:"status"`
+}
+
+type peer struct {
+	Name string `json:"name"`
+}
+
+// held is every alert any replica has open, silenced and inhibited ones included.
+// It fails unless every replica answered.
+func (r *StaleResolver) held(ctx context.Context, now time.Time) (map[string]heldAlert, error) {
+	base, err := url.Parse(r.URL)
+	if err != nil {
 		return nil, err
 	}
-	if alerts == nil {
-		return nil, fmt.Errorf("alertmanager answered no list")
+	lookup := r.Lookup
+	if lookup == nil {
+		lookup = net.DefaultResolver.LookupHost
 	}
-	// Asked second: a restart before the list shows here. A fresh Alertmanager
-	// holds nothing until its sources send again.
-	var status struct {
-		Uptime time.Time `json:"uptime"`
-	}
-	if err := r.get(ctx, "/api/v2/status", &status); err != nil {
+	addrs, err := lookup(ctx, base.Hostname())
+	if err != nil {
 		return nil, err
 	}
-	if status.Uptime.IsZero() || now.Sub(status.Uptime) < resolveGrace {
-		return nil, fmt.Errorf("alertmanager has not been up for %s", resolveGrace)
+	if len(addrs) == 0 {
+		return nil, fmt.Errorf("%s has no address", base.Hostname())
 	}
-	held := make(map[string]bool, len(alerts))
-	for _, a := range alerts {
-		if a.Fingerprint == "" {
-			return nil, fmt.Errorf("alertmanager listed an alert without a fingerprint")
+	held := map[string]heldAlert{}
+	asked, peers := map[string]bool{}, map[string]bool{}
+	for _, addr := range addrs {
+		name, others, err := r.ask(ctx, addr, now, held)
+		if err != nil {
+			return nil, fmt.Errorf("alertmanager at %s: %w", addr, err)
 		}
-		held[a.Fingerprint] = true
+		asked[name] = true
+		for _, p := range others {
+			peers[p.Name] = true
+		}
+	}
+	// Behind a Service with one address, the other replicas only show as peers.
+	for p := range peers {
+		if !asked[p] {
+			return nil, fmt.Errorf("alertmanager has %d replicas, %d answered: give the address of a headless Service", len(peers), len(asked))
+		}
 	}
 	return held, nil
 }
 
-func (r *StaleResolver) get(ctx context.Context, path string, into any) error {
+// ask adds the alerts of the replica at addr to held, and returns its name and its peers.
+func (r *StaleResolver) ask(ctx context.Context, addr string, now time.Time, held map[string]heldAlert) (string, []peer, error) {
+	transport := &http.Transport{DialContext: func(ctx context.Context, network, target string) (net.Conn, error) {
+		_, port, err := net.SplitHostPort(target)
+		if err != nil {
+			return nil, err
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, net.JoinHostPort(addr, port))
+	}}
+	defer transport.CloseIdleConnections()
+	httpClient := &http.Client{Timeout: 10 * time.Second, Transport: transport}
+
+	var alerts []heldAlert
+	if err := r.get(ctx, httpClient, "/api/v2/alerts?active=true&silenced=true&inhibited=true&unprocessed=true", &alerts); err != nil {
+		return "", nil, err
+	}
+	if alerts == nil {
+		return "", nil, errors.New("answered no list")
+	}
+	// Asked second: a restart before the list shows here. A fresh Alertmanager
+	// holds nothing until its sources send again.
+	var status struct {
+		Uptime  time.Time `json:"uptime"`
+		Cluster struct {
+			Name  string `json:"name"`
+			Peers []peer `json:"peers"`
+		} `json:"cluster"`
+	}
+	if err := r.get(ctx, httpClient, "/api/v2/status", &status); err != nil {
+		return "", nil, err
+	}
+	if status.Uptime.IsZero() || now.Sub(status.Uptime) < resolveGrace {
+		return "", nil, fmt.Errorf("not up for %s yet", resolveGrace)
+	}
+	for _, a := range alerts {
+		if a.Fingerprint == "" {
+			return "", nil, errors.New("listed an alert without a fingerprint")
+		}
+		// Active on one replica is active: only the others may know it muted.
+		if held[a.Fingerprint].Status.State != "active" {
+			held[a.Fingerprint] = a
+		}
+	}
+	return status.Cluster.Name, status.Cluster.Peers, nil
+}
+
+func (r *StaleResolver) get(ctx context.Context, httpClient *http.Client, path string, into any) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(r.URL, "/")+path, nil)
 	if err != nil {
 		return err
 	}
-	res, err := r.HTTP.Do(req)
+	res, err := httpClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
-		return fmt.Errorf("alertmanager answered %d", res.StatusCode)
+		return fmt.Errorf("answered %d", res.StatusCode)
 	}
 	// A body cut at the limit is not JSON any more, so it closes nothing.
 	body, err := io.ReadAll(io.LimitReader(res.Body, maxAlertmanagerBody))

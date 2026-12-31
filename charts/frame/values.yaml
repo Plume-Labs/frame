@@ -39,6 +39,13 @@ resources:
     cpu: 100m
     memory: 128Mi
 
+alerting:
+  # The Alertmanager that calls the manager's webhook. The manager asks it which
+  # alerts it still holds, to close the FrameAlerts whose resolution never came.
+  # With several replicas, give a headless Service: every one is asked. The
+  # default is the one the Prometheus Operator creates. "" turns the check off.
+  alertmanagerURL: http://alertmanager-operated.monitoring.svc:9093
+
 nodeSelector: {}
 tolerations: []
 # Soft (preferred, not required) anti-affinity so replicaCount: 2 actually
