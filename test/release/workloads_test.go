@@ -30,6 +30,9 @@ func TestUpdaterRBACIsExactlyItsWorkloads(t *testing.T) {
 	want := map[string]bool{} // "namespace/resource/name"
 	for _, wl := range w {
 		want[wl.Namespace+"/"+strings.ToLower(wl.Kind)+"s/"+wl.Name] = true
+		if also := wl.Also; also != nil {
+			want[also.Namespace+"/"+strings.ToLower(also.Kind)+"s/"+also.Name] = true
+		}
 	}
 	got := map[string]bool{}
 	roles := manifests.Roles(t, filepath.Join(manifests.Root(t), "deploy", "kubernetes", "updater", "rbac.yaml"))

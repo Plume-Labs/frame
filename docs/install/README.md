@@ -241,10 +241,10 @@ Open the console, and in the browser's developer tools (F12, Console), on that p
 Reload: you are signed in for 12 hours. **Register a passkey at once** (user menu, Passkeys): it is
 the only way back in, and the token works once.
 
-To open to the network later a console installed with a name: on the node, set `publish=true` in
-`/opt/hearthrack/node-zero/console.conf`, remove `/var/lib/hearthrack/node-zero.done` and run
-`sudo systemctl start hearthrack-node-zero`. Passkeys keep working: they are tied to the name, not to
-the port. Changing the name itself is another matter: docs/console-host-move.md.
+To open to the network later a console installed with a name, on the node:
+`sudo /opt/hearthrack/node-zero/node-zero.sh publish` (`unpublish` closes it again). It changes the
+console's address and nothing else: components updated since the installation keep their version.
+Passkeys keep working: they are tied to the name, not to the port. Changing the name itself is another matter: docs/console-host-move.md.
 
 Proven in QEMU (UEFI, KVM, 31/12), installed from the assistant with a name and the network box
 ticked:

@@ -173,3 +173,41 @@ func TestWaitReadyStopsWithTheContext(t *testing.T) {
 		t.Fatal("expected a timeout")
 	}
 }
+
+// A console given a name has a second Deployment on the same image: the update
+// moves it too, waits for it, and an install without it is not an error (every
+// other test here).
+func TestTheConsoleHTTPSFrontFollowsTheUI(t *testing.T) {
+	k, c := kubeFixture(t)
+	ctx := context.Background()
+	one := int32(1)
+	key := types.NamespacedName{Namespace: "cluster-control", Name: "hearthrack-console-tls"}
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name},
+		Spec: appsv1.DeploymentSpec{Replicas: &one, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{Name: "nginx", Image: "ui@old"}},
+		}}},
+	}
+	if err := c.Create(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.SetImage(ctx, "ui", "ui@new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, d); err != nil || d.Spec.Template.Spec.Containers[0].Image != "ui@new" {
+		t.Fatalf("the HTTPS front did not follow: %+v %v", d.Spec.Template.Spec.Containers, err)
+	}
+	if err := k.WaitReady(ctx, "ui"); err == nil || !strings.Contains(err.Error(), key.Name) {
+		t.Fatalf("WaitReady did not wait for the HTTPS front: %v", err)
+	}
+	if n, err := k.Unready(ctx); err != nil || n != 1 {
+		t.Fatalf("Unready = %d, %v", n, err)
+	}
+	d.Status = appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1}
+	if err := c.Status().Update(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.WaitReady(ctx, "ui"); err != nil {
+		t.Fatal(err)
+	}
+}

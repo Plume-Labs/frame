@@ -42,17 +42,22 @@ type Workload struct {
 	Namespace string
 	Name      string
 	Container string
+	// Also is an optional second workload that runs the same image and follows it.
+	// An install without it is not an error.
+	Also *Workload
 }
 
 // DefaultWorkloads is where Hearthrack's own components run in the standard
 // install. ui and uiproxy are two containers of one Deployment.
 func DefaultWorkloads() map[string]Workload {
 	return map[string]Workload{
-		"controller":   {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-controller-manager", Container: "manager"},
-		"provisiond":   {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-provisiond", Container: "provisiond"},
-		"authd":        {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-auth", Container: "authd"},
-		"uiproxy":      {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "uiproxy"},
-		"ui":           {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui"},
+		"controller": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-controller-manager", Container: "manager"},
+		"provisiond": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-provisiond", Container: "provisiond"},
+		"authd":      {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-auth", Container: "authd"},
+		"uiproxy":    {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "uiproxy"},
+		"ui": {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui",
+			// The console's HTTPS front when the guided installer was given a name (hack/node-zero/console-tls.yaml).
+			Also: &Workload{Kind: kindDeployment, Namespace: "cluster-control", Name: "hearthrack-console-tls", Container: "nginx"}},
 		"agent":        {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-tuning-agent", Container: "agent"},
 		"node-updates": {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-updates", Container: "node-updates"},
 	}
@@ -89,6 +94,13 @@ func (k *KubeCluster) SetImage(ctx context.Context, component, image string) err
 	if image == "" {
 		return fmt.Errorf("refusing to set an empty image on %s", component)
 	}
+	if err := k.setImage(ctx, w, image); err != nil || w.Also == nil {
+		return err
+	}
+	return client.IgnoreNotFound(k.setImage(ctx, *w.Also, image))
+}
+
+func (k *KubeCluster) setImage(ctx context.Context, w Workload, image string) error {
 	key := types.NamespacedName{Namespace: w.Namespace, Name: w.Name}
 	switch w.Kind {
 	case kindDeployment:
@@ -137,6 +149,15 @@ func (k *KubeCluster) WaitReady(ctx context.Context, component string) error {
 		ok, why, err := k.rolledOut(ctx, w)
 		if err != nil {
 			return err
+		}
+		if ok && w.Also != nil {
+			ok, why, err = k.rolledOut(ctx, *w.Also)
+			if apierrors.IsNotFound(err) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			why = w.Also.Name + ": " + why
 		}
 		if ok {
 			return nil
@@ -244,8 +265,15 @@ func (k *KubeCluster) Running(ctx context.Context) ([]Running, error) {
 // Unready counts the known workloads whose rollout is not complete.
 func (k *KubeCluster) Unready(ctx context.Context) (int, error) {
 	n := 0
+	var all []Workload
 	for _, name := range sortedComponentNames(k.Workloads) {
-		ok, _, err := k.rolledOut(ctx, k.Workloads[name])
+		w := k.Workloads[name]
+		if all = append(all, w); w.Also != nil {
+			all = append(all, *w.Also)
+		}
+	}
+	for _, w := range all {
+		ok, _, err := k.rolledOut(ctx, w)
 		if err != nil {
 			if apierrors.IsNotFound(err) {
 				continue

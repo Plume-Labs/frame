@@ -30,8 +30,9 @@ spec:
     critical: true
     permitted:
       dnsDomains: [CONSOLE_NAME]
-    # Without this, addresses would be left unconstrained.
+    # A permitted name covers its subdomains too, and says nothing of addresses: both are excluded.
     excluded:
+      dnsDomains: [.CONSOLE_NAME]
       ipRanges: [0.0.0.0/0, "::/0"]
   issuerRef:
     name: hearthrack-console-selfsigned
