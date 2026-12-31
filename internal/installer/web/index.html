@@ -41,6 +41,11 @@
     <label for="hostname">Nom de la machine</label><input id="hostname" placeholder="tacos" autocapitalize="none" spellcheck="false">
     <label for="role">Rôle du nœud</label><select id="role"></select>
     <label id="newclusterbox" hidden><input type="checkbox" id="newcluster" style="width:auto"> Démarrer un NOUVEAU cluster sur cette machine (premier nœud seulement : k3s et la console au premier démarrage, accès Internet requis)</label>
+    <div id="consolebox" hidden>
+      <label for="consolename">Nom de la console (facultatif)</label><input id="consolename" placeholder="console.example.com" autocapitalize="none" autocomplete="off" spellcheck="false">
+      <p class="muted">Avec un nom : HTTPS avec une autorité de certification privée, nécessaire aux clés d'accès. Sans nom : http://localhost:8080 seulement.</p>
+      <label><input type="checkbox" id="publish" style="width:auto" disabled> Ouvrir la console sur le réseau (port 443, toutes les adresses de la machine). Décoché : sur cette machine seulement, à joindre par ssh -L.</label>
+    </div>
     <p class="muted">Le rôle est noté sur la machine ; la jonction au cluster se fait après l'installation, sans que le jeton passe par ici.</p>
   </section>
 
@@ -86,6 +91,8 @@ async function api(path, body) {
   return j;
 }
 
+const startsCluster = () => !$("newclusterbox").hidden && $("newcluster").checked;
+
 function answers() {
   const disks = [...document.querySelectorAll(".disk input[type=checkbox]:checked")].map(c => ({
     byID: c.dataset.byid, confirm: document.querySelector('input[data-confirm="'+CSS.escape(c.dataset.byid)+'"]').value }));
@@ -94,7 +101,7 @@ function answers() {
     address:$("dhcp").checked ? "" : $("address").value, gateway:$("dhcp").checked ? "" : $("gateway").value,
     dns:$("dhcp").checked ? [] : $("dns").value.split(/\s+/).filter(Boolean),
     sshPublicKey:$("ssh").value, u2fKeys:lines($("u2f").value),
-    newCluster:!$("newclusterbox").hidden && $("newcluster").checked };
+    newCluster:startsCluster(), consoleName:startsCluster() ? $("consolename").value.trim() : "", publishConsole:startsCluster() && $("publish").checked };
 }
 
 function show() {
@@ -165,7 +172,10 @@ $("keyboard").onchange = () => { $("setkb").hidden = !(kiosk && $("keyboard").va
 $("setkb").onclick = async () => { $("setkb").disabled = true; try { await api("/api/keyboard", {layout:$("keyboard").value}); } catch (e) { $("err").textContent = e.message; $("setkb").disabled = false; } };
 $("ok").onchange = () => { $("next").disabled = !$("ok").checked; };
 $("dhcp").onchange = () => { $("static").hidden = $("dhcp").checked; };
-$("role").onchange = () => { $("newclusterbox").hidden = !(hw && hw.nodeZero && $("role").value.startsWith("control-plane")); };
+$("role").onchange = () => { $("newclusterbox").hidden = !(hw && hw.nodeZero && $("role").value.startsWith("control-plane")); $("consolebox").hidden = !startsCluster(); };
+$("newcluster").onchange = $("role").onchange;
+// No name, no HTTPS: nothing to publish.
+$("consolename").oninput = () => { $("publish").disabled = !$("consolename").value.trim(); if ($("publish").disabled) $("publish").checked = false; };
 
 api("/api/hardware").then(j => {
   hw = j.hardware;

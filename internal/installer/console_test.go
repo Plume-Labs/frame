@@ -3,6 +3,7 @@ package installer
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"strings"
@@ -329,6 +330,9 @@ func TestConsoleAsksForANewClusterOnlyWhenItCanStartOne(t *testing.T) {
 			if c.asked {
 				lines = append(lines, c.answer)
 			}
+			if c.nodeZero {
+				lines = append(lines, "") // no console name
+			}
 			lines = append(lines, diskNumber(t, srv, ssdID), "2012E2A5B6C1",
 				"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "")
 			var out syncBuffer
@@ -374,5 +378,45 @@ func TestAFailedConsoleStartDoesNotHideThePagesInstallation(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "started from the page") {
 		t.Fatalf("the page's installation was not announced after a failed console start:\n%s", out.String())
+	}
+}
+
+// A name is asked for a new cluster only, publishing only with a name, and
+// both default to the closed choice.
+func TestConsoleAsksForTheConsoleNameAndPublishesOnlyWhenTold(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answers []string
+		conf    string
+		says    string
+	}{
+		{"no name", []string{""}, "", "http://localhost:8080"},
+		{"name, default", []string{"console.example.com", ""}, "name=console.example.com\npublish=false\n", "loopback only"},
+		{"name, published", []string{"console.example.com", "yes"}, "name=console.example.com\npublish=true\n", "OPEN TO THE NETWORK: port 443 on every address of this machine"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var doc string
+			srv := consoleServer(t, &doc)
+			hw, _ := srv.Hardware(context.Background())
+			hw.NodeZero = true
+			srv.Hardware = func(context.Context) (Hardware, error) { return hw, nil }
+			lines := append([]string{"", "tacos", "1", "yes"}, c.answers...)
+			lines = append(lines, diskNumber(t, srv, ssdID), "2012E2A5B6C1",
+				"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "")
+			var out syncBuffer
+			if err := RunConsole(context.Background(), strings.NewReader(strings.Join(lines, "\n")), &out, srv); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			if !strings.Contains(out.String(), c.says) {
+				t.Errorf("the summary does not say %q\n%s", c.says, out.String())
+			}
+			if c.conf == "" {
+				if strings.Contains(doc, "console.conf") {
+					t.Error("a console.conf is written without a name")
+				}
+			} else if !strings.Contains(doc, base64.StdEncoding.EncodeToString([]byte(c.conf))) {
+				t.Errorf("the document does not write %q", c.conf)
+			}
+		})
 	}
 }

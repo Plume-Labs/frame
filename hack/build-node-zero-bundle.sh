@@ -48,8 +48,8 @@ done
 KUSTOMIZE=$kustomize hack/render-overlay.sh overlays/production "$(img controller)" "$(img provisiond)" >"$out/operator.yaml"
 
 # The console and authd as hack/demo.sh installs them: one replica, the local
-# images, and localhost as the passkey origin. Choosing a real hostname and TLS
-# is a separate decision (docs/specs/2026-12-29-iso-graphique.md).
+# images, and localhost as the passkey origin: node-zero.sh replaces it when a console
+# name was given, and then also applies console-tls.yaml.
 render() {
   sed -e "s#image: cluster-control:latest#image: $(img ui)#" \
     -e "s#image: frame-uiproxy:latest#image: $(img uiproxy)#" \
@@ -60,9 +60,10 @@ render() {
 }
 for f in namespace rbac rbac-tier-bindings service; do cat deploy/kubernetes/base/$f.yaml; echo ---; done >"$out/console-base.yaml"
 render deploy/kubernetes/base/deployment.yaml >"$out/console.yaml"
+render hack/node-zero/console-tls.yaml >"$out/console-tls.yaml"
 cp -r deploy/kubernetes/authd "$w/authd"; render deploy/kubernetes/authd/deployment.yaml >"$w/authd/deployment.yaml"
 "$kustomize" build "$w/authd" >"$out/authd.yaml"
-for f in "$out"/console.yaml "$out"/authd.yaml "$out"/operator.yaml; do
+for f in "$out"/console.yaml "$out"/console-tls.yaml "$out"/authd.yaml "$out"/operator.yaml; do
   ! grep -qE 'REPLACE_HOSTNAME|image: [a-z-]+:latest' "$f" || { echo "$f still carries a placeholder" >&2; exit 1; }
 done
 

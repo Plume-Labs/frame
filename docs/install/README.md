@@ -212,7 +212,7 @@ the operator (production overlay), authd and the console, from images carried on
 checked against pinned SHA-256 digests when it is built). The images are built locally and unsigned: they are outside the
 signed-release chain the updater trusts (a release-built bundle is still to do).
 
-The console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
+Without a console name (see below), the console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
 load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your machine:
 
     ssh -L 8080:127.0.0.1:8080 frame@<node>      # then http://localhost:8080
@@ -228,9 +228,63 @@ administrator (`/auth/bootstrap` 204) and a FrameNode list was read through the 
 empty: the node is not classified as a FrameNode by itself). The same port on the node's LAN
 address was refused. After a reboot the console answered again (`/health` 200). Not proven: real hardware, a site without internet, a passkey sign-in in a browser.
 
-The passkey origin is `http://localhost:8080`. A hostname, TLS and LAN access for the console are a
-decision still to take (docs/specs/2026-12-29-iso-graphique.md); a passkey registered on
-`localhost` does not carry over to that hostname.
+#### A name and HTTPS for the console
+
+With a new cluster, both faces of the assistant also ask for an optional **console name**, a full
+DNS name such as `console.example.com`. Passkeys are tied to that name (a key registered on
+`localhost` does not carry over), so choose it before the first administrator registers one. With a
+name, cert-manager makes a private CA on the node and the console answers over HTTPS under that name
+only; any other name, or the bare address, gets no certificate.
+
+| Choice | Console | On your computer |
+|---|---|---|
+| no name | `http://localhost:8080` | `ssh -L 8080:127.0.0.1:8080 frame@<node>` |
+| name, network box **not** ticked (default) | `https://<name>:8443`, on the node's loopback | `127.0.0.1 <name>` in the hosts file, `ssh -L 8443:127.0.0.1:8443 frame@<node>`, the CA |
+| name, network box ticked | `https://<name>`, port 443 on **every address of the node**, storage networks included | a DNS record for `<name>` pointing at the node, the CA |
+
+**Trust the CA** once per computer. Fetch it over SSH, never from a page that asks you to ignore a
+warning:
+
+    scp frame@<node>:/etc/hearthrack/console-ca.crt .
+    openssl x509 -in console-ca.crt -noout -fingerprint -sha256     # the login screen of the node shows the same
+
+then import it as a certificate authority: in the browser's certificate settings (Firefox, and Chrome
+on Linux), in the system keychain (macOS), or in "Trusted Root Certification Authorities" (Windows).
+The CA certificate is constrained to the console's name, without its subdomains or any IP address, so a program that
+enforces name constraints refuses anything else it signs (OpenSSL does; browsers were not tested).
+
+**The first administrator.** The one-shot token stays on the node, readable by root only:
+
+    ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token
+
+Open the console, and in the browser's developer tools (F12, Console), on that page:
+
+    await fetch('/auth/bootstrap', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token: '<the token>', email: 'you@example.com'})})      // status 204
+
+Reload: you are signed in for 12 hours. **Register a passkey at once** (user menu, Passkeys): it is
+the only way back in, and the token works once.
+
+To open to the network later a console installed with a name, on the node:
+`sudo /opt/hearthrack/node-zero/node-zero.sh publish` (`unpublish` closes it again). It changes the
+console's address and nothing else: components updated since the installation keep their version.
+Passkeys keep working: they are tied to the name, not to the port. Changing the name itself is another matter: docs/console-host-move.md.
+
+Proven in QEMU (UEFI, KVM, 31/12), installed twice from the assistant with a name, with
+the network box ticked and then not:
+
+| Check | Result |
+|---|---|
+| first boot ends with `https://<name>` answering on port 443, verified against the CA | yes |
+| without the CA the browser refuses; the bare address and any other name get no certificate | yes |
+| network box off: port 443 refused, `https://<name>:8443` answers through `ssh -L` | yes  |
+| one-shot token accepted once, then a passkey registered and used to sign in (Chromium, virtual key, CA trusted, no warning) | yes |
+| published afterwards: the same passkey signs in on `https://<name>`; images changed since the install are kept, and the HTTPS front stays on this node with a second server present | yes |
+| unpublished again: port 443 is refused | yes |
+| after a reboot the console answers and the token file is gone | yes |
+
+Not proven: a physical security key, a real DNS record, importing the CA on Windows, macOS or in
+Firefox, the certificate's renewal after 60 days.
 
 Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh` and
 `hack/qemu-console-test.sh`:

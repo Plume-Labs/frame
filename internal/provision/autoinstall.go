@@ -112,6 +112,10 @@ func validate(s Spec) (validated, error) {
 		return validated{}, fmt.Errorf("spec: only a control-plane role can start a new cluster, not %q", s.Role)
 	}
 
+	if err := validateConsole(s); err != nil {
+		return validated{}, err
+	}
+
 	if s.Network.DHCP {
 		if err := validateDHCP(s.Network); err != nil {
 			return validated{}, err
@@ -166,6 +170,27 @@ func validate(s Spec) (validated, error) {
 
 	ones, _ := ipnet.Mask.Size()
 	return validated{cidr: fmt.Sprintf("%s/%d", addr, ones), macs: macs}, nil
+}
+
+// consoleNameShape is a DNS name of two labels or more, lower case. Its last label
+// starts with a letter, so an IP address does not pass: passkeys need a name. It is
+// strict because the name lands in manifests and a script on the installed system.
+var consoleNameShape = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+func validateConsole(s Spec) error {
+	if s.ConsoleName == "" {
+		if s.PublishConsole {
+			return fmt.Errorf("spec: publishing the console on the network needs a console name: without one it has no HTTPS")
+		}
+		return nil
+	}
+	if !s.NodeZero {
+		return fmt.Errorf("spec: a console name only makes sense on a machine that starts a new cluster")
+	}
+	if len(s.ConsoleName) > 253 || !consoleNameShape.MatchString(s.ConsoleName) {
+		return fmt.Errorf("spec: console name %q must be a full DNS name in lower case, such as console.example.com (not an IP address, no https://, no port)", s.ConsoleName)
+	}
+	return nil
 }
 
 // validateLayout is the disk half of validate, shared by the static and the
@@ -297,6 +322,11 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 	}
 	if s.NodeZero {
 		late = slices.Insert(late, len(late)-1, nodeZeroCommand(liveMedium, targetRoot))
+		if s.ConsoleName != "" {
+			// Read by node-zero.sh at the first boot.
+			late = slices.Insert(late, len(late)-1, writeFileCommand(targetRoot+nodeZeroInstalled+"/console.conf",
+				fmt.Sprintf("name=%s\npublish=%t\n", s.ConsoleName, s.PublishConsole)))
+		}
 	}
 	var packages []string
 	if len(s.U2FKeys) > 0 {

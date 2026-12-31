@@ -1,14 +1,16 @@
-# The console on this machine's loopback only (127.0.0.1:8080). Enabled by
-# node-zero.sh once the console is running.
+# The console on this machine's loopback only: 127.0.0.1:8080, or HTTPS on 127.0.0.1:8443 when it
+# was given a name (node-zero.sh writes console-forward). Enabled by node-zero.sh once the console is running.
 [Unit]
-Description=Hearthrack console on 127.0.0.1:8080
+Description=Hearthrack console on loopback
 After=k3s.service
 Requires=k3s.service
 
 [Service]
 # Removes the one-shot admin token once the first administrator exists ('-': never blocks the console).
 ExecStartPre=-/opt/hearthrack/node-zero/node-zero.sh forget-token
-ExecStart=/usr/local/bin/k3s kubectl -n cluster-control port-forward --address 127.0.0.1 svc/cluster-control-ui 8080:80
+Environment="FORWARD=svc/cluster-control-ui 8080:80"
+EnvironmentFile=-/var/lib/hearthrack/console-forward
+ExecStart=/usr/local/bin/k3s kubectl -n cluster-control port-forward --address 127.0.0.1 $FORWARD
 Restart=always
 RestartSec=5
 

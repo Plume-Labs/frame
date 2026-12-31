@@ -469,6 +469,19 @@ a manager failover and an upgrade from the prior release") is the bar this
 document does not yet meet. Phase B's exit criteria, which closed the
 schema-stability gap, is met.
 
+## 2026-12-31 — The updater also moves the console's HTTPS front
+
+A console given a name by the guided installer has a second Deployment,
+`hearthrack-console-tls`, on the console's own image. The updater moves it with
+the `ui` component, through a new grant in `deploy/kubernetes/updater/rbac.yaml`.
+A one-click update replaces images only and never applies that file.
+
+- **No `hearthrack-console-tls` in `cluster-control`** (every install made
+  before this version): nothing to do. Updates work without the grant.
+- **With it**: run `kubectl apply -f deploy/kubernetes/updater/rbac.yaml`.
+  Without the grant updates still succeed, but the HTTPS front keeps its old
+  image, and the updater's log says so ("Skipped an optional workload").
+
 ## 2026-12-30 — Breaking: FrameJobs that read Secrets need a namespace opt-in
 
 A container FrameJob that takes a value from a Secret
