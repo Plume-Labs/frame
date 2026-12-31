@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
-import { MIN_REFRESH_MS, noteWrite, pollInterval, watchPaths } from './k8s-watch'
+import { MIN_REFRESH_MS, noteWrite, noteWriteDone, pollInterval, watchPaths } from './k8s-watch'
 
 const PATH = '/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs'
 
@@ -64,22 +64,51 @@ async function settle() {
 }
 
 describe('watchPaths', () => {
-  it('opens no stream without TLS (HTTP/1.1), where each one takes a browser connection, and polls instead', () => {
-    vi.useFakeTimers()
-    vi.stubGlobal('location', { protocol: 'http:' })
-    const fetchMock = vi.fn()
-    vi.stubGlobal('fetch', fetchMock)
-    const onChange = vi.fn()
+  describe('without TLS (HTTP/1.1), where each stream takes a browser connection', () => {
+    const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+    const start = () => {
+      vi.useFakeTimers()
+      doc.visibilityState = 'visible'
+      vi.stubGlobal('location', { protocol: 'http:' })
+      vi.stubGlobal('document', doc)
+      const fetchMock = vi.fn()
+      vi.stubGlobal('fetch', fetchMock)
+      const onChange = vi.fn()
+      return { fetchMock, onChange, stop: watchPaths([PATH, '/api/v1/nodes'], onChange) }
+    }
 
-    const stop = watchPaths([PATH, '/api/v1/nodes'], onChange)
-    vi.advanceTimersByTime(15_000)
-    expect(fetchMock).not.toHaveBeenCalled()
-    // One refresh for the resource, not one per path.
-    expect(onChange).toHaveBeenCalledTimes(1)
+    it('opens none and polls instead, once per resource', () => {
+      const { fetchMock, onChange, stop } = start()
+      vi.advanceTimersByTime(15_000)
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(onChange).toHaveBeenCalledTimes(1)
+      stop()
+      vi.advanceTimersByTime(60_000)
+      expect(onChange).toHaveBeenCalledTimes(1)
+    })
 
-    stop()
-    vi.advanceTimersByTime(60_000)
-    expect(onChange).toHaveBeenCalledTimes(1)
+    it('re-reads as soon as a write of its own ends, and not once stopped', () => {
+      const { onChange, stop } = start()
+      noteWrite()
+      noteWriteDone()
+      vi.advanceTimersByTime(300)
+      expect(onChange).toHaveBeenCalledTimes(1)
+      stop()
+      noteWriteDone()
+      vi.advanceTimersByTime(300)
+      expect(onChange).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not poll in a hidden tab, and catches up on return', () => {
+      const { onChange, stop } = start()
+      doc.visibilityState = 'hidden'
+      vi.advanceTimersByTime(60_000)
+      expect(onChange).not.toHaveBeenCalled()
+      doc.visibilityState = 'visible'
+      doc.dispatchEvent(new Event('visibilitychange'))
+      expect(onChange).toHaveBeenCalledTimes(1)
+      stop()
+    })
   })
 
   it('fires once for a change, after the coalescing window', async () => {

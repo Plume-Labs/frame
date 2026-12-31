@@ -30,6 +30,14 @@ export function noteWrite(): void {
   lastWriteAt = Date.now()
 }
 
+/** Refreshes of the screens that poll: no event will tell them about a write. */
+const pollers = new Set<() => void>()
+
+/** A write of one's own has ended: what polls re-reads now, what watches gets its event. */
+export function noteWriteDone(): void {
+  for (const refresh of pollers) refresh()
+}
+
 /** Reconnect backoff, doubling from the first to the cap. */
 const BACKOFF_START_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
@@ -90,17 +98,20 @@ export function watchPaths(paths: string[], onChange: () => void): () => void {
     }, wait)
   }
 
+  let stopPolling: (() => void) | undefined
   if (servedWithoutTls()) {
-    pollUntilAborted(onChange, controller.signal)
-    return () => controller.abort()
-  }
-
-  for (const path of paths) {
-    void runWatchLoop(path, signalChange, controller.signal)
+    stopPolling = pollInterval(FALLBACK_POLL_MS, onChange, true)
+    pollers.add(signalChange)
+  } else {
+    for (const path of paths) {
+      void runWatchLoop(path, signalChange, controller.signal)
+    }
   }
 
   return () => {
     controller.abort()
+    stopPolling?.()
+    pollers.delete(signalChange)
     if (coalesceTimer !== undefined) clearTimeout(coalesceTimer)
   }
 }
@@ -234,7 +245,7 @@ function parseEvent(line: string): WatchEvent | undefined {
   }
 }
 
-/** When a watch cannot be established at all, or would starve every other request. */
+/** Last resort when a watch cannot be established at all. */
 function pollUntilAborted(onChange: () => void, signal: AbortSignal): void {
   const timer = setInterval(() => {
     if (signal.aborted) {
