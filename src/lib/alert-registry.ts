@@ -4,7 +4,7 @@
  * objects is testable without an apiserver.
  */
 
-import type { ActiveAlert, AlertsStatus } from './frame-sdk'
+import type { AlertsStatus } from './frame-sdk'
 
 /** Alertmanager's own plumbing: always firing, never a problem. Hidden from both sources. */
 export const META_ALERTS = ['Watchdog', 'InfoInhibitor']
@@ -20,6 +20,8 @@ export type RegistryAlert = {
   state: 'Firing' | 'Resolved'
   startsAt: string
   endsAt: string
+  /** Last time the manager heard of it; empty when it never recorded one. */
+  lastReceivedAt: string
   deliveries: AlertDeliveryView[]
   labels: Record<string, string>
 }
@@ -38,6 +40,7 @@ type RawAlert = {
   spec?: { fingerprint?: string; alertName?: string; severity?: string; namespace?: string; startsAt?: string; endsAt?: string; labels?: Record<string, string> }
   status?: {
     state?: string
+    lastReceivedAt?: string
     deliveries?: { subscription?: string; deliveredState?: string; lastError?: string; permanentFailure?: boolean; excluded?: boolean }[]
   }
 }
@@ -51,12 +54,13 @@ export function projectAlerts(items: unknown[]): RegistryAlert[] {
       return {
         name: i.metadata?.name ?? '',
         fingerprint: i.spec?.fingerprint ?? '',
-        alertName: i.spec?.alertName ?? 'Unknown',
+        alertName: i.spec?.alertName || i.spec?.labels?.rule || 'Unknown',
         severity: i.spec?.severity || 'none',
         namespace: i.spec?.namespace ?? '',
         state,
         startsAt: i.spec?.startsAt ?? '',
         endsAt: i.spec?.endsAt ?? '',
+        lastReceivedAt: i.status?.lastReceivedAt ?? '',
         labels: i.spec?.labels ?? {},
         // Excluded deliveries were recorded without ever being sent (the
         // subscription's filter did not match when the alert resolved) —
@@ -74,24 +78,35 @@ export function projectAlerts(items: unknown[]): RegistryAlert[] {
     .sort((a, b) => (a.state === b.state ? b.startsAt.localeCompare(a.startsAt) : a.state === 'Firing' ? -1 : 1))
 }
 
+/** Alertmanager resends an open alert every few hours: unheard for a day, it says nothing about now. */
+const UNHEARD_MS = 24 * 3600_000
+
+/** Raised by the manager itself (disks): 32 digits where Alertmanager's have 16. Alertmanager never lists those. */
+const raisedHere = (a: RegistryAlert) => a.fingerprint.length === 32
+
 /**
- * The alerts under way, wherever they are known: what Alertmanager reports, then
- * what only the registry still holds as firing (critical first). The Overview and
- * the Alerts screen both count from here. The fingerprint is Alertmanager's hash
- * of the labels, so two pods failing the same rule stay two alerts.
+ * The alerts under way, wherever they are known. The Overview and the Alerts
+ * screen both count from here. Alertmanager says what is active; the registry
+ * adds what the manager raised itself. The registry can miss a resolution, so an
+ * entry Alertmanager does not back is `unconfirmed`, never counted. When
+ * Alertmanager cannot be asked (`status` not read), what it reported within the
+ * last day still counts. The fingerprint is Alertmanager's hash of the labels,
+ * so two pods failing the same rule stay two alerts.
  */
 export function ongoingAlerts(
   status: AlertsStatus | null | undefined,
   registry: RegistryAlert[] | undefined,
-): { live: ActiveAlert[]; registryOnly: RegistryAlert[]; total: number; bySeverity: Record<string, number> } {
+  now: number = Date.now(),
+) {
   const live = status?.alerts ?? []
   const seen = new Set(live.map((a) => a.fingerprint))
-  const registryOnly = (registry ?? [])
-    .filter((a) => a.state === 'Firing' && !seen.has(a.fingerprint))
-    .sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical'))
+  const rest = (registry ?? []).filter((a) => a.state === 'Firing' && !seen.has(a.fingerprint))
+  const counts = (a: RegistryAlert) => raisedHere(a) || (!status && now - Date.parse(a.lastReceivedAt) < UNHEARD_MS)
+  const registryOnly = rest.filter(counts)
+  const unconfirmed = rest.filter((a) => !counts(a))
   const bySeverity: Record<string, number> = {}
   for (const a of [...live, ...registryOnly]) bySeverity[a.severity] = (bySeverity[a.severity] ?? 0) + 1
-  return { live, registryOnly, total: live.length + registryOnly.length, bySeverity }
+  return { live, registryOnly, unconfirmed, total: live.length + registryOnly.length, bySeverity }
 }
 
 type RawSubscription = {

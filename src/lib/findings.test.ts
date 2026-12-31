@@ -259,19 +259,20 @@ describe('unreadSources', () => {
 describe('collectFindings: alert registry', () => {
   const reg = (over: Partial<RegistryAlert> = {}): RegistryAlert => ({
     name: 'fa-1',
-    fingerprint: 'abc',
+    fingerprint: 'c'.repeat(32),
     alertName: 'DiskFull',
     severity: 'critical',
     namespace: 'frame-system',
     state: 'Firing',
     startsAt: '2026-11-18T00:00:00Z',
     endsAt: '',
+    lastReceivedAt: '',
     deliveries: [],
     labels: {},
     ...over,
   })
 
-  it('reports a firing registry alert Alertmanager no longer shows', () => {
+  it('reports a firing alert the manager raised itself, which Alertmanager never shows', () => {
     const f = collectFindings({ alerts: { alerts: [] }, registry: [reg()] }, NOW)
     expect(f).toHaveLength(1)
     expect(f[0]).toMatchObject({ label: 'DiskFull', tone: 'destructive', screen: 'alerts', tab: 'alerts' })
@@ -281,13 +282,36 @@ describe('collectFindings: alert registry', () => {
     const f = collectFindings(
       {
         alerts: {
-          alerts: [{ fingerprint: 'abc', name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }],
+          alerts: [{ fingerprint: 'c'.repeat(32), name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }],
         },
         registry: [reg()],
       },
       NOW,
     )
     expect(f).toHaveLength(1)
+  })
+
+  it('does not report an alert the registry kept open after Alertmanager dropped it', () => {
+    const stuck = reg({ fingerprint: '00000000000000aa', lastReceivedAt: new Date(NOW - 60_000).toISOString() })
+    expect(collectFindings({ alerts: { alerts: [] }, registry: [stuck] }, NOW)).toEqual([])
+  })
+
+  it('without Alertmanager, reports only what it said within the last day', () => {
+    const at = (h: number) => new Date(NOW - h * 3600_000).toISOString()
+    const recent = reg({ name: 'r', fingerprint: '00000000000000aa', alertName: 'Recent', lastReceivedAt: at(5) })
+    const old = reg({ name: 'o', fingerprint: '00000000000000bb', alertName: 'Old', lastReceivedAt: at(24 * 30) })
+    for (const alerts of [undefined, null]) {
+      expect(collectFindings({ alerts, registry: [recent, old] }, NOW).map((f) => f.label)).toEqual(['Recent'])
+    }
+  })
+
+  it('gives a slot to a critical registry alert before the live warnings that would fill them all', () => {
+    const live = Array.from({ length: 5 }, (_, i) => ({
+      fingerprint: `f${i}`, name: `Live${i}`, severity: 'warning', state: 'active', summary: '', namespace: 'ns', startsAt: 'x', labels: {},
+    }))
+    const f = collectFindings({ alerts: { alerts: live }, registry: [reg({ alertName: 'Crit' })] }, NOW)
+    expect(f[0]).toMatchObject({ label: 'Crit', tone: 'destructive' })
+    expect(f.find((x) => x.key === 'alerts-more')).toMatchObject({ tone: 'warning', label: { params: { count: 1 } } })
   })
 
   it('ignores resolved registry alerts', () => {

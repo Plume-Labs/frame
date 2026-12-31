@@ -126,7 +126,7 @@ export interface ContainerLike {
 }
 
 export interface PodLike {
-  metadata: { name: string; deletionTimestamp?: string }
+  metadata: { name: string; labels?: Record<string, string>; deletionTimestamp?: string }
   spec?: { nodeName?: string }
   status?: {
     phase?: string

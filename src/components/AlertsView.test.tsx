@@ -31,8 +31,11 @@ const live = (fingerprint: string): ActiveAlert => ({
   fingerprint, name: 'PodDown', severity: 'warning', state: 'active', summary: '', namespace: 'ns', startsAt: '', labels: {},
 })
 const reg = (fingerprint: string, state: RegistryAlert['state'] = 'Firing'): RegistryAlert => ({
-  name: `fa-${fingerprint}`, fingerprint, alertName: 'PodDown', severity: 'warning', namespace: 'ns', state, startsAt: '', endsAt: '', deliveries: [], labels: {},
+  name: `fa-${fingerprint}`, fingerprint, alertName: 'PodDown', severity: 'warning', namespace: 'ns', state, startsAt: '', endsAt: '', lastReceivedAt: '', deliveries: [], labels: {},
 })
+
+/** An alert of the manager's own: its fingerprint has 32 digits. */
+const own = (c: string) => c.repeat(32)
 
 async function render(alerts: ActiveAlert[] | null, registry: RegistryAlert[] | null) {
   fake.live = alerts
@@ -46,17 +49,24 @@ async function render(alerts: ActiveAlert[] | null, registry: RegistryAlert[] | 
 }
 const firing = (n: string) => `${translate('en', 'al.firing')}${n}`
 
-describe('AlertsView: the count is that of the alerts listed', () => {
-  it('counts what only the registry holds, one per object, not the resolved ones', async () => {
-    expect(await render([], [reg('a'), reg('b'), reg('c', 'Resolved')])).toContain(firing('2'))
+describe('AlertsView: the count is that of the alerts listed as active', () => {
+  it('counts the alerts the manager raised itself, not the resolved ones', async () => {
+    expect(await render([], [reg(own('a')), reg(own('b')), reg(own('c'), 'Resolved')])).toContain(firing('2'))
   })
 
   it('counts once an alert both sources hold', async () => {
-    expect(await render([live('a')], [reg('a'), reg('b')])).toContain(firing('2'))
+    expect(await render([live('a')], [reg('a'), reg(own('b'))])).toContain(firing('2'))
   })
 
-  it('counts the registry when there is no Alertmanager', async () => {
-    expect(await render(null, [reg('a')])).toContain(firing('1'))
+  it('neither counts nor lists as active what only the registry keeps open, and says so', async () => {
+    const text = await render([], [reg('a'), reg('b')])
+    expect(text).toContain(firing('0'))
+    expect(text).toContain(translate('en', 'al.unconfirmed.other', { count: 2 }))
+    expect(text).toContain(translate('en', 'al.registryNoActive'))
+  })
+
+  it('counts what the manager raised when there is no Alertmanager', async () => {
+    expect(await render(null, [reg(own('a'))])).toContain(firing('1'))
   })
 
   it('marks the count while the registry could not be read', async () => {

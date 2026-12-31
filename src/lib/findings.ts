@@ -77,12 +77,7 @@ export function collectFindings(
   input: {
     nodes?: ClusterNodeInfo[]
     alerts?: AlertsStatus | null
-    /**
-     * The alert registry (FrameAlert). Only its Firing entries count here, and
-     * only those Alertmanager does not already report: the registry outlives
-     * an Alertmanager that is down or has lost an alert, which is exactly when
-     * the live list would say "all quiet".
-     */
+    /** The alert registry (FrameAlert): `ongoingAlerts` says which of its entries count. */
     registry?: RegistryAlert[]
     ceph?: CephStatus | null
     backups?: BackupStatus | null
@@ -103,33 +98,28 @@ export function collectFindings(
 ): Finding[] {
   const findings: Finding[] = []
 
-  const alerts = ongoingAlerts(input.alerts, input.registry)
-  const live = alerts.live.slice(0, MAX_ALERTS)
-  for (const a of live) {
-    findings.push({
+  const alerts = ongoingAlerts(input.alerts, input.registry, now)
+  const rows = [
+    ...alerts.live.map((a) => ({
       key: `alert-${a.fingerprint}`,
-      tone: a.severity === 'critical' ? 'destructive' : 'warning',
+      severity: a.severity,
       label: a.name,
       detail: a.summary || `${a.namespace} · ${a.severity}`,
-      screen: 'alerts',
-      tab: 'alerts',
-    })
-  }
-
-  const registryOnly = alerts.registryOnly.slice(0, MAX_ALERTS - live.length)
-  for (const a of registryOnly) {
-    findings.push({
+    })),
+    ...alerts.registryOnly.map((a) => ({
       key: `registry-${a.name || a.fingerprint}`,
-      tone: a.severity === 'critical' ? 'destructive' : 'warning',
+      severity: a.severity,
       label: a.alertName,
-      detail: { key: 'find.registryOnly', params: { where: a.namespace ? `${a.namespace} · ` : '', severity: a.severity } },
-      screen: 'alerts',
-      tab: 'alerts',
-    })
+      detail: { key: 'find.registryOnly', params: { where: a.namespace ? `${a.namespace} · ` : '', severity: a.severity } } as Message,
+    })),
+    // The few slots go to the critical ones first, whichever source they come from.
+  ].sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical'))
+  for (const { severity, ...row } of rows.slice(0, MAX_ALERTS)) {
+    findings.push({ ...row, tone: severity === 'critical' ? 'destructive' : 'warning', screen: 'alerts', tab: 'alerts' })
   }
 
   // Said, not dropped: the Alerts screen counts them all.
-  const more = [...alerts.live.slice(live.length), ...alerts.registryOnly.slice(registryOnly.length)]
+  const more = rows.slice(MAX_ALERTS)
   if (more.length > 0) {
     findings.push({
       key: 'alerts-more',

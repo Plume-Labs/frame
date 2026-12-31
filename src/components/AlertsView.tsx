@@ -67,13 +67,18 @@ export function AlertsView() {
     [],
     [alertSubscriptionsPath()],
   )
-  const [view, setView] = useState<'Firing' | 'Resolved'>('Firing')
+  const [view, setView] = useState<'Firing' | 'Resolved' | 'Unconfirmed'>('Firing')
   const registry = registryState.phase === 'ready' ? registryState.data : []
   const subscriptions = subsState.phase === 'ready' ? subsState.data : []
   const data = state.phase === 'ready' ? state.data : null
-  // The count covers both lists below, as the Overview's does; "?" while one of them is unread.
+  // The count covers both active lists below, as the Overview's does; "?" while one of them is unread.
   const ongoing = ongoingAlerts(data, registry)
   const complete = state.phase === 'ready' && registryState.phase === 'ready'
+  const rows = {
+    Firing: registry.filter((a) => a.state === 'Firing' && !ongoing.unconfirmed.includes(a)),
+    Resolved: registry.filter((a) => a.state === 'Resolved'),
+    Unconfirmed: ongoing.unconfirmed,
+  }[view]
   const silences = silenceState.phase === 'ready' ? silenceState.data : []
   const [silenceTarget, setSilenceTarget] = useState<ActiveAlert | null>(null)
   const [duration, setDuration] = useState(60)
@@ -116,7 +121,7 @@ export function AlertsView() {
   return (
     <div className="space-y-6">
       <PageHeader state={state} onReload={reloadAll} summary={data && t('al.sources')}>
-        {(data || ongoing.total > 0) && (
+        {(data || ongoing.total + ongoing.unconfirmed.length > 0) && (
           <CardContent className="flex flex-wrap items-center gap-3">
             <div className="mr-4">
               <div className="text-xs text-muted-foreground uppercase tracking-wide">{t('al.firing')}</div>
@@ -129,8 +134,8 @@ export function AlertsView() {
                   {n} {s}
                 </Badge>
               ))}
-            {data && ongoing.registryOnly.length > 0 && (
-              <p className="basis-full text-xs text-muted-foreground">{tn('al.registryOnly', ongoing.registryOnly.length)}</p>
+            {ongoing.unconfirmed.length > 0 && (
+              <p className="basis-full text-xs text-muted-foreground">{tn('al.unconfirmed', ongoing.unconfirmed.length)}</p>
             )}
           </CardContent>
         )}
@@ -171,9 +176,9 @@ export function AlertsView() {
         <CardHeader className="flex flex-row items-center gap-2">
           <CardTitle className="text-base">{t('al.registry')}</CardTitle>
           <div className="ml-auto flex gap-1">
-            {(['Firing', 'Resolved'] as const).map((v) => (
+            {(['Firing', 'Resolved', 'Unconfirmed'] as const).map((v) => (
               <Button key={v} size="sm" variant={view === v ? 'default' : 'outline'} onClick={() => setView(v)}>
-                {v === 'Firing' ? t('al.active') : t('al.history')}
+                {v === 'Firing' ? t('al.active') : v === 'Resolved' ? t('al.history') : t('al.toConfirm')}
               </Button>
             ))}
           </div>
@@ -183,14 +188,12 @@ export function AlertsView() {
             <p className="text-sm text-destructive">
               {t('al.registryError', { message: registryState.message })}
             </p>
-          ) : registry.filter((a) => a.state === view).length === 0 ? (
+          ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              {view === 'Firing' ? t('al.registryNoActive') : t('al.registryNoResolved')}
+              {view === 'Firing' ? t('al.registryNoActive') : view === 'Resolved' ? t('al.registryNoResolved') : t('al.registryNoUnconfirmed')}
             </p>
           ) : (
-            registry
-              .filter((a) => a.state === view)
-              .map((a) => (
+            rows.map((a) => (
                 <div key={a.name} className="flex items-center gap-3 p-2 rounded border border-border text-xs">
                   <span className={`font-mono ${TONE[a.severity] ?? TONE.none}`}>{a.alertName}</span>
                   <span className="text-muted-foreground">{a.namespace || t('al.cluster')}</span>

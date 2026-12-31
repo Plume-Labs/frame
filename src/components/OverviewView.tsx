@@ -100,7 +100,7 @@ export function OverviewView() {
   const { t } = useI18n()
   const sources = useFindingSources()
   // Every model server, as the Inference screen lists them; the figures below are llama.cpp's alone.
-  const servers = useLiveResource<InferenceServiceView[]>(() => frame.inference.list(), [], [], 30_000)
+  const servers = useLiveResource<InferenceServiceView[]>(() => frame.inference.list(), [], [], 30_000, true)
   const inference = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
   const trendState = useLiveResource<MetricSeries[] | null>(
     () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),

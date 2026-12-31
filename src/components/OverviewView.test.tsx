@@ -131,7 +131,7 @@ describe('OverviewView', () => {
         return { items: [{ metadata: { name }, spec: { replicas: 1, selector: { matchLabels: { app: name } } }, status: { readyReplicas: 1 } }] }
       }
       if (name && path.endsWith('/pods')) {
-        return { items: [{ metadata: { name: `${name}-0` }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } }] }
+        return { items: [{ metadata: { name: `${name}-0`, labels: { app: name } }, status: { phase: 'Running', conditions: [{ type: 'Ready', status: 'True' }] } }] }
       }
       return { items: [] }
     })
