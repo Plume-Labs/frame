@@ -26,6 +26,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // Workload kinds the updater may patch.
@@ -97,7 +98,24 @@ func (k *KubeCluster) SetImage(ctx context.Context, component, image string) err
 	if err := k.setImage(ctx, w, image); err != nil || w.Also == nil {
 		return err
 	}
-	return client.IgnoreNotFound(k.setImage(ctx, *w.Also, image))
+	err = k.setImage(ctx, *w.Also, image)
+	if absent(ctx, *w.Also, err) {
+		return nil
+	}
+	return err
+}
+
+// absent says whether err means that the optional workload w is to be left alone:
+// this install does not have it, or the updater may not touch it. An update never
+// applies the updater's own rbac.yaml, so an install older than the grant answers
+// Forbidden, for a workload that does not exist too.
+func absent(ctx context.Context, w Workload, err error) bool {
+	if apierrors.IsForbidden(err) {
+		log.FromContext(ctx).Info("Skipped an optional workload the updater has no grant on: apply deploy/kubernetes/updater/rbac.yaml if this install has it",
+			"namespace", w.Namespace, "name", w.Name)
+		return true
+	}
+	return apierrors.IsNotFound(err)
 }
 
 func (k *KubeCluster) setImage(ctx context.Context, w Workload, image string) error {
@@ -152,7 +170,7 @@ func (k *KubeCluster) WaitReady(ctx context.Context, component string) error {
 		}
 		if ok && w.Also != nil {
 			ok, why, err = k.rolledOut(ctx, *w.Also)
-			if apierrors.IsNotFound(err) {
+			if absent(ctx, *w.Also, err) {
 				return nil
 			} else if err != nil {
 				return err
@@ -265,19 +283,22 @@ func (k *KubeCluster) Running(ctx context.Context) ([]Running, error) {
 // Unready counts the known workloads whose rollout is not complete.
 func (k *KubeCluster) Unready(ctx context.Context) (int, error) {
 	n := 0
-	var all []Workload
 	for _, name := range sortedComponentNames(k.Workloads) {
 		w := k.Workloads[name]
-		if all = append(all, w); w.Also != nil {
-			all = append(all, *w.Also)
-		}
-	}
-	for _, w := range all {
 		ok, _, err := k.rolledOut(ctx, w)
-		if err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
+		if err != nil && !apierrors.IsNotFound(err) {
+			return 0, err
+		}
+		if err == nil && !ok {
+			n++
+		}
+		if w.Also == nil {
+			continue
+		}
+		ok, _, err = k.rolledOut(ctx, *w.Also)
+		if absent(ctx, *w.Also, err) {
+			continue
+		} else if err != nil {
 			return 0, err
 		}
 		if !ok {

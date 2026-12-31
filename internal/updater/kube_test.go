@@ -18,17 +18,21 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func kubeFixture(t *testing.T) (*KubeCluster, client.Client) {
@@ -209,5 +213,41 @@ func TestTheConsoleHTTPSFrontFollowsTheUI(t *testing.T) {
 	}
 	if err := k.WaitReady(ctx, "ui"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An update never applies rbac.yaml, so an install older than the grant answers
+// Forbidden for the optional workload. That must not stop an update; the same
+// answer for a workload the updater does need still must.
+func TestAForbiddenOptionalWorkloadIsSkippedAndARequiredOneIsNot(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		forbidden string
+		skipped   bool
+	}{{"hearthrack-console-tls", true}, {"cluster-control-ui", false}} {
+		k, inner := kubeFixture(t)
+		k.Client = interceptor.NewClient(inner.(client.WithWatch), interceptor.Funcs{
+			Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+				if key.Name == c.forbidden {
+					return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, key.Name, errors.New("no grant"))
+				}
+				return cl.Get(ctx, key, o, opts...)
+			},
+		})
+		_, unreadyErr := k.Unready(ctx)
+		for what, err := range map[string]error{
+			"SetImage": k.SetImage(ctx, "ui", "ui@new"), "WaitReady": k.WaitReady(ctx, "ui"), "Unready": unreadyErr,
+		} {
+			if (err == nil) != c.skipped {
+				t.Errorf("%s forbidden: %s returned %v", c.forbidden, what, err)
+			}
+		}
+		if !c.skipped {
+			continue
+		}
+		var d appsv1.Deployment
+		if err := inner.Get(ctx, types.NamespacedName{Namespace: "cluster-control", Name: "cluster-control-ui"}, &d); err != nil || d.Spec.Template.Spec.Containers[0].Image != "ui@new" {
+			t.Errorf("the console itself was not updated: %v", err)
+		}
 	}
 }
