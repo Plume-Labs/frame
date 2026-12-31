@@ -31,7 +31,7 @@ import (
 // Scheduling priority is spec.priority's, projected onto a frame-*
 // PriorityClass by the controller.
 //
-// There is also deliberately no `namespace` field. v1alpha1 had one, and it
+// There is also deliberately no `namespace` field. An earlier version had one, and it
 // named the namespace the backing ArgoWorkflow was created in — which need
 // not have been the FrameJob's own. With the operator holding cluster-wide
 // workflows.argoproj.io CRUD, that made a principal who could create a
@@ -96,8 +96,7 @@ type FrameJobSpec struct {
 
 	// ServiceClass is the resource tier this job's workloads run at.
 	//
-	// The default is in the schema, not in the mutating webhook where
-	// v1alpha1 kept it. A CRD default applies before CEL and before
+	// The default is in the schema, not in the mutating webhook. A CRD default applies before CEL and before
 	// webhooks; a mutating-webhook default applies after CRD defaults, and
 	// having one kind default at each stage is the ordering subtlety that
 	// produced the has()-guard bug in the pre-freeze cleanup. It also means
@@ -300,9 +299,7 @@ type JobEmptyDirSource struct {
 // carries the phase as its reason and is True only on Completed. A single
 // enum forces the API to pick one dimension of health out of several and
 // cannot express "provisioned but degraded", which is why SIG-Architecture
-// has been steering away from phase since 2019. v1alpha1 still serves a
-// phase field; it is computed out of these conditions on the way down and is
-// never stored.
+// has been steering away from phase since 2019.
 type FrameJobStatus struct {
 	// ObservedGeneration is the metadata.generation this status was computed
 	// from.
@@ -369,10 +366,6 @@ type FrameJobStatus struct {
 	Message string `json:"message,omitempty"`
 }
 
-// This is the conversion hub and the storage version. The marker arrived here
-// in the same change that turned the conversion webhook on; see the note on
-// the v1alpha1 FrameJob for why the two could not be separated.
-//
 // +kubebuilder:object:root=true
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status

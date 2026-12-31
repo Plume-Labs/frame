@@ -268,12 +268,7 @@ func (r *FrameServiceReconciler) readyAfter(ctx context.Context, svc *servicesv1
 // setStatus re-fetches the FrameService and writes the outcome of this
 // reconcile pass onto it.
 //
-// It used to take a phase alongside the condition status, and wrote both.
-// status.phase is gone from the hub (F2) and v1alpha1's projection derives it
-// from Ready.Status and the deletion timestamp — which is exactly what the
-// phase argument always was: every caller paired "Ready" with ConditionTrue
-// and "Degraded" with ConditionFalse. The argument is dropped rather than
-// ignored so no caller can reintroduce the disagreement. Re-fetching immediately before the write — rather
+// Re-fetching immediately before the write — rather
 // than reusing the copy Reconcile fetched at the top — means the update
 // carries the resourceVersion actually current on the server, so a status
 // write never conflicts with, or clobbers, anything that landed on the object

@@ -14,7 +14,7 @@ spec:
   groups:
   - name: frame-operator
     rules:
-    # The manager is the only thing serving admission and CRD conversion, so a
+    # The manager is the only thing serving admission, so a
     # missing leader is not only "no reconciliation": reads and writes of every
     # Hearthrack kind can fail with it (see docs/runbook.md, "The blast radius
     # when the operator is down").
@@ -59,7 +59,7 @@ spec:
         severity: critical
       annotations:
         summary: Hearthrack admission webhook is returning errors
-        description: The webhooks fail closed, so writes of Hearthrack kinds are being refused while this fires. Conversion errors are not counted by this metric.
+        description: The webhooks fail closed, so writes of Hearthrack kinds are being refused while this fires.
   - name: frame-gpu
     rules:
     # A node whose driver stack did not come back after a reboot stays Ready:

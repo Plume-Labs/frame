@@ -8,8 +8,7 @@ metadata:
   namespace: frame-system
 spec:
   pipeline: training
-  # The Argo Workflow is created in this FrameJob's own namespace. v1alpha1
-  # had a spec.namespace naming another one; it is gone (F5).
+  # The Argo Workflow is created in this FrameJob's own namespace.
   serviceClass: HIGH
   priority: high
   gpuCount: 2

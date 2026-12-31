@@ -63,9 +63,7 @@ func SeedCatalog(ctx context.Context, c client.Client, r client.Reader) error {
 	if err := r.List(ctx, &models); err != nil {
 		return fmt.Errorf("listing the inference models: %w", err)
 	}
-	// Only for a catalog with something in it: this list goes through the
-	// conversion webhook, which this manager serves, and an empty catalog is
-	// seeded before it does.
+	// Only for a catalog with something in it.
 	named := map[string]bool{}
 	if len(models.Items) > 0 {
 		var services servicesv1beta1.FrameServiceList

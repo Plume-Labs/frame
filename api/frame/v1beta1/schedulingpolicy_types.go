@@ -22,7 +22,7 @@ import (
 
 // SchedulingPolicySpec defines the desired state of SchedulingPolicy.
 //
-// The spec-level rule below is inherited from v1alpha1 unchanged, one of the
+// The spec-level rule below is one of the
 // four object-level CEL rules the freeze makes permanent. It carries over
 // verbatim and nothing is added beside it: ratcheting is per-schema-node, so
 // an over-strict object-level rule permanently freezes a stored object.
@@ -31,13 +31,7 @@ import (
 //
 // The has() guard is not decoration. preemption is `bool json:",omitempty"`
 // with `default: false`, so an object that never set it has no preemption key
-// on the wire. The apiserver defaults it on a full write at the request
-// version — but the conversion webhook's output is not re-defaulted, so once
-// v1beta1 became the storage version, `kubectl patch`/`client.Status().Patch`
-// through a v1alpha1 client evaluated this rule against a key-less object and
-// was rejected with `no such key: preemption`. That is every reconcile of the
-// SchedulingPolicy controller. Reproduced in envtest before the guard was
-// added. The guard only widens what the rule admits: an absent key means
+// on the wire unless the apiserver defaulted it. The guard only widens what the rule admits: an absent key means
 // false, which the rule already permitted when the key was present.
 //
 // +kubebuilder:validation:XValidation:rule="!has(self.preemption) || !self.preemption || (has(self.priorityClass) && size(self.priorityClass) > 0)",message="priorityClass is required when preemption is true"
@@ -96,7 +90,7 @@ type SchedulingPolicySpec struct {
 // SchedulingPolicyStatus defines the observed state of SchedulingPolicy.
 //
 // No status.phase (F2): this kind never had one, it was already
-// conditions-only, and every field here already exists on v1alpha1.
+// conditions-only.
 type SchedulingPolicyStatus struct {
 	// ObservedGeneration is the metadata.generation this status was computed
 	// from. A client can compare it to metadata.generation to tell whether
@@ -130,10 +124,6 @@ type SchedulingPolicyStatus struct {
 	// schedulingpolicies/status — so a namespaced editor who can create a
 	// SchedulingPolicy naming any cluster-scoped PriorityClass cannot also
 	// forge the record that would let this controller act on it.
-	//
-	// New in v1beta1 and deliberately not projected onto v1alpha1: v1alpha1
-	// has no such field, and a v1alpha1 round trip that dropped it would only
-	// ever make the controller disown a PriorityClass, never adopt one.
 	// +optional
 	// +kubebuilder:validation:MaxLength=253
 	OwnedPriorityClass string `json:"ownedPriorityClass,omitempty"`
@@ -179,10 +169,6 @@ type SchedulingPolicyStatus struct {
 	OwnedQueueScheduler string `json:"ownedQueueScheduler,omitempty"`
 }
 
-// This is the conversion hub and the storage version. The marker arrived here
-// in the same change that turned the conversion webhook on; see the note on
-// the v1alpha1 FrameJob for why the two could not be separated.
-//
 // +kubebuilder:object:root=true
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status

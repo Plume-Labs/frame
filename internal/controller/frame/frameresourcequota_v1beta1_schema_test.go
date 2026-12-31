@@ -51,8 +51,7 @@ var _ = Describe("FrameResourceQuota v1beta1 schema", func() {
 
 	// liveShapedQuota is modelled field-for-field on quota-high, one of the
 	// three FrameResourceQuotas stored on the test cluster (HIGH, maxGPUs 0,
-	// maxCPU 8, maxMemory 16Gi, maxJobs 20). If v1beta1 cannot hold this,
-	// conversion has nowhere to put the objects that exist.
+	// maxCPU 8, maxMemory 16Gi, maxJobs 20).
 	liveShapedQuota := func(name string) *framev1beta1.FrameResourceQuota {
 		return &framev1beta1.FrameResourceQuota{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
@@ -74,8 +73,7 @@ var _ = Describe("FrameResourceQuota v1beta1 schema", func() {
 		key := types.NamespacedName{Name: "live-shaped-quota", Namespace: "default"}
 
 		// The stored objects sit at generation 3 with Ready at
-		// observedGeneration 2 — a lagging observedGeneration is the state
-		// conversion has to carry, so it is the state written here rather
+		// observedGeneration 2 — a lagging observedGeneration is written here rather
 		// than a tidy matching pair.
 		quota.Status.ObservedGeneration = 2
 		quota.Status.Namespaces = 0
@@ -104,7 +102,7 @@ var _ = Describe("FrameResourceQuota v1beta1 schema", func() {
 		// The typed fixture above tags maxGPUs omitempty, so a Go client
 		// setting it to 0 sends no key at all — but all three stored objects
 		// were created by `kubectl apply` and carry an explicit `maxGPUs: 0`.
-		// That is the value the object-level rule actually sees on conversion,
+		// That is the value the object-level rule actually sees,
 		// so it is asserted through an unstructured client, which is the only
 		// way to put the literal zero on the wire.
 		for name, stored := range map[string]map[string]any{
@@ -187,7 +185,7 @@ var _ = Describe("FrameResourceQuota v1beta1 schema", func() {
 			Expect(err).To(HaveOccurred(), "the apiserver accepted a spec the schema must reject")
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected a validation error, got: %v", err)
 		},
-		// T5: the ceiling is new. v1alpha1 accepted every one of these.
+		// T5: the ceiling.
 		Entry("a maxGPUs above 1024 (T5)", "reject-gpus-ceiling",
 			func(s *framev1beta1.FrameResourceQuotaSpec) { s.MaxGPUs = 1025 }),
 		Entry("a wildly out-of-range maxGPUs (T5)", "reject-gpus-typo",

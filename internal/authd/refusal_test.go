@@ -25,11 +25,11 @@ func TestLogRefusalNamesTheCauseAndNoAccount(t *testing.T) {
 	logRefusal("login: assertion", fmt.Errorf("recording sign count: %w", conflict))
 	logRefusal("session: cookie", errBadChallenge)
 	logRefusal("session: account lookup", &url.Error{Op: "Get", URL: "https://h/frameusers/jane-example-com", Err: errors.New("connection refused")})
-	logRefusal("login: assertion", apierrors.NewInternalError(errors.New("conversion webhook failed")))
+	logRefusal("login: assertion", apierrors.NewInternalError(errors.New("webhook failed")))
 	logRefusal("session: cookie", errors.New("over the burst"))
 
 	got := out.String()
-	for _, want := range []string{"kubernetes API: Conflict", errBadChallenge.Error(), "Get: connection refused", "conversion webhook failed"} {
+	for _, want := range []string{"kubernetes API: Conflict", errBadChallenge.Error(), "Get: connection refused", "webhook failed"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("log %q does not say %q", got, want)
 		}

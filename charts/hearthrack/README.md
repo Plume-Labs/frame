@@ -131,14 +131,7 @@ the script:
 
 - **CustomResourceDefinition bodies** are skipped from the content diff:
   their OpenAPI schemas are large, and `make helm-crds-check` already keeps
-  `files/crds/` byte-identical to `config/crd/bases/`. Their **version
-  topology and conversion wiring are not skipped** — `hack/helm-parity.sh`
-  compares those separately, because they are added on one side only
-  (kustomize patches the conversion stanza in; the chart's
-  `templates/crds.yaml` has to inject the equivalent itself) and are
-  therefore invisible to `helm-crds-check`. A chart shipping
-  `conversion.strategy: None` against a multi-version operator is a silent
-  data-interpretation failure with green CI; this check is what stops it.
+  `files/crds/` byte-identical to `config/crd/bases/`.
 - The `frame-controller-manager` Deployment: the specific fields already
   documented above and in `values.yaml` (`image`/`imagePullPolicy` and the
   default `affinity`).

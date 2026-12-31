@@ -137,7 +137,7 @@ one.
 
 3. **Retire the Talos CRDs.** Deliberately last. `v1beta1` is frozen and
    removing a served kind is a breaking API change; the kinds also appear in
-   `charts/hearthrack/files/crds`, `hack/migrate-storage-version.sh`, the webhook
+   `charts/hearthrack/files/crds`, the webhook
    configurations and the RBAC roles. Nothing is gained by rushing it, and
    the CRDs are inert — zero objects exist. Leaving them in place costs
    nothing but the reading.

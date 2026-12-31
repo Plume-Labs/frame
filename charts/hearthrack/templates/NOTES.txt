@@ -36,7 +36,7 @@ Hearthrack operator installed as release "{{ .Release.Name }}" in namespace "{{ 
    Once the manager is Ready and (if applicable) the CA is injected, a sample
    CR should be admitted, e.g.:
 
-     kubectl apply -f config/samples/frame_v1alpha1_framejob.yaml
+     kubectl apply -f config/samples/frame_v1beta1_framejob.yaml
 {{- else }}
 
 3. webhooks.enabled is false: CRs are accepted without defaulting or

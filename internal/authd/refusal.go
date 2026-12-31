@@ -16,7 +16,7 @@ var refusalLog = rate.NewLimiter(rate.Limit(1), 10)
 // logRefusal says why a sign-in got its bare 401, never naming the FrameUser
 // and so the account: an API error is reduced to its reason, a transport error
 // loses its URL. InternalError keeps its message, which is where a failing
-// conversion webhook says so.
+// webhook says so.
 func logRefusal(step string, err error) {
 	if !refusalLog.Allow() {
 		return

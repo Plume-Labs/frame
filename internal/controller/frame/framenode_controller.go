@@ -56,14 +56,7 @@ const (
 
 // nodePhaseFromStatus is the FrameNode reconciler's state-machine input.
 //
-// It used to read fn.Status.Phase. That field is gone (F2), and the Ready
-// condition's reason has always carried the same value — the controller set
-// Reason: phase alongside it — so this is a read of the same information
-// from the place it now lives. It is deliberately not the conversion
-// package's FrameNodePhaseFromConditions: controllers work on the hub and
-// must not depend on a spoke's projection, which answers "" for any reason
-// outside v1alpha1's phase enum precisely because it exists to feed a
-// v1alpha1 reader, not to drive this state machine.
+// The Ready condition's reason carries the phase.
 func nodePhaseFromStatus(fn *framev1beta1.FrameNode) string {
 	return readyReason(fn.Status.Conditions)
 }

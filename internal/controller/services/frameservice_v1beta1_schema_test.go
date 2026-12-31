@@ -17,7 +17,6 @@ limitations under the License.
 package services
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -33,7 +32,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
-	servicesv1alpha1 "github.com/hearthrack/hearthrack/api/services/v1alpha1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/scheduling"
 )
@@ -65,14 +63,9 @@ const (
 //   - T8: spec.type gains MaxLength=63 and a lowercase-alphanumeric pattern.
 //
 // Every bound is asserted twice: a value one past it the apiserver must
-// reject, and a value sitting exactly on it that it must accept. Every
-// v1beta1-only rule is paired with the same write succeeding on v1alpha1, so
-// the rule is demonstrably a change rather than a restatement.
+// reject, and a value sitting exactly on it that it must accept.
 //
-// Zero FrameServices exist on any cluster — `kubectl get frameservices -A`
-// returned nothing before this was written, and the CRD's storedVersions is
-// ["v1alpha1"] — so every shape below comes from the sample, not from a
-// stored object.
+// Every shape below comes from the sample.
 var _ = Describe("FrameService v1beta1 schema", func() {
 	const schemaNS = "default"
 	const crdName = "frameservices.services.plume-labs.io"
@@ -114,9 +107,7 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, obj) })
 	}
 
-	// servedSchemas reads the CRD off the running apiserver, so the specs
-	// below follow Task 19's storage-version promotion and F13's conversion
-	// wiring rather than restating today's answer.
+	// servedSchemas reads the CRD off the running apiserver.
 	servedSchemas := func() map[string]map[string]any {
 		crd := &unstructured.Unstructured{}
 		crd.SetGroupVersionKind(schema.GroupVersionKind{
@@ -139,7 +130,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 			Expect(err).NotTo(HaveOccurred())
 			out[name] = s
 		}
-		Expect(out).To(HaveKey("v1alpha1"))
 		Expect(out).To(HaveKey("v1beta1"))
 		return out
 	}
@@ -244,110 +234,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 		Expect(typed.Status.Conditions[0].Reason).To(Equal("UnknownType"))
 	})
 
-	It("still serves status.phase on v1alpha1, computed rather than stored (F2)", func() {
-		// v1alpha1 keeps the field, so `kubectl get -o jsonpath` and every
-		// existing script still read a phase. What changed is where it comes
-		// from: v1beta1 is the storage version and has no phase, so a write
-		// through v1alpha1 is dropped by ConvertTo and the read back is
-		// FrameServicePhaseFromStatus computing it from Ready and the
-		// deletion timestamp. Writing "Ready" onto an object with no
-		// conditions therefore reads back as Pending — the projection is
-		// telling the truth, and the write was the lie.
-		old := &servicesv1alpha1.FrameService{
-			ObjectMeta: metav1.ObjectMeta{Name: "fs-f2-alpha-keeps-phase", Namespace: schemaNS},
-			Spec:       servicesv1alpha1.FrameServiceSpec{Type: "inference"},
-		}
-		accepts(old)
-
-		key := types.NamespacedName{Name: "fs-f2-alpha-keeps-phase", Namespace: schemaNS}
-		old.Status.Phase = "Ready"
-		Expect(k8sClient.Status().Update(ctx, old)).To(Succeed())
-
-		back := &servicesv1alpha1.FrameService{}
-		Expect(k8sClient.Get(ctx, key, back)).To(Succeed())
-		Expect(back.Status.Phase).To(Equal("Pending"),
-			"a hand-written phase is not stored; with no Ready condition the projection says Pending")
-
-		// And the projection tracks the conditions, which is the half that
-		// matters: a v1alpha1 reader watching phase still sees the object go
-		// Ready once the controller says so.
-		beta := &servicesv1beta1.FrameService{}
-		Expect(k8sClient.Get(ctx, key, beta)).To(Succeed())
-		beta.Status.Conditions = []metav1.Condition{{
-			Type:               "Ready",
-			Status:             metav1.ConditionTrue,
-			Reason:             "Provisioned",
-			Message:            "serving",
-			LastTransitionTime: metav1.Now(),
-		}}
-		Expect(k8sClient.Status().Update(ctx, beta)).To(Succeed())
-
-		Expect(k8sClient.Get(ctx, key, back)).To(Succeed())
-		Expect(back.Status.Phase).To(Equal("Ready"))
-	})
-
-	// The other seven kinds make v1beta1 a strict subset of v1alpha1, and so
-	// does this one. That is the whole reason Task 18 can convert without an
-	// annotation escape hatch: there is no v1beta1 field for a round trip
-	// through v1alpha1 to lose. Measured against the served CRD so it keeps
-	// answering after either version changes, rather than restating a diff
-	// taken once by hand.
-	It("declares no property v1alpha1 lacks, and lacks exactly status.phase (F2)", func() {
-		schemas := servedSchemas()
-
-		var paths func(node map[string]any, prefix string) map[string]bool
-		paths = func(node map[string]any, prefix string) map[string]bool {
-			out := map[string]bool{}
-			props, _ := node["properties"].(map[string]any)
-			for k, v := range props {
-				child, ok := v.(map[string]any)
-				if !ok {
-					continue
-				}
-				p := prefix + k
-				if !strings.HasPrefix(p, "metadata") && p != "apiVersion" && p != "kind" {
-					out[p] = true
-				}
-				for sub := range paths(child, p+".") {
-					out[sub] = true
-				}
-			}
-			if items, ok := node["items"].(map[string]any); ok {
-				for sub := range paths(items, prefix) {
-					out[sub] = true
-				}
-			}
-			if add, ok := node["additionalProperties"].(map[string]any); ok {
-				for sub := range paths(add, prefix) {
-					out[sub] = true
-				}
-			}
-			return out
-		}
-
-		alpha := paths(schemas["v1alpha1"], "")
-		beta := paths(schemas["v1beta1"], "")
-		Expect(alpha).NotTo(BeEmpty())
-		Expect(beta).NotTo(BeEmpty())
-
-		var betaOnly, alphaOnly []string
-		for p := range beta {
-			if !alpha[p] {
-				betaOnly = append(betaOnly, p)
-			}
-		}
-		for p := range alpha {
-			if !beta[p] {
-				alphaOnly = append(alphaOnly, p)
-			}
-		}
-		Expect(betaOnly).To(BeEmpty(),
-			"v1beta1 gained a property v1alpha1 lacks — Task 18's conversion now needs an "+
-				"annotation escape hatch, or v1alpha1 must gain the field")
-		Expect(alphaOnly).To(ConsistOf("status.phase"),
-			"the only property the freeze removes from this kind is status.phase (F2)")
-	})
-
 	// ---- F4/F10: the shared ServiceClass, and the priority it also means ----
 
 	// This is the anti-drift check for F10. serviceClass carries a second
@@ -378,13 +264,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 		Expect(scheduling.PriorityClassForServiceClass("URGENT")).To(BeEmpty())
 	})
 
-	// Non-vacuity note: deleting +kubebuilder:default=MEDIUM from *v1beta1*
-	// alone does not fail this spec. While conversion is at strategy None,
-	// defaulting runs against the storage version's schema too, and v1alpha1
-	// carries the same default. Deleting it from both versions does fail it.
-	// So this pins MEDIUM as a joint property of the two versions, which is
-	// the honest statement while they must agree — and it is deliberately not
-	// FrameJob's LOW.
 	It("defaults serviceClass to MEDIUM, not FrameJob's LOW (F4)", func() {
 		raw := rawSpec("fs-default-serviceclass", map[string]any{"type": "inference"})
 		accepts(raw)
@@ -408,14 +287,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 		tooLong := sampleShaped("fs-t8-type-64")
 		tooLong.Spec.Type = at63 + "a"
 		rejects(tooLong, "type")
-	})
-
-	It("still accepts a long, upper-cased type on v1alpha1, so T8 is v1beta1's alone", func() {
-		old := &servicesv1alpha1.FrameService{
-			ObjectMeta: metav1.ObjectMeta{Name: "fs-t8-alpha-loose-type", Namespace: schemaNS},
-			Spec:       servicesv1alpha1.FrameServiceSpec{Type: strings.Repeat("A_b.", 40)},
-		}
-		accepts(old)
 	})
 
 	// ---- T4: the parameters envelope ----
@@ -485,18 +356,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 				"found type \\\"object\\\"\")")
 	})
 
-	It("still accepts an unbounded parameters map on v1alpha1, so T4 is v1beta1's alone", func() {
-		params := make(map[string]string, 65)
-		for i := range 65 {
-			params[fmt.Sprintf("p%d", i)] = strings.Repeat("y", 2000)
-		}
-		old := &servicesv1alpha1.FrameService{
-			ObjectMeta: metav1.ObjectMeta{Name: "fs-t4-alpha-unbounded", Namespace: schemaNS},
-			Spec:       servicesv1alpha1.FrameServiceSpec{Type: "inference", Parameters: params},
-		}
-		accepts(old)
-	})
-
 	// ---- binding bounds ----
 
 	It("accepts a 253-character secretName and rejects 254", func() {
@@ -535,17 +394,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 		tooLong := sampleShaped("fs-projectto-64char")
 		tooLong.Spec.Binding.ProjectTo = []string{strings.Repeat("n", 64)}
 		rejects(tooLong, "projectTo")
-	})
-
-	It("still accepts an unbounded, malformed projectTo on v1alpha1, so the bound is v1beta1's alone", func() {
-		old := &servicesv1alpha1.FrameService{
-			ObjectMeta: metav1.ObjectMeta{Name: "fs-projectto-alpha-loose", Namespace: schemaNS},
-			Spec: servicesv1alpha1.FrameServiceSpec{
-				Type:    "inference",
-				Binding: servicesv1alpha1.BindingSpec{ProjectTo: []string{strings.Repeat("N", 300)}},
-			},
-		}
-		accepts(old)
 	})
 
 	// ---- requiredness ----
@@ -601,35 +449,6 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 
 	// ---- R8: one JSON-tag convention across the frozen API ----
 
-	// omitzero on metadata/status/items would omit a zero-valued envelope
-	// where the seven frame.plume-labs.io kinds emit it. The wire difference
-	// is small; the point of R8 is that a frozen API states it once. Asserted
-	// as a contract between the three types rather than as a snapshot of one,
-	// so it fails if any of them drifts.
-	It("serialises the same envelope keys as the frame group's kinds (R8)", func() {
-		keys := func(v any) []string {
-			b, err := json.Marshal(v)
-			Expect(err).NotTo(HaveOccurred())
-			var m map[string]json.RawMessage
-			Expect(json.Unmarshal(b, &m)).To(Succeed())
-			out := make([]string, 0, len(m))
-			for k := range m {
-				out = append(out, k)
-			}
-			return out
-		}
-
-		reference := keys(&framev1beta1.FrameJob{})
-		Expect(reference).To(ConsistOf("metadata", "spec", "status"))
-		Expect(keys(&servicesv1beta1.FrameService{})).To(ConsistOf(reference))
-		Expect(keys(&servicesv1alpha1.FrameService{})).To(ConsistOf(reference))
-
-		listReference := keys(&framev1beta1.FrameJobList{})
-		Expect(listReference).To(ConsistOf("metadata", "items"))
-		Expect(keys(&servicesv1beta1.FrameServiceList{})).To(ConsistOf(listReference))
-		Expect(keys(&servicesv1alpha1.FrameServiceList{})).To(ConsistOf(listReference))
-	})
-
 	// ---- the rejection and acceptance tables ----
 
 	DescribeTable("rejects a spec the freeze forbids",
@@ -639,8 +458,7 @@ var _ = Describe("FrameService v1beta1 schema", func() {
 			rejects(svc, mustMention)
 		},
 		// Pinned by the pattern, not by MinLength=1: stripping MinLength alone
-		// fails nothing, because "" does not match ^[a-z0-9]... either. The
-		// marker is kept for parity with v1alpha1; see the note on Type.
+		// fails nothing, because "" does not match ^[a-z0-9]... either.
 		Entry("an empty type", "fs-reject-empty-type", "type",
 			func(s *servicesv1beta1.FrameServiceSpec) { s.Type = "" }),
 		Entry("an upper-cased type (T8)", "fs-reject-upper-type", "type",

@@ -8,28 +8,12 @@ freeze (see [roadmap.md](roadmap.md)). Generated CRDs live in
 controller (`internal/controller/<group>/`, plus `internal/alerting/`); FrameUser
 and FrameTask have none. Webhooks live in `internal/webhook/<group>/v1beta1/`.
 
-The text below was written when nine kinds existed, and the paragraph that
-follows describes that generation.
+Every kind has one version, `v1beta1`. What it does and does not promise is in
+[upgrading.md](upgrading.md), "API versions and the migration path".
 
-Six of those nine are namespaced and serve both **`v1beta1`** (storage) and
-a deprecated `v1alpha1`. **NodeTuning, FrameTask and FrameMachine are the
-exceptions**: all three postdate the freeze, so all three have **no
-`v1alpha1`** (nothing to convert from) and **no webhook**. NodeTuning is
-additionally **cluster-scoped**; FrameTask and FrameMachine are namespaced,
-like the six frozen kinds. NodeTuning and FrameTask also report status as
-a `phase` rather than a `Ready` condition — see each one's section for why
-those are two different reasons, and read both as documented divergences,
-not a licence to add more. **FrameMachine is not a third instance of that
-divergence**: it has a controller and reports health through its own
-condition type — see its section below for why that type is `Reachable`
-rather than the shared `Ready`.
-
-> This page documents **`v1beta1`**, the storage version and the conversion
-> hub. What the freeze does and does not promise, the nine differences from
-> `v1alpha1`, and the deprecation policy are in
-> [upgrading.md](upgrading.md), "API versions and the migration path". A
-> `v1alpha1` client is still served and still correct; it gets a deprecation
-> warning naming what changed for that kind.
+NodeTuning and FrameTask report status as a `phase` rather than a `Ready`
+condition, and FrameMachine through `Reachable`: see each one's section. Read
+them as documented divergences, not a licence to add more.
 
 ---
 
@@ -100,10 +84,8 @@ conditions exist to express and a `FrameTask` never has. Reusing `Ready`
 here would invent a distinction — "ready" as opposed to what? — that the
 object has no second axis to hold.
 
-Three kinds — FrameJob, FrameNode, FrameService — had one at `v1alpha1`, and
-that version still serves it: it is computed out of the conditions on the way
-down and is never stored. The `PHASE` column in `kubectl get framejobs` and
-`kubectl get framenodes` survives on `v1beta1` by reading the `Ready`
+The `PHASE` column in `kubectl get framejobs` and
+`kubectl get framenodes` reads the `Ready`
 condition's `reason` directly.
 
 `Ready.reason` is therefore part of the frozen contract, because clients
@@ -137,21 +119,6 @@ branch on it:
 > `ProbeFailed` otherwise — see FrameMachine's
 > own section below and [runbook.md](runbook.md) for what each means.
 
-> **Enum members no controller ever wrote (R6).** `v1alpha1`'s `phase` enums
-> were wider than anything that ever populated them. FrameJob's `Pending` is
-> now *reachable* — it is what an object with no conditions at all projects
-> to. FrameNode's `Discovering` and `Failed`, and FrameService's
-> `Provisioning`, are not: nothing ever wrote them, so the projection
-> declines to invent a source. FrameNode projects an unrecognised or absent
-> reason to the empty string (an absent field, which is what an unreconciled
-> node always looked like) rather than guessing `Degraded`, which is an
-> actionable hardware claim that invites draining a healthy node.
->
-> That is *missing controller behaviour, not dead schema*. Adding those
-> states later is a controller change with no API impact at all, because a
-> condition `reason` is a free string — which is exactly the property the
-> enum did not have.
-
 ---
 
 ## FrameNode
@@ -167,10 +134,8 @@ client. None of the stored objects ever used it; it is removed.)
 `vlan`, `bond` — descriptive, none required), `rack`, `zone`,
 `serviceClass`, optional `rdmaInterface`, `hostname`.
 
-`spec.ip` is capped at 45 characters and validated by CEL `isIP()`. That is
-*stricter* than the `net.ParseIP` the `v1alpha1` webhook used: it rejects
-IPv4-mapped IPv6 (`::ffff:1.2.3.4`) and zoned addresses (`fe80::1%eth0`),
-both of which used to be accepted. No stored node is affected.
+`spec.ip` is capped at 45 characters and validated by CEL `isIP()`. That
+rejects IPv4-mapped IPv6 (`::ffff:1.2.3.4`) and zoned addresses (`fe80::1%eth0`).
 `spec.rack` and `spec.zone` carry a 63-character cap and a label-value
 pattern that also admits the empty string — `rack` was previously unbounded
 and is projected onto a Node label, where an over-long value fails at label
@@ -182,8 +147,7 @@ the freeze bounds the length and declines to guess a semantic pattern.
 
 **Status:** `conditions[]`, `kubeletVersion`, `capacity`, `allocatable`,
 `nodeName`, `observedGeneration`. There is no `status.phase` — see "No
-`status.phase`" above; `v1alpha1` still serves one, projected from
-`Ready.reason`. `talosVersion`, `lastHeartbeat`, and `providerID` were
+`status.phase`" above. `talosVersion`, `lastHeartbeat`, and `providerID` were
 removed pre-freeze: none had a writer or a reader anywhere in the controller,
 SDK, or UI (`serverClassRef` was already dead and documented as such before
 this cleanup, and is removed with the same evidence).
@@ -193,8 +157,7 @@ this cleanup, and is removed with the same evidence).
 
 **Controller:** finalizer-guarded; secondary-watches core `v1.Node` and maps
 it back to its FrameNode (`nodeToFrameNode`) to keep the `Ready` condition and
-versions in sync. It branches on the `Ready` condition's `reason` directly,
-not on the `v1alpha1` projection.
+versions in sync. It branches on the `Ready` condition's `reason`.
 
 ### Node labels Hearthrack writes
 
@@ -243,8 +206,7 @@ default in the schema as well as in the defaulting webhook, which means the
 default is applied *before* CEL evaluates rather than after.
 
 `spec.namespace` was removed in `v1beta1` (F5). The Argo Workflow is created
-in the FrameJob's own namespace. A `v1alpha1` read returns the object's own
-namespace, not whatever was set. Removal, rather than a
+in the FrameJob's own namespace. Removal, rather than a
 `SubjectAccessReview` on the caller, is what closed the cross-namespace
 reach: the SAR is the correct multi-tenant answer and needs
 `AdmissionRequest.UserInfo` plumbed into a raw `admission.Handler`, a
@@ -316,8 +278,7 @@ administrator can set it:
 
 Label only a dedicated namespace that holds the job's own claims, never one
 holding data other people should not read. The validating webhook refuses
-such a job early; the controller is the authority (it also covers `v1alpha1`
-writes): it creates no workload, sets the condition `VolumesAllowed=False`
+such a job early; the controller is the authority : it creates no workload, sets the condition `VolumesAllowed=False`
 (reason `NamespaceNotOptedIn`, the message names the label and says a cluster
 administrator must set it), keeps `Ready` at `Submitted`, and retries every
 30 seconds, so labelling the namespace releases the job. The check runs when
@@ -352,10 +313,7 @@ what that template reads is decided by whoever wrote it, not by the FrameJob.
 **Conditions:** `Ready` only. Its `reason` is the job phase — one of
 `Submitted`, `Running`, `Suspended`, `Completed`, `Failed` — and its `status`
 is `True` only for `Completed`. The `Submitted` condition type this kind used
-to write once and never update is gone (F3). An object still carrying only
-that legacy condition projects to `Submitted` at `v1alpha1`, and an object
-with no conditions at all projects to `Pending`; neither is inferred from
-`completionTime`, which the controller sets on failure too.
+to write once and never update is gone (F3).
 
 **Printer columns:** `Phase` (the `Ready` condition's `reason`), `Ready`,
 `Pipeline`, `ServiceClass`, `GPUs`, `Age`.
@@ -386,14 +344,6 @@ Queue / priority configuration for the HPC scheduler.
 carry a Kubernetes-object-name pattern (not an enum — they name objects
 created outside this CR). `preemption: true` requires `priorityClass` to be
 set (CEL, mirroring the existing webhook check).
-
-> The `preemption` CEL rule is `has()`-guarded on both versions. It has to
-> be: `preemption` is `bool,omitempty`, the apiserver defaults on a write at
-> the *request* version, and **conversion-webhook output is not re-defaulted**
-> — so a `v1alpha1` status patch reached the rule with no `preemption` key at
-> all and failed every reconcile with `no such key`. Every `XValidation` in
-> `api/` was surveyed for the same shape; this was the only unguarded scalar
-> dereference.
 
 `gangScheduling` was removed pre-freeze: it was validated (required
 `queueName` alongside it) and shown in the UI, but no controller ever
@@ -551,18 +501,14 @@ and the two other things `kubectl apply` cannot do — see
 
 ## FrameMachine
 
-*Has a controller, **no** webhook and **no** `v1alpha1`* — it postdates the
-freeze, the same as NodeTuning and FrameTask, but unlike NodeTuning it is
-**namespaced**. Short name `fm`. Design in
+*Has a controller, **no** webhook.* **Namespaced**. Short name `fm`. Design in
 [`docs/superpowers/specs/2026-09-10-lot1-hardware-redfish-design.md`](superpowers/specs/2026-09-10-lot1-hardware-redfish-design.md),
 including "What a real iLO4 turned out to do" — the section every claim below
 traces back to.
 
 A physical server's baseboard management controller (BMC), polled over
 Redfish. This is deliberately a new kind rather than fields on `FrameNode`:
-`FrameNode` converts from `v1alpha1`, and every field added to it would have
-to round-trip through a conversion that cannot represent it, the same
-reasoning that gave `FrameTask` its own kind in lot 2.
+a machine exists before, and without, a node.
 
 **Spec:** `bmc.address` (the management port's IP; CEL `isIP(self)`, capped
 at 45 characters to bound that rule's cost like `FrameNodeSpec.IP`, and
@@ -733,8 +679,7 @@ characters), `role`
 `passwordAuth` (`enabled` | `disabled`, **defaults to `disabled`**). It
 currently grants nothing: `authd` serves no password sign-in, so every
 account is passkey-only whatever this says (see [api.md](api.md),
-"Authentication"). On
-`v1alpha1` only, `passwordHash` is also a spec field; see status below.
+"Authentication").
 
 `state` (`enabled` | `disabled`, **defaults to `enabled`**) decides whether
 `authd` may issue the account an identity at all. It is a flag rather than an
@@ -756,9 +701,7 @@ private key never leaves the device. Credentials live in status precisely so an
 admin editing an account by hand cannot corrupt a key — and `passwordHash`
 joined them there in `v1beta1` (F11), which is the whole asymmetry the security
 review raised: the *public* key material was protected from hand-editing while
-the password hash sat in a widely-readable spec field. A `v1alpha1` client
-still spells it `spec.passwordHash`; the conversion webhook moves it both ways,
-so it is the one genuine bijection in the freeze.
+the password hash sat in a widely-readable spec field.
 
 **What the move to status protects, precisely.** Writes, not reads — measured
 against a real apiserver while writing the RBAC tiers, not assumed. A
@@ -766,14 +709,7 @@ principal with `patch frameusers` but no `frameusers/status` cannot alter the
 hash: a merge patch carrying both a spec change and a status change applies
 the spec half and the apiserver drops the status half silently.
 
-That is the `v1beta1` half. The `v1alpha1` half is the validating webhook, and
-it is not optional: RBAC resource names carry no version, so `patch
-frameusers` also covers `spec.passwordHash` at the deprecated version, and
-conversion carries whatever it finds there into `status.passwordHash` without
-re-validation. The webhook therefore rejects **any** main-resource write, at
-either version, that changes the hash — including a replace that omits it,
-which would otherwise erase the credential and report success. The subresource
-is the only way in.
+The validating webhook refuses such a write as well.
 
 But a plain
 `GET frameusers` returns the whole object, status included, so **anyone who
@@ -791,10 +727,7 @@ partially-written pair.
 **Webhook:** validation refuses to remove the last admin, whether by deletion or
 by demotion, and **fails closed** — if the admin list cannot be read, the request
 is denied rather than assumed safe. It also refuses any main-resource write
-that changes `status.passwordHash` (see above). This is the one webhook in the
-tree that declares `matchPolicy: Equivalent` explicitly rather than inheriting
-the apiserver default, because the hash guard only reaches a `v1alpha1`
-request if the apiserver converts it first.
+that changes `status.passwordHash` (see above).
 
 Validation also refuses a non-admin changing `spec.state`, for the same reason
 it refuses a role change, and refuses disabling the last admin. "Last admin"
@@ -808,9 +741,7 @@ NodeTuning's or FrameTask's. It ships with the four debts those raised
 already paid: the RBAC tiers for `frameusers` already exist, no controller
 was added, this reference moved with it, and it arrives with a test that
 proves the *effect* (a disabled account is refused an identity on all four
-paths) rather than the field's presence. It exists on both served versions
-and is carried in both directions of the conversion, so `v1alpha1` is not
-lossy for it.
+paths) rather than the field's presence.
 
 **Deployment status:** `authd` is consumed now — the `frame-uiproxy` sidecar
 verifies its tokens and impersonates the `FrameUser` it names (see
@@ -825,8 +756,7 @@ changes that.
 
 ## FrameTask
 
-*No controller, no webhook, no `v1alpha1`* — it postdates the freeze, the
-same as `NodeTuning`, but unlike `NodeTuning` it is **namespaced**, in the
+*No controller, no webhook.* **Namespaced**, in the
 `uiproxy` sidecar's own `TASK_NAMESPACE` (`frame-system` by default). The
 trace of one mutating request the `frame-uiproxy` sidecar made to the
 apiserver on a person's behalf: who, what verb, against which object, and
@@ -958,11 +888,8 @@ delete, never a label on the Secret itself), `sizing` (`gpu`, `gpuMemory`,
 spec states it), `provisioned[]` (objects the provider created, so
 `kubectl describe` explains an instance without knowing the provider's
 internals), `observedGeneration`. There is no `status.phase` — see "No
-`status.phase`" above. `v1alpha1` still serves one, and it is the one
-projection computed from `Ready.status` and the deletion timestamp rather
-than from `Ready.reason`: this kind's reasons are diagnostic
-(`UnknownType`, `SizeRefused`, `ModelCacheMissing`, …) and none of them is a
-member of the old phase enum.
+`status.phase`" above. This kind's reasons are diagnostic
+(`UnknownType`, `SizeRefused`, `ModelCacheMissing`, …).
 
 **Printer columns:** `Type`, `Ready`, `Reason` (hidden by default, `-o
 wide`), `Endpoint`, `Age`. `PHASE` is gone with the field; `Ready` replaced
@@ -1745,6 +1672,3 @@ Tests:
 `internal/webhook/frame/v1beta1/*_test.go` and
 `internal/webhook/services/v1beta1/*_test.go`.
 
-The webhooks register on `v1beta1` only. The apiserver's default
-`matchPolicy: Equivalent` converts a request arriving at `v1alpha1` into the
-storage version before dispatch, so one registration covers both versions.

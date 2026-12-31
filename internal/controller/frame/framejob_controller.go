@@ -45,9 +45,7 @@ import (
 
 const frameJobFinalizer = "frame.plume-labs.io/framejob"
 
-// FrameJob phases. They are the Reason on the Ready condition, and the value
-// api/frame/v1alpha1's conversion projects back out as the legacy
-// status.phase for a v1alpha1 reader. Do not write a reason here that is not
+// FrameJob phases. They are the Reason on the Ready condition. Do not write a reason here that is not
 // one of these, with one exception: jobPhaseArgoMissing, below, which
 // a pipeline job reports while Argo Workflows is not installed.
 const (

@@ -37,13 +37,12 @@ The bar for each phase is its **Exit criteria** — a phase is not done until th
 
 ## Current state (baseline)
 
-- ✅ 5 CRDs in `frame.plume-labs.io`, frozen at `v1beta1` with `v1alpha1` served and deprecated: FrameJob, FrameNode, FrameResourceQuota, FrameUser, SchedulingPolicy — with generated manifests and per-kind RBAC tiers (TalosMachineConfig and TalosUpgrade were the sixth and seventh until their removal on 2026-09-27)
+- ✅ 5 CRDs in `frame.plume-labs.io`, frozen at `v1beta1`: FrameJob, FrameNode, FrameResourceQuota, FrameUser, SchedulingPolicy — with generated manifests and per-kind RBAC tiers (TalosMachineConfig and TalosUpgrade were the sixth and seventh until their removal on 2026-09-27)
 - ✅ **NodeTuning**, an eighth kind in the same group, added **after** the freeze (17/08): cluster-scoped, `v1beta1` only, no webhook, no conversion, **no RBAC tiers**. Controller + a privileged node-agent DaemonSet (`cmd/agent`) that reports measured node state and performs approval-gated, one-node-at-a-time restarts. See [crd-reference.md](crd-reference.md) and [deployment.md](deployment.md)
 - ✅ **FrameTask**, a ninth kind in the same group, added post-freeze (2026-09-08, per-user identity and tasks lot): namespaced, `v1beta1` only, no webhook, no conversion, **no controller** — a record of one mutating request the UI made through `frame-uiproxy`, purged 7 days after it finishes. It does have RBAC tiers, unlike NodeTuning. See [crd-reference.md](crd-reference.md)
 - ✅ **`FrameUser.spec.state`**, added post-freeze (2026-09-09, lot 0c): the
   first *field* added to a frozen kind, as opposed to a new kind alongside
-  them. On both served versions and carried both ways by the conversion, so
-  nothing is lossy. It is what makes deactivation non-destructive — the
+  them. It is what makes deactivation non-destructive — the
   alternative was revoking every passkey, which is reversible only by
   re-enrolment in person. See [crd-reference.md](crd-reference.md).
 - ✅ **`FrameTask.spec.target.subresource`**, added post-freeze (2026-09-09,
@@ -129,6 +128,8 @@ Nothing here is new capability. It removes claims the code no longer backs, and 
 **Exit:** no document describes an API that does not exist, and every CRD is proven spec → cluster effect → status on Kind in CI.
 
 ### Phase B — Freeze the API, lock RBAC ✅ DONE
+
+> `v1alpha1` and its conversion webhook, described below as they shipped, were removed on 2026-12-31 with the move to the `hearthrack.com` groups.
 
 **Was gated on S1**, and S1 part 1 landed first as intended. See S1 under "New API groups" below for what implementing the inference type proved the core needed.
 

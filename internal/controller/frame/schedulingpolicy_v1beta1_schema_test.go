@@ -45,8 +45,7 @@ var _ = Describe("SchedulingPolicy v1beta1 schema", func() {
 	// liveShapedPolicy is modelled field-for-field on acme-default, the one
 	// SchedulingPolicy stored on the test cluster: volcano, queue and
 	// priorityClass both acme-high, preemption true, priorityValue 100,
-	// queueWeight 100. If v1beta1 cannot hold this, conversion has nowhere to
-	// put the object that exists.
+	// queueWeight 100.
 	liveShapedPolicy := func(name string) *framev1beta1.SchedulingPolicy {
 		return &framev1beta1.SchedulingPolicy{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
@@ -103,7 +102,7 @@ var _ = Describe("SchedulingPolicy v1beta1 schema", func() {
 			Expect(err).To(HaveOccurred(), "the apiserver accepted a spec the schema must reject")
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected a validation error, got: %v", err)
 		},
-		// T5: the ceiling is new. v1alpha1 accepted every one of these.
+		// T5: the ceiling.
 		Entry("a queueWeight above 1000000 (T5)", "reject-weight-ceiling",
 			func(s *framev1beta1.SchedulingPolicySpec) { s.QueueWeight = new(int32(1000001)) }),
 		Entry("a queueWeight at the int32 maximum (T5)", "reject-weight-int32max",

@@ -24,7 +24,7 @@ import (
 
 // FrameResourceQuotaSpec defines the desired state of FrameResourceQuota.
 //
-// The spec-level rule below is inherited from v1alpha1 unchanged and is one
+// The spec-level rule below is one
 // of the four object-level CEL rules the freeze makes permanent. Object-level
 // rules are the ones ratcheting cannot save you from — it is per-schema-node,
 // so an over-strict rule here permanently freezes a stored object — which is
@@ -70,11 +70,7 @@ type FrameResourceQuotaSpec struct {
 
 // FrameResourceQuotaStatus defines the observed state of FrameResourceQuota.
 //
-// No status.phase (F2): this kind never had one. Every field here already
-// exists on v1alpha1 — Part 0's Task 7 added observedGeneration, used and
-// namespaces there first, deliberately, so that v1beta1 has no field
-// v1alpha1 lacks and Task 18's conversion functions need no annotation
-// escape hatch.
+// No status.phase (F2): this kind never had one.
 type FrameResourceQuotaStatus struct {
 	// ObservedGeneration is the metadata.generation this status was computed
 	// from. A client can compare it to metadata.generation to tell whether
@@ -111,10 +107,6 @@ type FrameResourceQuotaStatus struct {
 	Conditions []metav1.Condition `json:"conditions,omitempty"`
 }
 
-// This is the conversion hub and the storage version. The marker arrived here
-// in the same change that turned the conversion webhook on; see the note on
-// the v1alpha1 FrameJob for why the two could not be separated.
-//
 // +kubebuilder:object:root=true
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status

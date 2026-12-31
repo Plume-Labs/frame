@@ -2,7 +2,7 @@
 
 Hearthrack exposes the Kubernetes CRD API directly — there is no intermediate REST server. All reads and writes go through the standard Kubernetes API at `/apis/frame.plume-labs.io/v1beta1/`.
 
-`v1beta1` is the frozen, stored version and what the SDK speaks. `v1alpha1` is still served and deprecated; a request to it gets a `Warning:` header naming what changed for that kind, and the conversion webhook translates it. See [upgrading.md](upgrading.md), "API versions and the migration path".
+`v1beta1` is the only version. See [upgrading.md](upgrading.md), "API versions and the migration path".
 
 ---
 
@@ -379,9 +379,7 @@ the `FrameTask` this opens records `verb: create` rather than `get` (see
 
 Eight are under `frame.plume-labs.io/v1beta1`; `FrameService` is under the
 separate `services.plume-labs.io/v1beta1` group (see
-[crd-reference.md](crd-reference.md) for why). Both groups also serve a
-deprecated `v1alpha1` — except `NodeTuning`, which postdates the freeze and is
-`v1beta1` only.
+[crd-reference.md](crd-reference.md) for why).
 
 All are namespaced except `NodeTuning`, `StorageHealthPolicy`,
 `NetworkHealthPolicy` and `InferenceModel`, which are
@@ -448,9 +446,7 @@ ServiceAccount token.
 
 > **`get frameusers` is equivalent to holding every password hash.** Moving
 > `passwordHash` from `spec` to `status` in `v1beta1` bought **write**
-> protection — and only in company with the FrameUser validating webhook,
-> which is what covers the `v1alpha1` spelling of the same field, RBAC having
-> no version dimension. It bought no confidentiality: a status subresource
+> protection. It bought no confidentiality: a status subresource
 > splits writes, not
 > reads, and a plain `GET frameusers` returns the whole object including
 > `status`. A viewer with no `/status` rule at all still reads the hash —

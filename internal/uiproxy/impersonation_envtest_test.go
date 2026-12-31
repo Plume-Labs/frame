@@ -47,7 +47,7 @@ func (s stubVerifier) Verify(context.Context, string) (uiproxy.Identity, error) 
 
 func TestMain(m *testing.M) {
 	testEnv = &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "bin", "crd-render")},
+		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
 		ErrorIfCRDPathMissing: true,
 	}
 	if dir := os.Getenv("KUBEBUILDER_ASSETS"); dir == "" {
@@ -60,7 +60,7 @@ func TestMain(m *testing.M) {
 	var err error
 	restCfg, err = testEnv.Start()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "envtest start failed: %v\nRun `make crd-render setup-envtest` (or `make test`, which does both) before this suite.\n", err)
+		fmt.Fprintf(os.Stderr, "envtest start failed: %v\nRun `make manifests setup-envtest` (or `make test`, which does both) before this suite.\n", err)
 		os.Exit(1)
 	}
 	if err := framev1beta1.AddToScheme(scheme.Scheme); err != nil {

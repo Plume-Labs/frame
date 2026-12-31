@@ -75,8 +75,8 @@ type NetworkSpec struct {
 type FrameNodeSpec struct {
 	// IP address of the node.
 	//
-	// Validated by CEL, not by Format. v1alpha1 carried a
-	// validation:Format=ip marker, which does nothing: `ip` is not a
+	// Validated by CEL, not by Format. A
+	// validation:Format=ip marker would do nothing: `ip` is not a
 	// recognised OpenAPI format — the apiserver knows ipv4, ipv6 and cidr —
 	// and unrecognised formats are silently dropped, so the only thing
 	// rejecting a malformed address was the Go webhook's net.ParseIP. The
@@ -120,9 +120,8 @@ type FrameNodeSpec struct {
 
 	// Rack identifier for topology. Projected onto the Kubernetes Node as the
 	// label frame.plume-labs.io/rack, which is why it is bounded like a label
-	// value: v1alpha1 accepted anything at all, and the controller then wrote
-	// it as a label, so an over-long or malformed rack would be admitted here
-	// and rejected there, leaving the FrameNode permanently short of Online
+	// value: unbounded, an over-long or malformed rack would be admitted here
+	// and rejected as a label, leaving the FrameNode permanently short of Online
 	// behind an error naming label validation rather than this field (T1).
 	//
 	// The bound is prophylactic, not a fix for an observed outage: every
@@ -146,10 +145,7 @@ type FrameNodeSpec struct {
 	// the inference provider's NodeSelector.
 	//
 	// Optional and deliberately undefaulted: defaulting it would classify
-	// hardware nobody has looked at. v1alpha1's enum also admitted the empty string; that member
-	// is gone, because absence already means unclassified. Dropping it is
-	// field-level, so ratcheting protects stored objects — and none of the
-	// three that exist uses it.
+	// hardware nobody has looked at. Absence means unclassified.
 	// +optional
 	ServiceClass ServiceClass `json:"serviceClass,omitempty"`
 }
@@ -195,10 +191,6 @@ type FrameNodeStatus struct {
 	NodeName string `json:"nodeName,omitempty"`
 }
 
-// This is the conversion hub and the storage version. The marker arrived here
-// in the same change that turned the conversion webhook on; see the note on
-// the v1alpha1 FrameNode for why the two could not be separated.
-//
 // +kubebuilder:object:root=true
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status

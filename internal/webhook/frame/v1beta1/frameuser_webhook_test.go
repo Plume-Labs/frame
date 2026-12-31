@@ -362,12 +362,6 @@ var _ = Describe("FrameUser webhook", func() {
 		})
 	})
 
-	// The hash guard. Every spec below is written against status.passwordHash
-	// because that is what the webhook sees: a v1alpha1 request carrying
-	// spec.passwordHash reaches this validator already converted to v1beta1
-	// (matchPolicy Equivalent), and conversion.go puts the value on status.
-	// conversion_v1alpha1_admission_test.go drives the same guard through a
-	// real apiserver at v1alpha1 so that translation is not assumed here.
 	Context("the password hash guard", func() {
 		const (
 			legit    = "argon2id$LEGIT"
@@ -380,8 +374,7 @@ var _ = Describe("FrameUser webhook", func() {
 		}
 
 		It("refuses a create that arrives carrying a hash", func() {
-			// The v1alpha1 create vector: spec.passwordHash on a brand-new
-			// account. Nothing legitimate does this — authd creates the account
+			// Nothing legitimate does this — authd creates the account
 			// and then writes the hash through /status.
 			fresh := user("mallory", framev1beta1.RoleAdmin)
 			fresh.Status.PasswordHash = attacker
@@ -409,10 +402,7 @@ var _ = Describe("FrameUser webhook", func() {
 		})
 
 		It("refuses an update that silently wipes the hash", func() {
-			// The other half of C1, and the one that does not look like an
-			// attack: a full replace at v1alpha1 that simply omits
-			// spec.passwordHash. It needs no /status grant and it fails later,
-			// as a 401, rather than here.
+			// Fails later, as a 401, if it is let through.
 			alice := user("alice", framev1beta1.RoleAdmin)
 			alice.Status.PasswordHash = legit
 			v := newValidator(alice)

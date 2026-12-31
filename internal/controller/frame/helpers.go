@@ -27,10 +27,7 @@ const conditionTypeReady = "Ready"
 
 // readyReason is the Reason of the Ready condition, or "" when there is none.
 //
-// This is the controllers' state-machine input now that status.phase is gone
-// (F2). It is also exactly what api/frame/v1alpha1's conversion projects back
-// out as the legacy phase, so a reason that stops tracking reality here shows
-// up as a wrong phase to every v1alpha1 client.
+// This is the controllers' state-machine input.
 func readyReason(conditions []metav1.Condition) string {
 	if c := meta.FindStatusCondition(conditions, conditionTypeReady); c != nil {
 		return c.Reason

@@ -556,18 +556,10 @@ through the subresource.
 **Know exactly what that buys, because it is less than it looks.** Both
 halves below were measured against a real apiserver, not assumed:
 
-- **Write protection: real, and it takes the webhook as well as the role.** An
-  editor's `patch frameusers` cannot alter `status.passwordHash`. At `v1beta1`
-  that is the apiserver: a merge patch carrying a spec change *and* a status
-  change applies the spec half and drops the status half silently. At
-  `v1alpha1` the same field is `spec.passwordHash`, and RBAC has no version
-  dimension, so the role alone bought nothing for the whole deprecation
-  window — the editor tier could set any account's password with one patch at
-  the deprecated version, and erase one with a replace that merely omitted the
-  field. The FrameUser validating webhook is what closes that: it refuses any
-  main-resource write, at either version, that changes the hash. **Both halves
-  are load-bearing.** If you disable webhooks (`webhooks.enabled: false`), the
-  editor tier can set passwords again.
+- **Write protection: real.** An editor's `patch frameusers` cannot alter
+  `status.passwordHash`: a merge patch carrying a spec change *and* a status
+  change applies the spec half, and the apiserver drops the status half silently.
+  The FrameUser validating webhook refuses such a write as well.
 - **Confidentiality: not real.** A plain `GET frameusers` returns the whole
   object, status included. **A viewer or editor can still read the hash.** The
   Kubernetes status subresource splits *writes*, not reads; denying it removes
@@ -1136,17 +1128,6 @@ change rather than a documentation fix.
 > lifetime without anyone clearing a cookie. **Until all of this has been
 > done on the cluster, per-user identity is proven only in envtest and by
 > `SubjectAccessReview`.**
-
-### Running the storage-version migration
-
-`hack/migrate-storage-version.sh` is **not** runnable under any of these
-tiers, deliberately. It needs `patch` on every Hearthrack resource *and* `patch` on
-`customresourcedefinitions/status` in `apiextensions.k8s.io` — a group no
-Hearthrack tier mentions, and one where that single verb means "change which
-version is stored for any CRD in the cluster", for any operator, not just
-this one. That is cluster-admin power wearing a narrow name, and shipping a
-bindable `ClusterRole` for it would invite exactly the mistake this section
-is otherwise arguing against. Run the migration as a cluster administrator.
 
 ### Manager access to Secrets
 

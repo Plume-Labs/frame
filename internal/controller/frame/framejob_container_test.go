@@ -365,7 +365,7 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 				Type: framev1beta1.WorkloadTypeRealtime,
 			},
 		}
-		// Created straight through the API, as a v1alpha1 write or an object
+		// Created straight through the API, as an object
 		// stored before the webhook would be: the controller alone must hold.
 		Expect(k8sClient.Create(ctx, job)).To(Succeed())
 		req := ctrl.Request{NamespacedName: types.NamespacedName{Name: ns, Namespace: ns}}
@@ -402,7 +402,7 @@ var _ = Describe("FrameJob Controller — container substrate", func() {
 				ObjectMeta: metav1.ObjectMeta{Name: ns, Namespace: ns},
 				Spec:       framev1beta1.FrameJobSpec{Container: &c, Type: framev1beta1.WorkloadTypeRealtime},
 			}
-			// Straight through the API, as a v1alpha1 write or a job stored
+			// Straight through the API, as a job stored
 			// before this rule: the controller alone must hold.
 			Expect(k8sClient.Create(ctx, job)).To(Succeed())
 			req := ctrl.Request{NamespacedName: types.NamespacedName{Name: ns, Namespace: ns}}
@@ -834,7 +834,7 @@ var _ = Describe("containerObjectGVK and schedulingPolicyNameForType", func() {
 })
 
 var _ = Describe("jobVolumes", func() {
-	// A v1alpha1 write reaches here without the v1beta1 CEL rules, so the
+	// An object stored before the CEL rules reaches here, so the
 	// function itself must hold the PVC-or-emptyDir line.
 	It("drops an item with no source and keeps one source when both are set", func() {
 		vols, mounts := jobVolumes([]framev1beta1.JobVolume{

@@ -100,14 +100,14 @@ func TestSeedFinishesForAnInstanceAndLeavesDeletedDefaultsDeleted(t *testing.T) 
 	}
 }
 
-// An empty catalog is seeded before this manager serves the conversion webhook
+// An empty catalog is seeded before this manager serves the webhook
 // that listing FrameServices can need.
 func TestAnEmptyCatalogIsSeededWithoutListingFrameServices(t *testing.T) {
 	inner := catalogClient(t)
 	c := interceptor.NewClient(inner, interceptor.Funcs{
 		List: func(ctx context.Context, w client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
 			if _, ok := list.(*servicesv1beta1.FrameServiceList); ok {
-				return apierrors.NewServiceUnavailable("conversion webhook: connection refused")
+				return apierrors.NewServiceUnavailable("webhook: connection refused")
 			}
 			return w.List(ctx, list, opts...)
 		},

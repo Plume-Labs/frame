@@ -33,7 +33,7 @@ import (
 // apiserver can show them working. It runs against the CRDs as kustomize
 // renders them (renderedCRDPath), the same artefact the cluster installs.
 //
-// FrameTask has no controller and no v1alpha1 — Task 4's recorder is the only
+// FrameTask has no controller — Task 4's recorder is the only
 // writer — so there is nothing here but the schema.
 //
 // The three cases are expressed as a table, matching the plan's original
@@ -83,8 +83,7 @@ var _ = Describe("FrameTask v1beta1 schema", func() {
 	// rejected rather than silently producing a FrameTask with no user, verb
 	// or target: exactly the "record that means nothing" the type's own doc
 	// comment argues against. Modelled on FrameUser's "rejects an object with
-	// no spec at all" spec; FrameTask has no v1alpha1, so there is only one
-	// version to assert against.
+	// no spec at all" spec.
 	It("rejects an object with no spec at all", func() {
 		raw := &unstructured.Unstructured{}
 		raw.SetGroupVersionKind(framev1beta1.GroupVersion.WithKind("FrameTask"))

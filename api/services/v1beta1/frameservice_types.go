@@ -35,11 +35,8 @@ type FrameServiceSpec struct {
 	// right authority — but a malformed value should fail on shape before it
 	// reaches a registry lookup at all.
 	//
-	// MinLength=1 is carried over from v1alpha1 and is now redundant: the
-	// pattern below already rejects the empty string, and stripping MinLength
-	// alone fails no spec. It stays because dropping it would make the two
-	// versions differ for no reason, and a bound can only be relaxed after
-	// the freeze, never re-added.
+	// MinLength=1 is redundant with the pattern below, which already rejects
+	// the empty string.
 	// +kubebuilder:validation:Required
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=63
@@ -195,9 +192,7 @@ type ProvisionedRef struct {
 // serving, False otherwise with the reason naming why — UnknownType,
 // NotProvisionable, SizeRefused, a provider degrade such as
 // ModelCacheMissing, or a binding degrade. Those reasons are diagnostic and
-// are deliberately *not* collapsed into a five-valued enum; v1alpha1's phase
-// is projected back out of Ready.Status and the deletion timestamp, not out
-// of the reason.
+// are deliberately *not* collapsed into a five-valued enum.
 type FrameServiceStatus struct {
 	// ObservedGeneration is the metadata.generation this status was computed
 	// from, so a client can tell whether the controller has seen the current
@@ -351,10 +346,6 @@ type RolloutPending struct {
 	Changes []string `json:"changes,omitempty"`
 }
 
-// This is the conversion hub and the storage version. The marker arrived here
-// in the same change that turned the conversion webhook on; see the note on
-// the v1alpha1 FrameJob for why the two could not be separated.
-//
 // +kubebuilder:object:root=true
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status

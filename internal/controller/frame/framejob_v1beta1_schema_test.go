@@ -43,9 +43,7 @@ import (
 // just as well against a schema with no bounds at all.
 var _ = Describe("FrameJob v1beta1 schema", func() {
 	// liveShapedJob is modelled field-for-field on acme-embed-refresh, one of
-	// the two FrameJobs stored on the test cluster, minus the two fields
-	// v1beta1 removes (spec.namespace, status.phase). If v1beta1 cannot hold
-	// this, conversion has nowhere to put the objects that exist.
+	// the two FrameJobs stored on the test cluster.
 	liveShapedJob := func(name string) *framev1beta1.FrameJob {
 		return &framev1beta1.FrameJob{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
@@ -69,9 +67,8 @@ var _ = Describe("FrameJob v1beta1 schema", func() {
 
 		// The stored objects carry a "Submitted" condition written before the
 		// Ready condition existed, alongside the Ready condition Task 3
-		// established. Both must survive: v1beta1 does not enumerate
-		// condition types, and Task 18 reads Ready's reason to project
-		// v1alpha1's status.phase.
+		// established. Both must survive: the schema does not enumerate
+		// condition types.
 		job.Status.ObservedGeneration = 1
 		job.Status.ArgoWorkflowName = "acme-embed-refresh"
 		job.Status.StartTime = &metav1.Time{Time: metav1.Now().Time}
@@ -113,15 +110,12 @@ var _ = Describe("FrameJob v1beta1 schema", func() {
 			byType[c.Type] = c
 		}
 		Expect(byType).To(HaveKey("Submitted"), "the legacy condition on both stored objects must survive")
-		// Task 18 reconstructs v1alpha1's status.phase from exactly this
-		// string, and Task 22's SDK reads it directly. If it stops round
-		// tripping, both of those break silently.
+		// The SDK reads this string directly.
 		Expect(byType["Ready"].Reason).To(Equal("Completed"))
 	})
 
 	It("defaults serviceClass, priority, gpuCount, suspended and type from the schema", func() {
-		// v1alpha1 defaulted serviceClass in the mutating webhook. The webhook
-		// is not running in this suite, so a LOW here can only have come from
+		// The mutating webhook is not running in this suite, so a LOW here can only have come from
 		// the CRD.
 		job := &framev1beta1.FrameJob{
 			ObjectMeta: metav1.ObjectMeta{Name: "defaulted", Namespace: "default"},

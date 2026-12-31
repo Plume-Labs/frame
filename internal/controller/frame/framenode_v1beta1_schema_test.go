@@ -39,7 +39,7 @@ import (
 // The bounds are the point. A ceiling can be raised after the freeze but never
 // introduced, so each one is asserted by writing an object the apiserver must
 // *reject* — an assertion that the field merely exists would pass just as well
-// against v1alpha1's unbounded string. Each rejection is paired with a value
+// against an unbounded string. Each rejection is paired with a value
 // sitting exactly on the bound, so a rule that rejects everything cannot pass
 // for a rule that rejects the right things.
 var _ = Describe("FrameNode v1beta1 schema", func() {
@@ -49,9 +49,7 @@ var _ = Describe("FrameNode v1beta1 schema", func() {
 
 	// liveShapedNode is modelled field-for-field on node-cp, one of the
 	// three FrameNodes stored on the test cluster (rack-01/local, HIGH, a /24
-	// network address, no spec.disk), minus status.phase which v1beta1 drops.
-	// If v1beta1 cannot hold this, conversion has nowhere to put the objects
-	// that exist.
+	// network address, no spec.disk).
 	liveShapedNode := func(name string) *framev1beta1.FrameNode {
 		return &framev1beta1.FrameNode{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"},
@@ -158,8 +156,7 @@ var _ = Describe("FrameNode v1beta1 schema", func() {
 
 	It("does not store status.phase (F2)", func() {
 		// Pruning is silent, so the only way to see it is to write the field
-		// through an unstructured client and read it back gone. The v1alpha1
-		// schema still has phase; this asserts the v1beta1 schema does not.
+		// through an unstructured client and read it back gone.
 		node := liveShapedNode("no-phase")
 		Expect(k8sClient.Create(ctx, node)).To(Succeed())
 		DeferCleanup(func() { _ = k8sClient.Delete(ctx, node) })
@@ -199,7 +196,7 @@ var _ = Describe("FrameNode v1beta1 schema", func() {
 			Expect(apierrors.IsInvalid(err)).To(BeTrue(), "expected a validation error, got: %v", err)
 		},
 		// T1: rack is written straight onto the Kubernetes Node as a label
-		// value. v1alpha1 admitted every one of these.
+		// value.
 		Entry("a rack longer than 63 characters (T1)", "reject-rack-length",
 			func(s *framev1beta1.FrameNodeSpec) { s.Rack = strings.Repeat("a", 64) }),
 		Entry("a rack containing a slash and spaces (T1)", "reject-rack-chars",

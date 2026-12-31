@@ -162,8 +162,7 @@ func containerSecurityContext(hasVolumes bool) *corev1.SecurityContext {
 
 // jobVolumes turns the FrameJob's narrow volume list into pod volumes and
 // mounts, field by field: nothing beyond a claim name or an emptyDir size can
-// reach the pod, whatever the stored object carries. A v1alpha1 write skips
-// the v1beta1 CEL rules, so a malformed item is dropped here, not trusted.
+// reach the pod, whatever the stored object carries. A malformed item is dropped here, not trusted.
 func jobVolumes(in []framev1beta1.JobVolume) ([]corev1.Volume, []corev1.VolumeMount) {
 	if len(in) == 0 {
 		return nil, nil

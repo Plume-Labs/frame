@@ -115,15 +115,9 @@ type FrameUserSpec struct {
 // grant can write it, and the viewer and editor tiers can be denied the
 // subresource entirely.
 //
-// **The status split alone was not enough while v1alpha1 is served, and the
-// missing half is an admission webhook.** RBAC has no version dimension and CR
-// validation runs against the request version, so v1alpha1's spec.passwordHash
-// was a write channel straight into this field — one merge patch, needing
-// nothing but `patch frameusers`. guardPasswordHash in
-// internal/webhook/frame/v1beta1 is what makes the sentence above true today:
-// it rejects any main-resource write, at either version, that changes this
-// field, and the /status subresource is the only way through. Do not read the
-// RBAC tiers as the protection on their own; they are one of two halves.
+// guardPasswordHash in internal/webhook/frame/v1beta1 is the other half: it
+// rejects any main-resource write that would change this field, so the /status
+// subresource stays the only way through.
 //
 // **The move buys write protection, not confidentiality.** Measured against a
 // real apiserver while writing the tier roles: a plain `GET frameusers`
@@ -149,8 +143,7 @@ type FrameUserStatus struct {
 	// this field today, and under the current architecture nothing ever
 	// will. It is present anyway because it is part of the frozen shape: a
 	// future writer must not have to add a status field to an already-frozen
-	// version. Part 0's Task 6 put it on v1alpha1 for the same reason, which
-	// is also what keeps v1beta1 from having a field v1alpha1 lacks.
+	// version.
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
 
@@ -172,10 +165,6 @@ type FrameUserStatus struct {
 	Credentials []WebAuthnCredential `json:"credentials,omitempty"`
 }
 
-// This is the conversion hub and the storage version. The marker arrived here
-// in the same change that turned the conversion webhook on; see the note on
-// the v1alpha1 FrameUser for why the two could not be separated.
-//
 // +kubebuilder:object:root=true
 // +kubebuilder:storageversion
 // +kubebuilder:subresource:status

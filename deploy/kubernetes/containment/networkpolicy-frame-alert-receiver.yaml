@@ -2,8 +2,7 @@
 #
 # Selecting the manager pod isolates it for EVERY port, so the ports that
 # already worked stay open to any source, exactly as before this policy:
-# 9443 (conversion webhook — the apiserver calls it on every read of a
-# converted CRD; closing it breaks the whole cluster's view of Frame objects),
+# 9443 (admission webhooks — closing it refuses every write of Frame objects),
 # 8443 (metrics) and 8081 (kubelet probes). Only 8445 is narrowed.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

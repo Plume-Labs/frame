@@ -10,8 +10,6 @@ issue).
 
 - **The console terminal** (interactive shell) has never been opened end to end
   against a cluster. Treat it as experimental.
-- **The `v1alpha1` → `v1beta1` storage migration** (`hack/migrate-storage-version.sh`)
-  has been rehearsed on a throwaway Kind cluster only, never on a long-lived one.
 
 ## The demo (`make demo`)
 

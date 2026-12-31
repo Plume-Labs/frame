@@ -28,7 +28,6 @@ import (
 	"k8s.io/client-go/tools/record"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	servicesv1alpha1 "github.com/hearthrack/hearthrack/api/services/v1alpha1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
@@ -238,37 +237,6 @@ var _ = Describe("FrameService Binding", func() {
 		Expect(k8sClient.Get(ctx, key, svc)).To(Succeed())
 		Expect(readyCondition(svc).Status).To(Equal(metav1.ConditionFalse))
 		Expect(readyCondition(svc).Reason).To(Equal("ProjectedNamespaceMissing"))
-	})
-
-	It("degrades naming the entry when projectTo lists a syntactically invalid namespace name", func() {
-		_, _ = r().Reconcile(ctx, req) // lands the finalizer
-
-		// Written through v1alpha1, and that is the whole reason this branch
-		// is still reachable. v1beta1 bounds projectTo entries with a
-		// DNS-1123 pattern (F13), so the typed v1beta1 client above cannot
-		// produce this object any more — the apiserver refuses it. v1alpha1
-		// has no such bound, and CR schema validation runs against the
-		// *request* version only: the conversion webhook's output is stored
-		// without being re-validated. So a v1alpha1 client can still land an
-		// invalid entry on a v1beta1-stored object, and the controller's
-		// defensive branch is what stands between that and an error loop.
-		alpha := &servicesv1alpha1.FrameService{}
-		Expect(k8sClient.Get(ctx, key, alpha)).To(Succeed())
-		alpha.Spec.Binding.ProjectTo = []string{"Not_A_Valid_Namespace!"}
-		Expect(k8sClient.Update(ctx, alpha)).To(Succeed())
-
-		// A syntactically invalid name is rejected by client-go itself before
-		// the request ever reaches the apiserver, as a plain error carrying
-		// none of the apierrors sentinels a NotFound check would catch. Left
-		// unhandled, that used to fall through to a hard reconcile error —
-		// retried forever, even though no amount of retrying could ever make
-		// "Not_A_Valid_Namespace!" become a real namespace.
-		_, err := r().Reconcile(ctx, req)
-		Expect(err).NotTo(HaveOccurred())
-
-		Expect(k8sClient.Get(ctx, key, svc)).To(Succeed())
-		Expect(readyCondition(svc).Status).To(Equal(metav1.ConditionFalse))
-		Expect(readyCondition(svc).Reason).To(Equal("ProjectedNamespaceInvalid"))
 	})
 
 	It("leaves a forged-label Secret alone when its namespace was never in projectTo", func() {
