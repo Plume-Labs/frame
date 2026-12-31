@@ -226,7 +226,7 @@ warning:
 
 then import it as a certificate authority: in the browser's certificate settings (Firefox, and Chrome
 on Linux), in the system keychain (macOS), or in "Trusted Root Certification Authorities" (Windows).
-The CA certificate is constrained to the console's name and excludes IP addresses, so a program that
+The CA certificate is constrained to the console's name, without its subdomains or any IP address, so a program that
 enforces name constraints refuses anything else it signs (OpenSSL does; browsers were not tested).
 
 **The first administrator.** The one-shot token stays on the node, readable by root only:
@@ -246,26 +246,21 @@ To open to the network later a console installed with a name, on the node:
 console's address and nothing else: components updated since the installation keep their version.
 Passkeys keep working: they are tied to the name, not to the port. Changing the name itself is another matter: docs/console-host-move.md.
 
-Proven in QEMU (UEFI, KVM, 31/12), installed from the assistant with a name and the network box
-ticked:
+Proven in QEMU (UEFI, KVM, 31/12), installed twice from the assistant with a name, with
+the network box ticked and then not:
 
 | Check | Result |
 |---|---|
 | first boot ends with `https://<name>` answering on port 443, verified against the CA | yes |
 | without the CA the browser refuses; the bare address and any other name get no certificate | yes |
-| network box off: port 443 refused, `https://<name>:8443` answers through `ssh -L` | yes (same node, `console.conf` changed and the script run again) |
+| network box off: port 443 refused, `https://<name>:8443` answers through `ssh -L` | yes  |
 | one-shot token accepted once, then a passkey registered and used to sign in (Chromium, virtual key, CA trusted, no warning) | yes |
-| published afterwards: the same passkey signs in on `https://<name>` | yes |
+| published afterwards: the same passkey signs in on `https://<name>`; images changed since the install are kept, and the HTTPS front stays on this node with a second server present | yes |
+| unpublished again: port 443 is refused | yes |
 | after a reboot the console answers and the token file is gone | yes |
 
-Not proven: a fresh install with the final first-boot files (HTTP/2 and the address exclusion were
-added after it and applied by running the script again), a physical security key, a real DNS record, importing the CA on Windows, macOS or in
+Not proven: a physical security key, a real DNS record, importing the CA on Windows, macOS or in
 Firefox, the certificate's renewal after 60 days.
-
-**Known limit without a name**: on `http://localhost:8080`, registering a passkey hung in the one
-browser tried (headless Chromium). Probable cause: the console's live streams use up the six
-connections a browser allows over HTTP/1.1; the same hang over HTTPS went away with HTTP/2. Give the
-console a name if you need passkeys.
 
 Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh` and
 `hack/qemu-console-test.sh`:
