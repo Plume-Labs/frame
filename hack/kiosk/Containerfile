@@ -1,0 +1,21 @@
+# The installer kiosk's own root (hack/build-kiosk.sh): one Wayland compositor (cage), its seat
+# daemon and Chromium, nothing else. It is mounted read-only by frame-kiosk.service on the live
+# installer and never reaches the installed machine.
+# Everything is pinned: the base by digest, every package by the snapshot date (apt checks
+# Debian's signature and each package's digest). A browser update is a new SNAPSHOT.
+FROM docker.io/library/debian:trixie-slim@sha256:110eb7328fd5fe79e6ffe98b9049db1d444f645f6978f5b3575aefdf998d4dea
+ARG SNAPSHOT=20261229T000000Z
+RUN set -eu; rm -f /etc/apt/sources.list.d/*; \
+    for s in "debian/$SNAPSHOT trixie" "debian/$SNAPSHOT trixie-updates" "debian-security/$SNAPSHOT trixie-security"; do \
+      echo "deb [check-valid-until=no] http://snapshot.debian.org/archive/$s main"; done >/etc/apt/sources.list; \
+    apt-get -o Acquire::Retries=5 update; \
+    apt-get -o Acquire::Retries=5 install -y --no-install-recommends cage seatd chromium fonts-dejavu-core; \
+    dpkg-query -W -f '${Package} ${Version}\n' >/packages.txt; \
+    echo 'kiosk:x:59990:59990::/run/kiosk:/usr/sbin/nologin' >>/etc/passwd; echo 'kiosk:x:59990:' >>/etc/group
+COPY policy.json /etc/chromium/policies/managed/frame.json
+RUN mkdir -p /run/frame-kiosk /run/frame-kiosk-seat /run/kiosk /run/udev /run/systemd/incoming; \
+    # The pixman renderer needs no OpenGL: Mesa's drivers and LLVM are most of the weight.
+    rm -rf /usr/lib/x86_64-linux-gnu/libLLVM* /usr/lib/x86_64-linux-gnu/libgallium* /usr/lib/x86_64-linux-gnu/dri \
+      /usr/lib/x86_64-linux-gnu/gbm /usr/lib/x86_64-linux-gnu/libvulkan_* /usr/lib/chromium/libVkLayer* /usr/share/doc /usr/share/man /usr/share/info \
+      /usr/share/locale /usr/share/icons /var/lib/apt /var/cache /var/log /usr/lib/x86_64-linux-gnu/perl* /usr/share/perl*; \
+    find / -xdev -type f -perm /6000 -exec chmod a-s {} +

@@ -473,3 +473,42 @@ func TestDetectSeesTheNodeZeroBundleOnTheMedium(t *testing.T) {
 		t.Error("bundle on the medium not reported")
 	}
 }
+
+func TestPageSwitchesTheKioskKeyboardOnlyToAKnownLayoutAndWithTheToken(t *testing.T) {
+	hw := detect(t, true)
+	var got []string
+	s := &Server{
+		Token:      testToken,
+		Hardware:   func(context.Context) (Hardware, error) { return hw, nil },
+		PageKeymap: func(l string) { got = append(got, l) },
+	}
+	ts := httptest.NewServer(s.Handler())
+	defer ts.Close()
+	// The layout ends up in a unit's environment file: nothing outside the list may pass.
+	for _, bad := range []string{"", "xx", "fr\nLD_PRELOAD=/x"} {
+		if r := post(t, ts.URL+"/api/keyboard", map[string]string{"layout": bad}, nil); r.StatusCode != http.StatusUnprocessableEntity {
+			t.Errorf("layout %q: %d", bad, r.StatusCode)
+		}
+	}
+	if r := post(t, ts.URL+"/api/keyboard", map[string]string{"layout": "fr"}, map[string]string{"X-Installer-Token": "no"}); r.StatusCode != http.StatusForbidden {
+		t.Errorf("wrong token: %d", r.StatusCode)
+	}
+	if len(got) != 0 {
+		t.Fatalf("keyboard switched by a refused request: %v", got)
+	}
+	if r := post(t, ts.URL+"/api/keyboard", map[string]string{"layout": "fr"}, nil); r.StatusCode != http.StatusAccepted || len(got) != 1 || got[0] != "fr" {
+		t.Fatalf("fr: %d %v", r.StatusCode, got)
+	}
+	r, err := http.Get(ts.URL + "/api/hardware")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Body.Close() }()
+	var j struct {
+		Keyboard string `json:"keyboard"`
+		Kiosk    bool   `json:"kiosk"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&j); err != nil || j.Keyboard != "fr" || !j.Kiosk {
+		t.Errorf("the reloaded page does not know its keyboard: %+v %v", j, err)
+	}
+}

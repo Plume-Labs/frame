@@ -1,7 +1,11 @@
 # ISO graphique : rendre la page d'installation joignable
 
-État : **proposition, à arbitrer** (29/12). Rien de ce qui change qui peut joindre la page
-n'est implémenté.
+État : **arbitré le 30/12** : option **B** pour la page (« un installeur comme celui de Proxmox » :
+graphique, sur l'écran de la machine, rien sur le réseau ; ni QR, ni page sur le LAN), option **2**
+pour la console (nom saisi à l'installation, CA privée, publication réseau décochée par défaut).
+B est livré par `hack/kiosk/` et `hack/build-installer-iso.sh --kiosk` (voir
+`docs/install/README.md`). Le nom et le TLS de la console font l'objet d'une seconde PR. Le reste de
+ce document est la proposition telle qu'elle a été soumise.
 
 ## Constat (essai du 27/12, refait en VM le 29/12)
 

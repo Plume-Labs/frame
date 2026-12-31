@@ -161,16 +161,40 @@ A second image, built by `hack/build-installer-iso.sh`, replaces the hand-writte
 cloud-init seed read from the ISO itself (`ds=nocloud;s=/cdrom/server/`). Nothing secret is on
 the medium and no provisiond is involved.
 
-    hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso
+    hack/build-kiosk.sh --out kiosk          # the browser for the machine's own screen
+    hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso --kiosk kiosk
 
 At boot the assistant starts, prints `installer: open http://127.0.0.1:8099/#<token>` on the
 console (the token is made at boot; every write needs it), and offers two faces on the same
-rules: a page on the live system's loopback, and a **text assistant on its own terminal
-(tty8)** that the screen switches to. It detects the hardware (disks only by `by-id`; USB, SD
+rules: a page on the live system's loopback, shown **full screen on the machine's own display**
+(tty9, see "The page on the machine's screen"), and a **text assistant on its own terminal
+(tty8)** that takes the screen when the page cannot be shown. It detects the hardware (disks only by `by-id`; USB, SD
 and mounted disks cannot be chosen: proven by unit tests, the benches have one virtio disk), asks keyboard layout (first, so the rest is typed as it looks), name, role, disk(s), network, SSH key and up to four security-key credentials, shows what
 the erase destroys, needs the disk's serial retyped (and `ERASE` typed in text mode), then
 writes `/autoinstall.yaml` and restarts subiquity (spike S0). Joining an existing cluster stays
 the separate step above, so a join token never enters the live system.
+
+### The page on the machine's screen
+
+`--kiosk` adds one file system image (about 182 MiB, `hack/kiosk/`) to the medium: a Debian root
+holding a one-window compositor (cage), its seat daemon and Chromium. The base image is pinned by
+digest and every package by a snapshot.debian.org date. It is mounted read-only beside the live
+system, whose own files do not change, and none of it reaches the installed machine. Nothing is
+offered to the network: the page still listens on `127.0.0.1` only.
+
+- **Keyboard and mouse both work**, from 800x600 up. Choose the keyboard layout first and press
+  *Appliquer*: the page restarts with it.
+- **Ctrl+Alt+F8** shows the text assistant, **Ctrl+Alt+F9** comes back to the page.
+- If the browser does not show the page within two minutes, or crashes repeatedly, the screen goes
+  back to the text assistant by itself; without a graphics driver it never leaves it. The display needs a kernel (DRM) driver; it needs no 3D.
+
+What the browser can do is bounded outside of it (`hack/kiosk/frame-kiosk.service`): an account of
+its own with no capability, no access to any disk device or to the live system's files, and
+`IPAddressDeny=any` except loopback. Chromium's own sandbox stays on. Inside, a managed policy
+refuses every other address, developer tools, downloads and file dialogs, and the page swallows the
+browser's shortcuts. The token reaches it in a file only its account can read, not on a command
+line. To take a browser update, change `SNAPSHOT` (and the base digest) in
+`hack/kiosk/Containerfile` and rebuild: nothing updates it on the medium.
 
 ### The first node: a new cluster with its console
 
@@ -218,11 +242,20 @@ Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh`
 | wrong serial answered with an error (that nothing is written is proven by unit tests, not by QEMU) | yes | yes |
 | answers typed on the emulated keyboard on tty8, installation started | yes (first build) | yes (final build) |
 
-**The page is unreachable on a release image**: it listens on the live system's loopback, which
-has no browser, and the image has no SSH key. Only the test benches reach it, through SSH. Making it
-reachable (a kiosk, or the LAN with a one-time token shown as a QR) is a decision:
-docs/specs/2026-12-29-iso-graphique.md. **Not proven**: a browser or kiosk session, live progress, the rendering on a
-real VGA or BMC console, real hardware, a real keyboard layout other than US (the console switch with `loadkeys` is only unit-tested with a stub: the bench types keys that are identical on gb and US, and only checks the installed layout). The bench builds
+The page on the machine's screen was driven by hand in QEMU (KVM, 800x600, 31/12), on the emulated
+keyboard and mouse:
+
+| Check | Result |
+|---|---|
+| release image (no SSH key, no serial console), BIOS: every step on a French layout, a wrong serial refused, then installed; the new system has the typed name, key and layout, and nothing of the kiosk | yes |
+| page shown in UEFI mode, keyboard layout switched from the page | yes |
+| same listening ports with and without the kiosk; from the kiosk's cgroup, loopback answers, another address and the disks do not | yes |
+| new window, new tab, open, print, developer tools, close, task manager shortcuts do nothing | yes |
+| no graphics driver at all, and a browser that hangs: the text assistant has the screen | yes |
+| ISO size | 4 090 MB without, 4 281 MB with |
+
+**Not proven**: live progress, the rendering on a
+real VGA or BMC console, real hardware, a real keyboard layout other than US in text mode (the console switch with `loadkeys` is only unit-tested with a stub: the bench types keys that are identical on gb and US, and only checks the installed layout). The bench builds
 its ISO with `--test-ssh-key` and `--serial-console` (only together): that image is marked
 (`/frame/TEST-BUILD`), prints a red warning, and the builder refuses a release image that
 carries either. casper's "Check disk integrity" entry will call the image modified

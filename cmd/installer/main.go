@@ -27,6 +27,8 @@ func main() {
 		"restart subiquity after writing, so it starts non-interactively (false: dry run)")
 	consoleTTY := flag.String("console", "",
 		"also run the text assistant on this terminal (e.g. /dev/tty8), for screens that cannot show a page")
+	kioskUnit := flag.String("kiosk", "",
+		"also show the page on this machine's screen, with this systemd unit (e.g. frame-kiosk.service)")
 	root := flag.String("root", "/", "filesystem root to read the hardware from (tests)")
 	flag.Parse()
 
@@ -56,7 +58,18 @@ func main() {
 	}
 	fmt.Fprintf(os.Stderr, "installer: open http://%s/#%s\n", ln.Addr(), srv.Token)
 	if *consoleTTY != "" {
-		go runConsole(*consoleTTY, srv)
+		if tty := openConsole(*consoleTTY); tty != nil {
+			go runConsole(tty, srv)
+		}
+	}
+	if cards, _ := filepath.Glob("/dev/dri/card*"); *kioskUnit != "" && len(cards) == 0 {
+		log.Print("installer: no graphics driver for this screen; the text assistant stays on it")
+	} else if *kioskUnit != "" {
+		// After the text assistant: it is what the screen falls back to.
+		k := newKiosk(*kioskUnit, fmt.Sprintf("http://%s/#%s", ln.Addr(), srv.Token))
+		srv.PageLoaded = k.pageLoaded
+		srv.PageKeymap = func(layout string) { go k.show(layout) }
+		go k.show("")
 	}
 	s := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: time.Minute}
 	log.Fatal(s.Serve(ln))
@@ -92,20 +105,24 @@ func writeAtomic(path string, b []byte) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// runConsole puts the text assistant on a terminal of its own, so it does not
-// fight the installer's interface for tty1.
-func runConsole(path string, srv *installer.Server) {
+// openConsole opens the text assistant's own terminal, so it does not fight the
+// installer's interface for tty1, and switches the screen to it; nil if it cannot.
+func openConsole(path string) *os.File {
 	tty, err := os.OpenFile(path, os.O_RDWR, 0)
 	if err != nil {
 		log.Printf("installer: text console %s: %v", path, err)
-		return
+		return nil
 	}
-	defer func() { _ = tty.Close() }()
 	// Switch the screen only now that the terminal is ours: a switch to a terminal
 	// nothing serves would leave a black screen and hide the installer's own.
 	if n, ok := strings.CutPrefix(path, "/dev/tty"); ok {
 		_ = exec.Command("chvt", n).Run()
 	}
+	return tty
+}
+
+func runConsole(tty *os.File, srv *installer.Server) {
+	defer func() { _ = tty.Close() }()
 	if err := installer.RunConsole(context.Background(), tty, tty, srv); err != nil {
 		log.Printf("installer: text console: %v", err)
 	}

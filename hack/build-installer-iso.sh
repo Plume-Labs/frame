@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the guided-installer ISO: the Ubuntu live-server ISO, unchanged except
-# for three additions, with no extraction of the 3-4 GB tree:
+# for a few additions, with no extraction of the 3-4 GB tree:
 #   /frame/installer       the assistant (cmd/installer): page on loopback + text mode on tty8
+#   /frame/kiosk           with --kiosk: the browser that shows the page on the machine's own screen
 #   /server/user-data,meta-data   a cloud-init seed read from the ISO itself
 #                                 (ds=nocloud;s=/cdrom/server/) that starts it
 #   the GRUB kernel lines  `autoinstall ds=nocloud\;s=/cdrom/server/`
@@ -14,14 +15,16 @@
 #       [--installer BIN]       default: go build ./cmd/installer
 #       [--node-zero DIR]       hack/build-node-zero-bundle.sh output, as /frame/node-zero: lets the
 #                               assistant offer "start a new cluster" (k3s + console on first boot)
+#       [--kiosk DIR]           hack/build-kiosk.sh output, as /frame/kiosk: shows the page full screen
+#                               on the machine's own display; without it, text mode only
 #       [--test-ssh-key PUB --serial-console]  TEST BUILDS ONLY, together: the QEMU bench's way into the
 #                               live system and token. The image is marked (/frame/TEST-BUILD).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
-base=; out=; bin=; sshkey=; serial=0; nodezero=
+base=; out=; bin=; sshkey=; serial=0; nodezero=; kiosk=
 while [ $# -gt 0 ]; do
   case $1 in
-    --base) base=$2; shift 2;; --out) out=$2; shift 2;; --installer) bin=$2; shift 2;; --node-zero) nodezero=$2; shift 2;;
+    --base) base=$2; shift 2;; --out) out=$2; shift 2;; --installer) bin=$2; shift 2;; --node-zero) nodezero=$2; shift 2;; --kiosk) kiosk=$2; shift 2;;
     --test-ssh-key) sshkey=$2; shift 2;; --serial-console) serial=1; shift;;
     *) echo "unknown argument $1" >&2; exit 2;;
   esac
@@ -35,6 +38,11 @@ if [ -n "$sshkey" ] || [ $serial = 1 ]; then
   [ "$(wc -l <"$sshkey")" -le 1 ] && grep -qE '^(ssh-(ed25519|rsa)|ecdsa-sha2-[a-z0-9]+|sk-[a-z0-9@.-]+) [A-Za-z0-9+/=]+( [^[:cntrl:]]*)?$' "$sshkey" \
     || { echo "--test-ssh-key must be one public key line" >&2; exit 2; }
   printf '\033[31m*** TEST BUILD: SSH key and serial console enabled. NEVER burn or publish this image. ***\033[0m\n' >&2
+fi
+if [ -n "$kiosk" ]; then
+  for f in kiosk.squashfs frame-kiosk.service frame-kiosk-seatd.service frame-kiosk-screen.service apparmor; do
+    [ -f "$kiosk/$f" ] || { echo "--kiosk: $kiosk is not a kiosk build (no $f)" >&2; exit 1; }
+  done
 fi
 for t in xorriso sed; do command -v $t >/dev/null || { echo "$t is required" >&2; exit 1; }; done
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
@@ -61,7 +69,7 @@ printf 'instance-id: hearthrack-installer\n' >"$w/server/meta-data"
 {
   echo '#cloud-config'
   if [ -n "$sshkey" ]; then printf 'ssh_authorized_keys:\n  - %s\n' "$(cat "$sshkey")"; fi
-  cat <<'YAML'
+  cat <<YAML
 write_files:
   - path: /etc/systemd/system/frame-installer.service
     permissions: "0644"
@@ -75,11 +83,12 @@ write_files:
       # The page on 127.0.0.1, and the text assistant on its own terminal (tty8: logind starts a login on tty1-6 when they are switched to;
       # the assistant switches to it itself once it has opened it),
       # for a screen that cannot show a page. tty1 stays the installer's own.
-      ExecStart=/usr/local/bin/frame-installer --console /dev/tty8
+      ExecStart=/usr/local/bin/frame-installer --console /dev/tty8${kiosk:+ --kiosk frame-kiosk.service}
       Restart=on-failure
       StandardOutput=journal+console
       StandardError=journal+console
 runcmd:
+${kiosk:+  - [ sh, -c, "install -m 0644 /cdrom/frame/kiosk/*.service /etc/systemd/system/; echo u frame-kiosk 59990 | systemd-sysusers -; apparmor_parser -r /cdrom/frame/kiosk/apparmor" ]}
   - [ sh, -c, "install -m 0755 /cdrom/frame/installer /usr/local/bin/frame-installer && systemctl daemon-reload && systemctl start --no-block frame-installer" ]
 YAML
 } >"$w/server/user-data"
@@ -88,6 +97,7 @@ if [ -n "$nodezero" ]; then
   [ -f "$nodezero/node-zero.sh" ] && [ -f "$nodezero/images.tar" ] || { echo "--node-zero: $nodezero is not a node-zero bundle" >&2; exit 1; }
   maps+=(-map "$nodezero" /frame/node-zero)
 fi
+[ -z "$kiosk" ] || maps+=(-map "$kiosk" /frame/kiosk)
 if [ -n "$sshkey" ]; then printf 'test build\n' >"$w/TEST-BUILD"; maps+=(-map "$w/TEST-BUILD" /frame/TEST-BUILD); fi
 chmod 755 "$bin"
 
