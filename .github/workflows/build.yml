@@ -781,3 +781,5 @@ jobs:
         with:
           files: hearthrack-${{ github.ref_name }}.yaml
           generate_release_notes: true
+          # A tag with a suffix (v1.0.0-rc.1) is not the latest release.
+          prerelease: ${{ contains(github.ref_name, '-') }}
