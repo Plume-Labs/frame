@@ -66,6 +66,16 @@ func TestReleaseLosesItsVerificationNotItsQuarantine(t *testing.T) {
 	}
 }
 
+func TestAMachineIsNotPoweredByItsCopy(t *testing.T) {
+	got, _ := converter{}.copyOf(object("FrameMachine", "frame.plume-labs.io", oldNS, 2, map[string]any{
+		"bmc":          map[string]any{"address": "192.0.2.1"},
+		"powerRequest": map[string]any{"action": "ForceOff"}, "alertRelease": map[string]any{"device": "md0"},
+	}, nil))
+	if want := map[string]any{"bmc": map[string]any{"address": "192.0.2.1"}}; !reflect.DeepEqual(got.Object["spec"], want) {
+		t.Errorf("spec = %v, want %v", got.Object["spec"], want)
+	}
+}
+
 func TestUnfinishedWorkIsRefused(t *testing.T) {
 	done := []any{map[string]any{"type": "Ready", "reason": "Completed"}}
 	for name, tc := range map[string]struct {

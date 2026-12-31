@@ -179,6 +179,10 @@ func (c converter) copyOf(old *unstructured.Unstructured) (*unstructured.Unstruc
 	switch old.GetKind() {
 	case "FrameRelease":
 		return out, nil // only the syncer, which checks signatures, writes it
+	case "FrameMachine":
+		// Requests, acted on once: one the old manager had not reached must not power a machine now.
+		unstructured.RemoveNestedField(out.Object, "spec", "powerRequest")
+		unstructured.RemoveNestedField(out.Object, "spec", "alertRelease")
 	case "FrameService":
 		// Both are hashes of the old UID: the next pass gives others.
 		unstructured.RemoveNestedField(status, "rollout", "pending")
