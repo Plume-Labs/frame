@@ -100,6 +100,34 @@ function failingDiskItems(m: Machine): AttentionItem[] {
   ]
 }
 
+/** Ceph health codes a rule already words better, and the rules that do. */
+const COVERED_BY: Record<string, string[]> = {
+  OSD_DOWN: ['osd-down'],
+  MON_DOWN: ['mon-out-of-quorum'],
+  OSDMAP_FLAGS: ['osd-flags'],
+  PG_DEGRADED: ['pool-pg-trouble', 'objects-degraded'],
+  PG_AVAILABILITY: ['pool-pg-trouble'],
+}
+
+/**
+ * What Ceph complains of and no counted finding says, whatever else fired. A
+ * code counts as said only by its own rule, at no lesser severity.
+ */
+function uncoveredCephItems(i: AttentionInputs, found: AttentionItem[]): AttentionItem[] {
+  if (!i.health || i.health === 'HEALTH_OK') return []
+  const severityOf = (health: string): AttentionSeverity => (health === 'HEALTH_WARN' ? 'warning' : 'critical')
+  const details = Object.entries(i.healthDetails)
+  if (details.length === 0) {
+    return cephWarningReasons({ health: i.health, details: {} }).map((text) => ({ severity: severityOf(i.health), code: 'ceph-health', text }))
+  }
+  return details.flatMap(([code, d]): AttentionItem[] => {
+    const severity = severityOf(d.severity || i.health)
+    const rules = /SLOW_OP/.test(code) ? ['slow-ops'] : (COVERED_BY[code] ?? [])
+    if (found.some((a) => rules.includes(a.code) && RANK[a.severity] <= RANK[severity])) return []
+    return [{ severity, code: 'ceph-health', text: d.message || code }]
+  })
+}
+
 export function attentionItems(i: AttentionInputs): AttentionItem[] {
   const out: AttentionItem[] = [...certificateItems(i.certificateNotAfter, i.now)]
 
@@ -247,12 +275,7 @@ export function attentionItems(i: AttentionInputs): AttentionItem[] {
 
   out.push(...(i.extra ?? []))
 
-  // Ceph complains of something no rule above names: never "nothing to do".
-  if (i.health && !out.some((a) => a.severity !== 'info')) {
-    for (const text of cephWarningReasons({ health: i.health, details: i.healthDetails })) {
-      out.push({ severity: i.health === 'HEALTH_WARN' ? 'warning' : 'critical', code: 'ceph-health', text })
-    }
-  }
+  out.push(...uncoveredCephItems(i, out))
   return out.sort((a, b) => RANK[a.severity] - RANK[b.severity])
 }
 
@@ -273,4 +296,9 @@ export function undeclaredOsdDiskItems(machine: string, rows: DiskRow[]): Attent
 /** The banner when the diagnostic read itself failed: never an empty list. */
 export function unreadableDiagnosticItems(message: string): AttentionItem[] {
   return [{ severity: 'warning', code: 'diagnostic-unreadable', text: { key: 'sa.diagUnreadable', params: { message } } }]
+}
+
+/** The machine list failed: no disk, md or ZFS rule could run, which is not "nothing found". */
+export function unreadableMachinesItems(message: string): AttentionItem[] {
+  return [{ severity: 'warning', code: 'machines-unreadable', text: { key: 'sa.machinesUnreadable', params: { message } } }]
 }

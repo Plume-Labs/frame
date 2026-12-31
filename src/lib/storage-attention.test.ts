@@ -122,6 +122,22 @@ describe('bandeau À traiter', () => {
     ])
   })
 
+  it('ajoute les codes Ceph sans règle quoi qu-il se passe par ailleurs', () => {
+    const extra = [{ severity: 'warning' as const, code: 'osd-disk-undeclared', text: 'x' }]
+    const healthDetails = { OSD_FULL: { message: '1 full osd(s)', severity: 'HEALTH_ERR' } }
+    const items = attentionItems(inputs(healthyProm(), healthyPods(), { health: 'HEALTH_ERR', healthDetails, extra }))
+    expect(items[0]).toEqual({ severity: 'critical', code: 'ceph-health', text: '1 full osd(s)' })
+    expect(items.map((a) => a.code)).toContain('osd-disk-undeclared')
+  })
+
+  it('ne redit pas un code que sa règle a déjà nommé, et le dit si elle s-est tue', () => {
+    const over = { health: 'HEALTH_WARN', healthDetails: { OSD_DOWN: { message: '1 osds down', severity: 'HEALTH_WARN' } } }
+    const prom = healthyProm()
+    expect(codes(inputs(prom, healthyPods(), over))).toEqual(['ceph-health'])
+    setSample(prom, 'osdUp', { ceph_daemon: 'osd.2' }, 0)
+    expect(codes(inputs(prom, healthyPods(), over))).toEqual(['osd-down'])
+  })
+
   it('met un OSD down avant tout le reste', () => {
     const prom = healthyProm()
     setSample(prom, 'osdUp', { ceph_daemon: 'osd.2' }, 0)
@@ -222,6 +238,23 @@ describe('absence de données', () => {
 })
 
 describe('OSD redémarré récemment', () => {
+  it('compte un OSD qui redémarre en boucle, même prêt et sous HEALTH_OK', () => {
+    const at = (iso: string, over: object) => {
+      const pods = healthyPods()
+      pods[3] = osdPod(3, { lastTerminationAt: iso, startedAt: iso, ...over })
+      return attentionItems(inputs(healthyProm(), pods)).filter((a) => a.code.startsWith('osd-'))
+    }
+    const recent = '2026-09-27T12:17:00Z'
+    const [loop] = at(recent, { restarts: 40 })
+    expect(loop).toMatchObject({ severity: 'warning', code: 'osd-unstable' })
+    expect(txt(loop)).toContain('keeps restarting, 40 restarts, last 3 min ago')
+    // Few restarts, but the previous run was short too.
+    expect(at(recent, { restarts: 2, lastRunMs: 5 * 60_000 })[0].severity).toBe('warning')
+    expect(at(recent, { restarts: 2, lastRunMs: 30 * 86_400_000 })[0].severity).toBe('info')
+    // Many restarts, all old: over.
+    expect(at('2026-09-27T02:00:00Z', { restarts: 40 })).toEqual([])
+  })
+
   it('dit depuis quand il est stable, en information, sans l-appeler instable', () => {
     const pods = healthyPods()
     pods[3] = osdPod(3, { restarts: 5, lastTerminationAt: '2026-09-27T11:33:00Z', startedAt: '2026-09-27T11:33:00Z' })

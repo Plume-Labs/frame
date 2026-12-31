@@ -95,6 +95,8 @@ export interface OsdPod {
   waiting: string
   startedAt: string | null
   lastTerminationAt: string | null
+  /** How long the main container ran before that last end; null when not reported. */
+  lastRunMs: number | null
   createdAt: string
 }
 
@@ -118,7 +120,7 @@ interface ContainerStatusCR {
     waiting?: { reason?: string }
     terminated?: { reason?: string; finishedAt?: string }
   }
-  lastState?: { terminated?: { finishedAt?: string } }
+  lastState?: { terminated?: { startedAt?: string; finishedAt?: string } }
 }
 
 export function toOsdPod(p: OsdPodCR): OsdPod | null {
@@ -133,9 +135,11 @@ export function toOsdPod(p: OsdPodCR): OsdPod | null {
   // (containerStatuses[].lastState.terminated.finishedAt); init containers
   // run once per pod start and say nothing a restart count does not.
   const lastTerminations = mains
-    .map((c) => c.lastState?.terminated?.finishedAt)
-    .filter((t): t is string => !!t)
-    .sort()
+    .map((c) => c.lastState?.terminated)
+    .filter((t): t is { startedAt?: string; finishedAt: string } => !!t?.finishedAt)
+    .sort((a, b) => a.finishedAt.localeCompare(b.finishedAt))
+  const last = lastTerminations[lastTerminations.length - 1]
+  const lastRunMs = last?.startedAt ? Date.parse(last.finishedAt) - Date.parse(last.startedAt) : NaN
   return {
     osdId: id,
     name: p.metadata.name,
@@ -149,7 +153,8 @@ export function toOsdPod(p: OsdPodCR): OsdPod | null {
       ? `init ${pendingInit.name}`
       : (waitingMain?.state?.waiting?.reason ?? ''),
     startedAt: mains.find((c) => c.state?.running?.startedAt)?.state?.running?.startedAt ?? null,
-    lastTerminationAt: lastTerminations[lastTerminations.length - 1] ?? null,
+    lastTerminationAt: last?.finishedAt ?? null,
+    lastRunMs: Number.isFinite(lastRunMs) ? lastRunMs : null,
     createdAt: p.metadata.creationTimestamp ?? '',
   }
 }
@@ -338,6 +343,19 @@ export function linkOsdDisk(deviceIds: string[], host: string, machines: Machine
  */
 export const FLAP_WINDOW_MS = 60 * 60 * 1000
 
+/** This many restarts with a recent one is a loop, however long the last run lasted. */
+const LOOP_RESTARTS = 10
+
+/**
+ * A pod that keeps restarting, though running and ready right now: its last
+ * run was itself shorter than the window, or the restarts have piled up.
+ */
+function restartLoop(pod: OsdPod, now: number, windowMs: number): boolean {
+  const last = pod.lastTerminationAt ? Date.parse(pod.lastTerminationAt) : NaN
+  if (!Number.isFinite(last) || now - last >= windowMs) return false
+  return pod.restarts >= LOOP_RESTARTS || (pod.restarts > 1 && pod.lastRunMs !== null && pod.lastRunMs < windowMs)
+}
+
 /** "47 min", "3 h 12 min" — how long something has lasted. */
 export function durationText(ms: number): string {
   const min = Math.max(0, Math.floor(ms / 60000))
@@ -379,8 +397,9 @@ function judgeOsd(
 
 /**
  * Empty when the pod is running and ready; otherwise what is wrong with it,
- * in words. A recent restart of a pod that is now running and ready is not
- * instability — see restartHistory and the `settling` state.
+ * in words. One recent restart of a pod that is now running and ready is not
+ * instability, a loop of them is — see restartLoop,
+ * restartHistory and the `settling` state.
  */
 export function podInstability(pod: OsdPod, now: number, windowMs = FLAP_WINDOW_MS): Message | '' {
   const waiting = pod.waiting ? ` (${pod.waiting})` : ''
@@ -392,6 +411,8 @@ export function podInstability(pod: OsdPod, now: number, windowMs = FLAP_WINDOW_
         : { key: 'osd.pod.phase', params: { phase: pod.phase, waiting } }
   } else if (!pod.ready) {
     what = { key: 'osd.pod.notReady', params: { waiting } }
+  } else if (restartLoop(pod, now, windowMs)) {
+    what = { key: 'osd.pod.looping' }
   } else {
     return ''
   }

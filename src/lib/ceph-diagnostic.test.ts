@@ -221,10 +221,11 @@ describe('fenêtre de stabilité après redémarrage', () => {
       status: {
         phase: 'Running',
         initContainerStatuses: [{ name: 'activate', restartCount: 9, lastState: { terminated: { finishedAt: '2026-09-27T20:10:00Z' } }, state: { terminated: { reason: 'Completed' } } }],
-        containerStatuses: [{ name: 'osd', ready: true, restartCount: 5, state: { running: { startedAt: '2026-09-27T19:36:05Z' } }, lastState: { terminated: { finishedAt: '2026-09-27T19:36:00Z' } } }],
+        containerStatuses: [{ name: 'osd', ready: true, restartCount: 5, state: { running: { startedAt: '2026-09-27T19:36:05Z' } }, lastState: { terminated: { startedAt: '2026-09-27T19:31:00Z', finishedAt: '2026-09-27T19:36:00Z' } } }],
       },
     })!
     expect(p.lastTerminationAt).toBe('2026-09-27T19:36:00Z')
+    expect(p.lastRunMs).toBe(5 * 60_000)
     expect(p.restarts).toBe(5)
   })
 
