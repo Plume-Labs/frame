@@ -22,8 +22,20 @@ var (
 		Name: "frame_alert_pending_deliveries",
 		Help: "Alerts whose current state is not yet delivered to the subscription.",
 	}, []string{"subscription"})
+	staleChecks = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "frame_alert_stale_checks_total",
+		Help: "Comparisons of the open FrameAlerts with Alertmanager, by result (ok, skipped).",
+	}, []string{"result"})
+	staleResolved = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "frame_alerts_stale_resolved_total",
+		Help: "FrameAlerts closed because Alertmanager no longer held them: resolutions the webhook never brought.",
+	})
+	reopened = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "frame_alerts_reopened_total",
+		Help: "Resolved FrameAlerts opened again because Alertmanager still held them.",
+	})
 )
 
 func init() {
-	metrics.Registry.MustRegister(receiverRequests, alertsReceived, deliveries, pendingDeliveries)
+	metrics.Registry.MustRegister(receiverRequests, alertsReceived, deliveries, pendingDeliveries, staleChecks, staleResolved, reopened)
 }

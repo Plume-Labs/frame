@@ -35,6 +35,15 @@ release tags follow [Semantic Versioning](https://semver.org/).
   new repository. A site that set either flag changes both together.
 - API groups (`*.plume-labs.io`), kinds, labels, annotations and resource names do not change.
 
+### Fixed — alerts that stayed open in the registry for ever
+
+- The manager now asks every Alertmanager replica, every 5 minutes, which alerts it holds. It closes
+  the FrameAlerts missing twice in a row, whose resolution never came, and reopens a closed one that
+  Alertmanager still holds. Nothing changes while a replica cannot be reached. Shortly after an
+  upgrade, subscribers receive the resolutions they had missed. New flag `--alertmanager-url`, in the
+  chart `alerting.alertmanagerURL`; see "Alerts that stay open in the registry" in `docs/runbook.md`.
+- An alert without an `alertname` label is recorded under its `rule` label.
+
 ### Added — the guided installer's page on the machine's own screen
 
 - `hack/build-kiosk.sh` and `hack/build-installer-iso.sh --kiosk`: the installer ISO shows its page
