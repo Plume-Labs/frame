@@ -7,7 +7,7 @@ Big workloads want big, unified hardware, the way a mainframe gives it. Most of 
 Hearthrack turns a rack of bare-metal servers into a unified, self-healing, mainframe-like computing platform:
 21 CRDs across two API groups (`frame.plume-labs.io`, `services.plume-labs.io`) — all at `v1beta1`, with a deprecated `v1alpha1` still served on the six oldest — a React UI, and a TypeScript SDK for job orchestration, scheduling, resource management, node tuning, and observability.
 
-> **Hearthrack was called Frame until 2026-11.** The API group (`frame.plume-labs.io`), the `Frame*` kinds, namespaces and Helm chart name keep the old name on purpose, so existing installs keep working. See [naming.md](docs/naming.md) for what stays and why.
+> **Hearthrack was called Frame until 2026-11.** The API group (`frame.plume-labs.io`), the `Frame*` kinds, namespaces and object names keep the old name on purpose, so existing installs keep working. See [naming.md](docs/naming.md) for what stays and why.
 
 > **Status: pre-release.** There is no tagged release yet and the API is still `v1beta1`. See [known limitations](docs/known-limitations.md) for what has and has not been proven.
 

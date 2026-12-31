@@ -1,5 +1,9 @@
 # Publishing v1.0.0
 
+> **Historical (September 2026): do not follow these steps.** A `v*` tag now publishes the images,
+> the chart and the release by itself (`.github/workflows/build.yml`). The chart is now named
+> `hearthrack` and the images `hearthrack-<name>`: see [naming.md](naming.md).
+
 The release was **prepared locally** on 2026-09-24: branch `release/v1.0.0`
 (from `main` at `0ebb2ac`), annotated tag `v1.0.0` on its last commit,
 `Chart.yaml` at `version: 1.0.0` / `appVersion: 1.0.0`, and `CHANGELOG.md`.

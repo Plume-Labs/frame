@@ -109,7 +109,7 @@ for up to a minute is unremarkable, but with one replica the same window is one
 where *nobody can write a Hearthrack CR at all*.
 
 Helm installs for production should start from
-`charts/frame/values-production.yaml` (`replicaCount: 2` and a
+`charts/hearthrack/values-production.yaml` (`replicaCount: 2` and a
 PodDisruptionBudget). The kustomize path (`make deploy-production`) stays at one
 replica: scale it with `kubectl scale deploy -n frame-system
 frame-controller-manager --replicas=2` and add your own PodDisruptionBudget.
@@ -297,7 +297,7 @@ An alert is closed only when all of this holds:
   alerts included, without this one;
 - each has been up for 15 minutes: a fresh one holds nothing until its sources send again;
 - the manager has not received the alert for 15 minutes, nor while it was asking;
-- the alert came from Alertmanager. Those Frame raises itself (disks) are closed by their own reads.
+- the alert came from Alertmanager. Those Hearthrack raises itself (disks) are closed by their own reads.
 
 A resolved FrameAlert that Alertmanager holds as active is opened again: after a gap in Prometheus,
 Alertmanager says nothing about an alert that comes back before `repeat_interval`.

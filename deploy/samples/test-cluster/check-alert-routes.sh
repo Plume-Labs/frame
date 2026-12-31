@@ -18,7 +18,7 @@ check() { # expected-receivers label=value...
 check critical severity=critical alertname=CephHealthError
 check default severity=warning alertname=KubeCPUOvercommit
 check default alertname=Watchdog
-grep -q 'frame-alert-receiver.frame-system.svc' "$tmp" || { echo "FAIL receivers do not point at Frame"; fail=1; }
+grep -q 'frame-alert-receiver.frame-system.svc' "$tmp" || { echo "FAIL receivers do not point at Hearthrack"; fail=1; }
 grep -q 'alert-sink' "$tmp" && { echo "FAIL alert-sink still configured"; fail=1; }
 
 # Finding 2 (2026-09-15): group_by must be Alertmanager's special ['...']

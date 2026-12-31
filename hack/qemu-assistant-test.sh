@@ -83,13 +83,13 @@ body=$(jq -n --arg b "$byid" --arg c "$conf" --arg k "$(cat "$w/key.pub")" \
 if api -X POST -d "$(jq '.disks[0].confirm="nope"' <<<"$body")" "http://127.0.0.1:$API_PORT/api/install" >/dev/null 2>&1; then die "FAIL ($mode): a wrong serial was accepted"; fi
 uid=$(api -X POST -d "$body" "http://127.0.0.1:$API_PORT/api/install" | jq -r .uid) || die "FAIL ($mode): install refused"
 [ -n "$uid" ] && [ "$uid" != null ] || die "FAIL ($mode): no uid returned"
-echo "==> installation started, uid $uid; waiting for ssh frame@127.0.0.1:$SSH_PORT"
+echo "==> installation started, uid $uid; waiting for ssh hearthrack@127.0.0.1:$SSH_PORT"
 while [ $SECONDS -lt $end ]; do
-  if got=$("${SSH[@]}" frame@127.0.0.1 'cat /etc/frame-install-uid; cat /etc/frame-node-role' 2>/dev/null) && [ -n "$got" ]; then
+  if got=$("${SSH[@]}" hearthrack@127.0.0.1 'cat /etc/frame-install-uid; cat /etc/frame-node-role' 2>/dev/null) && [ -n "$got" ]; then
     [ "$(sed -n 1p <<<"$got")" = "$uid" ] || die "FAIL ($mode): UID $(sed -n 1p <<<"$got") is not the one returned ($uid)"
     [ "$(sed -n 2p <<<"$got")" = worker ] || die "FAIL ($mode): role not recorded"
     if [ "${SECBOOT:-0}" = 1 ]; then
-      sb=$("${SSH[@]}" frame@127.0.0.1 'mokutil --sb-state' 2>&1) || die "FAIL ($mode): cannot read the Secure Boot state: $sb"
+      sb=$("${SSH[@]}" hearthrack@127.0.0.1 'mokutil --sb-state' 2>&1) || die "FAIL ($mode): cannot read the Secure Boot state: $sb"
       { grep -qx 'SecureBoot enabled' <<<"$sb" && ! grep -q 'validation is disabled' <<<"$sb"; } || die "FAIL ($mode): the installed system did not boot with Secure Boot: $sb"
       echo "secure boot: the installed system reports '$sb'"
     fi

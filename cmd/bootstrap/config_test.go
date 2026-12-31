@@ -415,7 +415,7 @@ func TestLoadConfigRefusesAMediaBaseURLOnADifferentPortFromTheListener(t *testin
 	} {
 		p := writeConfig(t, validConfig(func(c *Config) { c.MediaBaseURL = url }))
 		if _, err := LoadConfig(p); err == nil {
-			t.Errorf("mediaBaseURL %q was accepted; frame bootstrap listens on %s", url, mediaAddr)
+			t.Errorf("mediaBaseURL %q was accepted; hearthrack bootstrap listens on %s", url, mediaAddr)
 		}
 	}
 }

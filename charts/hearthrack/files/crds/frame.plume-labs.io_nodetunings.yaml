@@ -127,7 +127,7 @@ spec:
                 x-kubernetes-map-type: atomic
               tunedProfile:
                 description: |-
-                  TunedProfile owns sysctls, kernel modules, governor and scheduler. Frame
+                  TunedProfile owns sysctls, kernel modules, governor and scheduler. Hearthrack
                   declares which profile runs and never restates its contents: tuned
                   re-applies at boot and on every change, so a second writer has no owner.
                 type: string
@@ -251,7 +251,7 @@ spec:
                       description: |-
                         NodeTuningPhase is the reconciliation phase for one node under a
                         NodeTuning. It lives per-node in status.nodes, not as a single
-                        object-level phase (F2, followed here as in every other Frame type): a
+                        object-level phase (F2, followed here as in every other Hearthrack type): a
                         fleet applying a change to twenty nodes is not one phase, it is twenty.
                       type: string
                     realization:

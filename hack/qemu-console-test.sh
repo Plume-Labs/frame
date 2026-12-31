@@ -73,7 +73,7 @@ while [ $SECONDS -lt $end ]; do
       # checked on the INSTALLED system instead: wait for it (an hour or more without KVM).
       echo "==> installation started; waiting for the installed system to check what was typed"
       while [ $SECONDS -lt $end ]; do
-        if got=$("${SSH[@]}" frame@127.0.0.1 'cat /etc/hostname /etc/frame-node-role /etc/default/keyboard; grep -c "^auth sufficient pam_u2f.so" /etc/pam.d/login; grep -c "^frame:" /etc/Yubico/u2f_keys' 2>/dev/null) && [ -n "$got" ]; then
+        if got=$("${SSH[@]}" hearthrack@127.0.0.1 'cat /etc/hostname /etc/frame-node-role /etc/default/keyboard; grep -c "^auth sufficient pam_u2f.so" /etc/pam.d/login; grep -c "^hearthrack:" /etc/Yubico/u2f_keys' 2>/dev/null) && [ -n "$got" ]; then
           grep -qx 'qemu-console' <<<"$got" || die "FAIL ($mode): hostname typed is not the installed one: $got"
           grep -q 'XKBLAYOUT="gb"' <<<"$got" || die "FAIL ($mode): the keyboard layout typed (gb) is not installed: $got"
           [ "$(tail -2 <<<"$got" | tr '\n' ' ')" = "1 1 " ] || die "FAIL ($mode): the security-key console login typed is not installed: $got"

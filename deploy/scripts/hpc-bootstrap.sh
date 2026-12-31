@@ -209,7 +209,7 @@ step10_cluster_control() {
 }
 
 main() {
-  info "Frame HPC + Mainframe Bootstrap"
+  info "Hearthrack HPC + Mainframe Bootstrap"
   info "Deploy dir: $DEPLOY_DIR"
   echo ""
 

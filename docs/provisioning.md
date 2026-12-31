@@ -24,7 +24,7 @@ turns out never worked in the first place, and what has to be rebuilt.
 Thirty-four files carry Talos in their name, totalling **4,412 lines**: two
 CRDs (`TalosMachineConfig`, `TalosUpgrade`) in both API versions, their
 controllers, webhooks, schema tests, RBAC roles, CRD manifests in both
-`config/crd/bases` and `charts/frame/files/crds`, two shell scripts
+`config/crd/bases` and `charts/hearthrack/files/crds`, two shell scripts
 (`gen-talos-iso.sh`, `bootstrap-talos.sh`), and one UI panel
 (`TalosOperationsPanel.tsx`).
 
@@ -119,7 +119,7 @@ one.
    plan that built it, in fourteen tasks: preseed rendering and partman
    layouts, ISO remastering, an SSH-based join, the `FrameInstall` CRD and its
    controller, `frame-provisiond` (which builds and serves the images and
-   their preseeds), and `frame bootstrap` for node zero when no cluster
+   their preseeds), and `hearthrack bootstrap` for node zero when no cluster
    exists yet. See [deployment.md](deployment.md#provisioning-a-machine-with-ubuntu)
    for the runbook and the claims this lot has not yet proven against real
    hardware.
@@ -137,7 +137,7 @@ one.
 
 3. **Retire the Talos CRDs.** Deliberately last. `v1beta1` is frozen and
    removing a served kind is a breaking API change; the kinds also appear in
-   `charts/frame/files/crds`, `hack/migrate-storage-version.sh`, the webhook
+   `charts/hearthrack/files/crds`, `hack/migrate-storage-version.sh`, the webhook
    configurations and the RBAC roles. Nothing is gained by rushing it, and
    the CRDs are inert — zero objects exist. Leaving them in place costs
    nothing but the reading.
@@ -172,7 +172,7 @@ answers on SSH carrying this installation's UID. While it runs, the
 |---|---|---|
 | `True` / `Heartbeat` | `early`, fresh | the installer is alive and past the disk guards; subiquity is partitioning, installing or running `updates: security` |
 | `False` / `Rebooting` | `late`, lost recently | **the normal tail of a successful install**: `late` is the last thing the installer sends before subiquity reboots the machine, and `WaitForOurSystem` then waits out a full POST and boot — past `beaconLostAfter` on every install. Not a fault. |
-| `False` / `InstallerFailed` | `failed`, with the time it first arrived | subiquity ran `error-commands`. **This includes a refused disk**: a failing early-command is an install failure, so a disk that was not the declared size (`FRAME: named disk is not the expected size, refusing`), not a block device, or the same disk under two names reports here, not as silence. The line starting `FRAME:` on the console says which; otherwise the cause is in the installer's log on the console. |
+| `False` / `InstallerFailed` | `failed`, with the time it first arrived | subiquity ran `error-commands`. **This includes a refused disk**: a failing early-command is an install failure, so a disk that was not the declared size (`HEARTHRACK: named disk is not the expected size, refusing`), not a block device, or the same disk under two names reports here, not as silence. The line starting `HEARTHRACK:` on the console says which; otherwise the cause is in the installer's log on the console. |
 | `False` / `HeartbeatLost` | `early` | it died after the disk guards without reporting a failure: power, kernel, or the network went away |
 | `False` / `NeverSeen` | none | it never booted the media, or the network never came up. A switch port that carries only the tagged VLAN is one way to get there: the early beacon leaves from the DHCP network, so a port with nothing untagged is seen as `NeverSeen` while the budget is still running, not after it. Check the port's native VLAN and the declared VLAN id before waiting longer (not yet observed on hardware, see #103). |
 | `Unknown` / `Unavailable` | — | Hearthrack could not ask `frame-provisiond`; `frame-provisiond` restarted and lost its beacon history for an installation it had already reported on; or two `FrameInstall` objects name the same `machineRef` and this one lost the race for it. **Not** a manager restart mid-install -- that case fails closed (`Failed`, via `failRestarted`) before this condition is ever written again. Says nothing about the machine. |

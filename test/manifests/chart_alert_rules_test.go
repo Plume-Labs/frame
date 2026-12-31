@@ -21,7 +21,7 @@ func TestOperatorAlertsUseTheRealLeaderElectionID(t *testing.T) {
 	if m == nil {
 		t.Fatal("LeaderElectionID not found in cmd/main.go")
 	}
-	rules, err := os.ReadFile(filepath.Join(Root(t), "charts/frame/templates/prometheusrule.yaml"))
+	rules, err := os.ReadFile(filepath.Join(Root(t), "charts/hearthrack/templates/prometheusrule.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

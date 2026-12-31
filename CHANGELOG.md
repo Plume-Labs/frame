@@ -6,6 +6,26 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (breaking) — the chart is named `hearthrack`, and the `frame-<name>` images stop
+
+- The Helm chart `frame` is now `hearthrack`: `charts/hearthrack` in the repository,
+  `oci://ghcr.io/hearthrack/charts/hearthrack` once published. **Action needed:** change the chart
+  reference and keep your release name, for example
+  `helm upgrade frame oci://ghcr.io/hearthrack/charts/hearthrack`. Rendered objects keep their names,
+  namespaces and selectors; only the label `helm.sh/chart` changes, and no pod restarts because of it.
+- Images are published as `ghcr.io/hearthrack/hearthrack-<name>` only. **Action needed** if a manifest
+  or a values file still pulls `ghcr.io/hearthrack/frame-<name>`: published tags stay, new versions
+  are not pushed there.
+- Settings: the namespace field "Frame CRs" is labelled "Hearthrack". Installer refusals on the
+  machine's screen, `hearthrack bootstrap` output and `kubectl explain` say Hearthrack too.
+
+### Changed (breaking) — installed machines get the account `hearthrack`
+
+- The installer creates the account `hearthrack` instead of `frame` (same SSH key, passwordless sudo,
+  no password). **Action needed** for scripts that log into newly installed machines: use
+  `ssh hearthrack@<node>`. Machines already installed keep `frame`, and Hearthrack still logs into
+  them: it tries `hearthrack`, then `frame`. No reinstallation is needed.
+
 ### Changed — the Security screen counts what needs a look, and says who acted
 
 - Falco detections are grouped by rule and workload (by rule, namespace and user for audit events),
@@ -28,7 +48,7 @@ release tags follow [Semantic Versioning](https://semver.org/).
   program that imports the API types replaces `github.com/Plume-Labs/frame` with
   `github.com/hearthrack/hearthrack` in its imports and `go.mod`.
 - Images, the chart and the release artefact are published under `ghcr.io/hearthrack/`
-  (`hearthrack-<name>`, still also `frame-<name>`, and `oci://ghcr.io/hearthrack/charts/frame`).
+  (`hearthrack-<name>` and `oci://ghcr.io/hearthrack/charts/hearthrack`).
   Packages already pushed under `ghcr.io/plume-labs/` stay there and receive nothing new.
 - release-sync now defaults to `--repository=ghcr.io/hearthrack/hearthrack-release` and
   `--signer-repository=hearthrack/hearthrack`: releases are signed by the build workflow of the

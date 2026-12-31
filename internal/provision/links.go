@@ -228,7 +228,7 @@ func routeGuard(s Spec, ipBin string) string {
 	gw := s.Network.Gateway
 	return fmt.Sprintf(
 		"dev=$(%[1]s -o route get '%[2]s' 2>/dev/null | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p'); "+
-			"[ \"$dev\" = '%[3]s' ] || { echo \"FRAME: the route to %[2]s leaves by '$dev', not %[3]s, refusing\" > /dev/console; exit 1; }",
+			"[ \"$dev\" = '%[3]s' ] || { echo \"HEARTHRACK: the route to %[2]s leaves by '$dev', not %[3]s, refusing\" > /dev/console; exit 1; }",
 		ipBin, gw, top)
 }
 
@@ -270,7 +270,7 @@ func macGuardWith(macs []string, sysClassNet, ipBin string) string {
 				"{ %[3]s -o link 2>/dev/null | grep -v '@' | grep -qi ' permaddr %[2]s\\( \\|$\\)'; } || "+
 				"{ %[3]s -o link 2>/dev/null | grep -v '@' | grep -i ' link/ether %[2]s ' | grep -qv ' permaddr '; }; "+
 				"else cat '%[1]s'/*/address 2>/dev/null | grep -qix '%[2]s'; fi; } "+
-				"|| { echo 'FRAME: no port has MAC %[2]s, refusing' > /dev/console; exit 1; }",
+				"|| { echo 'HEARTHRACK: no port has MAC %[2]s, refusing' > /dev/console; exit 1; }",
 			sysClassNet, m, ipBin))
 	}
 	return strings.Join(parts, "; ")

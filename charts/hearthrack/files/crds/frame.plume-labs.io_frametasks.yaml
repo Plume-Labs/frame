@@ -33,7 +33,8 @@ spec:
     name: v1beta1
     schema:
       openAPIV3Schema:
-        description: FrameTask is the trace of one write made through the Frame UI.
+        description: FrameTask is the trace of one write made through the Hearthrack
+          UI.
         properties:
           apiVersion:
             description: |-

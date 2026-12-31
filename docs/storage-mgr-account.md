@@ -259,7 +259,7 @@ would unblock an account that may already have failed. Clear `pending`
 
 The deployment manifests create `frame-ceph-dashboard-state` empty
 (`config/manager/ceph_dashboard_state.yaml`,
-`charts/frame/templates/ceph-dashboard-state.yaml`, kept on uninstall).
+`charts/hearthrack/templates/ceph-dashboard-state.yaml`, kept on uninstall).
 The manager's Role names it: get and update on that one Secret (no create
 verb by name, since `resourceNames` can't restrict a create; see RBAC
 under Steps).

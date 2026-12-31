@@ -153,7 +153,7 @@ type SchedulingPolicyStatus struct {
 	// (meta.helm.sh/release-name: <release>) was found *also* carrying
 	// frame.plume-labs.io/policy-name: <queue>, written while the old code
 	// adopted it, and a Queue created by kubectl apply carried the same pair.
-	// Both would read as Frame's own under a label check.
+	// Both would read as Hearthrack's own under a label check.
 	//
 	// +optional
 	// +kubebuilder:validation:MaxLength=253

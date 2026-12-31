@@ -225,7 +225,7 @@ are not the same namespace:
 
 | Field | Default | Must match |
 |---|---|---|
-| `frameNamespace` | `default` | Wherever the Frame CRs (`FrameJob`, `FrameNode`, `SchedulingPolicy`, `FrameResourceQuota`) are created. |
+| `frameNamespace` | `default` | Wherever the Hearthrack objects (`FrameJob`, `FrameNode`, `SchedulingPolicy`, `FrameResourceQuota`) are created. |
 | `taskNamespace` | `frame-system` | `frame-uiproxy`'s `TASK_NAMESPACE` (`deploy/kubernetes/base/deployment.yaml`), which is where every `FrameTask` is written. |
 
 `taskNamespace` exists because those two were one value until 2026-09-09 and
@@ -279,7 +279,7 @@ kubectl apply -k config/default
 `kubectl apply -k config/default`, because two of its prerequisites cannot be
 expressed as a manifest.
 
-> **The Helm chart does not ship it either.** `charts/frame/` installs the
+> **The Helm chart does not ship it either.** `charts/hearthrack/` installs the
 > `NodeTuning` CRD and the controller's RBAC, but the agent DaemonSet lives
 > only under `deploy/kubernetes/base/node-tuning-agent/`. After a pure
 > `helm install`, a `NodeTuning` you apply will sit with every node `Drifted`
@@ -1506,7 +1506,7 @@ patches:
 Helm: `provisiond.media.service.*` —
 
 ```bash
-helm upgrade frame charts/frame --reuse-values \
+helm upgrade frame charts/hearthrack --reuse-values \
   --set provisiond.media.service.type=NodePort \
   --set provisiond.media.service.nodePort=30581 \
   --set provisiond.media.service.externalTrafficPolicy=Local
@@ -1553,7 +1553,7 @@ below.
 **`frame-provisiond`'s own `MEDIA_URL` environment variable** carries the
 same placeholder, from the same one value. Both manifests set it —
 `config/provisiond/deployment.yaml` and
-`charts/frame/templates/provisiond-deployment.yaml` — to
+`charts/hearthrack/templates/provisiond-deployment.yaml` — to
 `http://ci-placeholder.invalid:30581`, matching the manager's flag above
 exactly, because it is the same address seen from the other side: the
 manager hands it to a BMC's boot arguments, provisiond bakes it into the
@@ -1574,7 +1574,7 @@ Patch it the way you installed it, never with `kubectl set env`:
 
 ```bash
 # Helm — one value feeds the manager's flag and provisiond's env var:
-helm upgrade frame charts/frame --reuse-values \
+helm upgrade frame charts/hearthrack --reuse-values \
   --set provisiond.media.url=http://192.0.2.10:30581
 
 # kustomize — edit the two literals in the tree, then re-apply:
@@ -1758,11 +1758,11 @@ kubectl get secret ml350-g9-install-kubeconfig -n default \
 KUBECONFIG=./ml350-g9.kubeconfig kubectl get nodes
 ```
 
-### 6. Reinstall a node of an existing cluster from a laptop (`frame bootstrap`, join)
+### 6. Reinstall a node of an existing cluster from a laptop (`hearthrack bootstrap`, join)
 
 When a `FrameInstall` cannot do it — the machine being reinstalled is the
 one the controller runs on, or the cluster is too degraded to host it —
-`frame bootstrap` reinstalls the machine from a laptop and has it rejoin
+`hearthrack bootstrap` reinstalls the machine from a laptop and has it rejoin
 the cluster that still exists. With `cluster.mode: join`,
 `internal/provision/join.go` runs, over SSH on the freshly installed
 system:
@@ -1895,7 +1895,7 @@ existing cluster and is Ready there`.
 - [ ] Hostname and `/etc/hosts`: `sudo -n true` prints nothing on stderr.
 - [ ] **The whole `Installing` gate has never run on hardware.** The
       installed machine answers SSH with Hearthrack's key, the
-      `sudoers.d/frame` drop-in landed with mode 440, and
+      `sudoers.d/hearthrack` drop-in landed with mode 440, and
       `/etc/frame-install-uid` holds the UID this run generated. Any one
       failing looks identical from Hearthrack: a silence ending in the
       `Installing` timeout.
@@ -1924,7 +1924,7 @@ existing cluster and is Ready there`.
       30 min, postinstall with `updates: security` 6 min), plus a POST on
       each side, and passed only under a 60-minute override. The default is
       now 90 minutes; `installTimeout` still overrides it per run.
-- [ ] **`frame bootstrap` with `cluster.mode: join` has never run.** The
+- [ ] **`hearthrack bootstrap` with `cluster.mode: join` has never run.** The
       node-password secret deletion, the rejoin under the same name and
       the labels surviving it are documented from k3s's behaviour, not
       observed. Nor is the install script's handling of
@@ -1934,7 +1934,7 @@ existing cluster and is Ready there`.
       config loading, its listener start-up and its post-`Install`
       decision are each tested in isolation (`LoadConfig`,
       `startMediaListener`, `finish`), and the function that wires them
-      together is only ever read. `frame bootstrap` is the path that exists
+      together is only ever read. `hearthrack bootstrap` is the path that exists
       for the day a single-node cluster dies, which is the worst possible
       day to discover a wiring mistake.
 
@@ -1964,11 +1964,11 @@ does and does not deliver:
 ## Installing the operator via Helm
 
 Alternative to step 2 above, for the operator only. The chart at
-`charts/frame/` packages the CRDs, the controller Deployment, RBAC, the
+`charts/hearthrack/` packages the CRDs, the controller Deployment, RBAC, the
 webhook configuration, and (optionally) the cert-manager `Issuer`/
 `Certificate` that issues the webhook's TLS. **It does not install the UI or
 authd** — those still come from `deploy/kubernetes/` via kustomize (steps 3-5
-above). Read `charts/frame/README.md` before changing anything in the chart:
+above). Read `charts/hearthrack/README.md` before changing anything in the chart:
 it documents two decisions (fixed `frame-` resource names instead of the
 usual release-name-derived ones, and CRDs rendered from `templates/` instead
 of Helm's `crds/` directory) that look like bugs and are not.
@@ -1991,7 +1991,7 @@ own caveats.
   See the "Cert-manager" section above for the install command. Running
   without cert-manager is possible (`certManager.enabled: false`) but shifts
   certificate issuance onto you — see "Installing without cert-manager" in
-  `charts/frame/README.md` before choosing that path.
+  `charts/hearthrack/README.md` before choosing that path.
 - A built operator image (`Dockerfile.controller`, **not** the root
   `Dockerfile`, which builds the UI). There is no published image yet, so
   `image.repository` has no default — the chart's `required` guard fails the
@@ -2001,7 +2001,7 @@ own caveats.
 ### Install
 
 ```bash
-helm install frame charts/frame \
+helm install frame charts/hearthrack \
   --namespace frame-system --create-namespace \
   --set image.repository=<your-registry>/frame-controller \
   --set image.tag=<tag>
@@ -2010,7 +2010,7 @@ helm install frame charts/frame \
 The release name (`frame` above) is cosmetic — every object this chart
 renders uses a fixed `frame-` prefix regardless of it, so any release name
 produces the same `frame-controller-manager`, `frame-webhook-service`, etc.
-(`charts/frame/README.md` explains why this is deliberate). This exact
+(`charts/hearthrack/README.md` explains why this is deliberate). This exact
 invocation, with a real image swapped in, is what was run end-to-end
 (install → CRDs present → cert-manager issues the cert → `helm upgrade` →
 `helm uninstall`) against a disposable local kind cluster while writing this
@@ -2023,14 +2023,14 @@ guide.
 | `image.repository` | `""`, **required** | No published image exists yet; must point at an image built from `Dockerfile.controller`. |
 | `replicaCount` | `1` | `2` is a supported HA configuration (leader election is always on) — see the runbook's "Failover" section for measured takeover behaviour. |
 | `crds.install` | `true` | Set `false` only if CRDs are managed some other way; the chart fails the render if `true` and no CRD files are found, so this is not a silent no-op. |
-| `certManager.enabled` | `true` | `false` means you provision `webhooks.certSecretName` and `webhooks.caBundle` yourself — see "Installing without cert-manager" in `charts/frame/README.md`. |
+| `certManager.enabled` | `true` | `false` means you provision `webhooks.certSecretName` and `webhooks.caBundle` yourself — see "Installing without cert-manager" in `charts/hearthrack/README.md`. |
 | `metrics.serviceMonitor.enabled` | `false` | Turn on only if the Prometheus Operator CRDs are already installed. |
-| `networkPolicy.enabled` | `false` | Off by default, matching kustomize. If enabled, the webhook rule is intentionally open on port 9443 to any source — `charts/frame/README.md` explains why a source-restricted rule breaks admission on real clusters. |
+| `networkPolicy.enabled` | `false` | Off by default, matching kustomize. If enabled, the webhook rule is intentionally open on port 9443 to any source — `charts/hearthrack/README.md` explains why a source-restricted rule breaks admission on real clusters. |
 | `inference.gpuMemoryMiB` | `7680` | Usable memory of one GPU, in MiB, that inference instances are sized against (`--inference-gpu-memory-mib`); `7680` suits an 8 GB-class card — set it to yours. |
 | `rbac.managerSecretAccess` | `read: []`, `write: []` | Namespaces where the manager may read (FrameMachine, FrameInstall) or write (FrameService) Secrets; nothing on Secrets is cluster-wide. Upgrading from a release that had the cluster-wide rule: list every namespace holding those objects, or they fail with Forbidden — see "Manager access to Secrets". |
 | `rbac.tierRoles.install` | `true` | The 27 viewer/editor/admin convenience `ClusterRole`s (three per CRD); not required by the manager itself, and bound to nobody by the chart — the group bindings that make them reachable are `deploy/kubernetes/base/rbac-tier-bindings.yaml`, part of the UI/authd kustomize path, not this chart — see "RBAC" above. |
 
-The full, commented list is in `charts/frame/values.yaml`; `charts/frame/README.md`
+The full, commented list is in `charts/hearthrack/values.yaml`; `charts/hearthrack/README.md`
 has the complete table with the reasoning behind each default.
 
 ### Verifying the install
@@ -2065,7 +2065,7 @@ verified set.) Removing the CRDs themselves is a deliberate, separate,
 manual step (`kubectl delete crd <name>`) — not exercised here, since on a
 real cluster it cascade-deletes every CR of that kind. See "CRDs are
 rendered from `templates/`, not Helm's `crds/` directory" in
-`charts/frame/README.md` for why the chart is built this way.
+`charts/hearthrack/README.md` for why the chart is built this way.
 
 ---
 

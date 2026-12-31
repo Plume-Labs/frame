@@ -69,15 +69,15 @@ qemu-system-x86_64 "${accel[@]}" -m 4096 -smp 2 "${fw[@]}" \
   -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" -device virtio-net-pci,netdev=n0 \
   -display none -monitor "unix:$w/mon.sock,server,nowait" -pidfile "$w/qemu.pid" -daemonize
 
-echo "==> waiting up to ${TIMEOUT}s for ssh frame@127.0.0.1:$SSH_PORT (progress: screendump via $w/mon.sock)"
+echo "==> waiting up to ${TIMEOUT}s for ssh hearthrack@127.0.0.1:$SSH_PORT (progress: screendump via $w/mon.sock)"
 end=$((SECONDS+TIMEOUT))
 while [ $SECONDS -lt $end ]; do
   if got=$(ssh -i "$w/key" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-        -o ConnectTimeout=5 frame@127.0.0.1 'cat /etc/frame-install-uid' 2>/dev/null) && [ -n "$got" ]; then
+        -o ConnectTimeout=5 hearthrack@127.0.0.1 'cat /etc/frame-install-uid' 2>/dev/null) && [ -n "$got" ]; then
     echo "$got" >"$w/installed-uid"
     if [ "${U2F:-0}" = 1 ]; then
-      ssh -i "$w/key" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null frame@127.0.0.1 \
-        'test -f /usr/lib/x86_64-linux-gnu/security/pam_u2f.so && grep -q "^auth sufficient pam_u2f.so.*pinverification=1" /etc/pam.d/login && [ "$(grep -c "^frame:" /etc/Yubico/u2f_keys)" = 1 ] && [ -f /etc/pam.d/sshd ] && [ -f /etc/pam.d/sudo ] && ! grep -qs u2f /etc/pam.d/sshd /etc/pam.d/sudo' \
+      ssh -i "$w/key" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null hearthrack@127.0.0.1 \
+        'test -f /usr/lib/x86_64-linux-gnu/security/pam_u2f.so && grep -q "^auth sufficient pam_u2f.so.*pinverification=1" /etc/pam.d/login && [ "$(grep -c "^hearthrack:" /etc/Yubico/u2f_keys)" = 1 ] && [ -f /etc/pam.d/sshd ] && [ -f /etc/pam.d/sudo ] && ! grep -qs u2f /etc/pam.d/sshd /etc/pam.d/sudo' \
         || die "FAIL ($mode): the console key login is not set up as expected"
       echo "u2f: module installed, login line present, sshd and sudo untouched"
     fi

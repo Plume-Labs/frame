@@ -35,11 +35,11 @@ The chart was deliberately built to make this migration possible: every
 object it renders uses the same fixed `frame-` name kustomize's
 `namePrefix: frame-` produces, instead of the usual Helm pattern of deriving
 names from the release name. See "Resource names are a fixed `frame-`
-prefix" in `charts/frame/README.md` for the full reasoning — it is not
+prefix" in `charts/hearthrack/README.md` for the full reasoning — it is not
 repeated here. That's what makes this the adoption command:
 
 ```bash
-helm install frame charts/frame -n frame-system --take-ownership \
+helm install frame charts/hearthrack -n frame-system --take-ownership \
   --set image.repository=<the image currently running> \
   --set image.tag=<the tag currently running>
 ```
@@ -58,7 +58,7 @@ both `helm template` and `kustomize build config/default`, diffs the
 resource. CI fails the build if either side ever grows something the other
 lacks, or if a shared resource's body drifts (a dropped RBAC verb, a changed
 probe port, a missing `--leader-elect`). This is what makes the adoption
-command above trustworthy in principle — see `charts/frame/README.md`,
+command above trustworthy in principle — see `charts/hearthrack/README.md`,
 "Anti-drift check," for exactly what the script does and does not compare.
 
 **Verified — this session, against the live test cluster, without mutating
@@ -66,7 +66,7 @@ it.** Running the adoption command as a server-side dry run against the
 cluster that is actually running the kustomize install:
 
 ```bash
-helm install frame charts/frame -n frame-system \
+helm install frame charts/hearthrack -n frame-system \
   --set image.repository=<current image> --set image.tag=<current tag> \
   --dry-run=server
 ```
@@ -117,8 +117,8 @@ lease, the certificate, and the webhook CA match this doc does not repeat.
 ## 2. Chart-to-chart upgrades
 
 ```bash
-helm upgrade frame charts/frame -n frame-system \
-  --set image.repository=<registry>/frame-controller \
+helm upgrade frame charts/hearthrack -n frame-system \
+  --set image.repository=<registry>/hearthrack-controller \
   --set image.tag=<new-tag>
 ```
 
@@ -156,7 +156,7 @@ Before the upgrade:
    `--set`: `helm upgrade --set` without `--reuse-values` resets every value you
    did not repeat, including `replicaCount` and the webhook certificate settings.
    `helm get values frame -n frame-system -o yaml > values.yaml` captures what is running.
-3. **Run two replicas** (`charts/frame/values-production.yaml`): the manager serves
+3. **Run two replicas** (`charts/hearthrack/values-production.yaml`): the manager serves
    admission and CRD conversion, and a single replica restarting makes every
    kind that has two versions unreadable for the duration (see the runbook, "The blast radius").
 4. **Read the release notes for a CRD change.** `helm upgrade` applies the new
@@ -184,7 +184,7 @@ Going back:
 ### CRDs
 
 This chart's CRDs are **not** in Helm's special `crds/` directory — they
-live at `charts/frame/files/crds/*.yaml` and are rendered by
+live at `charts/hearthrack/files/crds/*.yaml` and are rendered by
 `templates/crds.yaml`. That is a deliberate choice, not an oversight: Helm
 installs the magic `crds/` directory once and never touches it again on
 `helm upgrade`, which would make CRD schema changes (Phase B's whole
@@ -192,7 +192,7 @@ purpose — new fields, tightened validation, eventually a new version)
 un-shippable through a normal upgrade. Rendering from `templates/` means
 `helm upgrade` **does** apply CRD changes, the same as any other templated
 resource. The full reasoning is in "CRDs are rendered from `templates/`, not
-Helm's `crds/` directory" in `charts/frame/README.md` — it is not repeated
+Helm's `crds/` directory" in `charts/hearthrack/README.md` — it is not repeated
 here. Section 3 is the first schema change to go through that mechanism, and
 it is the one the choice was made for: the chart now ships two-version CRDs
 with `conversion.strategy: Webhook` and a cert-manager-injected `caBundle`,
@@ -443,16 +443,10 @@ scalar dereferences after that; `preemption` was the only one.
 
 ## 4. What is still not covered
 
-- **The chart is versioned, but not yet published.** `Chart.yaml` is at
-  `version: 1.0.0`/`appVersion: 1.0.0` since the `v1.0.0` release was
-  prepared (2026-09-24), but nothing in this repository publishes it — no
-  chart repository, no CI job — and `image.repository` still has no
-  default because no operator image is published anywhere. Until the
-  publication steps in `docs/release-v1.0.0-publication.md` are carried
-  out, "upgrading" the chart means moving between two locally built
-  versions, not pulling a release from a chart repository — the "one-command
-  install from a published, versioned Helm chart" in the roadmap's V1
-  definition of done has not happened yet.
+- **No stable chart release yet.** A `v*` tag publishes the chart to
+  `oci://ghcr.io/hearthrack/charts/hearthrack` (`.github/workflows/build.yml`),
+  but only a release candidate has been tagged. `image.repository` still has
+  no default: set it to `ghcr.io/hearthrack/hearthrack-controller`.
 - **Nothing has upgraded across the freeze for real.** Section 3's ordering,
   script and rollback story are rehearsed, asserted in the Kind e2e suite,
   and unexercised on any cluster that matters. Test against a disposable
@@ -629,7 +623,7 @@ installer images from — is now `ClusterIP` in both install paths
   old key in the same command:
 
   ```bash
-  helm upgrade frame charts/frame -n frame-system --reset-then-reuse-values \
+  helm upgrade frame charts/hearthrack -n frame-system --reset-then-reuse-values \
     --set provisiond.media.nodePort=null \
     --set provisiond.media.service.type=NodePort \
     --set provisiond.media.service.nodePort=30581

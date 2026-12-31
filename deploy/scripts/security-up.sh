@@ -115,7 +115,7 @@ cat <<'NOTE'
       sudo deploy/scripts/enable-k8s-audit.sh     # run ON the cp node
 
   After that, API-level attacks (privileged pod, exec, RBAC change, secret
-  access) appear on the Frame Security screen with source=k8s_audit.
+  access) appear on the Hearthrack Security screen with source=k8s_audit.
 
 NOTE
 
@@ -128,4 +128,4 @@ kubectl -n tetragon rollout status ds/tetragon --timeout=300s
 # TracingPolicy: observe outbound TCP connects → PROCESS_KPROBE network events
 kubectl apply -f deploy/samples/test-cluster/tetragon-netpolicy.yaml
 
-say "Done. Falco (syscall + k8saudit) → Falcosidekick :2801; trivy-operator → aquasecurity.github.io CRDs; Tetragon :2112. All feed the Frame Security screen."
+say "Done. Falco (syscall + k8saudit) → Falcosidekick :2801; trivy-operator → aquasecurity.github.io CRDs; Tetragon :2112. All feed the Hearthrack Security screen."

@@ -15,7 +15,7 @@
 # any item it mentions, including under $setElementOrder — kustomize
 # v5.8.1's patch merge does not honour that directive the way `kubectl
 # patch --type=strategic` does). That silently misaligns this array
-# against charts/frame/templates/webhookconfigurations.yaml's hand-written
+# against charts/hearthrack/templates/webhookconfigurations.yaml's hand-written
 # copy, which `make helm-parity` compares position-by-position (jq -S
 # sorts object keys, not array order).
 #

@@ -128,6 +128,6 @@ ISO ready: $iso
 Burn it:   sudo dd if=$iso of=/dev/sdX bs=4M status=progress conv=fsync   (sdX = the USB key)
 Boot the machine from the key; it installs with no input and reboots. It fetches
 its seed from http://$media_ip:$media_port, so leave provisiond running until
-'ssh frame@<address>' answers, then: $0 --stop
+'ssh hearthrack@<address>' answers, then: $0 --stop
 <address> is the one you gave, or in DHCP mode the lease: read it on the router or the machine's console.
 MSG

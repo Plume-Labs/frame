@@ -393,10 +393,10 @@ undeploy-production: kustomize ## Remove config/overlays/production. Call with i
 ##@ Helm
 
 HELM ?= helm
-CHART_DIR := charts/frame
+CHART_DIR := charts/hearthrack
 CRD_SRC_DIR := config/crd/bases
 CRD_DST_DIR := $(CHART_DIR)/files/crds
-# image.repository has no real default (see charts/frame/values.yaml) and the
+# image.repository has no real default (see charts/hearthrack/values.yaml) and the
 # Deployment template `required`s it, so render-only checks (helm lint,
 # helm template in hack/helm-parity.sh) need a stand-in value to get past
 # that guard. Not a real image, never used to actually run anything.

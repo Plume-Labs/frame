@@ -42,7 +42,7 @@ type FrameServiceSpec struct {
 
 	// ServiceClass is the tier the instance's workloads run at, so the existing
 	// FrameResourceQuota and SchedulingPolicy apply to it like any other
-	// workload. It never names a node: Frame decides placement.
+	// workload. It never names a node: Hearthrack decides placement.
 	// +optional
 	// +kubebuilder:validation:Enum=HIGH;MEDIUM;LOW
 	// +kubebuilder:default=MEDIUM

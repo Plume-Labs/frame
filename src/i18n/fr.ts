@@ -295,7 +295,7 @@ export const fr: Record<MessageKey, string> = {
   'settings.deploymentHint': "Vide : l'unique Deployment dont le sélecteur est égal au sélecteur d'étiquettes ci-dessus",
   'settings.deploymentPlaceholder': 'déduit du sélecteur',
   'settings.apiNamespaces': "Espaces de noms adressés par l'API",
-  'settings.frameCrs': 'CR Frame',
+  'settings.frameCrs': 'Hearthrack',
   'settings.frameCrsHint': 'FrameJob, FrameNode, SchedulingPolicy, ResourceQuota',
   'settings.frameTasks': 'FrameTasks',
   'settings.frameTasksHint': 'Doit correspondre au TASK_NAMESPACE de frame-uiproxy (deployment.yaml)',

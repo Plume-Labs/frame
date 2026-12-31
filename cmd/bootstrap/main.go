@@ -76,12 +76,6 @@ import (
 	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
-// bootstrapSSHUser is the account the autoinstall identity section creates
-// on every installed machine (internal/provision/autoinstall.go), the same
-// one the FrameInstall
-// controller authenticates as (frameInstallSSHUser there).
-const bootstrapSSHUser = "frame"
-
 // mediaAddr is where this process serves the installer image and seed
 // to the BMC. Fixed, not a flag: Config.MediaBaseURL is the address the BMC
 // reaches this same listener at.
@@ -185,7 +179,7 @@ func baseSource(override string) (provision.BaseSource, error) {
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "frame bootstrap:", err)
+		fmt.Fprintln(os.Stderr, "hearthrack bootstrap:", err)
 		os.Exit(1)
 	}
 }
@@ -198,7 +192,7 @@ func run() error {
 	// the first second, not twenty minutes into an install that was always
 	// going to fail at the Remaster step.
 	if _, err := exec.LookPath("xorriso"); err != nil {
-		return errors.New("frame bootstrap needs xorriso (apt install xorriso)")
+		return errors.New("hearthrack bootstrap needs xorriso (apt install xorriso)")
 	}
 
 	if strings.TrimSpace(*configPath) == "" {
@@ -283,7 +277,7 @@ func run() error {
 
 	opts := provision.Options{
 		BootMode:      cfg.BootMode,
-		SSHUser:       bootstrapSSHUser,
+		SSHUser:       provision.NodeUser,
 		SSHKey:        sshKey,
 		NodeAddress:   addressWithoutCIDR(cfg.Network.Address),
 		ConfirmSerial: cfg.ConfirmSerial,
@@ -309,7 +303,7 @@ type installFunc func(context.Context, provision.Deps, provision.Spec, provision
 //
 // The preflight runs here, before install is called, and so before the
 // BMC is touched at all: Install's first BMC access is in its Pending
-// phase, after this has returned. It is the one step of frame bootstrap
+// phase, after this has returned. It is the one step of hearthrack bootstrap
 // that contacts anything but the BMC before the disk is wiped, and it
 // contacts only the cluster the config says the machine will rejoin.
 func execute(
@@ -330,7 +324,7 @@ func execute(
 		if p == provision.PhaseJoining {
 			checker.joiningSince = time.Now()
 		}
-		_, _ = fmt.Fprintf(stdout, "frame bootstrap: %s\n", p)
+		_, _ = fmt.Fprintf(stdout, "hearthrack bootstrap: %s\n", p)
 	}
 
 	res, installErr := install(ctx, deps, spec, opts)
@@ -365,7 +359,7 @@ func finish(stdout io.Writer, mode provision.ClusterMode, out string, res provis
 		if err := os.WriteFile(out, res.Kubeconfig, 0o600); err != nil {
 			writeErr = fmt.Errorf("writing kubeconfig to %s: %w", out, err)
 		} else {
-			_, _ = fmt.Fprintf(stdout, "frame bootstrap: kubeconfig for the new cluster written to %s\n", out)
+			_, _ = fmt.Fprintf(stdout, "hearthrack bootstrap: kubeconfig for the new cluster written to %s\n", out)
 		}
 	}
 
@@ -385,7 +379,7 @@ func finish(stdout io.Writer, mode provision.ClusterMode, out string, res provis
 		return fmt.Errorf("install reached %s with no kubeconfig produced; nothing to write to %s", res.Phase, out)
 	}
 
-	_, _ = fmt.Fprintf(stdout, "frame bootstrap: node %s is Ready\n", res.NodeName)
+	_, _ = fmt.Fprintf(stdout, "hearthrack bootstrap: node %s is Ready\n", res.NodeName)
 	return nil
 }
 
@@ -407,7 +401,7 @@ func finishJoin(stdout io.Writer, res provision.Result, installErr error) error 
 			"rejoined", res.Phase, res.NodeName)
 	}
 	_, _ = fmt.Fprintf(stdout,
-		"frame bootstrap: node %s rejoined the existing cluster and is Ready there; no kubeconfig was "+
+		"hearthrack bootstrap: node %s rejoined the existing cluster and is Ready there; no kubeconfig was "+
 			"produced -- keep using the existing cluster's own\n",
 		res.NodeName)
 	return nil
@@ -472,12 +466,12 @@ func newInstallUID() (string, error) {
 	return hex.EncodeToString(b), nil
 }
 
-// kubeconfigNodeChecker is the provision.NodeChecker frame bootstrap
+// kubeconfigNodeChecker is the provision.NodeChecker hearthrack bootstrap
 // supplies. It is deliberately narrower than the FrameInstall controller's
 // own ClusterNodeChecker (internal/controller/frame/
 // frameinstall_controller.go): that type falls back to Frame's own
 // in-cluster client when kubeconfig is nil, because a controller always has
-// one. frame bootstrap does not -- it runs on a laptop, in no cluster -- so
+// one. hearthrack bootstrap does not -- it runs on a laptop, in no cluster -- so
 // the nil-kubeconfig branch of provision.NodeChecker's contract ("check the
 // cluster the node joined") falls back to existing instead: the kubeconfig
 // a join config names, read and parsed by LoadConfig.
@@ -526,7 +520,7 @@ func (c *kubeconfigNodeChecker) NodeReady(ctx context.Context, kubeconfig []byte
 	}
 	if kubeconfig == nil {
 		return false, fmt.Errorf(
-			"no kubeconfig to check node %q against: frame bootstrap has no cluster of its own to fall back to", name)
+			"no kubeconfig to check node %q against: hearthrack bootstrap has no cluster of its own to fall back to", name)
 	}
 	cs, err := clientsetFor(kubeconfig)
 	if err != nil {

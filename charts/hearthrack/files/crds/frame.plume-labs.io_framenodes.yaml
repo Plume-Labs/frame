@@ -311,7 +311,7 @@ spec:
                   rule: isIP(self)
               network:
                 description: |-
-                  Network configuration, descriptive only: Frame installs machines through
+                  Network configuration, descriptive only: Hearthrack installs machines through
                   FrameInstall, not through FrameNode.
                 properties:
                   address:

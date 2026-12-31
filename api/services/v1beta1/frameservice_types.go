@@ -69,7 +69,7 @@ type FrameServiceSpec struct {
 
 	// ServiceClass is the tier the instance's workloads run at, so the
 	// existing FrameResourceQuota and SchedulingPolicy apply to it like any
-	// other workload. It never names a node: Frame decides placement.
+	// other workload. It never names a node: Hearthrack decides placement.
 	//
 	// It carries a second meaning, deliberately (F10): it is also the
 	// instance's scheduling priority, mapped onto a frame-* PriorityClass by
@@ -79,7 +79,7 @@ type FrameServiceSpec struct {
 	// can legitimately be low-priority — so a second field would duplicate
 	// this one with no case where they differ, and then they could disagree.
 	// Naming a PriorityClass directly would break the invariant above by
-	// letting a user reach a class Frame did not create, including a system
+	// letting a user reach a class Hearthrack did not create, including a system
 	// one. If a HIGH-tier instance ever needs to be evicted before a MEDIUM
 	// one, that is a v1beta2 problem.
 	//
@@ -114,7 +114,7 @@ type BindingSpec struct {
 	// and explicit: a catalog that writes Secrets into namespaces nobody
 	// listed is a cross-tenant leak dressed as convenience.
 	//
-	// This is the one place a Frame spec may name a namespace the CR does not
+	// This is the one place a Hearthrack spec may name a namespace the CR does not
 	// live in, and it earns it: the controller only ever writes at a
 	// coordinate it has itself recorded in status.binding.projected, and
 	// refuses to claim a coordinate where an object already exists. Authority
@@ -122,7 +122,7 @@ type BindingSpec struct {
 	// requester supplied. See internal/controller/services/binding.go.
 	//
 	// It is opt-in by the *producer* and never by the receiving namespace.
-	// That is safe while Frame is single-tenant and is recorded rather than
+	// That is safe while Hearthrack is single-tenant and is recorded rather than
 	// fixed here; widening it is not a schema change.
 	// +optional
 	// +kubebuilder:validation:MaxItems=64

@@ -188,7 +188,7 @@ type FrameInstallStatus struct {
 	FailedPhase string `json:"failedPhase,omitempty"`
 	// +kubebuilder:validation:MaxLength=512
 	Message string `json:"message,omitempty"`
-	// HostKey is pinned on first contact. Frame cannot know it in advance:
+	// HostKey is pinned on first contact. Hearthrack cannot know it in advance:
 	// baking it into the image would make the image a secret carrier.
 	// +kubebuilder:validation:MaxLength=512
 	HostKey string `json:"hostKey,omitempty"`

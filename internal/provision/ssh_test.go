@@ -8,7 +8,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -354,5 +356,86 @@ func TestSSHSessionRunWithInputDeliversItOnStdin(t *testing.T) {
 	}
 	if out != "cat > /somewhere\nthe-token" {
 		t.Errorf("the server saw %q; want the command, then the input on stdin", out)
+	}
+}
+
+// newAccountSSHServer accepts only the given account, on every connection, and
+// records which accounts were tried.
+func newAccountSSHServer(t *testing.T, account string, hostKeys ...ssh.Signer) (string, func() []string) {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	var mu sync.Mutex
+	var tried []string
+	go func() {
+		for i := 0; ; i++ {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			cfg := &ssh.ServerConfig{PublicKeyCallback: func(m ssh.ConnMetadata, _ ssh.PublicKey) (*ssh.Permissions, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				tried = append(tried, m.User())
+				if m.User() != account {
+					return nil, errors.New("no such account")
+				}
+				return &ssh.Permissions{}, nil
+			}}
+			// One host key per connection, the last one repeated.
+			cfg.AddHostKey(hostKeys[min(i, len(hostKeys)-1)])
+			go func() {
+				if _, chans, reqs, err := ssh.NewServerConn(c, cfg); err == nil {
+					go ssh.DiscardRequests(reqs)
+					for ch := range chans {
+						_ = ch.Reject(ssh.Prohibited, "no sessions needed for this test")
+					}
+				}
+			}()
+		}
+	}()
+	return ln.Addr().String(), func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(tried)
+	}
+}
+
+func TestDialReachesNodesInstalledUnderEitherAccount(t *testing.T) {
+	for _, account := range []string{NodeUser, legacyNodeUser} {
+		t.Run(account, func(t *testing.T) {
+			addr, _ := newAccountSSHServer(t, account, newTestED25519Signer(t))
+			sess, err := NewSSHClient().Dial(context.Background(), addr, NodeUser, newTestClientKeyPEM(t), "")
+			if err != nil {
+				t.Fatalf("a node whose account is %q was not reached: %v", account, err)
+			}
+			_ = sess.Close()
+		})
+	}
+}
+
+func TestDialTriesTheLegacyAccountOnlyForNodeUserOnTheSameMachine(t *testing.T) {
+	one, other := newTestED25519Signer(t), newTestED25519Signer(t)
+	pin := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(one.PublicKey())))
+	for name, tc := range map[string]struct {
+		user, pin string
+		hostKeys  []ssh.Signer
+	}{
+		"another account was asked for":     {"someone", "", []ssh.Signer{one}},
+		"the host key is not the pinned":    {NodeUser, pin, []ssh.Signer{other}},
+		"the host key changes between them": {NodeUser, "", []ssh.Signer{one, other}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			addr, tried := newAccountSSHServer(t, legacyNodeUser, tc.hostKeys...)
+			if _, err := NewSSHClient().Dial(context.Background(), addr, tc.user, newTestClientKeyPEM(t), tc.pin); err == nil {
+				t.Fatal("the connection was accepted")
+			}
+			if slices.Contains(tried(), legacyNodeUser) {
+				t.Errorf("accounts tried = %v, want no attempt as %q", tried(), legacyNodeUser)
+			}
+		})
 	}
 }

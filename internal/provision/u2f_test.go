@@ -81,7 +81,7 @@ func TestU2FConsoleLoginWritesTheKeysAndTheLineBeforeCommonAuthWhenRun(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "frame:" + u2fKeyA + ":" + u2fKeyB + "\n"; string(keys) != want {
+	if want := NodeUser + ":" + u2fKeyA + ":" + u2fKeyB + "\n"; string(keys) != want {
 		t.Errorf("u2f_keys = %q, want %q", keys, want)
 	}
 	login, _ := os.ReadFile(filepath.Join(target, "/etc/pam.d/login"))
@@ -143,7 +143,7 @@ func TestU2FConsoleLoginRefusesWhenTheTargetCannotTakeItWhenRun(t *testing.T) {
 func TestValidateSpecRefusesBadU2FKeys(t *testing.T) {
 	for name, keys := range map[string][]string{
 		"empty string":           {""},
-		"a whole mapping":        {"frame:" + u2fKeyA},
+		"a whole mapping":        {NodeUser + ":" + u2fKeyA},
 		"a newline":              {u2fKeyA + "\nroot:" + u2fKeyB},
 		"a colon":                {u2fKeyA + ":" + u2fKeyB},
 		"a quote":                {"Z3JlZW5Ub21hdG9LZXlIYW5kbGU,cHVibGljS2V5QmxvYkFB'QQ==,es256,+presence"},

@@ -1,5 +1,10 @@
 # Publier les images et le chart Helm de Hearthrack
 
+> **Document historique (septembre 2026), à ne pas suivre comme procédure.** Un tag `v*` publie
+> aujourd'hui tout seul les images, le chart et la release (`.github/workflows/build.yml`). Le chart
+> s'appelle désormais `hearthrack` et les images `hearthrack-<nom>` : voir [naming.md](naming.md).
+> Restent valables : le choix d'OCI (section 2) et la visibilité des packages (section 3).
+
 Procédure pour publier une version de Hearthrack : les images de conteneur (opérateur,
 UI et les autres), puis le chart `charts/frame`. Chaque étape est exécutée par un
 **humain** ; aucun agent ne pousse, ne publie ni n'écrit sur un cluster.

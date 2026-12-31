@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Compares the resource set `helm template` renders for charts/frame against
+# Compares the resource set `helm template` renders for charts/hearthrack against
 # `kustomize build config/default` — the two install paths Frame supports
 # (kustomize for day-to-day dev, Helm for the versioned/published path) — so
 # they can never silently diverge. Fails when either side grows a resource
@@ -26,7 +26,7 @@ set -euo pipefail
 export LC_ALL=C
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CHART_DIR="$ROOT_DIR/charts/frame"
+CHART_DIR="$ROOT_DIR/charts/hearthrack"
 KUSTOMIZE="${KUSTOMIZE:-$ROOT_DIR/bin/kustomize}"
 HELM="${HELM:-helm}"
 CI_PLACEHOLDER_IMAGE="${CI_PLACEHOLDER_IMAGE:-ci-placeholder.invalid/frame}"
@@ -125,7 +125,7 @@ triples() {
 #   - the conversion wiring (strategy, review versions, service coordinate,
 #     and whether a CA-injection annotation is present).
 #
-# helm-crds-check keeps charts/frame/files/crds/ byte-identical to
+# helm-crds-check keeps charts/hearthrack/files/crds/ byte-identical to
 # config/crd/bases/, so anything present in the bases is verified already.
 # What it cannot see is anything *added on one side only* — and the
 # conversion stanza is exactly that: kustomize adds it via
@@ -172,7 +172,7 @@ triples "$tmpdir/kustomize.jsonl" > "$tmpdir/kustomize.set"
 # Namespace: kustomize renders one because config/default owns/prefixes the
 # namespace. The chart deliberately does NOT template a Namespace object —
 # it's supplied externally by `helm install -n frame-system --create-namespace`
-# (see charts/frame/README.md, "Name compatibility"). Strip it before
+# (see charts/hearthrack/README.md, "Name compatibility"). Strip it before
 # diffing so it isn't reported as a kustomize-only resource.
 grep -v '^Namespace|' "$tmpdir/kustomize.set" > "$tmpdir/kustomize.set.filtered"
 
@@ -282,7 +282,7 @@ echo
 # Release.Namespace bookkeeping already covered by the triple key).
 #
 # Two documented, permanent exceptions (both already called out in
-# charts/frame/README.md's decisions/values doc):
+# charts/hearthrack/README.md's decisions/values doc):
 #  - CustomResourceDefinition: skipped entirely. These aren't hand-templated
 #    like everything else — templates/crds.yaml reads files/crds/*.yaml
 #    verbatim via .Files.Glob and only ever adds one annotation, and that
@@ -323,7 +323,7 @@ while IFS= read -r triple; do
   # resource) whose `rules` array — or any other array field — holds
   # identical elements in a different order still fails the `[ "$a" != "$b" ]`
   # comparison below, and the printed diff reads exactly like a missing or
-  # extra entry even though both sides have it. charts/frame/templates/
+  # extra entry even though both sides have it. charts/hearthrack/templates/
   # rbac-manager.yaml carries a matching note and keeps its rule blocks in
   # config/rbac/role.yaml's (controller-gen's) order for this reason —
   # correcting it here, by canonicalising array order before comparing (the
@@ -383,8 +383,8 @@ role. The body diff above cannot see it — it deletes .metadata, because Helm's
 standard labels legitimately differ.
 
 The two copies are config/rbac/*_role.yaml and
-charts/frame/templates/rbac-tier-roles.yaml (driven by `aggregate` in
-frame.tierRoleCRDs, charts/frame/templates/_helpers.tpl). Make them agree. Do
+charts/hearthrack/templates/rbac-tier-roles.yaml (driven by `aggregate` in
+frame.tierRoleCRDs, charts/hearthrack/templates/_helpers.tpl). Make them agree. Do
 not allow-list this.
 MSG
   exit 1
@@ -397,7 +397,7 @@ echo
 # branch: a FrameStorage entry describes where volumes may live, and removing
 # the description must never remove the volumes (see the "no delete verb"
 # comment on the framestorages/storageclasses blocks in
-# charts/frame/templates/rbac-manager.yaml and config/rbac/role.yaml). That
+# charts/hearthrack/templates/rbac-manager.yaml and config/rbac/role.yaml). That
 # guarantee lives only in prose unless something fails a build the day a
 # well-meaning cleanup patch adds `delete` back to one of those blocks — so
 # assert the absent verb directly against both rendered manifests, not just
@@ -423,7 +423,7 @@ echo
 # Runs over $tmpdir/kustomize.jsonl and $tmpdir/helm-default.jsonl, the
 # parsed form of the same two renders the default-parity comparison already
 # produced, rather than invoking `helm template`/`kustomize build` a second
-# time: a bare `helm template charts/frame` with no --set fails outright,
+# time: a bare `helm template charts/hearthrack` with no --set fails outright,
 # since image.repository and provisiond.media.url are `required` with no
 # default (see this script's own header).
 echo "== RBAC safety: no delete verb on PersistentVolume or PersistentVolumeClaim (either install path) =="
@@ -448,7 +448,7 @@ pv_delete_fail=0
 for side in kustomize helm-default; do
   offenders="$(pv_delete_rules "$tmpdir/$side.jsonl")"
   if [ -n "$offenders" ]; then
-    echo "FAIL: $side grants deletion on a persistentvolume(claim) resource. Frame must never delete a PV or PVC -- the absent verb is the guarantee, not a comment. Offending rules:" >&2
+    echo "FAIL: $side grants deletion on a persistentvolume(claim) resource. Hearthrack must never delete a PV or PVC -- the absent verb is the guarantee, not a comment. Offending rules:" >&2
     echo "$offenders" >&2
     pv_delete_fail=1
   fi
@@ -473,12 +473,12 @@ FAIL: the chart and kustomize disagree on CRD version topology or conversion wir
 This is the failure make helm-crds-check cannot see. The conversion stanza is
 a kustomize patch (config/crd/patches/webhook_in_*.yaml); the chart copies
 config/crd/bases/ verbatim and must add the same stanza itself in
-charts/frame/templates/crds.yaml. If they diverge, a chart install ships CRDs
+charts/hearthrack/templates/crds.yaml. If they diverge, a chart install ships CRDs
 with conversion.strategy: None against a multi-version operator, and every
 read at the non-storage version silently returns the stored object
 uninterpreted.
 
-Fix charts/frame/templates/crds.yaml (or the kustomize patches) so both sides
+Fix charts/hearthrack/templates/crds.yaml (or the kustomize patches) so both sides
 agree. Do not allow-list this.
 MSG
   exit 1
@@ -491,7 +491,7 @@ echo
 # The body diff above (and every other check in this script) only catches
 # DIVERGENCE between the two install paths. It cannot catch both paths losing
 # the same thing at the same time: if a future edit dropped objectSelector
-# from both charts/frame/templates/webhookconfigurations.yaml and
+# from both charts/hearthrack/templates/webhookconfigurations.yaml and
 # config/webhook/patches/objectselector_in_persistentvolumeclaims.yaml, the
 # two renders would still be identical to each other — silently identical,
 # with this whole script staying green — while the webhook stopped being
@@ -572,7 +572,7 @@ echo
 # config/webhook/patches/objectselector_in_persistentvolumeclaims.yaml, a
 # JSON-6902 patch addressing a webhook by INDEX (/webhooks/N/objectSelector),
 # and the chart writes it into one hand-ordered entry of
-# charts/frame/templates/webhookconfigurations.yaml. Insert a webhook above
+# charts/hearthrack/templates/webhookconfigurations.yaml. Insert a webhook above
 # either one and the selector lands on a different entry — and a webhook that
 # gains `frame.plume-labs.io/usage: Exists` stops being called for every
 # object in the cluster that does not carry that label, which is all of them.
@@ -611,7 +611,7 @@ an objectSelector is not called for any object lacking that label -- it stops
 validating, silently, with no error anywhere. The selector is attached by
 index (config/webhook/patches/objectselector_in_persistentvolumeclaims.yaml
 addresses /webhooks/N/objectSelector) and by hand-ordered position in
-charts/frame/templates/webhookconfigurations.yaml, so inserting a webhook
+charts/hearthrack/templates/webhookconfigurations.yaml, so inserting a webhook
 above either one moves it onto the wrong entry. Check that first.
 MSG
     selector_fail=1

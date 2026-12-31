@@ -297,7 +297,7 @@ export const en = {
   'settings.deploymentHint': 'Empty: the one Deployment whose selector equals the label selector above',
   'settings.deploymentPlaceholder': 'resolved from the selector',
   'settings.apiNamespaces': 'API-addressed namespaces',
-  'settings.frameCrs': 'Frame CRs',
+  'settings.frameCrs': 'Hearthrack',
   'settings.frameCrsHint': 'FrameJob, FrameNode, SchedulingPolicy, ResourceQuota',
   'settings.frameTasks': 'FrameTasks',
   'settings.frameTasksHint': 'Must match frame-uiproxy\'s TASK_NAMESPACE (deployment.yaml)',

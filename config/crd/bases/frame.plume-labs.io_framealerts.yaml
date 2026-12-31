@@ -30,8 +30,8 @@ spec:
     name: v1beta1
     schema:
       openAPIV3Schema:
-        description: FrameAlert is one cluster alert as Frame received it, with its
-          relay record.
+        description: FrameAlert is one cluster alert as Hearthrack received it, with
+          its relay record.
         properties:
           apiVersion:
             description: |-
