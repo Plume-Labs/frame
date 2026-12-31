@@ -26,8 +26,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider/inference"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
 )
 
 // SetupInferenceModelWebhookWithManager registers the webhook for InferenceModel.

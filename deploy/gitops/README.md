@@ -21,7 +21,7 @@ cluster-control application stack: `kmod-rdma-loader` (see
 `flux/kustomizations/`).
 
 `ksm-tuner` and `node-feature-discovery` used to be here too. `ksm-tuner` is
-superseded by the Frame node-tuning agent and its manifest is gone;
+superseded by the Hearthrack node-tuning agent and its manifest is gone;
 `node-feature-discovery` is now a resource of `deploy/kubernetes/base`, which
 Argo CD reconciles through `overlays/production`, so keeping a Flux
 Kustomization for it would have made two GitOps controllers owners of one

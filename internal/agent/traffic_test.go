@@ -23,8 +23,8 @@ import (
 	"testing"
 	"time"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/storage"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/storage"
 )
 
 // writeCounters writes a port's counters into a sysfs tree.

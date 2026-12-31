@@ -50,8 +50,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/releasesync"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/releasesync"
 )
 
 // passTimeout bounds one pass over the registry.
@@ -76,9 +76,9 @@ func main() {
 		probeAddr   string
 	)
 	flag.StringVar(&namespace, "namespace", "frame-system", "Namespace the FrameRelease objects are written to.")
-	flag.StringVar(&repo, "repository", "ghcr.io/plume-labs/hearthrack-release",
+	flag.StringVar(&repo, "repository", "ghcr.io/hearthrack/hearthrack-release",
 		"OCI repository of the release artifacts.")
-	flag.StringVar(&githubRepo, "signer-repository", "Plume-Labs/frame",
+	flag.StringVar(&githubRepo, "signer-repository", "hearthrack/hearthrack",
 		"GitHub repository whose build workflow signs releases (the pinned identity).")
 	flag.StringVar(&trustedRoot, "trusted-root", "",
 		"Sigstore trusted root file; empty fetches the public-good root. Set it where there is no outbound access.")

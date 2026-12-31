@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  acceptEnrolLink,
   acceptInvitation,
   canReissueInvitation,
+  createEnrolLink,
+  enrolLinkTokenFromLocation,
   inviteAccount,
   inviteTokenFromLocation,
   isOnlyEnabledAdmin,
@@ -166,9 +169,49 @@ describe('acceptInvitation', () => {
     await expect(acceptInvitation('sealed')).rejects.toThrow(/already has a credential/)
   })
 
+  it('rejects with the wait authd asked for when it throttles', async () => {
+    stubFetch(new Response('too many sign-in attempts', { status: 429, headers: { 'Retry-After': '12' } }))
+    await expect(acceptInvitation('sealed')).rejects.toMatchObject({ name: 'RateLimitedError', retryAfter: 12 })
+  })
+
   it('rejects on an expired or forged link', async () => {
     stubFetch(new Response('this invitation link is invalid or has expired', { status: 401 }))
     await expect(acceptInvitation('sealed')).rejects.toThrow(/invalid or has expired/)
+  })
+})
+
+describe('enrolLinkTokenFromLocation', () => {
+  it('reads the fragment on /enrol only, never the query string', () => {
+    expect(enrolLinkTokenFromLocation('/enrol', '#token=abc.def')).toBe('abc.def')
+    expect(enrolLinkTokenFromLocation('/enrol', '?token=abc.def')).toBeUndefined()
+    expect(enrolLinkTokenFromLocation('/invite', '#token=abc.def')).toBeUndefined()
+    expect(inviteTokenFromLocation('/enrol', '#token=abc.def')).toBeUndefined()
+  })
+})
+
+describe('createEnrolLink', () => {
+  // The account and the address are authd's to decide: a request that names
+  // either would invite a server change that trusts them.
+  it('posts nothing and returns the link authd built', async () => {
+    const calls = stubFetch(json({ url: 'https://frame.example/enrol#token=sealed' }))
+    expect(await createEnrolLink()).toBe('https://frame.example/enrol#token=sealed')
+    expect(calls[0].url).toBe('/auth/enrol-link')
+    expect(calls[0].init?.method).toBe('POST')
+    expect(calls[0].init?.body).toBeUndefined()
+  })
+})
+
+describe('acceptEnrolLink', () => {
+  it('posts the token to its own route, not the invitation one, and returns whose account it is', async () => {
+    const calls = stubFetch(json({ email: 'alice@example.com' }))
+    expect(await acceptEnrolLink('sealed')).toBe('alice@example.com')
+    expect(calls[0].url).toBe('/auth/enrol-link/accept')
+    expect(JSON.parse(String(calls[0].init?.body))).toEqual({ token: 'sealed' })
+  })
+
+  it('forwards authd\'s reason when the link is spent', async () => {
+    stubFetch(new Response('this link has already been used', { status: 410 }))
+    await expect(acceptEnrolLink('sealed')).rejects.toThrow(/already been used/)
   })
 })
 

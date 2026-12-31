@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  addedBody, addedTitle, bySpace, catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, instanceName, isAdded, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince, undoChange,
+  addedBody, addedTitle, blockedBy, bySpace, catalogName, contextsToTry, downloaded, enginesFor, gauge, gpuOf, instanceName, isAdded, newModel, parameterPatch, parametersFor, progressOf, runningParameters, submitChange, tunedParameters, UnexpectedError, tuningOf, unchangedSince, undoChange,
   verdictOf, type InferenceInstanceCR,
 } from './inference-manager'
 
@@ -183,6 +183,19 @@ describe('unchangedSince', () => {
     expect(unchangedSince({ model: 'a', acceptChanges: 'x' }, { model: 'a' })).toBe(true)
     expect(unchangedSince({ model: 'a' }, { model: 'a', threads: '8' })).toBe(false)
     expect(unchangedSince({ model: 'a', threads: '8' }, { model: 'a' })).toBe(false)
+  })
+})
+
+describe('blockedBy', () => {
+  const with_ = (status: string, reason: string) => instance({ conditions: [{ type: 'Ready', status, reason, message: 'annotate it' }] })
+  it('gives the message of a refused volume', () => {
+    expect(blockedBy(with_('False', 'VolumeNotDedicated'))).toBe('annotate it')
+  })
+  it('says nothing of a stop, a rollout or a served instance', () => {
+    for (const [status, reason] of [['False', 'Stopped'], ['False', 'RolloutInProgress'], ['False', 'RollingBack'], ['True', 'Adopted']]) {
+      expect(blockedBy(with_(status, reason))).toBeUndefined()
+    }
+    expect(blockedBy(undefined)).toBeUndefined()
   })
 })
 

@@ -30,6 +30,14 @@ export function noteWrite(): void {
   lastWriteAt = Date.now()
 }
 
+/** Refreshes of the screens that poll: no event will tell them about a write. */
+const pollers = new Set<() => void>()
+
+/** A write of one's own has ended: what polls re-reads now, what watches gets its event. */
+export function noteWriteDone(): void {
+  for (const refresh of pollers) refresh()
+}
+
 /** Reconnect backoff, doubling from the first to the cap. */
 const BACKOFF_START_MS = 1_000
 const BACKOFF_MAX_MS = 30_000
@@ -90,14 +98,34 @@ export function watchPaths(paths: string[], onChange: () => void): () => void {
     }, wait)
   }
 
-  for (const path of paths) {
-    void runWatchLoop(path, signalChange, controller.signal)
+  let stopPolling: (() => void) | undefined
+  if (servedWithoutTls()) {
+    stopPolling = pollInterval(FALLBACK_POLL_MS, onChange, true)
+    pollers.add(signalChange)
+  } else {
+    for (const path of paths) {
+      void runWatchLoop(path, signalChange, controller.signal)
+    }
   }
 
   return () => {
     controller.abort()
+    stopPolling?.()
+    pollers.delete(signalChange)
     if (coalesceTimer !== undefined) clearTimeout(coalesceTimer)
   }
+}
+
+/**
+ * Whether this page is served without TLS (the loopback console, a NodePort).
+ * Browsers speak HTTP/2 over TLS only, so this means HTTP/1.1: six connections to
+ * the host, all tabs together, and each watch holds one for good. A screen's worth
+ * of watches leaves none, and every later request, passkey registration included,
+ * waits forever. Not read from `nextHopProtocol`, which is empty for a cached page.
+ * shortcut: a TLS proxy that offers only HTTP/1.1 is not detected, probe the protocol if one shows up.
+ */
+function servedWithoutTls(): boolean {
+  return typeof location !== 'undefined' && location.protocol === 'http:'
 }
 
 /**

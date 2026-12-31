@@ -6,8 +6,6 @@ on:
     tags: ['v*']
   pull_request:
     branches: [main]
-    # Une PR de doc ne relance pas la CI (aucun check n'est requis sur le dépôt).
-    paths-ignore: [docs/**, "**/*.md"]
 
 # Deny by default, re-grant per job — the pattern lint.yml, test.yml and
 # test-e2e.yml already use. Without this, quality/iac/integration inherit the
@@ -34,11 +32,28 @@ env:
   # `*.dockerbuild` (4 700 artefacts au 18/11, 90 jours chacun). Le résumé du
   # run reste ; l'archive de build n'est pas téléversée.
   DOCKER_BUILD_RECORD_UPLOAD: 'false'
+  # Trivy DB sources, in fallback order (see the scan job).
+  TRIVY_DB_REPOSITORIES: mirror.gcr.io/aquasec/trivy-db:2,public.ecr.aws/aquasecurity/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2
+  TRIVY_JAVA_DB_REPOSITORIES: mirror.gcr.io/aquasec/trivy-java-db:1,public.ecr.aws/aquasecurity/trivy-java-db:1,ghcr.io/aquasecurity/trivy-java-db:1
 
 jobs:
+  # A pull request that touches only docs/** and **/*.md skips the real jobs
+  # below (a skipped job counts as passed for a required check). The workflow
+  # itself always starts: a filtered-out workflow would leave its required
+  # checks pending and block the merge.
+  changes:
+    permissions:
+      pull-requests: read
+    uses: ./.github/workflows/changes.yml
+
   # ── 1. Quality gate: lint + typecheck + unit tests ────────────────────────
   quality:
     name: Quality
+    needs: [changes]
+    # Skip only when `changes` succeeded and said docs-only. If it failed, the
+    # output is empty and the job runs: a skipped job passes a required check,
+    # so a broken `changes` must never skip the tests.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -79,6 +94,11 @@ jobs:
   # ── 2. IaC validation: render and dry-run Kubernetes + script checks ──────
   iac:
     name: IaC Validation
+    needs: [changes]
+    # Skip only when `changes` succeeded and said docs-only. If it failed, the
+    # output is empty and the job runs: a skipped job passes a required check,
+    # so a broken `changes` must never skip the tests.
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -99,19 +119,29 @@ jobs:
           # the pin only says which URL to fetch, not what may come back from it.
           KUBECONFORM_SHA256: 95f14e87aa28c09d5941f11bd024c1d02fdc0303ccaa23f61cef67bc92619d73
         run: |
-          curl -sSLo /tmp/kubeconform.tar.gz \
+          curl -sSL --retry 5 --retry-all-errors -o /tmp/kubeconform.tar.gz \
             "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
           echo "${KUBECONFORM_SHA256}  /tmp/kubeconform.tar.gz" | sha256sum --check --strict
           tar -xzC /tmp -f /tmp/kubeconform.tar.gz kubeconform
           sudo install /tmp/kubeconform /usr/local/bin/kubeconform
 
+      # kubeconform fetches its JSON schemas over HTTP at run time, and one
+      # failed fetch fails the job. Schemas it got are kept in a cache, so a
+      # retry only fetches what is missing; a manifest that is really invalid
+      # still fails all three attempts.
       - name: Validate Kubernetes manifests (base + overlays)
         run: |
           kubectl kustomize deploy/kubernetes/base > /tmp/k8s-base.yaml
           kubectl kustomize deploy/kubernetes/overlays/development > /tmp/k8s-development.yaml
           kubectl kustomize deploy/kubernetes/overlays/production > /tmp/k8s-production.yaml
+          mkdir -p /tmp/kubeconform-cache
           for manifest in /tmp/k8s-base.yaml /tmp/k8s-development.yaml /tmp/k8s-production.yaml; do
-            kubeconform -summary -strict -ignore-missing-schemas "${manifest}"
+            for attempt in 1 2 3; do
+              kubeconform -summary -strict -ignore-missing-schemas -cache /tmp/kubeconform-cache "${manifest}" && break
+              [ "${attempt}" -lt 3 ] || exit 1
+              echo "kubeconform failed on ${manifest} (attempt ${attempt}/3), retrying" >&2
+              sleep 10
+            done
           done
 
       - name: Validate deploy script syntax
@@ -135,7 +165,7 @@ jobs:
   # published the one image the chart does not use, under the name a reader
   # would take for the operator.
   #
-  # The legs are the same seven as the scan matrix below, which is what the
+  # The legs are the same eight as the scan matrix below, which is what the
   # release job gates on: an image is pushed only if it is also scanned.
   # Dockerfile.agent (the node-tuning DaemonSet) joined both matrices with the
   # chart publication, so every Dockerfile in the repository is published. The
@@ -151,7 +181,10 @@ jobs:
     needs: [quality, iac]
     # Sur PR rien n'est poussé : le job scan construit déjà chaque image (même
     # Dockerfile, mêmes build-args), la construire deux fois n'ajoute rien.
-    if: github.event_name != 'pull_request'
+    # Explicit status checks on this job and the three release jobs: the implicit
+    # success() would skip them on any upstream failure, which is what a required
+    # check reads as passed. Push and tag behaviour is otherwise unchanged.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -176,6 +209,8 @@ jobs:
             dockerfile: Dockerfile.agent
           - name: updater
             dockerfile: Dockerfile.updater
+          - name: node-updates
+            dockerfile: Dockerfile.node-updates
 
     steps:
       - name: Clone the code
@@ -186,7 +221,7 @@ jobs:
       # arm64 (SiPearl/Neoverse sovereignty track) is built on release tags only:
       # QEMU emulation is slow and the two frame-ci runners must not be loaded
       # on every PR. Go stages cross-compile natively (BUILDPLATFORM); QEMU is
-      # only needed for the `apt-get` RUN of the agent and provisiond runtime
+      # only needed for the `apt-get` RUN of the agent, provisiond and node-updates runtime
       # stages.
       - name: Set up QEMU (arm64, release tags only)
         if: startsWith(github.ref, 'refs/tags/')
@@ -209,7 +244,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          # metadata-action lowercases the name (the owner is Plume-Labs;
+          # metadata-action lowercases the name (the owner is hearthrack, already lowercase;
           # registries only accept lowercase repositories).
           #
           # The product is named Hearthrack. The second line keeps pushing the
@@ -286,10 +321,10 @@ jobs:
             cosign sign --yes "${repo}@${DIGEST}"
           done
 
-  # ── 4. Supply-chain scan: SBOM + vulnerabilities for all seven images ──────
+  # ── 4. Supply-chain scan: SBOM + vulnerabilities for all eight images ──────
   #
-  # Hearthrack builds seven images, and the build job above pushes all seven on main
-  # and on tags. Scanning covers the same seven, because a CVE in the operator
+  # Hearthrack builds eight images, and the build job above pushes all eight on main
+  # and on tags. Scanning covers the same eight, because a CVE in the operator
   # is a CVE whether or not this workflow is what publishes it. The matrix names
   # each Dockerfile explicitly rather than deriving anything.
   #
@@ -303,13 +338,17 @@ jobs:
   # review) — added to `make docker-images`/`scan` but left out of this
   # matrix, the one that actually gates a release, and it is the one
   # non-distroless image in the fleet, running xorriso against input a
-  # BMC-adjacent network can influence. If an eighth Dockerfile appears, add it
+  # BMC-adjacent network can influence. If a ninth Dockerfile appears, add it
   # here; `make docker-images` and `make scan` are the local equivalents and
-  # they list all seven.
+  # they list all eight.
   scan:
     name: Scan (${{ matrix.name }})
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Explicit, so a failed `changes` cannot skip this job: with the implicit
+    # success(), a failure upstream skips it, and a skipped job passes a
+    # required check. A docs-only PR still skips it (quality is then skipped).
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
       # Findings go to the repository's Security tab as SARIF, which is the
@@ -335,6 +374,8 @@ jobs:
             dockerfile: Dockerfile.agent
           - name: updater
             dockerfile: Dockerfile.updater
+          - name: node-updates
+            dockerfile: Dockerfile.node-updates
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -395,12 +436,13 @@ jobs:
           # Never the gate — this pass exists to produce the file.
           exit-code: '0'
         env:
-          # Trivy's default DB registry is rate-limited for anonymous pulls.
-          # These are the AWS public ECR mirrors Trivy documents as the
-          # alternative — public ECR, not GHCR, whatever the hostname pattern
-          # suggests.
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
-          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
+          # Every registry serving the DB rate-limits anonymous pulls, and a
+          # failed download fails the scan, which blocks a release. Trivy takes
+          # a list and falls back in order on a 429 or 5xx (docs: "DB Management
+          # Configuration"); setting it replaces its defaults, so they are
+          # listed too: mirror.gcr.io first, then public ECR, then GHCR.
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORIES }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORIES }}
 
       - name: Upload findings to the Security tab
         if: always()
@@ -441,8 +483,8 @@ jobs:
           trivyignores: .trivyignore
           exit-code: '1'
         env:
-          TRIVY_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-db:2
-          TRIVY_JAVA_DB_REPOSITORY: public.ecr.aws/aquasecurity/trivy-java-db:1
+          TRIVY_DB_REPOSITORY: ${{ env.TRIVY_DB_REPOSITORIES }}
+          TRIVY_JAVA_DB_REPOSITORY: ${{ env.TRIVY_JAVA_DB_REPOSITORIES }}
 
       - name: Publish scan table to the run summary
         if: always()
@@ -469,6 +511,10 @@ jobs:
     name: Integration (kind)
     runs-on: ubuntu-latest
     needs: [quality, iac]
+    # Explicit, so a failed `changes` cannot skip this job: with the implicit
+    # success(), a failure upstream skips it, and a skipped job passes a
+    # required check. A docs-only PR still skips it (quality is then skipped).
+    if: ${{ !cancelled() && needs.quality.result == 'success' && needs.iac.result == 'success' }}
     permissions:
       contents: read
     steps:
@@ -543,15 +589,21 @@ jobs:
   # the same pinned identity. The movable channel tags (stable, beta) are
   # pushed only after the signature succeeded, so a channel never points at an
   # unsigned manifest. A pre-release (v1.0.0-beta.1) moves only `beta`.
+  #
+  # Same gate as the chart and the release: a release the updater would offer
+  # in one click must not name an image whose scan or kind integration failed.
   release-manifest:
     name: Release manifest
     runs-on: ubuntu-latest
-    needs: [build]
-    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, scan, integration]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.scan.result == 'success' && needs.integration.result == 'success' }}
     permissions:
       contents: read
       packages: write
       id-token: write
+    # The signed release.json, one line, for the release job's install bundle.
+    outputs:
+      manifest: ${{ steps.manifest.outputs.manifest }}
     steps:
       - name: Clone the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -572,7 +624,10 @@ jobs:
         uses: oras-project/setup-oras@22ce207df3b08e061f537244349aac6ae1d214f6 # v1.2.4
 
       # REF_NAME and OWNER go through env, never into the shell text.
+      # publishedAt is the tag commit's date (hack/release-manifest.sh), so a
+      # re-run of this job writes the same release.json, not a new one.
       - name: Build, push and sign the manifest
+        id: manifest
         env:
           REF_NAME: ${{ github.ref_name }}
           OWNER: ${{ github.repository_owner }}
@@ -583,11 +638,31 @@ jobs:
           case "$version" in *-*) channel=beta ;; *) channel=stable ;; esac
           hack/release-manifest.sh "$version" "$channel" "$owner" > release.json
           ref="ghcr.io/${owner}/hearthrack-release"
-          digest="$(oras push "${ref}:${version}" release.json:application/vnd.hearthrack.release.v1+json \
-            --artifact-type application/vnd.hearthrack.release.v1 --format go-template='{{.digest}}')"
+          # A version is published once. A re-run that rebuilt the images has
+          # other digests: pushing would silently replace what sites may have
+          # already verified under this version. The same bytes are accepted
+          # (a run cut short after the push), anything else stops here.
+          if oras manifest fetch "${ref}:${version}" >/dev/null 2>&1; then
+            mkdir published
+            oras pull "${ref}:${version}" -o published >/dev/null
+            if ! cmp -s published/release.json release.json; then
+              echo "${ref}:${version} is already published with other content; refusing to replace it" >&2
+              diff published/release.json release.json >&2 || true
+              exit 1
+            fi
+            digest="$(oras resolve "${ref}:${version}")"
+          else
+            # oras stamps the artifact with the time of the push unless told
+            # otherwise; the release's own date keeps the digest reproducible.
+            digest="$(oras push "${ref}:${version}" release.json:application/vnd.hearthrack.release.v1+json \
+              --artifact-type application/vnd.hearthrack.release.v1 \
+              --annotation "org.opencontainers.image.created=$(jq -r .publishedAt release.json)" \
+              --format go-template='{{.digest}}')"
+          fi
           [ -n "$digest" ] || { echo "no digest from oras push" >&2; exit 1; }
           cosign sign --yes "${ref}@${digest}"
           oras tag "${ref}@${digest}" "$channel"
+          echo "manifest=$(jq -c . release.json)" >> "$GITHUB_OUTPUT"
 
   # ── 6. Publish the Helm chart as an OCI artifact on tags ──────────────────
   #
@@ -605,7 +680,7 @@ jobs:
     name: Publish chart
     runs-on: ubuntu-latest
     needs: [build, integration, scan]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.integration.result == 'success' && needs.scan.result == 'success' }}
     permissions:
       contents: read
       packages: write
@@ -637,7 +712,7 @@ jobs:
           fi
           helm package charts/frame --version "${version}" --app-version "${version}"
           echo "${TOKEN}" | helm registry login ghcr.io --username "${ACTOR}" --password-stdin
-          # OCI registries want a lowercase repository; the owner is Plume-Labs.
+          # OCI registries want a lowercase repository; the owner is hearthrack.
           helm push "frame-${version}.tgz" "oci://ghcr.io/${OWNER,,}/charts"
 
   # ── 7. Create a versioned release package on tags ─────────────────────────
@@ -648,8 +723,9 @@ jobs:
     # would block PR merges but wave every tagged release straight through —
     # exactly backwards, since a release is the artifact that leaves the
     # building.
-    needs: [build, integration, scan]
-    if: startsWith(github.ref, 'refs/tags/v')
+    # release-manifest: the install bundle is pinned to the signed release.json.
+    needs: [build, integration, scan, release-manifest]
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.integration.result == 'success' && needs.scan.result == 'success' && needs.release-manifest.result == 'success' }}
     permissions:
       contents: write
     steps:
@@ -681,11 +757,21 @@ jobs:
       # which holds contents: write. Referencing "$REF_NAME" makes it data.
       # (Pre-existing; fixed here because leaving an injection in the same job
       # this branch just removed a curl|bash from is the wrong place to stop.)
-      - name: Render production manifest
+      #
+      # The install bundle: operator, console, authd, agents, updater and
+      # release-sync, every image the exact reference of the signed
+      # release.json, so a fresh install is a version the updater recognises
+      # (hack/release-bundle.sh). MANIFEST is data, never shell text.
+      - name: Render the install bundle
         env:
           REF_NAME: ${{ github.ref_name }}
+          MANIFEST: ${{ needs.release-manifest.outputs.manifest }}
+          KUSTOMIZE: kustomize
         run: |
-          kustomize build deploy/kubernetes/overlays/production/ > "cluster-control-${REF_NAME}.yaml"
+          set -euo pipefail
+          printf '%s' "$MANIFEST" > release.json
+          [ "$(jq -r .version release.json)" = "${REF_NAME#v}" ] || { echo "release.json is not ${REF_NAME}" >&2; exit 1; }
+          hack/release-bundle.sh release.json > "hearthrack-${REF_NAME}.yaml"
 
       # Left as a direct interpolation: `files` is an action input, not a shell
       # string, so nothing evaluates it. Git also forbids *, ?, [ and \ in ref
@@ -693,5 +779,7 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
-          files: cluster-control-${{ github.ref_name }}.yaml
+          files: hearthrack-${{ github.ref_name }}.yaml
           generate_release_notes: true
+          # A tag with a suffix (v1.0.0-rc.1) is not the latest release.
+          prerelease: ${{ contains(github.ref_name, '-') }}

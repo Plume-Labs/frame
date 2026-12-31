@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -35,8 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/scheduling"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/scheduling"
 )
 
 // containerObjectGVK is the primitive spec.type maps a container-substrate
@@ -84,16 +85,28 @@ func schedulingPolicyNameForType(t framev1beta1.WorkloadType) string {
 // SchedulingPolicy exists at all", but the condition says which.
 func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *framev1beta1.FrameJob) (*unstructured.Unstructured, *metav1.Condition, error) {
 	c := job.Spec.Container
+	volumes, mounts := jobVolumes(c.Volumes)
 	podSpec := corev1.PodSpec{
-		RestartPolicy: corev1.RestartPolicyNever,
+		RestartPolicy:         corev1.RestartPolicyNever,
+		ActiveDeadlineSeconds: c.ActiveDeadlineSeconds,
+		NodeSelector:          c.NodeSelector,
+		Volumes:               volumes,
+		// The pod never needs the API: no token, so a compromised job cannot
+		// act as the namespace's default ServiceAccount.
+		AutomountServiceAccountToken: new(false),
+		SecurityContext: &corev1.PodSecurityContext{
+			SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault},
+		},
 		Containers: []corev1.Container{{
-			Name:      "main",
-			Image:     c.Image,
-			Command:   c.Command,
-			Args:      c.Args,
-			Env:       c.Env,
-			EnvFrom:   c.EnvFrom,
-			Resources: c.Resources,
+			Name:            "main",
+			Image:           c.Image,
+			Command:         c.Command,
+			Args:            c.Args,
+			Env:             c.Env,
+			EnvFrom:         c.EnvFrom,
+			Resources:       c.Resources,
+			VolumeMounts:    mounts,
+			SecurityContext: containerSecurityContext(len(volumes) > 0),
 		}},
 	}
 	podSpecUnstructured, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&podSpec)
@@ -131,6 +144,91 @@ func (r *FrameJobReconciler) buildContainerObject(ctx context.Context, job *fram
 		return r.buildVolcanoJob(ctx, job, podSpecUnstructured, labels)
 	}
 	return buildBatchJob(job, podSpecUnstructured, labels), nil, nil
+}
+
+// containerSecurityContext locks a container down only when it mounts
+// volumes. Jobs without volumes run as before: software builds run apt-get
+// and chown as root and need the default capabilities. No runAsNonRoot
+// either way: most images here run as root, and namespaces enforce baseline.
+func containerSecurityContext(hasVolumes bool) *corev1.SecurityContext {
+	if !hasVolumes {
+		return nil
+	}
+	return &corev1.SecurityContext{
+		AllowPrivilegeEscalation: new(false),
+		Capabilities:             &corev1.Capabilities{Drop: []corev1.Capability{"ALL"}},
+	}
+}
+
+// jobVolumes turns the FrameJob's narrow volume list into pod volumes and
+// mounts, field by field: nothing beyond a claim name or an emptyDir size can
+// reach the pod, whatever the stored object carries. A v1alpha1 write skips
+// the v1beta1 CEL rules, so a malformed item is dropped here, not trusted.
+func jobVolumes(in []framev1beta1.JobVolume) ([]corev1.Volume, []corev1.VolumeMount) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	volumes := make([]corev1.Volume, 0, len(in))
+	mounts := make([]corev1.VolumeMount, 0, len(in))
+	for _, v := range in {
+		vol := corev1.Volume{Name: v.Name}
+		switch {
+		case v.PersistentVolumeClaim != nil:
+			vol.PersistentVolumeClaim = &corev1.PersistentVolumeClaimVolumeSource{
+				ClaimName: v.PersistentVolumeClaim.ClaimName,
+				ReadOnly:  v.ReadOnly,
+			}
+		case v.EmptyDir != nil:
+			vol.EmptyDir = &corev1.EmptyDirVolumeSource{SizeLimit: v.EmptyDir.SizeLimit}
+		default:
+			continue // the CRD forbids it; never fall back to a default source
+		}
+		volumes = append(volumes, vol)
+		mounts = append(mounts, corev1.VolumeMount{Name: v.Name, MountPath: v.MountPath, ReadOnly: v.ReadOnly})
+	}
+	return volumes, mounts
+}
+
+// holdForNamespaceOptIn refuses to create the workload of a job that mounts a
+// PersistentVolumeClaim or reads a Secret in a namespace a cluster
+// administrator has not opted in. Both gates are evaluated so the message
+// names every missing label at once. It returns true when the job is held.
+func (r *FrameJobReconciler) holdForNamespaceOptIn(ctx context.Context, job *framev1beta1.FrameJob) (bool, error) {
+	c := job.Spec.Container
+	claims, secrets := c.MountsClaim(), c.ReadsSecret()
+	if !claims && !secrets {
+		return false, nil
+	}
+	ns := job.Namespace
+	var nsObj corev1.Namespace
+	if err := r.Get(ctx, types.NamespacedName{Name: ns}, &nsObj); err != nil {
+		return false, fmt.Errorf("reading namespace %q for the job opt-ins: %w", ns, err)
+	}
+	patch := client.MergeFrom(job.DeepCopy())
+	var msgs []string
+	gate := func(needed, allowed bool, condType, what, label, value, note string) {
+		if !needed || allowed {
+			meta.RemoveStatusCondition(&job.Status.Conditions, condType)
+			return
+		}
+		msg := fmt.Sprintf("not created: this job %s and namespace %q is not opted in; a cluster administrator must label it %s=%s%s", what, ns, label, value, note)
+		meta.SetStatusCondition(&job.Status.Conditions, metav1.Condition{
+			Type: condType, Status: metav1.ConditionFalse,
+			Reason: "NamespaceNotOptedIn", Message: msg, ObservedGeneration: job.Generation,
+		})
+		msgs = append(msgs, msg)
+	}
+	gate(claims, framev1beta1.NamespaceAllowsClaims(nsObj.Labels), conditionTypeVolumesAllowed,
+		"mounts a PersistentVolumeClaim", framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed, "")
+	gate(secrets, framev1beta1.NamespaceAllowsSecrets(nsObj.Labels), conditionTypeSecretsAllowed,
+		"reads a Secret (env secretKeyRef or envFrom secretRef)", framev1beta1.JobSecretsNamespaceLabel, framev1beta1.JobSecretsAllowed,
+		" (required since the 2026-12-30 upgrade, also for a job created before it)")
+	if len(msgs) == 0 {
+		return false, nil
+	}
+	job.Status.ObservedGeneration = job.Generation
+	setJobReady(job, jobPhaseSubmitted, strings.Join(msgs, "; "))
+	return true, r.Status().Patch(ctx, job, patch)
 }
 
 // buildBatchJob is the primitive for realtime and background: both are
@@ -411,6 +509,12 @@ func (r *FrameJobReconciler) reconcileContainer(ctx context.Context, job *framev
 			job.Status.ObservedGeneration = job.Generation
 			setJobReady(job, jobPhaseSuspended, "creation held: spec.suspended is true")
 			return ctrl.Result{RequeueAfter: 30 * time.Second}, r.Status().Patch(ctx, job, patch)
+		}
+
+		// Authoritative checks: the webhook only sees v1beta1 writes it is
+		// reached for, this runs for every object, whatever its version.
+		if held, err := r.holdForNamespaceOptIn(ctx, job); held || err != nil {
+			return ctrl.Result{RequeueAfter: 30 * time.Second}, err
 		}
 
 		obj, schedCond, buildErr := r.buildContainerObject(ctx, job)

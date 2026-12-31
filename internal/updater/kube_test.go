@@ -18,17 +18,21 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 )
 
 func kubeFixture(t *testing.T) (*KubeCluster, client.Client) {
@@ -171,5 +175,79 @@ func TestWaitReadyStopsWithTheContext(t *testing.T) {
 	defer cancel()
 	if err := k.WaitReady(ctx, "ui"); err == nil {
 		t.Fatal("expected a timeout")
+	}
+}
+
+// A console given a name has a second Deployment on the same image: the update
+// moves it too, waits for it, and an install without it is not an error (every
+// other test here).
+func TestTheConsoleHTTPSFrontFollowsTheUI(t *testing.T) {
+	k, c := kubeFixture(t)
+	ctx := context.Background()
+	one := int32(1)
+	key := types.NamespacedName{Namespace: "cluster-control", Name: "hearthrack-console-tls"}
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: key.Namespace, Name: key.Name},
+		Spec: appsv1.DeploymentSpec{Replicas: &one, Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{Name: "nginx", Image: "ui@old"}},
+		}}},
+	}
+	if err := c.Create(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.SetImage(ctx, "ui", "ui@new"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Get(ctx, key, d); err != nil || d.Spec.Template.Spec.Containers[0].Image != "ui@new" {
+		t.Fatalf("the HTTPS front did not follow: %+v %v", d.Spec.Template.Spec.Containers, err)
+	}
+	if err := k.WaitReady(ctx, "ui"); err == nil || !strings.Contains(err.Error(), key.Name) {
+		t.Fatalf("WaitReady did not wait for the HTTPS front: %v", err)
+	}
+	if n, err := k.Unready(ctx); err != nil || n != 1 {
+		t.Fatalf("Unready = %d, %v", n, err)
+	}
+	d.Status = appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, ReadyReplicas: 1}
+	if err := c.Status().Update(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := k.WaitReady(ctx, "ui"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An update never applies rbac.yaml, so an install older than the grant answers
+// Forbidden for the optional workload. That must not stop an update; the same
+// answer for a workload the updater does need still must.
+func TestAForbiddenOptionalWorkloadIsSkippedAndARequiredOneIsNot(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		forbidden string
+		skipped   bool
+	}{{"hearthrack-console-tls", true}, {"cluster-control-ui", false}} {
+		k, inner := kubeFixture(t)
+		k.Client = interceptor.NewClient(inner.(client.WithWatch), interceptor.Funcs{
+			Get: func(ctx context.Context, cl client.WithWatch, key client.ObjectKey, o client.Object, opts ...client.GetOption) error {
+				if key.Name == c.forbidden {
+					return apierrors.NewForbidden(schema.GroupResource{Group: "apps", Resource: "deployments"}, key.Name, errors.New("no grant"))
+				}
+				return cl.Get(ctx, key, o, opts...)
+			},
+		})
+		_, unreadyErr := k.Unready(ctx)
+		for what, err := range map[string]error{
+			"SetImage": k.SetImage(ctx, "ui", "ui@new"), "WaitReady": k.WaitReady(ctx, "ui"), "Unready": unreadyErr,
+		} {
+			if (err == nil) != c.skipped {
+				t.Errorf("%s forbidden: %s returned %v", c.forbidden, what, err)
+			}
+		}
+		if !c.skipped {
+			continue
+		}
+		var d appsv1.Deployment
+		if err := inner.Get(ctx, types.NamespacedName{Namespace: "cluster-control", Name: "cluster-control-ui"}, &d); err != nil || d.Spec.Template.Spec.Containers[0].Image != "ui@new" {
+			t.Errorf("the console itself was not updated: %v", err)
+		}
 	}
 }

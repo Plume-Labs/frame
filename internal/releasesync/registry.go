@@ -27,7 +27,7 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
-	"github.com/Plume-Labs/frame/internal/updater"
+	"github.com/hearthrack/hearthrack/internal/updater"
 )
 
 // ManifestMediaType is the media type of the layer that carries release.json
@@ -43,7 +43,7 @@ const maxManifestBytes = 1 << 20
 // is public.
 type OCIRegistry struct {
 	// Repo is the repository without a tag, such as
-	// "ghcr.io/plume-labs/hearthrack-release".
+	// "ghcr.io/hearthrack/hearthrack-release".
 	Repo string
 	// Options are passed to every registry call (authentication, transport).
 	Options []remote.Option

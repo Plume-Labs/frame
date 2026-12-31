@@ -14,7 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
 // The manager holds get, create and patch on the claim, never delete.

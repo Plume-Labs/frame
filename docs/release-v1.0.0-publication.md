@@ -65,10 +65,12 @@ What pushing the tag triggers, from `.github/workflows/build.yml`
   defect the release-chain spec describes: the bare repository name carries
   the UI, and the operator, authd, uiproxy and provisiond are not pushed by CI
   at all.
-- **Release** runs only if `build`, `integration` and `scan` all pass (which
-  themselves need `quality` and `iac`). It renders
-  `deploy/kubernetes/overlays/production` into `cluster-control-v1.0.0.yaml`
-  and creates the GitHub release with that file and generated notes.
+- **Release** runs only if `build`, `integration`, `scan` and
+  `release-manifest` all pass (which themselves need `quality` and `iac`). It
+  renders the install bundle `hearthrack-v1.0.0.yaml` from the signed
+  `release.json` (`hack/release-bundle.sh`: every image pinned by digest,
+  updater and release-sync included) and creates the GitHub release with that
+  file and generated notes.
 
 ## 3. Publish the operator and provisiond images
 
@@ -81,14 +83,14 @@ in CI publishes either, so they are pushed by hand, from the tagged commit:
 git switch --detach v1.0.0
 podman login ghcr.io -u <github-user>          # token with write:packages
 make docker-build docker-push CONTAINER_TOOL=podman \
-  IMG=ghcr.io/plume-labs/frame-controller:1.0.0
+  IMG=ghcr.io/hearthrack/frame-controller:1.0.0
 make docker-build-provisiond docker-push-provisiond CONTAINER_TOOL=podman \
-  IMG_PROVISIOND=ghcr.io/plume-labs/frame-provisiond:1.0.0
+  IMG_PROVISIOND=ghcr.io/hearthrack/frame-provisiond:1.0.0
 # Optional, for the kustomize-deployed parts (UI, authd, uiproxy, agent):
-make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/plume-labs/frame-ui:1.0.0
-make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/plume-labs/frame-authd:1.0.0
-make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/plume-labs/frame-uiproxy:1.0.0
-make docker-build-agent    docker-push-agent    CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/plume-labs/frame-agent:1.0.0
+make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/hearthrack/frame-ui:1.0.0
+make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/hearthrack/frame-authd:1.0.0
+make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/hearthrack/frame-uiproxy:1.0.0
+make docker-build-agent    docker-push-agent    CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/hearthrack/frame-agent:1.0.0
 git switch main
 ```
 
@@ -105,10 +107,10 @@ OCI chart on GHCR, next to the images — not an existing procedure.
 ```bash
 git switch --detach v1.0.0
 mkdir -p /tmp/frame-chart
-helm lint charts/frame --set image.repository=ghcr.io/plume-labs/frame-controller
+helm lint charts/frame --set image.repository=ghcr.io/hearthrack/frame-controller
 helm package charts/frame -d /tmp/frame-chart          # -> /tmp/frame-chart/frame-1.0.0.tgz
 helm registry login ghcr.io -u <github-user>           # token with write:packages
-helm push /tmp/frame-chart/frame-1.0.0.tgz oci://ghcr.io/plume-labs/charts
+helm push /tmp/frame-chart/frame-1.0.0.tgz oci://ghcr.io/hearthrack/charts
 git switch main
 ```
 
@@ -116,17 +118,17 @@ Make the `charts/frame` package public as for the images. Check it can be
 fetched:
 
 ```bash
-helm show chart oci://ghcr.io/plume-labs/charts/frame --version 1.0.0
+helm show chart oci://ghcr.io/hearthrack/charts/frame --version 1.0.0
 ```
 
 The resulting install command (not "one command" in the bare sense: two values
 have no default and are required):
 
 ```bash
-helm install frame oci://ghcr.io/plume-labs/charts/frame --version 1.0.0 \
+helm install frame oci://ghcr.io/hearthrack/charts/frame --version 1.0.0 \
   --namespace frame-system --create-namespace \
-  --set image.repository=ghcr.io/plume-labs/frame-controller \
-  --set provisiond.image.repository=ghcr.io/plume-labs/frame-provisiond \
+  --set image.repository=ghcr.io/hearthrack/frame-controller \
+  --set provisiond.image.repository=ghcr.io/hearthrack/frame-provisiond \
   --set provisiond.image.tag=1.0.0 \
   --set provisiond.media.url=http://<management-ip>:30581
 ```
@@ -143,27 +145,37 @@ archive and replace the generated notes with the changelog section:
 
 ```bash
 awk '/^## \[1.0.0\]/{p=1;next} /^## \[/{p=0} /^\[1.0.0\]:/{p=0} p' CHANGELOG.md > /tmp/frame-v1.0.0-notes.md
-gh release upload v1.0.0 /tmp/frame-chart/frame-1.0.0.tgz -R Plume-Labs/frame
-gh release edit v1.0.0 -R Plume-Labs/frame --title "Frame v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md
+gh release upload v1.0.0 /tmp/frame-chart/frame-1.0.0.tgz -R hearthrack/hearthrack
+gh release edit v1.0.0 -R hearthrack/hearthrack --title "Hearthrack v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md
 ```
 
 If the `Release` job was skipped (a failing upstream job skips it silently),
 create the release by hand:
 
 ```bash
-kustomize build deploy/kubernetes/overlays/production/ > /tmp/cluster-control-v1.0.0.yaml
-gh release create v1.0.0 -R Plume-Labs/frame --verify-tag \
-  --title "Frame v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
-  /tmp/frame-chart/frame-1.0.0.tgz /tmp/cluster-control-v1.0.0.yaml
+# Never render from an unverified release.json: resolve the tag once, verify
+# that digest's signature, and pull that same digest (a tag can move between
+# two commands). hack/verify-release.sh also checks every image it names.
+ref=ghcr.io/hearthrack/hearthrack-release
+digest="$(oras resolve "$ref:1.0.0")"
+cosign verify "$ref@$digest" \
+  --certificate-identity https://github.com/hearthrack/hearthrack/.github/workflows/build.yml@refs/tags/v1.0.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+hack/verify-release.sh 1.0.0
+oras pull "$ref@$digest" -o /tmp/frame-release
+hack/release-bundle.sh /tmp/frame-release/release.json > /tmp/hearthrack-v1.0.0.yaml
+gh release create v1.0.0 -R hearthrack/hearthrack --verify-tag \
+  --title "Hearthrack v1.0.0" --notes-file /tmp/frame-v1.0.0-notes.md \
+  /tmp/frame-chart/frame-1.0.0.tgz /tmp/hearthrack-v1.0.0.yaml
 ```
 
-Check: `gh release view v1.0.0 -R Plume-Labs/frame`.
+Check: `gh release view v1.0.0 -R hearthrack/hearthrack`.
 
 ## 6. Recreating the tag if the branch moves
 
 ```bash
 git tag -d v1.0.0
-git tag -a v1.0.0 -m "Frame v1.0.0" -m "See CHANGELOG.md, section 1.0.0."
+git tag -a v1.0.0 -m "Hearthrack v1.0.0" -m "See CHANGELOG.md, section 1.0.0."
 ```
 
 Only before the tag is pushed. A pushed tag is not moved; cut `v1.0.1`.

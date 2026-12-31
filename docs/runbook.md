@@ -283,6 +283,38 @@ If instead the driver pod is in `ImagePullBackOff`, the running kernel has no pr
 kernel on GPU nodes and upgrade it on purpose, after checking the tag:
 `apt-mark hold linux-generic linux-image-generic linux-headers-generic`.
 
+## Alerts that stay open in the registry
+
+Alertmanager's webhook tells the manager each resolution once. One it withholds (the alert was
+silenced or inhibited at that moment) or loses in a restart never comes again. Every 5 minutes the
+leader therefore asks Alertmanager which alerts it holds and closes the FrameAlerts it does not.
+Point-in-time events (Falco) close the same way, once Alertmanager's `resolve_timeout` has passed.
+Subscribers get the resolution like any other.
+
+An alert is closed only when all of this holds:
+
+- two passes in a row, every Alertmanager replica answered a complete list, silenced and inhibited
+  alerts included, without this one;
+- each has been up for 15 minutes: a fresh one holds nothing until its sources send again;
+- the manager has not received the alert for 15 minutes, nor while it was asking;
+- the alert came from Alertmanager. Those Frame raises itself (disks) are closed by their own reads.
+
+A resolved FrameAlert that Alertmanager holds as active is opened again: after a gap in Prometheus,
+Alertmanager says nothing about an alert that comes back before `repeat_interval`.
+
+**When Alertmanager, or one of its replicas, cannot be reached, nothing is closed or reopened.** The
+manager logs `Left the FrameAlerts unchecked` with the reason, and counts
+`frame_alert_stale_checks_total{result="skipped"}`. `frame_alerts_stale_resolved_total` counts the
+alerts closed; one that keeps rising means resolutions keep getting lost.
+`frame_alerts_reopened_total` counts those opened again.
+
+`--alertmanager-url` (chart: `alerting.alertmanagerURL`) defaults to
+`http://alertmanager-operated.monitoring.svc:9093`, the headless Service the Prometheus Operator
+creates. Set it for another address, or empty to turn the check off. It must be the Alertmanager that
+calls the webhook: another one would not hold these alerts. With several replicas it must be a
+headless Service; behind a single address the manager sees replicas it did not ask and changes
+nothing. A NetworkPolicy on Alertmanager must let the manager in on port 9093.
+
 ## Updating a GPU node (kernel, driver, operator)
 
 The kernel is held on GPU nodes, so nothing moves by itself. To move it, one node at a time:

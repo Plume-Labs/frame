@@ -25,9 +25,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 func strataModel() *servicesv1beta1.InferenceModel {
@@ -301,6 +301,28 @@ func TestStrataOverwritesNoVolumeButItsOwn(t *testing.T) {
 				t.Fatalf("a Deployment was written: %v", err)
 			}
 		})
+	}
+}
+
+// The refusal is all a person sees: it names the claim and the annotation that gives it.
+func TestStrataVolumeRefusalSaysHowToGiveIt(t *testing.T) {
+	ctx := context.Background()
+	a := newStrata(t)
+	var pvc corev1.PersistentVolumeClaim
+	if err := a.c.Get(ctx, client.ObjectKey{Namespace: "added", Name: "big-data"}, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	pvc.Annotations = nil
+	if err := a.c.Update(ctx, &pvc); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.p.Reconcile(ctx, a.svc)
+	if err != nil || got.Reason != reasonVolumeNotDedicated {
+		t.Fatalf("got %+v, %v, want %s", got, err, reasonVolumeNotDedicated)
+	}
+	want := "kubectl annotate pvc big-data -n added " + strataVolumeAnnotation + "=" + a.svc.Name
+	if !strings.Contains(got.Message, want) {
+		t.Fatalf("message %q does not give the command %q", got.Message, want)
 	}
 }
 

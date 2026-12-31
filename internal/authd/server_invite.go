@@ -13,7 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // maxEmailLength mirrors the CRD's MaxLength on spec.email (RFC 5321's limit,
@@ -320,6 +320,10 @@ func (s *Server) setEnrolSession(w http.ResponseWriter, u *framev1beta1.FrameUse
 // whether the token was ever real would be an account-enumeration oracle
 // reachable without any session at all.
 func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {
+	// See requireJSON: this route sets frame_session for anyone holding a token.
+	if !requireJSON(w, r) {
+		return
+	}
 	var body struct {
 		Token string `json:"token"`
 	}

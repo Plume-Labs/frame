@@ -28,6 +28,10 @@ describe('projectAlerts', () => {
     expect(projectAlerts([resolved, raw, newer]).map((a) => a.name)).toEqual(['fa-new', 'fa-ab12', 'fa-old'])
   })
 
+  it('hides the meta alerts Alertmanager\'s own list hides', () => {
+    expect(projectAlerts([{ ...raw, spec: { ...raw.spec, alertName: 'Watchdog' } }])).toEqual([])
+  })
+
   it('skips objects the receiver has not given a state yet', () => {
     expect(projectAlerts([{ ...raw, status: {} }])).toEqual([])
   })

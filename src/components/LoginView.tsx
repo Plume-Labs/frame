@@ -1,10 +1,10 @@
 import { useState } from 'react'
-import { currentSession, loginWithPasskey, PasskeyCancelledError, type Session } from '@/lib/auth'
+import { currentSession, loginWithPasskey, PasskeyCancelledError, RateLimitedError, type Session } from '@/lib/auth'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Fingerprint } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
-import type { MessageKey } from '@/i18n'
+import type { Message, MessageKey } from '@/i18n'
 import { LanguageSwitcher } from '@/components/LanguageSwitcher'
 import { HearthrackMark, HearthrackWordmark } from '@/components/HearthrackMark'
 
@@ -31,11 +31,11 @@ import { HearthrackMark, HearthrackWordmark } from '@/components/HearthrackMark'
  */
 // Messages are kept as keys and translated at render, so switching language
 // while one is showing (the switcher sits right under it) updates it.
-const NO_SESSION = 'login.noSession' satisfies MessageKey
+const NO_SESSION: Message = { key: 'login.noSession' }
 
 export function LoginView({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
-  const { t } = useI18n()
-  const [error, setError] = useState<MessageKey | string | undefined>(undefined)
+  const { t, tm } = useI18n()
+  const [error, setError] = useState<Message | string | undefined>(undefined)
   const [notice, setNotice] = useState<MessageKey | undefined>(undefined)
   const [passkeySubmitting, setPasskeySubmitting] = useState(false)
 
@@ -62,6 +62,8 @@ export function LoginView({ onSignedIn }: { onSignedIn: (session: Session) => vo
         // prompt (NotAllowedError), and a screen that quietly resets looks
         // like a crash. Say what happened so the retry is an obvious next step.
         setNotice('login.cancelled')
+      } else if (err instanceof RateLimitedError) {
+        setError({ key: 'login.rateLimited', params: { seconds: err.retryAfter } })
       } else {
         setError(err instanceof Error ? err.message : String(err))
       }
@@ -83,7 +85,7 @@ export function LoginView({ onSignedIn }: { onSignedIn: (session: Session) => vo
         <CardContent className="space-y-4">
           {error && (
             <p role="alert" className="text-xs text-destructive break-words">
-              {error === NO_SESSION ? t(NO_SESSION) : error}
+              {typeof error === 'string' ? error : tm(error)}
             </p>
           )}
           {notice && (

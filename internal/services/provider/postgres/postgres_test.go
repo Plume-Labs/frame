@@ -19,10 +19,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
-	"github.com/Plume-Labs/frame/internal/services/provider/bucketclaim"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
+	"github.com/hearthrack/hearthrack/internal/services/provider/bucketclaim"
 )
 
 const (
@@ -139,6 +139,18 @@ func cluster(t *testing.T, c client.Client) *unstructured.Unstructured {
 		t.Fatal(err)
 	}
 	return u
+}
+
+// addPod stands for a running instance of the cluster, in the given role.
+func addPod(t *testing.T, c client.Client, name, role string) {
+	t.Helper()
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: map[string]string{clusterNameLabel: "shop-db", roleLabel: role}},
+		Status:     corev1.PodStatus{Phase: corev1.PodRunning},
+	}
+	if err := c.Create(context.Background(), pod); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func specOf(t *testing.T, u *unstructured.Unstructured) map[string]any {
@@ -558,9 +570,14 @@ func TestMovesOnlyWhatMayMove(t *testing.T) {
 
 	params := adopting()
 	params["instances"], params["volumeSize"], params["nodes"] = "2", "8Gi", "a,b"
-	res := reconcile(t, p, service(params))
-	if res.Ready || res.Reason != ReasonProvisioning {
-		t.Fatalf("%+v", res)
+	for pass := range 2 { // placement moves once the replica's pod exists
+		if res := reconcile(t, p, service(params)); res.Ready || res.Reason != ReasonProvisioning {
+			t.Fatalf("%+v", res)
+		}
+		if pass == 0 {
+			addPod(t, c, "shop-db-0", "master")
+			addPod(t, c, "shop-db-1", "replica")
+		}
 	}
 	after := specOf(t, cluster(t, c))
 	if after["numberOfInstances"] != int64(2) {
@@ -584,6 +601,68 @@ func TestMovesOnlyWhatMayMove(t *testing.T) {
 		if !equalJSON(before[field], after[field]) {
 			t.Errorf("%s moved", field)
 		}
+	}
+}
+
+// The operator rolls a changed pod template with the pods it listed before
+// scaling: written with the scale, placement would restart the lone primary
+// with no replica to switch over to.
+func TestScalingMovesPlacementOnlyOnceTheReplicaPodExists(t *testing.T) {
+	p, c, w := newProvider(t, liveCluster(), liveBucket())
+	reconcile(t, p, service(adopting()))
+	params := adopting()
+	params["instances"], params["nodes"] = "2", "a,b"
+	movesPlacement := func(patch string) bool {
+		return strings.Contains(patch, "nodeAffinity") || strings.Contains(patch, "topologySpreadConstraints")
+	}
+
+	// The scale pass, and a pass where the count has moved but the operator
+	// has not made the pod yet: no placement written, and the deferral said.
+	for pass := range 2 {
+		w.patches = nil
+		res := reconcile(t, p, service(params))
+		for _, patch := range w.patches {
+			if movesPlacement(patch) {
+				t.Fatalf("pass %d: placement moved with no replica pod: %s", pass, patch)
+			}
+		}
+		if !strings.Contains(res.Message, "deferred") || res.Ready {
+			t.Errorf("pass %d: deferred placement not reported: %+v", pass, res)
+		}
+	}
+
+	addPod(t, c, "shop-db-0", "master")
+	addPod(t, c, "shop-db-1", "replica")
+	w.patches = nil
+	reconcile(t, p, service(params))
+	if len(w.patches) != 1 || !movesPlacement(w.patches[0]) || strings.Contains(w.patches[0], "numberOfInstances") {
+		t.Fatalf("placement should move alone once the pod exists: %v", w.patches)
+	}
+	after := specOf(t, cluster(t, c))
+	if after["numberOfInstances"] != int64(2) || after["topologySpreadConstraints"] == nil ||
+		!strings.Contains(toJSON(after["nodeAffinity"]), `"values":["a","b"]`) {
+		t.Errorf("did not converge: %v", after)
+	}
+}
+
+// After a failover the last ordinal can be the primary, its former peer gone:
+// a check by name would see the count met and roll the lone primary.
+func TestPlacementWaitsForAReplicaNotForAPodName(t *testing.T) {
+	p, c, w := newProvider(t, liveCluster(), liveBucket())
+	reconcile(t, p, service(adopting()))
+	params := adopting()
+	params["instances"], params["nodes"] = "2", "a,b"
+	reconcile(t, p, service(params)) // the scale
+	addPod(t, c, "shop-db-1", "master")
+	w.patches = nil
+	res := reconcile(t, p, service(params))
+	for _, patch := range w.patches {
+		if strings.Contains(patch, "nodeAffinity") || strings.Contains(patch, "topologySpreadConstraints") {
+			t.Fatalf("placement moved with the primary alone: %s", patch)
+		}
+	}
+	if !strings.Contains(res.Message, "deferred") {
+		t.Errorf("deferral not reported: %+v", res)
 	}
 }
 

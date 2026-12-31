@@ -23,9 +23,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 func resources(cpu, memory, gpu string) corev1.ResourceList {

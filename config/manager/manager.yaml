@@ -77,6 +77,9 @@ spec:
           # URL a machine's BMC reaches it at.
           - --provisiond-media-url=http://ci-placeholder.invalid:30581
           - --alert-receiver-bind-address=:8445
+          # The Prometheus Operator's headless Service; empty turns the check
+          # off (docs/runbook.md, "Alerts that stay open in the registry").
+          - --alertmanager-url=http://alertmanager-operated.monitoring.svc:9093
           # Usable GPU memory per card, in MiB, that FrameService inference
           # instances are sized against. 7680 suits an 8 GB-class card; set
           # it to your GPUs' usable memory (docs/deployment.md).

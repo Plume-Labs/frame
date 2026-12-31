@@ -29,11 +29,38 @@ The routes:
 | `POST /auth/login/begin` / `finish` | anyone | Usernameless WebAuthn. Disabled account: 401. |
 | `POST /auth/token` | session | `{id_token, expires_in}`. Disabled account: 401. |
 | `POST /auth/logout` | anyone | 204, clears the cookie. Unauthenticated by design — it reads no session and checks nothing, so it cannot itself 401. |
-| `POST /auth/register/begin` / `finish` | session (an ordinary one, or an accepted invitation's enrolment session) | Enrols a key for the session's owner, never for anyone named in the body. |
+| `POST /auth/register/begin` / `finish` | session (an ordinary one, or the enrolment session an accepted invitation or enrolment link grants) | Enrols a key for the session's owner, never for anyone named in the body. |
 | `POST /auth/invite` | admin session | `{url}` — an account with no credential, plus a 24h link of the shape `<origin>/invite#token=<sealed>`. The token rides in the **fragment**, which is never sent to a server, so it stays out of access logs at every hop and out of the same-origin `Referer` of every asset the `/invite` page loads. Single-use by *enrolment*, not by acceptance: accepting the same unspent link twice is harmless (204 both times); the link only dies once a credential is added. `role` is `operator` or `viewer` only. |
 | `POST /auth/invite/accept` | invitation token | 204 + a 15-minute **enrolment session**, sealed under its own purpose. It reaches only the two WebAuthn enrolment routes above — it cannot mint a token and cannot call `/auth/invite`. The invitee holds no ordinary session after enrolling and signs in normally, the same as anyone else. Disabled account: **403** (`this account is disabled`), not the 401 every other route above answers with — deliberately: the caller has already proved a valid, unspent invitation for this exact account, so naming the reason leaks nothing a 401 would have hidden. 410 (`this account already has a credential`) once the account holds any credential — not "this invitation has already been used": the same guard also fires for a password, which need not have come from this invitation. |
+| `POST /auth/enrol-link` | session, any role | `{url}` — a 10-minute link of the shape `<origin>/enrol#token=<sealed>` that lets another browser enrol **one** more key for the caller's **own** account; for when the console moved and the keys held no longer work on the new address. Nothing is read from the body or the query: the account is the session's, and `<origin>` is `RP_ORIGIN`, so after a move the link already points at the new address even when asked for from a tab still open on the old one. Fragment and `no-store` as for `/auth/invite`. It grants nothing a session lacks — a session can enrol a key directly — only narrower and portable. An enrolment session cannot call it. |
+| `POST /auth/enrol-link/accept` | enrolment-link token | 200 `{email}` + a 15-minute enrolment session, as `/auth/invite/accept` gives. The address goes to the holder so the console names the account before the ceremony: a link someone else made enrols a key into *their* account (the token already carries it, signed, not encrypted). The session is bound to the account's exact version (uid and `resourceVersion`): the link and that session both stop working (410 / 401) at the account's next write, so one key is enrolled and no more, with nothing stored, and revoking that key does not revive them. The key's write is pinned to that version too, with no retry, so two ceremonies finishing at once on one session add one key and the other is refused. Any other write in between (a role change, a sign-in elsewhere that advances a sign counter) also voids the link; make a new one. Never a session: `/auth/token` and every other route answer 401. Disabled account: 403. Expired, forged, unknown account, or an invitation token: 401, one wording. |
 | `GET /auth/credentials` | session (`?user=` for an admin) | The enrolled keys, without public-key material. |
 | `DELETE /auth/credentials/{id}` | own, or admin | 204; 409 if it would remove the account's last key, whatever `passwordAuth` says — a password is no way in (no route serves password sign-in, and nothing writes `status.passwordHash`). |
+
+**Both accept routes** (`invite/accept`, `enrol-link/accept`) answer 415 with
+no cookie to a body not sent as `application/json`: they are anonymous and
+set `frame_session`, and a cross-site form can post `text/plain` without a
+preflight.
+
+**Sign-in throttling (`TRUSTED_PROXY_HOPS`), off by default.** Passkeys
+cannot be brute-forced, and a limit keyed on an address many users share lets
+one caller lock everyone out, which is worse than no limit. Turned on, it makes
+`bootstrap`, `login/begin`, `login/finish`, `register/begin`,
+`register/finish`, `invite/accept`, `enrol-link` and `enrol-link/accept` answer 429 with `Retry-After` (seconds)
+once a client address has made 20 calls in a burst, then allow one every 3
+seconds — per address, per authd replica. `/auth/token`, `/auth/logout` and
+the admin routes are never throttled, so an open tab keeps renewing its
+session. The address is read from `X-Forwarded-For`, which the console nginx
+extends with its own peer: authd takes the entry `TRUSTED_PROXY_HOPS` places
+from the right, so whatever a client prepends is never read. IPv6 is counted
+per /64. A request whose chain is too short to hold that entry, or whose entry
+does not parse, is not throttled: it is never keyed on a shared or
+client-written address. Set it to the number of proxies in front of the
+console nginx (`1` for the ingress, `2` with one more trusted proxy that
+appends to the header) only when the ingress keeps the client address
+(`externalTrafficPolicy: Local` on its Service; with `Cluster` every user
+arrives as a node address) and nothing reaches the console nginx or authd
+without crossing the ingress (no NodePort to the UI).
 
 **User verification (`WEBAUTHN_USER_VERIFICATION`).** WebAuthn user
 verification (UV) is the authenticator itself checking a PIN or a biometric.
@@ -89,13 +116,14 @@ to `log` is the way out.
 is written by `frame-uiproxy` for each mutating request it forwards
 (`internal/uiproxy/recorder.go`); the console calls these routes directly, so
 the proxy never sees them and no `FrameTask` is created. That covers
-bootstrap, invite, accept, enrolment and revoke — including the two writes
+bootstrap, invite, accept, enrolment links, enrolment and revoke — including the two writes
 with the largest privilege consequences the console can produce, creating an
 account and removing a credential.
 
 Their audit trail is `authd`'s own log
 (`kubectl -n cluster-control logs deploy/cluster-control-auth`), not
-`FrameTask`. Worth stating plainly, because the Tasks nav entry reads "every
+`FrameTask`. An enrolment link logs `Created enrolment link` and `Accepted enrolment
+link` with the role, never the address or the token. Worth stating plainly, because the Tasks nav entry reads "every
 write made through the UI, and how it ended": someone who believes that will
 read an empty Tasks list as evidence that nothing happened. Everything the
 Accounts screen writes *through the apiserver* — role and state changes — is

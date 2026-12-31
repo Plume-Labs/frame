@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/Plume-Labs/frame/internal/authd"
+	"github.com/hearthrack/hearthrack/internal/authd"
 )
 
 // setRequiredEnv fills every variable loadEnvConfig insists on, so a test
@@ -53,5 +53,27 @@ func TestUserVerificationRejectsAnUnknownValue(t *testing.T) {
 	t.Setenv("WEBAUTHN_USER_VERIFICATION", "Required ")
 	if _, err := loadEnvConfig(); err == nil {
 		t.Fatal("loadEnvConfig accepted an unknown WEBAUTHN_USER_VERIFICATION")
+	}
+}
+
+// Throttling is off unless the operator says where the client address is: a
+// wrong guess keys every user on one shared address.
+func TestSignInThrottlingIsOffByDefault(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRUSTED_PROXY_HOPS", "")
+	cfg, err := loadEnvConfig()
+	if err != nil {
+		t.Fatalf("loadEnvConfig: %v", err)
+	}
+	if cfg.proxyHops != 0 {
+		t.Fatalf("proxyHops = %d, want 0 (off)", cfg.proxyHops)
+	}
+}
+
+func TestProxyHopsRejectsANegativeCount(t *testing.T) {
+	setRequiredEnv(t)
+	t.Setenv("TRUSTED_PROXY_HOPS", "-1")
+	if _, err := loadEnvConfig(); err == nil {
+		t.Fatal("loadEnvConfig accepted a negative TRUSTED_PROXY_HOPS")
 	}
 }

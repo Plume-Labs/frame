@@ -3,9 +3,13 @@ package installer
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"io"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 func consoleServer(t *testing.T, doc *string) *Server {
@@ -35,7 +39,7 @@ func TestConsoleInstallsAfterTheTypedConfirmation(t *testing.T) {
 	srv := consoleServer(t, &doc)
 	in := strings.Join([]string{
 		"", "tacos", "1", diskNumber(t, srv, ssdID), "2012E2A5B6C1",
-		"static", "192.168.2.201/24", "192.168.2.1", "192.168.2.1", testKey, "", "ERASE", "",
+		"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "",
 	}, "\n")
 	var out bytes.Buffer
 	if err := RunConsole(context.Background(), strings.NewReader(in), &out, srv); err != nil {
@@ -54,7 +58,7 @@ func TestConsoleDoesNothingWithoutErase(t *testing.T) {
 	srv := consoleServer(t, &doc)
 	in := strings.Join([]string{
 		"", "tacos", "0", diskNumber(t, srv, ssdID), "2012E2A5B6C1",
-		"static", "192.168.2.201/24", "192.168.2.1", "192.168.2.1", testKey, "", "yes",
+		"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "yes",
 	}, "\n") + "\n"
 	var out bytes.Buffer
 	// "yes" is not ERASE: it starts over, and the input then ends (EOF is an error, not a loop).
@@ -237,5 +241,182 @@ func TestConsoleAndPageShareTheOneInstallationLock(t *testing.T) {
 	}
 	if status, err := srv.Run(context.Background(), plan); err == nil || status != 409 {
 		t.Errorf("second run: %d, %v", status, err)
+	}
+}
+
+// syncBuffer is a bytes.Buffer the console's notice goroutine and the test can share.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+// Seen on 27/12: an installation started from the page left tty8 asking for
+// a keyboard layout, as if nothing was happening to the disk.
+func TestConsoleSaysWhenThePageStartedTheInstallation(t *testing.T) {
+	var doc string
+	srv := consoleServer(t, &doc)
+	inR, inW := io.Pipe()
+	defer func() { _ = inW.Close() }()
+	var out syncBuffer
+	go func() { _ = RunConsole(context.Background(), inR, &out, srv) }()
+	hw, _ := srv.Hardware(context.Background())
+	plan, err := BuildPlan(hw, answers(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Run(context.Background(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && !strings.Contains(out.String(), "started from the page"); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(out.String(), "started from the page") {
+		t.Fatalf("the console did not say the page started the installation:\n%s", out.String())
+	}
+}
+
+func TestConsoleOwnInstallationIsNotReportedAsThePages(t *testing.T) {
+	var doc string
+	srv := consoleServer(t, &doc)
+	in := strings.Join([]string{
+		"", "tacos", "1", diskNumber(t, srv, ssdID), "2012E2A5B6C1",
+		"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "",
+	}, "\n")
+	var out syncBuffer
+	if err := RunConsole(context.Background(), strings.NewReader(in), &out, srv); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if strings.Contains(out.String(), "started from the page") {
+		t.Errorf("the console's own installation was reported as the page's:\n%s", out.String())
+	}
+}
+
+// The new-cluster question is asked only when the medium carries the bundle
+// and the role is a control plane, and the answer reaches the document.
+func TestConsoleAsksForANewClusterOnlyWhenItCanStartOne(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		bundle   bool
+		role     string
+		asked    bool
+		answer   string
+		nodeZero bool
+	}{
+		{"bundle, control plane, yes", true, "1", true, "yes", true},
+		{"bundle, control plane, default", true, "1", true, "", false},
+		{"bundle, worker", true, "3", false, "", false},
+		{"no bundle, control plane", false, "1", false, "", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var doc string
+			srv := consoleServer(t, &doc)
+			hw, _ := srv.Hardware(context.Background())
+			hw.NodeZero = c.bundle
+			srv.Hardware = func(context.Context) (Hardware, error) { return hw, nil }
+			lines := []string{"", "tacos", c.role}
+			if c.asked {
+				lines = append(lines, c.answer)
+			}
+			if c.nodeZero {
+				lines = append(lines, "") // no console name
+			}
+			lines = append(lines, diskNumber(t, srv, ssdID), "2012E2A5B6C1",
+				"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "")
+			var out syncBuffer
+			if err := RunConsole(context.Background(), strings.NewReader(strings.Join(lines, "\n")), &out, srv); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			if got := strings.Contains(out.String(), "Start a NEW cluster"); got != c.asked {
+				t.Errorf("asked = %v, want %v\n%s", got, c.asked, out.String())
+			}
+			if got := strings.Contains(doc, "node-zero"); got != c.nodeZero {
+				t.Errorf("document copies the node-zero bundle = %v, want %v", got, c.nodeZero)
+			}
+		})
+	}
+}
+
+// A console start that fails before anything starts (a plan that does not
+// render: 422) must not count as the console's: an installation started from
+// the page afterwards is still announced on tty8.
+func TestAFailedConsoleStartDoesNotHideThePagesInstallation(t *testing.T) {
+	var doc string
+	srv := consoleServer(t, &doc)
+	inR, inW := io.Pipe()
+	defer func() { _ = inW.Close() }()
+	var out syncBuffer
+	go func() { _ = RunConsole(context.Background(), inR, &out, srv) }()
+	if status, err := srv.start(context.Background(), Plan{}, "console"); err == nil || status != 422 {
+		t.Fatalf("an empty plan started: %d %v", status, err)
+	}
+	if by := srv.StartedBy(); by != "" {
+		t.Fatalf("a failed start was recorded as started by %q", by)
+	}
+	hw, _ := srv.Hardware(context.Background())
+	plan, err := BuildPlan(hw, answers(), "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.Run(context.Background(), plan); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 200 && !strings.Contains(out.String(), "started from the page"); i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(out.String(), "started from the page") {
+		t.Fatalf("the page's installation was not announced after a failed console start:\n%s", out.String())
+	}
+}
+
+// A name is asked for a new cluster only, publishing only with a name, and
+// both default to the closed choice.
+func TestConsoleAsksForTheConsoleNameAndPublishesOnlyWhenTold(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		answers []string
+		conf    string
+		says    string
+	}{
+		{"no name", []string{""}, "", "http://localhost:8080"},
+		{"name, default", []string{"console.example.com", ""}, "name=console.example.com\npublish=false\n", "loopback only"},
+		{"name, published", []string{"console.example.com", "yes"}, "name=console.example.com\npublish=true\n", "OPEN TO THE NETWORK: port 443 on every address of this machine"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var doc string
+			srv := consoleServer(t, &doc)
+			hw, _ := srv.Hardware(context.Background())
+			hw.NodeZero = true
+			srv.Hardware = func(context.Context) (Hardware, error) { return hw, nil }
+			lines := append([]string{"", "tacos", "1", "yes"}, c.answers...)
+			lines = append(lines, diskNumber(t, srv, ssdID), "2012E2A5B6C1",
+				"static", "192.0.2.201/24", "192.0.2.1", "192.0.2.1", testKey, "", "ERASE", "")
+			var out syncBuffer
+			if err := RunConsole(context.Background(), strings.NewReader(strings.Join(lines, "\n")), &out, srv); err != nil {
+				t.Fatalf("%v\n%s", err, out.String())
+			}
+			if !strings.Contains(out.String(), c.says) {
+				t.Errorf("the summary does not say %q\n%s", c.says, out.String())
+			}
+			if c.conf == "" {
+				if strings.Contains(doc, "console.conf") {
+					t.Error("a console.conf is written without a name")
+				}
+			} else if !strings.Contains(doc, base64.StdEncoding.EncodeToString([]byte(c.conf))) {
+				t.Errorf("the document does not write %q", c.conf)
+			}
+		})
 	}
 }

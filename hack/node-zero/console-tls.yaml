@@ -1,0 +1,190 @@
+# HTTPS for the console of a node zero that was given a console name (node-zero.sh replaces
+# CONSOLE_NAME and NODE_NAME; build-node-zero-bundle.sh sets the image: the console's own nginx).
+#
+# The CA is made on this cluster and is constrained to the one name: software that
+# enforces name constraints accepts it for the console and for nothing else.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: hearthrack-console-selfsigned
+  namespace: cluster-control
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hearthrack-console-ca
+  namespace: cluster-control
+spec:
+  isCA: true
+  commonName: Hearthrack console CA
+  secretName: hearthrack-console-ca
+  duration: 87600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    # The CA people installed on their machines must survive its own renewal.
+    rotationPolicy: Never
+  nameConstraints:
+    critical: true
+    permitted:
+      dnsDomains: [CONSOLE_NAME]
+    # A permitted name covers its subdomains too, and says nothing of addresses: both are excluded.
+    excluded:
+      dnsDomains: [.CONSOLE_NAME]
+      ipRanges: [0.0.0.0/0, "::/0"]
+  issuerRef:
+    name: hearthrack-console-selfsigned
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: hearthrack-console-ca
+  namespace: cluster-control
+spec:
+  ca:
+    secretName: hearthrack-console-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: hearthrack-console-tls
+  namespace: cluster-control
+spec:
+  secretName: hearthrack-console-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  dnsNames: [CONSOLE_NAME]
+  issuerRef:
+    name: hearthrack-console-ca
+    kind: Issuer
+    group: cert-manager.io
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hearthrack-console-tls
+  namespace: cluster-control
+data:
+  default.conf: |
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+    # The console holds many streams open at once; over HTTP/1.1 they use up the browser's six
+    # connections and every later request waits.
+    http2 on;
+    # Any other name, or a bare address: no certificate, no answer.
+    server {
+        listen 8443 ssl default_server;
+        ssl_reject_handshake on;
+    }
+    server {
+        listen 8443 ssl;
+        server_name CONSOLE_NAME;
+        ssl_certificate /etc/console-tls/tls.crt;
+        ssl_certificate_key /etc/console-tls/tls.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        client_max_body_size 0;
+        location / {
+            proxy_pass http://cluster-control-ui.cluster-control.svc:80;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Forwarded-For $remote_addr;
+            proxy_set_header X-Forwarded-Proto https;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+            # As the console's own nginx: a quiet terminal or log stream is not cut.
+            proxy_read_timeout 3600s;
+            proxy_send_timeout 3600s;
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hearthrack-console-tls
+  namespace: cluster-control
+spec:
+  selector:
+    app: hearthrack-console-tls
+  ports:
+    - name: https
+      port: 443
+      targetPort: https
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hearthrack-console-tls
+  namespace: cluster-control
+  labels:
+    app: hearthrack-console-tls
+spec:
+  replicas: 1
+  # Two pods cannot hold the same host port.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: hearthrack-console-tls
+  template:
+    metadata:
+      labels:
+        app: hearthrack-console-tls
+    spec:
+      automountServiceAccountToken: false
+      # The console's name points at this machine's address.
+      nodeSelector:
+        kubernetes.io/hostname: NODE_NAME
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: nginx
+          image: cluster-control:latest
+          imagePullPolicy: IfNotPresent
+          # nginx reads its certificate at start or on reload only; cert-manager renews it.
+          command: [sh, -c, 'while sleep 21600; do nginx -s reload; done & exec nginx -g "daemon off;"']
+          ports:
+            - name: https
+              containerPort: 8443
+              #PUBLISH hostPort: 443
+          readinessProbe:
+            tcpSocket:
+              port: https
+          resources:
+            requests: {memory: "32Mi", cpu: "10m"}
+            limits: {memory: "128Mi", cpu: "250m"}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: conf, mountPath: /etc/nginx/conf.d, readOnly: true}
+            - {name: tls, mountPath: /etc/console-tls, readOnly: true}
+            - {name: cache, mountPath: /var/cache/nginx}
+            - {name: run, mountPath: /var/run}
+      volumes:
+        - name: conf
+          configMap:
+            name: hearthrack-console-tls
+        - name: tls
+          secret:
+            secretName: hearthrack-console-tls
+            defaultMode: 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+        - name: cache
+          emptyDir: {}
+        - name: run
+          emptyDir: {}

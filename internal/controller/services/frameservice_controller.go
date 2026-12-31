@@ -35,8 +35,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 const frameServiceFinalizer = "services.plume-labs.io/finalizer"
@@ -187,6 +187,11 @@ func (r *FrameServiceReconciler) Reconcile(ctx context.Context, req ctrl.Request
 	}
 
 	if result.Reason == provider.ReasonRollingBack {
+		r.Recorder.Event(&svc, corev1.EventTypeWarning, result.Reason, result.Message)
+	}
+	// Once per refusal, not on every requeue.
+	if ready := meta.FindStatusCondition(svc.Status.Conditions, "Ready"); result.Reason == provider.ReasonVolumeNotDedicated &&
+		(ready == nil || ready.Reason != result.Reason || ready.Message != result.Message) {
 		r.Recorder.Event(&svc, corev1.EventTypeWarning, result.Reason, result.Message)
 	}
 

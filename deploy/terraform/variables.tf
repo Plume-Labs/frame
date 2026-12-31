@@ -19,7 +19,7 @@ variable "namespace" {
 variable "image_repository" {
   description = "Container image repository"
   type        = string
-  default     = "ghcr.io/plume-labs/frame"
+  default     = "ghcr.io/hearthrack/hearthrack-ui"
 }
 
 variable "image_tag" {

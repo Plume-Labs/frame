@@ -115,7 +115,7 @@ export function useFindingSources(slow = false) {
   const flags = useLiveResource<CephAction[] | null>(
     () => ifInstalled(frame.cephActions.list()), [], watch([frame.cephActions.watchPath()]), every(60_000), slow)
   const tasks = useLiveResource<TaskRecord[] | null>(
-    () => ifInstalled(frame.tasks.list(100)), [], [], every(30_000, HEAVY_SLOW_MS), slow)
+    () => ifInstalled(frame.tasks.list()), [], [], every(30_000, HEAVY_SLOW_MS), slow)
   const posture = useLiveResource<PostureStatus | null>(
     readPosture, [], watch([crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports')]), every(undefined, HEAVY_SLOW_MS), slow)
 
@@ -134,6 +134,7 @@ export function findingsInput(
   return {
     nodes: read(s.nodes.state),
     alerts: read(s.alerts.state),
+    alertsStale: s.alerts.state.phase === 'ready' && !!s.alerts.state.staleError,
     registry: read(s.registry.state),
     ceph: read(s.ceph.state),
     backups: read(s.backups.state),

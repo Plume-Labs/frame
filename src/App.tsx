@@ -2,7 +2,7 @@ import { lazy, ReactNode, Suspense, useCallback, useEffect, useMemo, useRef, use
 import { NavigationContext } from '@/hooks/useNavigation'
 import { HearthrackMark, HearthrackWordmark } from '@/components/HearthrackMark'
 import { currentSession, ensureToken, identityFromToken, isAdminToken, logout, onSessionLost, type Session } from '@/lib/auth'
-import { inviteTokenFromLocation } from '@/lib/accounts'
+import { enrolLinkTokenFromLocation, inviteTokenFromLocation } from '@/lib/accounts'
 import { isScreen, resolveRoute, titleKeys, visibleTabs, type ScreenId, type TabId } from '@/lib/nav'
 import { formatRoute, parseRoute } from '@/lib/route'
 import { loadConfig } from '@/lib/frame-config'
@@ -254,7 +254,7 @@ function App() {
   const signedIn = sessionState.phase === 'signed-in'
   const wroteRoute = useRef(false)
   useEffect(() => {
-    if (!signedIn || globalThis.location.pathname === '/invite') return
+    if (!signedIn || ['/invite', '/enrol'].includes(globalThis.location.pathname)) return
     const next = canonicalRoute(screen, pendingTab, admin)
     if (globalThis.location.hash === next) {
       wroteRoute.current = true
@@ -301,6 +301,9 @@ function App() {
   const [inviteToken, setInviteToken] = useState(() =>
     inviteTokenFromLocation(globalThis.location.pathname, globalThis.location.hash),
   )
+  const [enrolLinkToken, setEnrolLinkToken] = useState(() =>
+    enrolLinkTokenFromLocation(globalThis.location.pathname, globalThis.location.hash),
+  )
 
   if (sessionState.phase === 'checking') {
     return (
@@ -316,6 +319,20 @@ function App() {
         token={inviteToken}
         onEnrolled={(session) => setSessionState({ phase: 'signed-in', session })}
         onFinished={() => setInviteToken(undefined)}
+      />
+    )
+  }
+
+  // Same gate as an invitation: accepting writes frame_session, so in a
+  // browser already signed in on this host it would replace that session —
+  // the lifeline tab's, if the link is opened before the address moves.
+  if (enrolLinkToken && sessionState.phase !== 'signed-in') {
+    return (
+      <InviteAcceptView
+        token={enrolLinkToken}
+        kind="enrol-link"
+        onEnrolled={(session) => setSessionState({ phase: 'signed-in', session })}
+        onFinished={() => setEnrolLinkToken(undefined)}
       />
     )
   }

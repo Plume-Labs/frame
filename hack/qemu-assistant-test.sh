@@ -8,12 +8,12 @@
 #   hack/qemu-assistant-test.sh bios|uefi
 #   SECBOOT=1 hack/qemu-assistant-test.sh uefi     with Secure Boot enforced
 #
-# Needs: qemu-system-x86_64, ovmf (UEFI), xorriso, jq, curl, ssh, and BASE_ISO
+# Needs: qemu-system-x86_64, qemu-img (qemu-utils), ovmf (UEFI), xorriso, jq, curl, ssh, and BASE_ISO
 # (the Ubuntu 24.04.5 live-server image). Without /dev/kvm an install takes an hour
 # or more (TIMEOUT, seconds, default 5400) and can fail in the live installer, where
 # 'netplan apply' hits its D-Bus timeout. Work files: WORK (default ./qemu-out).
-# This tests the assistant and the injection, NOT the page in a browser and NOT a
-# kiosk session.
+# This tests the assistant and the injection, NOT the page in a browser and NOT the
+# kiosk (its ISO is built without --kiosk).
 set -euo pipefail
 mode=${1:?usage: qemu-assistant-test.sh bios|uefi}
 here=$(cd "$(dirname "$0")/.." && pwd)

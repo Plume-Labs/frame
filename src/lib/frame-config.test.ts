@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
+import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, DEFAULT_DETECTION_SOURCE, DEFAULT_EXPECTED, detectionSource, expectedActivity, securityConfigError, sanitizeExpected, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
 
 /**
  * `authHeaders()` in frame-config.ts reads a bare `window`, which does not
@@ -195,5 +195,77 @@ describe('sanitizeUpdateApps', () => {
     expect(sanitizeUpdateApps('x')).toEqual([])
     const many = Array.from({ length: UPDATE_APPS_MAX + 5 }, (_, i) => ({ ...ok, namespace: `app-${i}` }))
     expect(sanitizeUpdateApps(many)).toHaveLength(UPDATE_APPS_MAX)
+  })
+})
+
+describe('expected activity', () => {
+  const entry = { rules: ['R'], namespaces: ['ci'], users: [], reason: 'why' }
+
+  it('ships entries its own loader keeps', () => {
+    expect(sanitizeExpected(DEFAULT_EXPECTED)).toEqual(DEFAULT_EXPECTED)
+  })
+
+  it('takes the stored list, an empty one included, and the default when there is none', async () => {
+    for (const [stored, want] of [
+      [JSON.stringify([entry]), [entry]],
+      ['[]', []],
+      ['', DEFAULT_EXPECTED],
+    ] as const) {
+      stubConfigMap({ 'expected.json': stored })
+      await loadConfig()
+      expect(expectedActivity()).toEqual(want)
+      expect(securityConfigError()).toBeUndefined()
+    }
+  })
+
+  it('ignores a list written in the ConfigMap operators can edit', async () => {
+    stubBrowser()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url.endsWith('/cluster-control-config')
+        ? new Response(JSON.stringify({ data: { 'config.json': JSON.stringify({ security: { expected: [entry] } }), 'expected.json': JSON.stringify([entry]) } }))
+        : new Response('{}', { status: 404 })))
+    await loadConfig()
+    expect(expectedActivity()).toEqual(DEFAULT_EXPECTED)
+    expect(securityConfigError()).toBeUndefined()
+  })
+
+  it('falls back to the shipped list and says why when the stored one is unreadable', async () => {
+    stubConfigMap({ 'expected.json': '{}' })
+    await loadConfig()
+    expect(expectedActivity()).toEqual(DEFAULT_EXPECTED)
+    expect(securityConfigError()).toBeTruthy()
+  })
+
+  it('drops an entry that is unbounded, unexplained, or holds one bad value', () => {
+    for (const bad of [
+      { namespaces: ['*'] },
+      { namespaces: [] },
+      { namespaces: [], users: ['*'] },
+      { namespaces: ['Bad_Name'], users: ['system:serviceaccount:ci:bot'] },
+      { namespaces: 'ci', users: ['system:serviceaccount:ci:bot'] },
+      { rules: [] },
+      { rules: ['Read*'] },
+      { reason: ' ' },
+    ]) expect(sanitizeExpected([{ ...entry, ...bad }]), JSON.stringify(bad)).toEqual([])
+  })
+
+  it('trims what the form leaves around commas', () => {
+    expect(sanitizeExpected([{ ...entry, namespaces: ['ci', ' bench-*', ''] }])[0].namespaces).toEqual(['ci', 'bench-*'])
+  })
+})
+
+describe('detectionSource', () => {
+  const moved = { namespace: 'security', selector: 'app=sidekick', port: 2802 }
+
+  it('takes the stored address, and the default with a reason when it is unusable', async () => {
+    stubConfigMap({ 'falcosidekick.json': JSON.stringify(moved) })
+    await loadConfig()
+    expect(detectionSource()).toEqual(moved)
+    for (const bad of [{ selector: ' ' }, { namespace: '../x' }, { port: 0 }, { port: '2801' }]) {
+      stubConfigMap({ 'falcosidekick.json': JSON.stringify({ ...moved, ...bad }) })
+      await loadConfig()
+      expect(detectionSource(), JSON.stringify(bad)).toEqual(DEFAULT_DETECTION_SOURCE)
+      expect(securityConfigError()).toBeTruthy()
+    }
   })
 })

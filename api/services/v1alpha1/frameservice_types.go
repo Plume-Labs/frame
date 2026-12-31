@@ -20,7 +20,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
 // FrameServiceSpec is the envelope. Everything type-specific lives in

@@ -73,7 +73,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // bootstrapSSHUser is the account the autoinstall identity section creates

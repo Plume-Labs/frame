@@ -30,6 +30,12 @@ falco:
       init_config: ""
   load_plugins: [k8saudit, json]
   json_output: true
+  # The person behind an impersonated request: without it, everything done from
+  # the console is attributed to the console's own ServiceAccount.
+  append_output:
+    - suggested_output: true
+    - match: { source: k8s_audit }
+      extra_fields: [ka.impuser.name]
   http_output:
     enabled: true
     url: "http://falco-falcosidekick.falco.svc.cluster.local:2801/"

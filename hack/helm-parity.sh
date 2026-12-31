@@ -295,11 +295,6 @@ echo
 #    coincidence); `.spec.template.spec.affinity` differs because the chart
 #    ships default soft pod anti-affinity that kustomize's manager.yaml does
 #    not (N-3 — see values.yaml's podAntiAffinity/affinity comments).
-#  - Certificate frame-metrics-certs: `.spec.dnsNames` differs because
-#    kustomize leaves its copy as the literal, unsubstituted
-#    "SERVICE_NAME.SERVICE_NAMESPACE.svc" placeholder (its own replacements
-#    wiring for this Certificate is commented out) while the chart fills in
-#    the real Service name — see templates/certmanager.yaml.
 echo "== default content diff: helm vs kustomize, full body (documented exceptions only) =="
 body_fail=0
 
@@ -322,8 +317,6 @@ while IFS= read -r triple; do
   redact='.'
   if [ "$kind" = "Deployment" ] && [ "$name" = "frame-controller-manager" ]; then
     redact='.spec.template.spec.containers[0].image = "IGNORED (different placeholder images — see hack/helm-parity.sh)" | .spec.template.spec.containers[0].imagePullPolicy = "IGNORED" | .spec.template.spec.affinity = "IGNORED (N-3: chart default soft anti-affinity — see values.yaml)"'
-  elif [ "$kind" = "Certificate" ] && [ "$name" = "frame-metrics-certs" ]; then
-    redact='.spec.dnsNames = "IGNORED (kustomize leaves this Certificate'"'"'s dnsNames as unsubstituted placeholders — see templates/certmanager.yaml)"'
   fi
 
   # jq -S sorts object keys, not array order: a ClusterRole (or any other
@@ -353,7 +346,7 @@ done < "$tmpdir/kustomize.set.filtered"
 if [ "$body_fail" -ne 0 ]; then
   exit 1
 fi
-echo "OK: every shared resource's body matches (CRDs verified separately; Deployment image/imagePullPolicy/affinity and the metrics Certificate's dnsNames are the only documented exceptions)."
+echo "OK: every shared resource's body matches (CRDs verified separately; Deployment image/imagePullPolicy/affinity are the only documented exceptions)."
 echo
 
 # --- tier label diff: which ClusterRoles the aggregation picks up ------------

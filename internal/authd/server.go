@@ -1,6 +1,7 @@
 package authd
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -48,6 +49,12 @@ type ServerConfig struct {
 	// InviteTTL bounds how long an invitation link is good for. Defaults to
 	// 24 hours in NewServer.
 	InviteTTL time.Duration
+	// ProxyHops turns sign-in throttling on: how many proxies in front of the
+	// console nginx append to X-Forwarded-For (1 for an ingress), which says
+	// which entry is the client's address (see clientKey). 0, the default,
+	// throttles nothing. Too low and users share a bucket; too high and a
+	// client can pick its own.
+	ProxyHops int
 }
 
 // Server is authd's HTTP surface: WebAuthn login, session cookies, OIDC
@@ -61,8 +68,9 @@ type ServerConfig struct {
 // shipping the future "set a password" route — requires shipping a second
 // factor (TOTP) with it in the same change.
 type Server struct {
-	cfg ServerConfig
-	mux *http.ServeMux
+	cfg   ServerConfig
+	mux   *http.ServeMux
+	limit *clientLimiter
 }
 
 func NewServer(cfg ServerConfig) (*Server, error) {
@@ -72,20 +80,28 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if cfg.InviteTTL == 0 {
 		cfg.InviteTTL = 24 * time.Hour
 	}
+	if cfg.ProxyHops < 0 {
+		return nil, fmt.Errorf("ProxyHops must not be negative, got %d", cfg.ProxyHops)
+	}
 	s := &Server{cfg: cfg, mux: http.NewServeMux()}
+	if cfg.ProxyHops > 0 {
+		s.limit = newClientLimiter(signInBurst, signInEvery, signInMaxClients, cfg.ProxyHops)
+	}
 	s.mux.HandleFunc("GET /.well-known/openid-configuration", s.handleDiscovery)
 	s.mux.HandleFunc("GET /keys", s.handleJWKS)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
-	s.mux.HandleFunc("POST /auth/bootstrap", s.handleBootstrap)
+	s.mux.HandleFunc("POST /auth/bootstrap", s.throttled(s.handleBootstrap))
 	s.mux.HandleFunc("POST /auth/token", s.handleToken)
 	s.mux.HandleFunc("POST /auth/logout", s.handleLogout)
-	s.mux.HandleFunc("POST /auth/login/begin", s.handleLoginBegin)
-	s.mux.HandleFunc("POST /auth/login/finish", s.handleLoginFinish)
-	s.mux.HandleFunc("POST /auth/register/begin", s.handleRegisterBegin)
-	s.mux.HandleFunc("POST /auth/register/finish", s.handleRegisterFinish)
+	s.mux.HandleFunc("POST /auth/login/begin", s.throttled(s.handleLoginBegin))
+	s.mux.HandleFunc("POST /auth/login/finish", s.throttled(s.handleLoginFinish))
+	s.mux.HandleFunc("POST /auth/register/begin", s.throttled(s.handleRegisterBegin))
+	s.mux.HandleFunc("POST /auth/register/finish", s.throttled(s.handleRegisterFinish))
 	s.mux.HandleFunc("POST /auth/invite", s.handleInvite)
 	s.mux.HandleFunc("POST /auth/invite/link", s.handleInviteLink)
-	s.mux.HandleFunc("POST /auth/invite/accept", s.handleInviteAccept)
+	s.mux.HandleFunc("POST /auth/invite/accept", s.throttled(s.handleInviteAccept))
+	s.mux.HandleFunc("POST /auth/enrol-link", s.throttled(s.handleEnrolLink))
+	s.mux.HandleFunc("POST /auth/enrol-link/accept", s.throttled(s.handleEnrolLinkAccept))
 	s.mux.HandleFunc("GET /auth/credentials", s.handleListCredentials)
 	s.mux.HandleFunc("DELETE /auth/credentials/{id}", s.handleRevokeCredential)
 	return s, nil

@@ -24,7 +24,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/conversion"
 
-	v1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	v1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // Conversion between v1alpha1 (spoke) and v1beta1 (hub).
@@ -182,13 +182,19 @@ type framejobContainerPayload struct {
 	// v1beta1.FrameJob including this field, catches the silent drop.
 	EnvFrom   *[]corev1.EnvFromSource     `json:"envFrom,omitempty"`
 	Resources corev1.ResourceRequirements `json:"resources,omitempty"`
+	// The scheduling and storage fields follow the same rule: NodeSelector
+	// and Volumes keep nil-vs-empty behind a pointer, ActiveDeadlineSeconds
+	// already is one.
+	ActiveDeadlineSeconds *int64               `json:"activeDeadlineSeconds,omitempty"`
+	NodeSelector          *map[string]string   `json:"nodeSelector,omitempty"`
+	Volumes               *[]v1beta1.JobVolume `json:"volumes,omitempty"`
 }
 
 func toFramejobContainerPayload(c *v1beta1.ContainerSpec) *framejobContainerPayload {
 	if c == nil {
 		return nil
 	}
-	p := &framejobContainerPayload{Image: c.Image, Resources: c.Resources}
+	p := &framejobContainerPayload{Image: c.Image, Resources: c.Resources, ActiveDeadlineSeconds: c.ActiveDeadlineSeconds}
 	if c.Command != nil {
 		p.Command = &c.Command
 	}
@@ -201,6 +207,12 @@ func toFramejobContainerPayload(c *v1beta1.ContainerSpec) *framejobContainerPayl
 	if c.EnvFrom != nil {
 		p.EnvFrom = &c.EnvFrom
 	}
+	if c.NodeSelector != nil {
+		p.NodeSelector = &c.NodeSelector
+	}
+	if c.Volumes != nil {
+		p.Volumes = &c.Volumes
+	}
 	return p
 }
 
@@ -208,7 +220,7 @@ func fromFramejobContainerPayload(p *framejobContainerPayload) *v1beta1.Containe
 	if p == nil {
 		return nil
 	}
-	c := &v1beta1.ContainerSpec{Image: p.Image, Resources: p.Resources}
+	c := &v1beta1.ContainerSpec{Image: p.Image, Resources: p.Resources, ActiveDeadlineSeconds: p.ActiveDeadlineSeconds}
 	if p.Command != nil {
 		c.Command = *p.Command
 	}
@@ -220,6 +232,12 @@ func fromFramejobContainerPayload(p *framejobContainerPayload) *v1beta1.Containe
 	}
 	if p.EnvFrom != nil {
 		c.EnvFrom = *p.EnvFrom
+	}
+	if p.NodeSelector != nil {
+		c.NodeSelector = *p.NodeSelector
+	}
+	if p.Volumes != nil {
+		c.Volumes = *p.Volumes
 	}
 	return c
 }

@@ -1,6 +1,7 @@
 package alerting
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -19,7 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 const lastReceivedRefresh = 15 * time.Minute
@@ -150,7 +151,7 @@ func (r *Receiver) Record(ctx context.Context, a Alert) error {
 	// notification would issue an empty PATCH.
 	spec := framev1beta1.FrameAlertSpec{
 		Fingerprint:  a.Fingerprint,
-		AlertName:    truncate(a.Labels["alertname"], 256),
+		AlertName:    truncate(cmp.Or(a.Labels["alertname"], a.Labels["rule"]), 256), // Falco names its rule only
 		Severity:     truncate(a.Labels["severity"], 64),
 		Namespace:    truncate(a.Labels["namespace"], 63),
 		Labels:       BoundMap(a.Labels),

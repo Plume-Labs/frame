@@ -10,8 +10,8 @@
 #
 # Usage:
 #   hack/build-iso.sh --hostname tacos --boot bios --ssh-key ~/.ssh/id_ed25519.pub \
-#       --disk /dev/disk/by-id/scsi-3600...:600127000000 --media-ip 192.168.2.210 \
-#       (--dhcp | --address 192.168.2.202/24 --gateway 192.168.2.254 --dns 192.168.2.254)
+#       --disk /dev/disk/by-id/scsi-3600...:600127000000 --media-ip 192.0.2.210 \
+#       (--dhcp | --address 192.0.2.202/24 --gateway 192.0.2.254 --dns 192.0.2.254)
 #   hack/build-iso.sh --stop
 #
 # --u2f-keys FILE (from hack/enroll-yubikey.sh) enables a YubiKey + PIN login on the

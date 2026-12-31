@@ -24,7 +24,7 @@ import (
 const d1 = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
 const d2 = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
-func img(name, d string) string { return "ghcr.io/plume-labs/hearthrack-" + name + "@" + d }
+func img(name, d string) string { return "ghcr.io/hearthrack/hearthrack-" + name + "@" + d }
 
 func TestVersionOrdering(t *testing.T) {
 	// The ascending order from semver.org, section 11: each is below the next.
@@ -101,15 +101,16 @@ func TestParseManifestAcceptsTheUpdaterImageButNeverPlansIt(t *testing.T) {
 
 func TestParseManifestRefuses(t *testing.T) {
 	cases := map[string]string{
-		"tag instead of digest": strings.Replace(goodManifest(), "@"+d1, ":1.2.0", 1),
-		"unknown component":     strings.Replace(goodManifest(), `"ui"`, `"shell"`, 1),
-		"unknown field":         strings.Replace(goodManifest(), `"schema":1,`, `"schema":1,"extra":true,`, 1),
-		"wrong schema":          strings.Replace(goodManifest(), `"schema":1`, `"schema":2`, 1),
-		"pre-release on stable": strings.Replace(goodManifest(), `"version":"1.2.0"`, `"version":"1.2.0-rc.1"`, 1),
-		"release on beta":       strings.Replace(goodManifest(), `"channel":"stable"`, `"channel":"beta"`, 1),
-		"bad policy version":    strings.Replace(goodManifest(), `"rollbackSafeTo":"1.1.0"`, `"rollbackSafeTo":"soon"`, 1),
-		"no images":             `{"schema":1,"version":"1.2.0","channel":"stable","publishedAt":"x","images":{},"minFrom":null,"rollbackSafeTo":null}`,
-		"not json":              `{`,
+		"tag instead of digest":  strings.Replace(goodManifest(), "@"+d1, ":1.2.0", 1),
+		"bad component name":     strings.Replace(goodManifest(), `"ui"`, `"Shell_X"`, 1),
+		"future tag, not pinned": strings.Replace(goodManifest(), `"images":{`, `"images":{"future-x":"ghcr.io/acme/future-x:1.2.0",`, 1),
+		"unknown field":          strings.Replace(goodManifest(), `"schema":1,`, `"schema":1,"extra":true,`, 1),
+		"wrong schema":           strings.Replace(goodManifest(), `"schema":1`, `"schema":2`, 1),
+		"pre-release on stable":  strings.Replace(goodManifest(), `"version":"1.2.0"`, `"version":"1.2.0-rc.1"`, 1),
+		"release on beta":        strings.Replace(goodManifest(), `"channel":"stable"`, `"channel":"beta"`, 1),
+		"bad policy version":     strings.Replace(goodManifest(), `"rollbackSafeTo":"1.1.0"`, `"rollbackSafeTo":"soon"`, 1),
+		"no images":              `{"schema":1,"version":"1.2.0","channel":"stable","publishedAt":"x","images":{},"minFrom":null,"rollbackSafeTo":null}`,
+		"not json":               `{`,
 	}
 	for name, doc := range cases {
 		if _, err := ParseManifest([]byte(doc)); err == nil {
@@ -283,5 +284,32 @@ func TestPlanIsDeterministic(t *testing.T) {
 		if a.Steps[i] != b.Steps[i] {
 			t.Fatalf("step %d differs", i)
 		}
+	}
+}
+
+// A release naming a component this code does not know still parses: an
+// install on older code must be able to reach the release that introduces it.
+// Nothing applies it, and a known component's image is still required to be
+// pinned.
+func TestParseManifestAcceptsAFutureComponentAndNeverPlansIt(t *testing.T) {
+	doc := strings.Replace(goodManifest(), `"images":{`, `"images":{"future-x":"`+img("future-x", d2)+`",`, 1)
+	m, err := ParseManifest([]byte(doc))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Images["future-x"] == "" || m.Images["ui"] == "" {
+		t.Fatalf("images = %v", m.Images)
+	}
+	in := fixture()
+	rel := in.Releases["1.2.0"]
+	rel.Images = map[string]string{"future-x": img("future-x", d2), "ui": rel.Images["ui"]}
+	in.Releases["1.2.0"] = rel
+	for _, s := range BuildPlan(in).Steps {
+		if s.Component == "future-x" {
+			t.Fatalf("a component with no workload was planned: %+v", s)
+		}
+	}
+	if v := DetectCurrent([]Running{{Component: "ui", Image: rel.Images["ui"]}}, map[string]Release{"1.2.0": rel}); v != "1.2.0" {
+		t.Fatalf("an unknown component made the release undetectable: %q", v)
 	}
 }

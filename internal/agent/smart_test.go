@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // reviewedSMARTPrefix is a copy on purpose: changing what the agent runs takes

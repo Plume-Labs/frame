@@ -201,6 +201,8 @@ install_console() {
   # (src/lib/frame-config.ts) says where they are: here, `frame-system`.
   k -n cluster-control create configmap cluster-control-config \
     --from-literal=config.json='{"frameNamespace":"frame-system"}' --dry-run=client -o yaml | k apply -f -
+  # Empty until an admin saves it: the console may patch it, never create it.
+  k -n cluster-control create configmap cluster-control-security --dry-run=client -o yaml | k apply -f -
 
   # authd reads the one-shot bootstrap token and its keys at start. Generate
   # them once: a rerun against a kept cluster must keep what authd already loaded.

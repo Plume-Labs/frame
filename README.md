@@ -1,6 +1,8 @@
+<p align="center"><img src="docs/img/brand/banner.png" alt="Hearthrack: Kubernetes for AI &amp; HPC" width="640"></p>
+
 # Hearthrack — Kubernetes for AI & HPC.
 
-You need big hardware to run big workloads with unified approach like mainframe do, but you don't have the money for a real mainframe ?
+Big workloads want big, unified hardware, the way a mainframe gives it. Most of us cannot afford a mainframe.
 
 Hearthrack turns a rack of bare-metal servers into a unified, self-healing, mainframe-like computing platform:
 21 CRDs across two API groups (`frame.plume-labs.io`, `services.plume-labs.io`) — all at `v1beta1`, with a deprecated `v1alpha1` still served on the six oldest — a React UI, and a TypeScript SDK for job orchestration, scheduling, resource management, node tuning, and observability.
@@ -31,7 +33,7 @@ Deployed: the console talks to the apiserver through the in-pod `frame-uiproxy` 
 ## Try it without hardware
 
 ```bash
-git clone https://github.com/Plume-Labs/frame && cd frame
+git clone https://github.com/hearthrack/hearthrack && cd hearthrack
 make demo        # ~7 min the first time: a throwaway Kind cluster with the whole stack
 make demo-down   # delete it
 ```
@@ -59,6 +61,7 @@ The console needs the API proxy *and* `authd` reachable (two terminals plus the 
 | [API & SDK](docs/api.md) | `FrameClient` SDK, auth, raw K8s API, RBAC |
 | [CRD Reference](docs/crd-reference.md) | All 21 CRDs across two API groups — fields, controllers, webhooks |
 | [Runbook](docs/runbook.md) | Health checks, failover, certificates, backup/restore, node tuning |
+| [Moving the console](docs/console-host-move.md) | New host name, passkeys and the order that keeps an admin signed in |
 | [Development](docs/development.md) | Build, test, lint — Go operator and React UI |
 | [Deployment](docs/deployment.md) | Image build, kustomize overlays, cert-manager |
 | [Upgrading](docs/upgrading.md) | Chart adoption, chart upgrades, and the `v1alpha1` → `v1beta1` migration |

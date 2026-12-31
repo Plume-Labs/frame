@@ -22,7 +22,7 @@ export function osdDiskLabel(o: OsdRow): Message {
         params: { machine: o.disk.machine, bay: o.disk.bay ?? { key: 'osd.bayUnknown' }, serial: o.disk.serial },
       }
     case 'virtual':
-      // Hypervisor storage is out of Frame's scope (arbitration of 27/09):
+      // Hypervisor storage is out of Hearthrack's scope (arbitration of 27/09):
       // the VM disk is named, what backs it on the host is not read.
       return { key: 'osd.vmDisk', params: { drive: o.disk.drive } }
     default:

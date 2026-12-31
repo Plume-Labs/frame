@@ -6,6 +6,77 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed — the Security screen counts what needs a look, and says who acted
+
+- Falco detections are grouped by rule and workload (by rule, namespace and user for audit events),
+  with counts and, when Prometheus scrapes Falcosidekick, first and last seen over 24 hours. The
+  headline counts groups to look at, not events.
+- Expected activity (GPU operator roles, CI runners, platform controllers) is set apart with its
+  reason, never dropped. The list is on the Settings screen, in the new ConfigMap
+  `cluster-control-security` that only admins may write. No critical detection is set apart unless
+  the site names its exact rule and namespace; credential theft, container escape, takeover and
+  impersonated requests never are.
+- **Action needed** where Falcosidekick is not at its default namespace, selector or port: they moved
+  to that same ConfigMap, so an admin enters them again on the Settings screen.
+- Detections sort worst first: the screen read Falcosidekick's priority number the wrong way round.
+- Exec sessions and role changes show the user or service account, once Falcosidekick exports it:
+  re-run `deploy/scripts/security-up.sh`, or see `docs/deployment.md`.
+
+### Changed (breaking) — the project moves to the `hearthrack` organisation
+
+- The repository is now `github.com/hearthrack/hearthrack`, and so is the Go module path. A
+  program that imports the API types replaces `github.com/Plume-Labs/frame` with
+  `github.com/hearthrack/hearthrack` in its imports and `go.mod`.
+- Images, the chart and the release artefact are published under `ghcr.io/hearthrack/`
+  (`hearthrack-<name>`, still also `frame-<name>`, and `oci://ghcr.io/hearthrack/charts/frame`).
+  Packages already pushed under `ghcr.io/plume-labs/` stay there and receive nothing new.
+- release-sync now defaults to `--repository=ghcr.io/hearthrack/hearthrack-release` and
+  `--signer-repository=hearthrack/hearthrack`: releases are signed by the build workflow of the
+  new repository. A site that set either flag changes both together.
+- API groups (`*.plume-labs.io`), kinds, labels, annotations and resource names do not change.
+
+### Fixed — alerts that stayed open in the registry for ever
+
+- The manager now asks every Alertmanager replica, every 5 minutes, which alerts it holds. It closes
+  the FrameAlerts missing twice in a row, whose resolution never came, and reopens a closed one that
+  Alertmanager still holds. Nothing changes while a replica cannot be reached. Shortly after an
+  upgrade, subscribers receive the resolutions they had missed. New flag `--alertmanager-url`, in the
+  chart `alerting.alertmanagerURL`; see "Alerts that stay open in the registry" in `docs/runbook.md`.
+- An alert without an `alertname` label is recorded under its `rule` label.
+
+### Added — the guided installer's page on the machine's own screen
+
+- `hack/build-kiosk.sh` and `hack/build-installer-iso.sh --kiosk`: the installer ISO shows its page
+  full screen on the machine's display (keyboard and mouse, 800x600 and up), with nothing offered to
+  the network; the text assistant takes the screen back when graphics fail. The page asks the
+  keyboard layout first. Adds about 182 MiB to the ISO.
+
+### Added — optional sign-in throttling in authd
+
+- `TRUSTED_PROXY_HOPS`, off (`0`) by default and as shipped: when set, the sign-in routes (bootstrap,
+  passkey login, enrolment, invitation acceptance) answer 429 with `Retry-After` past 20 calls in a
+  burst from one client address, then one every 3 seconds, and the console says how long to wait.
+  Session renewal (`/auth/token`) is never throttled. The client address is the `X-Forwarded-For`
+  entry that many places from the right, so a forged header changes nothing; a request without that
+  entry is not throttled. Turn it on only when the ingress keeps client addresses
+  (`externalTrafficPolicy: Local`) and nothing reaches the console without crossing it: see
+  `docs/api.md`.
+- A failed `/auth/login/begin` is now logged.
+
+### Added — a name and HTTPS for a new cluster's console
+
+- The guided installer asks an optional console name when it starts a new cluster. With one, the
+  console answers over HTTPS under that name with a private CA (cert-manager, constrained to the
+  name), so passkeys work. It stays on the machine's loopback unless the network box is ticked.
+
+### Added — `cpuRequest` on an inference FrameService
+
+- `parameters.cpuRequest` sets the CPU the pod asks the scheduler for, below its limit, on llama.cpp,
+  Strata (its MTP init container too) and CPU-placed models alike. The limit, threads, memory and the
+  card do not change, nor what Frame's admission and quota count (the limit). Without it, pods render
+  exactly as before, so upgrading the operator restarts no server; removing it puts the request back
+  to the limit (`100m` for `placement: cpu`).
+
 ### Changed — the console menu: twenty entries become eight
 
 - The side menu now has eight destinations, each opening onto its screens: **Home**, **Machines**

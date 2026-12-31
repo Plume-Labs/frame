@@ -60,14 +60,14 @@ Pourquoi pas Argo/Flux comme moteur : il faudrait l'installer, l'exposer et lui 
 ### 3.4 Déroulé d'une mise à jour
 
 1. Contrôles : signatures, `min-from`, capacité du cluster (surge possible, voir §4.6), activité en cours (§3.3), sauvegarde de l'état (copie des CR Hearthrack en `ConfigMap` de l'espace `frame-system`, ou Velero s'il est présent).
-2. CRD (avant-compatibles), puis **opérateur**, **provisiond**, **authd**, **uiproxy**, **agent** (DaemonSet, déploiement roulant), puis **console en dernier**, puis l'updater lui-même (§4.1).
+2. CRD (avant-compatibles), puis **opérateur**, **provisiond**, **authd**, **uiproxy**, **agent** et **node-updates** (DaemonSets, déploiement roulant), puis **console en dernier**, puis l'updater lui-même (§4.1).
 3. Après chaque étape : porte de santé (prêt, sonde, absence de redémarrages, lease de l'opérateur, certificat du webhook). Échec = arrêt, retour aux digests précédents, statut `RolledBack` avec la raison.
 4. La console prévient avant, puis se reconnecte seule (suivi par sondage du statut, §4.2).
 
 ### 3.5 Canaux, signature, air-gap
 
 - **Canaux** : `stable` (défaut), `beta` (opt-in). Pas de canal « nightly » dans l'UI. Un **délai de maturation** (par défaut 48 h après la publication) évite d'avaler une version retirée.
-- **Air-gap / registre local** (cas de Romuald : `192.168.2.201:30500`) : l'updater sait **copier** les images vérifiées vers un registre local configuré (`updates.registry`), puis déployer les digests locaux. Hors ligne : import d'un **paquet de release** (archive OCI signée, déposée depuis la console), vérifié avec la racine de confiance embarquée.
+- **Air-gap / registre local** (cas de Romuald : `192.0.2.201:30500`) : l'updater sait **copier** les images vérifiées vers un registre local configuré (`updates.registry`), puis déployer les digests locaux. Hors ligne : import d'un **paquet de release** (archive OCI signée, déposée depuis la console), vérifié avec la racine de confiance embarquée.
 - **Chaîne d'approvisionnement** : la signature est vérifiée **avant** toute écriture ; un échec de vérification ne se contourne pas, même avec `force`.
 
 ### 3.6 Coexistence avec GitOps

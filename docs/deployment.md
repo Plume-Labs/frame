@@ -13,7 +13,7 @@
 
 ## 1. Build and push the images
 
-Seven images, seven Dockerfiles, seven target pairs (`make docker-images` builds all seven). **`make docker-build` builds
+Eight images, eight Dockerfiles, eight target pairs (`make docker-images` builds all eight). **`make docker-build` builds
 the controller, not the UI** — it uses `Dockerfile.controller`. The UI is the
 unsuffixed `Dockerfile` (React + Vite, served by nginx) and has its own target.
 
@@ -24,6 +24,7 @@ make docker-build-authd docker-push-authd  IMG_AUTHD=ghcr.io/<org>/frame-authd:1
 make docker-build-uiproxy    docker-push-uiproxy    IMG_UIPROXY=ghcr.io/<org>/frame-uiproxy:1.0.0
 make docker-build-provisiond docker-push-provisiond IMG_PROVISIOND=ghcr.io/<org>/frame-provisiond:1.0.0
 make docker-build-agent docker-push-agent  IMG_AGENT=ghcr.io/<org>/frame-agent:1.0.0
+make docker-build-node-updates docker-push-node-updates IMG_NODE_UPDATES=ghcr.io/<org>/frame-node-updates:1.0.0
 ```
 
 Or directly:
@@ -49,13 +50,13 @@ Rekor transparency log. Check it before you pull an image into a cluster you
 care about:
 
 ```bash
-IMAGE=ghcr.io/plume-labs/hearthrack-controller@sha256:<digest>   # sign and verify by digest
+IMAGE=ghcr.io/hearthrack/hearthrack-controller@sha256:<digest>   # sign and verify by digest
 cosign verify "$IMAGE" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github\.com/Plume-Labs/frame/\.github/workflows/build\.yml@refs/(heads/main|tags/v.+)$'
+  --certificate-identity-regexp '^https://github\.com/hearthrack/hearthrack/\.github/workflows/build\.yml@refs/(heads/main|tags/v.+)$'
 ```
 
-The seven images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater}`,
+The eight images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`,
 and the former `frame-*` names carry the same signature. Verify the digest you
 actually deploy, not a tag: a tag can be moved after signing. The build also
 attaches an SBOM and SLSA provenance to each image as BuildKit attestations
@@ -347,6 +348,94 @@ container on the node does. For KSM, the gap between the two is most of the
 benefit.
 
 ---
+
+## Pending node updates
+
+`deploy/kubernetes/base/node-updates/` runs `frame-node-updates` on every node: it
+reads the node's dpkg and apt state from read-only mounts, simulates
+`apt-get dist-upgrade` once an hour and publishes what waits
+(`frame_node_update_pending`, `frame_node_update_held`, `frame_node_reboot_required`,
+`frame_node_apt_lists_age_seconds`, `frame_node_updates_read_success`, and
+`frame_node_package_watched` and, when installed, `frame_node_package_installed` for the watched packages). The Updates screen reads
+them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
+
+- **Nothing is downloaded.** The answer is only as fresh as the node's last
+  `apt update`. The lists age is the oldest `-security` index's, counted from its
+  publication (never zero, even right after an update); the console says
+  "unknown" past seven days, and when a security suite is enabled without an
+  index or none is enabled at all.
+- **Reboot required is worked out, not read from `/run`**: `/run` holds the
+  host's sockets and is not mounted. A newer installed kernel than the running
+  one, or `libc6`, `dbus`, `apparmor`, `libpam0g`, `podman`, a microcode or a
+  kernel image installed since boot, means a reboot (Ubuntu asks for the middle
+  three only under conditions, so this over-asks); unreadable means unknown. A
+  node is never "up to date" while a reboot is needed or unknown, or while it
+  has held packages (their updates are not computed). A `/run/reboot-required` written by hand
+  is not seen.
+- **The image is Ubuntu 24.04**, the nodes' release. On a node of another
+  release the reading fails (`read_success` 0) rather than answering with the
+  wrong apt. Move `Dockerfile.node-updates`' `FROM` with the nodes.
+- **Phased updates are all counted**, as `apt list --upgradable` does; a held
+  package is reported as held, not as pending. Host `apt.conf.d` options are not
+  read; host pins (`preferences.d`) are.
+- **Not privileged**: no host namespace, no token, no egress and ingress only
+  from the `monitoring` namespace on port 9478 (a NetworkPolicy), read-only root,
+  no capability, uid 65534. Host mounts: `/var/lib/dpkg`, `/var/lib/apt`, and from
+  `/etc/apt` only `sources.list`, `sources.list.d` and `preferences.d`
+  (`sources.list` is re-read only when the pod restarts). Directory mounts are
+  `recursiveReadOnly: Enabled`, which
+  needs Kubernetes 1.30+, containerd 2.0+ and Linux 5.12+. A runtime without it
+  refuses the pod rather than mounting writable, but an API server before 1.30
+  drops the field: check the version before applying. See the header of the DaemonSet.
+- **Scrape**: `prometheus.io/*` pod annotations, or a PodMonitor
+  (`deploy/samples/test-cluster/servicemonitors.yaml`). Every series carries its own
+  `node` label.
+- **Watched packages**: create the ConfigMap `frame-node-updates-watched` in
+  `kube-system` with one package name per line under the key `watched`. It is
+  optional and not shipped.
+- The one-click updater does not move this image yet. Both overlays list
+  `frame-node-updates` with no tag, like `cluster-control` and `frame-uiproxy`:
+  set it before syncing,
+  `kustomize edit set image frame-node-updates=<registry>/frame-node-updates:<tag>`.
+- A Prometheus outside the `monitoring` namespace: change the namespace in
+  `node-updates/networkpolicy.yaml`.
+- `hack/node-updates-apt-check.sh` runs the real apt of the image's base against
+  the test fixtures, read-only and without network (needs podman or docker).
+
+---
+
+## Runtime detections (Security screen)
+
+The screen reads Falcosidekick's counters. It groups them, and sets expected activity apart
+following a list of Falco rules, namespaces and/or users, each with a reason (Settings screen →
+Security detections). What is set apart stays listed with its reason and its count.
+
+- The list, and Falcosidekick's namespace, selector and port, live in their own ConfigMap,
+  `cluster-control-security`, which only `frame:admins` may write. A Falcosidekick address saved
+  earlier in `cluster-control-config` is ignored: an admin enters it again if it is not the default. A site whose own GitOps tool applies the base adds it to its ignored differences, as
+  `deploy/gitops/argocd/applications/frame.yaml` does, or a sync empties it.
+- The shipped list names no critical rule: a bench or CI namespace whose critical detections you
+  expect needs an entry of your own. Once saved, your list replaces the shipped one for good.
+- Critical detections, privileged or host-access pods, and system or full-admin role changes need
+  their exact rule and exact namespace or user; wildcards do not apply to them.
+- Never set apart: credential theft, container escape, takeover, and any impersonated request.
+
+**Who acted.** By default Falcosidekick exports neither the user nor the target of an audit event,
+and the screen says so. `deploy/scripts/security-up.sh` sets both halves:
+
+- Falcosidekick: `config.prometheus.extralabels` =
+  `ka.user.name,ka.impuser.name,ka.target.namespace`. This puts user names in Prometheus.
+  `FALCO_AUDIT_TARGET_NAME=1` adds `ka.target.name`, the object acted on: one more series per
+  object, kept until Falcosidekick restarts, so avoid it on a large or busy cluster.
+- The k8saudit Falco: `append_output` with `ka.impuser.name`, the person the console acted for.
+  Without it, an exec opened from the console shows the console's service account, and an entry
+  naming that account would set it apart.
+
+An action made with the cluster's admin certificate shows as such: the audit log holds the
+certificate's name, not the person's.
+
+**First and last seen** come from Prometheus scraping Falcosidekick, over 24 hours and to within
+ten minutes. The counters themselves start again when Falcosidekick restarts.
 
 ## RBAC
 
@@ -2012,6 +2101,7 @@ secret-access RoleBindings (see "Manager access to Secrets").
 | `make docker-build-ui` | Build the UI image (the unsuffixed `Dockerfile`) |
 | `make docker-build-authd` / `make docker-push-authd` | Build/push the authd image (`IMG_AUTHD`) |
 | `make docker-build-agent` / `make docker-push-agent` | Build/push the node-tuning agent image (`IMG_AGENT`, default `frame-agent:latest` — it matches the name the DaemonSet declares, so `kustomize edit set image frame-agent=…` works) |
+| `make docker-build-node-updates` / `make docker-push-node-updates` | Build/push the pending-updates DaemonSet image (`IMG_NODE_UPDATES`, default `frame-node-updates:latest`, the name the DaemonSet declares) |
 | `make install` | Apply CRDs to the cluster |
 | `make deploy-production IMG=… IMG_PROVISIOND=…` | Apply `config/overlays/production` (the recommended install), images set in a mktemp copy |
 | `make diff-production IMG=… IMG_PROVISIOND=…` | `kubectl diff` of the same render — read only |

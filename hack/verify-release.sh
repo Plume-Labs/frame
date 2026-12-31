@@ -8,8 +8,8 @@ set -euo pipefail
 
 version="${1:?version}"
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || { echo "bad version: $version" >&2; exit 2; }
-owner="${OWNER:-plume-labs}"
-repo="${REPO:-Plume-Labs/frame}"
+owner="${OWNER:-hearthrack}"
+repo="${REPO:-hearthrack/hearthrack}"
 # Identity pinned to the build workflow on a release tag (docs/deployment.md).
 identity="https://github.com/${repo}/.github/workflows/build.yml@refs/tags/v${version}"
 issuer="https://token.actions.githubusercontent.com"

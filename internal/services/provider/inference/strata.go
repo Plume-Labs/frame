@@ -15,8 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 // Strata is the second engine: a model with a strata block runs on it, every other one
@@ -58,7 +58,7 @@ const (
 	strataOff         = "off"
 
 	reasonEngineChange       = "EngineChange"
-	reasonVolumeNotDedicated = "VolumeNotDedicated"
+	reasonVolumeNotDedicated = provider.ReasonVolumeNotDedicated
 )
 
 //go:embed strata.py
@@ -170,7 +170,7 @@ func setStrataMTP(spec *corev1.PodSpec, run settings, sizing provider.Sizing) {
 	// The image asks for every card, and the runtime gives them.
 	c.Env = []corev1.EnvVar{{Name: "NVIDIA_VISIBLE_DEVICES", Value: "void"}}
 	c.VolumeMounts = []corev1.VolumeMount{{Name: modelCacheVolumeName, MountPath: strataDataPath}}
-	setContainerResources(c, sizing) // the server's, so that the pod asks for no more
+	setContainerResources(c, sizing, run.Parameters[cpuRequestParam]) // the server's, so that the pod asks for no more
 	delete(c.Resources.Limits, gpuResource)
 	delete(c.Resources.Requests, gpuResource)
 	setStrataSecurityContext(c)
@@ -220,7 +220,7 @@ func setStrata(spec *corev1.PodSpec, claim, apiKeySecret string, run settings, s
 		c.Env = append(c.Env, corev1.EnvVar{Name: name, Value: run.Env[name]})
 	}
 	setContainerPort(c, containerPort)
-	setContainerResources(c, sizing)
+	setContainerResources(c, sizing, run.Parameters[cpuRequestParam])
 	setStrataSecurityContext(c)
 	setStrataMTP(spec, run, sizing)
 	c.Command = nil
@@ -270,8 +270,10 @@ func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.F
 		return nil, fmt.Errorf("reading PersistentVolumeClaim %s/%s: %w", svc.Namespace, claim, err)
 	}
 	if pvc.Annotations[strataVolumeAnnotation] != svc.Name {
-		return refuse("does not carry the annotation %s=%s, by which its owner gives it to this instance to overwrite",
-			strataVolumeAnnotation, svc.Name)
+		// Says what to do: nothing else shows, the Deployment is left as it was.
+		return refuse("is not given to this instance, which Strata would overwrite it as root for: "+
+			"if it is meant to, its owner gives it with kubectl annotate pvc %s -n %s %s=%s",
+			claim, svc.Namespace, strataVolumeAnnotation, svc.Name)
 	}
 	var services servicesv1beta1.FrameServiceList
 	if err := p.client.List(ctx, &services, client.InNamespace(svc.Namespace)); err != nil {

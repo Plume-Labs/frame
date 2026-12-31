@@ -43,7 +43,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	"github.com/Plume-Labs/frame/test/manifests"
+	"github.com/hearthrack/hearthrack/test/manifests"
 )
 
 // ownerless is a patch that makes the garbage collector delete the object: its

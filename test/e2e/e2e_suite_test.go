@@ -28,7 +28,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	"github.com/Plume-Labs/frame/test/utils"
+	"github.com/hearthrack/hearthrack/test/utils"
 )
 
 var (

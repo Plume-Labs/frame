@@ -5,7 +5,7 @@
 // file's bytes to, with no credentials, bounded in time and in size; what comes back is data, shown as text. Nothing here is trusted
 // further on: the apiserver checks the repository's name, and the size, again.
 
-const HOST = 'https://huggingface.co'
+export const HOST = 'https://huggingface.co'
 const TIMEOUT_MS = 8000
 const MAX_RESULTS = 10
 /** Enough for the header of any GGUF in use, whose tokenizer is most of it. */

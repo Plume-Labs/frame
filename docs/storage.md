@@ -234,7 +234,10 @@ present in the BMC's inventory and absent from the kernel's. Do not read a
 `bmc-only` entry as "this disk failed" — the operator screens and
 `src/lib/storage.ts`'s `describeDivergence` deliberately avoid fault
 language for this reason: pulling a healthy drive because a screen implied
-it had failed is the exact mistake this section exists to prevent.
+it had failed is the exact mistake this section exists to prevent. The Ceph
+screen lists divergences under "For information" and does not count them as
+something to address; a disk the BMC or SMART reports failing has its own,
+counted line.
 
 The other two reasons:
 

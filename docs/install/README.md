@@ -32,7 +32,7 @@ Ubuntu Server live USB, open a shell (Help > Enter shell), and run:
 
 ```
 # read it first, then run as root; pin a tag or commit instead of main for anything serious
-curl -fsSL https://raw.githubusercontent.com/Plume-Labs/frame/main/hack/list-disks.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/hearthrack/hearthrack/main/hack/list-disks.sh | sudo bash
 ```
 
 (or copy `hack/list-disks.sh` over with a second key). It prints one line per
@@ -52,9 +52,9 @@ layout differs, so you must say.
 
 ```
 hack/build-iso.sh --hostname tacos --boot bios \
-    --ssh-key ~/.ssh/id_ed25519.pub --media-ip 192.168.2.210 \
+    --ssh-key ~/.ssh/id_ed25519.pub --media-ip 192.0.2.210 \
     --disk /dev/disk/by-id/scsi-3600…:300000000000 \
-    --dhcp                      # or: --address 192.168.2.202/24 --gateway 192.168.2.254 --dns 192.168.2.254
+    --dhcp                      # or: --address 192.0.2.202/24 --gateway 192.0.2.254 --dns 192.0.2.254
 ```
 
 `--dhcp` or a static address only chooses the **installed** system's network. A
@@ -161,16 +161,130 @@ A second image, built by `hack/build-installer-iso.sh`, replaces the hand-writte
 cloud-init seed read from the ISO itself (`ds=nocloud;s=/cdrom/server/`). Nothing secret is on
 the medium and no provisiond is involved.
 
-    hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso
+    hack/build-kiosk.sh --out kiosk          # the browser for the machine's own screen
+    hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso --kiosk kiosk
 
 At boot the assistant starts, prints `installer: open http://127.0.0.1:8099/#<token>` on the
 console (the token is made at boot; every write needs it), and offers two faces on the same
-rules: a page on the live system's loopback, and a **text assistant on its own terminal
-(tty8)** that the screen switches to. It detects the hardware (disks only by `by-id`; USB, SD
+rules: a page on the live system's loopback, shown **full screen on the machine's own display**
+(tty9, see "The page on the machine's screen"), and a **text assistant on its own terminal
+(tty8)** that takes the screen when the page cannot be shown. It detects the hardware (disks only by `by-id`; USB, SD
 and mounted disks cannot be chosen: proven by unit tests, the benches have one virtio disk), asks keyboard layout (first, so the rest is typed as it looks), name, role, disk(s), network, SSH key and up to four security-key credentials, shows what
 the erase destroys, needs the disk's serial retyped (and `ERASE` typed in text mode), then
-writes `/autoinstall.yaml` and restarts subiquity (spike S0). The k3s join stays the
-separate step above, so the token never enters the live system.
+writes `/autoinstall.yaml` and restarts subiquity (spike S0). Joining an existing cluster stays
+the separate step above, so a join token never enters the live system.
+
+### The page on the machine's screen
+
+`--kiosk` adds one file system image (about 182 MiB, `hack/kiosk/`) to the medium: a Debian root
+holding a one-window compositor (cage), its seat daemon and Chromium. The base image is pinned by
+digest and every package by a snapshot.debian.org date. It is mounted read-only beside the live
+system, whose own files do not change, and none of it reaches the installed machine. Nothing is
+offered to the network: the page still listens on `127.0.0.1` only.
+
+- **Keyboard and mouse both work**, from 800x600 up. Choose the keyboard layout first and press
+  *Appliquer*: the page restarts with it.
+- **Ctrl+Alt+F8** shows the text assistant, **Ctrl+Alt+F9** comes back to the page.
+- If the browser does not show the page within two minutes, or crashes repeatedly, the screen goes
+  back to the text assistant by itself; without a graphics driver it never leaves it. The display needs a kernel (DRM) driver; it needs no 3D.
+
+What the browser can do is bounded outside of it (`hack/kiosk/frame-kiosk.service`): an account of
+its own with no capability, no access to any disk device or to the live system's files, and
+`IPAddressDeny=any` except `127.0.0.1` (so no name resolution either). Chromium's own sandbox stays on. Inside, a managed policy
+refuses every other address, developer tools, downloads and file dialogs, and the page swallows the
+browser's shortcuts. The token reaches it in a file only its account can read, not on a command
+line. To take a browser update, change `SNAPSHOT` (and the base digest) in
+`hack/kiosk/Containerfile` and rebuild: nothing updates it on the medium.
+
+### The first node: a new cluster with its console
+
+Built with a node-zero bundle, the image also offers, for a `control-plane` role, to **start a
+new cluster** (a check box on the page, a yes/no question on tty8; first node only):
+
+    hack/build-node-zero-bundle.sh --out node-zero            # builds the five images from this tree
+    hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso --node-zero node-zero
+
+The installed machine then runs `hearthrack-node-zero.service` at its first boot
+(`hack/node-zero/node-zero.sh`): k3s `--cluster-init` at the bundle's pinned version, cert-manager,
+the operator (production overlay), authd and the console, from images carried on the medium
+(they are not pulled: nothing needs a registry account). the k3s binary and cert-manager's images
+**do** come from the internet (the k3s install script and cert-manager's manifest travel in the bundle,
+checked against pinned SHA-256 digests when it is built). The images are built locally and unsigned: they are outside the
+signed-release chain the updater trusts (a release-built bundle is still to do).
+
+Without a console name (see below), the console listens on the node's **loopback only**, `127.0.0.1:8080` (no ingress controller, no
+load balancer, no NodePort: k3s's traefik and servicelb are disabled). From your machine:
+
+    ssh -L 8080:127.0.0.1:8080 frame@<node>      # then http://localhost:8080
+    ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token     # single use: the first administrator
+
+The token file is removed at the first boot after the first administrator exists (authd drops its
+own copy at once); `sudo rm` it sooner if you like. authd's keys live only in their Secret.
+
+Proven in QEMU (UEFI, KVM, test build, 30/12): installed through the page's API with "new
+cluster"; on the first boot the unit ran (no ordering cycle, bundle owned by root), every pod was
+Running about 3 minutes later, `127.0.0.1:8080` answered, the one-shot token made the first
+administrator (`/auth/bootstrap` 204) and a FrameNode list was read through the console (200;
+empty: the node is not classified as a FrameNode by itself). The same port on the node's LAN
+address was refused. After a reboot the console answered again (`/health` 200). Not proven: real hardware, a site without internet, a passkey sign-in in a browser.
+
+#### A name and HTTPS for the console
+
+With a new cluster, both faces of the assistant also ask for an optional **console name**, a full
+DNS name such as `console.example.com`. Passkeys are tied to that name (a key registered on
+`localhost` does not carry over), so choose it before the first administrator registers one. With a
+name, cert-manager makes a private CA on the node and the console answers over HTTPS under that name
+only; any other name, or the bare address, gets no certificate.
+
+| Choice | Console | On your computer |
+|---|---|---|
+| no name | `http://localhost:8080` | `ssh -L 8080:127.0.0.1:8080 frame@<node>` |
+| name, network box **not** ticked (default) | `https://<name>:8443`, on the node's loopback | `127.0.0.1 <name>` in the hosts file, `ssh -L 8443:127.0.0.1:8443 frame@<node>`, the CA |
+| name, network box ticked | `https://<name>`, port 443 on **every address of the node**, storage networks included | a DNS record for `<name>` pointing at the node, the CA |
+
+**Trust the CA** once per computer. Fetch it over SSH, never from a page that asks you to ignore a
+warning:
+
+    scp frame@<node>:/etc/hearthrack/console-ca.crt .
+    openssl x509 -in console-ca.crt -noout -fingerprint -sha256     # the login screen of the node shows the same
+
+then import it as a certificate authority: in the browser's certificate settings (Firefox, and Chrome
+on Linux), in the system keychain (macOS), or in "Trusted Root Certification Authorities" (Windows).
+The CA certificate is constrained to the console's name, without its subdomains or any IP address, so a program that
+enforces name constraints refuses anything else it signs (OpenSSL does; browsers were not tested).
+
+**The first administrator.** The one-shot token stays on the node, readable by root only:
+
+    ssh frame@<node> sudo cat /var/lib/hearthrack/bootstrap-token
+
+Open the console, and in the browser's developer tools (F12, Console), on that page:
+
+    await fetch('/auth/bootstrap', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({token: '<the token>', email: 'you@example.com'})})      // status 204
+
+Reload: you are signed in for 12 hours. **Register a passkey at once** (user menu, Passkeys): it is
+the only way back in, and the token works once.
+
+To open to the network later a console installed with a name, on the node:
+`sudo /opt/hearthrack/node-zero/node-zero.sh publish` (`unpublish` closes it again). It changes the
+console's address and nothing else: components updated since the installation keep their version.
+Passkeys keep working: they are tied to the name, not to the port. Changing the name itself is another matter: docs/console-host-move.md.
+
+Proven in QEMU (UEFI, KVM, 31/12), installed twice from the assistant with a name, with
+the network box ticked and then not:
+
+| Check | Result |
+|---|---|
+| first boot ends with `https://<name>` answering on port 443, verified against the CA | yes |
+| without the CA the browser refuses; the bare address and any other name get no certificate | yes |
+| network box off: port 443 refused, `https://<name>:8443` answers through `ssh -L` | yes  |
+| one-shot token accepted once, then a passkey registered and used to sign in (Chromium, virtual key, CA trusted, no warning) | yes |
+| published afterwards: the same passkey signs in on `https://<name>`; images changed since the install are kept, and the HTTPS front stays on this node with a second server present | yes |
+| unpublished again: port 443 is refused | yes |
+| after a reboot the console answers and the token file is gone | yes |
+
+Not proven: a physical security key, a real DNS record, importing the CA on Windows, macOS or in
+Firefox, the certificate's renewal after 60 days.
 
 Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh` and
 `hack/qemu-console-test.sh`:
@@ -182,9 +296,20 @@ Proven in QEMU (software-emulated CPU, no KVM), by `hack/qemu-assistant-test.sh`
 | wrong serial answered with an error (that nothing is written is proven by unit tests, not by QEMU) | yes | yes |
 | answers typed on the emulated keyboard on tty8, installation started | yes (first build) | yes (final build) |
 
-**Not proven**: a browser or kiosk session (the live system has no browser: a kiosk needs
-packages that are not on the ISO, a decision for later), live progress, the rendering on a
-real VGA or BMC console, real hardware, a real keyboard layout other than US (the console switch with `loadkeys` is only unit-tested with a stub: the bench types keys that are identical on gb and US, and only checks the installed layout). The bench builds
+The page on the machine's screen was driven by hand in QEMU (KVM, 800x600, 31/12), on the emulated
+keyboard and mouse:
+
+| Check | Result |
+|---|---|
+| release image (no SSH key, no serial console), BIOS: every step on a French layout, a wrong serial refused, then installed; the new system has the typed name, key and layout, and nothing of the kiosk | yes |
+| page shown in UEFI mode, keyboard layout switched from the page | yes |
+| same listening ports with and without the kiosk; from the kiosk's cgroup, loopback answers, another address and the disks do not | yes |
+| new window, new tab, open, print, developer tools, close, task manager shortcuts do nothing | yes |
+| no graphics driver at all, and a browser that hangs: the text assistant has the screen | yes |
+| ISO size | 4 090 MB without, 4 281 MB with |
+
+**Not proven**: live progress, the rendering on a
+real VGA or BMC console, real hardware, a real keyboard layout other than US in text mode (the console switch with `loadkeys` is only unit-tested with a stub: the bench types keys that are identical on gb and US, and only checks the installed layout). The bench builds
 its ISO with `--test-ssh-key` and `--serial-console` (only together): that image is marked
 (`/frame/TEST-BUILD`), prints a red warning, and the builder refuses a release image that
 carries either. casper's "Check disk integrity" entry will call the image modified

@@ -1,0 +1,5 @@
+Types: deb
+URIs: http://fixture.invalid/ubuntu
+Suites: noble-updates noble-security
+Components: main
+Trusted: yes

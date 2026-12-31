@@ -248,7 +248,9 @@ those has happened.
 Within `v1beta1`:
 
 - No field is renamed, removed, or given a new meaning.
-- No validation is tightened. It may be loosened.
+- No validation is tightened. It may be loosened. One stated exception, made for
+  security before the first release: a FrameJob that reads a Secret needs its
+  namespace to be opted in (see the upgrade notes for that change).
 - New optional fields, new status fields, new printer columns and new enum
   *values* may appear in any `v1beta1.z`. They require no conversion and old
   clients ignore them.
@@ -466,6 +468,50 @@ installs from a published chart on a fresh cluster, passes e2e, and survives
 a manager failover and an upgrade from the prior release") is the bar this
 document does not yet meet. Phase B's exit criteria, which closed the
 schema-stability gap, is met.
+
+## 2026-12-31 — The updater also moves the console's HTTPS front
+
+A console given a name by the guided installer has a second Deployment,
+`hearthrack-console-tls`, on the console's own image. The updater moves it with
+the `ui` component, through a new grant in `deploy/kubernetes/updater/rbac.yaml`.
+A one-click update replaces images only and never applies that file.
+
+- **No `hearthrack-console-tls` in `cluster-control`** (every install made
+  before this version): nothing to do. Updates work without the grant.
+- **With it**: run `kubectl apply -f deploy/kubernetes/updater/rbac.yaml`.
+  Without the grant updates still succeed, but the HTTPS front keeps its old
+  image, and the updater's log says so ("Skipped an optional workload").
+
+## 2026-12-30 — Breaking: FrameJobs that read Secrets need a namespace opt-in
+
+A container FrameJob that takes a value from a Secret
+(`env[].valueFrom.secretKeyRef` or `envFrom[].secretRef`) is now admitted, and
+its workload created, only in a namespace a cluster administrator has labelled
+`frame.plume-labs.io/job-secrets=allowed`. This is a separate label from
+`frame.plume-labs.io/job-volumes`. Before upgrading, list the namespaces whose
+FrameJobs, or the clients that submit them, use Secrets, and label each one:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-secrets=allowed
+
+Without it, a job not yet started stays `Submitted` with the condition
+`SecretsAllowed=False`, whose message names the label, and the webhook refuses
+new ones. Workloads that already exist keep running, and stored jobs stay
+editable and deletable as long as `spec.container` is not changed. ConfigMap
+references and pipeline jobs are not affected. Details:
+[crd-reference.md](crd-reference.md), FrameJob.
+
+## 2026-12-30 — FrameJob container pods locked down, volumes added
+
+`spec.container` gains `activeDeadlineSeconds`, `nodeSelector` and
+`volumes` (PVC or emptyDir), all optional: apply the CRD before the manager
+or a new field is pruned. Every container pod now runs without a
+ServiceAccount token and with seccomp `RuntimeDefault`: an image that calls
+the Kubernetes API stops working as a FrameJob. A pod that mounts volumes is
+also run with no privilege escalation and all capabilities dropped. A PVC
+volume is refused unless a cluster administrator labels the namespace
+`frame.plume-labs.io/job-volumes=allowed`. Workloads that already exist keep
+their pod. Details and the
+volume reach rule: [crd-reference.md](crd-reference.md), FrameJob.
 
 ## 2026-12-23 — The updater reads Ceph health
 

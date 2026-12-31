@@ -28,9 +28,9 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/services/provider"
-	"github.com/Plume-Labs/frame/internal/services/provider/bucketclaim"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
+	"github.com/hearthrack/hearthrack/internal/services/provider/bucketclaim"
 )
 
 // ClaimedUIDAnnotation is the UID the claim was made on: a claim restored from

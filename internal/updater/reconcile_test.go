@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 const ns = "frame-system"
@@ -346,7 +346,7 @@ func (s *stopsOnSetImage) WaitReady(ctx context.Context, c string) error {
 	return s.WorkCluster.WaitReady(ctx, c)
 }
 
-const newUpdaterImage = "ghcr.io/plume-labs/hearthrack-updater@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+const newUpdaterImage = "ghcr.io/hearthrack/hearthrack-updater@sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
 func TestReconcileAsksTheOperatorToApplyTheUpdaterImage(t *testing.T) {
 	withUpdater := func(r *framev1beta1.FrameRelease) { r.Spec.Images[UpdaterComponent] = newUpdaterImage }

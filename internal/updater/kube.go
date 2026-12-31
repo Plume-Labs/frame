@@ -26,6 +26,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 )
 
 // Workload kinds the updater may patch.
@@ -42,6 +43,9 @@ type Workload struct {
 	Namespace string
 	Name      string
 	Container string
+	// Also is an optional second workload that runs the same image and follows it.
+	// An install without it is not an error.
+	Also *Workload
 }
 
 // DefaultWorkloads is where Hearthrack's own components run in the standard
@@ -52,8 +56,11 @@ func DefaultWorkloads() map[string]Workload {
 		"provisiond": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-provisiond", Container: "provisiond"},
 		"authd":      {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-auth", Container: "authd"},
 		"uiproxy":    {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "uiproxy"},
-		"ui":         {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui"},
-		"agent":      {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-tuning-agent", Container: "agent"},
+		"ui": {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui",
+			// The console's HTTPS front when the guided installer was given a name (hack/node-zero/console-tls.yaml).
+			Also: &Workload{Kind: kindDeployment, Namespace: "cluster-control", Name: "hearthrack-console-tls", Container: "nginx"}},
+		"agent":        {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-tuning-agent", Container: "agent"},
+		"node-updates": {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-updates", Container: "node-updates"},
 	}
 }
 
@@ -88,6 +95,30 @@ func (k *KubeCluster) SetImage(ctx context.Context, component, image string) err
 	if image == "" {
 		return fmt.Errorf("refusing to set an empty image on %s", component)
 	}
+	if err := k.setImage(ctx, w, image); err != nil || w.Also == nil {
+		return err
+	}
+	err = k.setImage(ctx, *w.Also, image)
+	if absent(ctx, *w.Also, err) {
+		return nil
+	}
+	return err
+}
+
+// absent says whether err means that the optional workload w is to be left alone:
+// this install does not have it, or the updater may not touch it. An update never
+// applies the updater's own rbac.yaml, so an install older than the grant answers
+// Forbidden, for a workload that does not exist too.
+func absent(ctx context.Context, w Workload, err error) bool {
+	if apierrors.IsForbidden(err) {
+		log.FromContext(ctx).Info("Skipped an optional workload the updater has no grant on: apply deploy/kubernetes/updater/rbac.yaml if this install has it",
+			"namespace", w.Namespace, "name", w.Name)
+		return true
+	}
+	return apierrors.IsNotFound(err)
+}
+
+func (k *KubeCluster) setImage(ctx context.Context, w Workload, image string) error {
 	key := types.NamespacedName{Namespace: w.Namespace, Name: w.Name}
 	switch w.Kind {
 	case kindDeployment:
@@ -136,6 +167,15 @@ func (k *KubeCluster) WaitReady(ctx context.Context, component string) error {
 		ok, why, err := k.rolledOut(ctx, w)
 		if err != nil {
 			return err
+		}
+		if ok && w.Also != nil {
+			ok, why, err = k.rolledOut(ctx, *w.Also)
+			if absent(ctx, *w.Also, err) {
+				return nil
+			} else if err != nil {
+				return err
+			}
+			why = w.Also.Name + ": " + why
 		}
 		if ok {
 			return nil
@@ -244,11 +284,21 @@ func (k *KubeCluster) Running(ctx context.Context) ([]Running, error) {
 func (k *KubeCluster) Unready(ctx context.Context) (int, error) {
 	n := 0
 	for _, name := range sortedComponentNames(k.Workloads) {
-		ok, _, err := k.rolledOut(ctx, k.Workloads[name])
-		if err != nil {
-			if apierrors.IsNotFound(err) {
-				continue
-			}
+		w := k.Workloads[name]
+		ok, _, err := k.rolledOut(ctx, w)
+		if err != nil && !apierrors.IsNotFound(err) {
+			return 0, err
+		}
+		if err == nil && !ok {
+			n++
+		}
+		if w.Also == nil {
+			continue
+		}
+		ok, _, err = k.rolledOut(ctx, *w.Also)
+		if absent(ctx, *w.Also, err) {
+			continue
+		} else if err != nil {
 			return 0, err
 		}
 		if !ok {

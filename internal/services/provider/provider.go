@@ -11,8 +11,8 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
 // Schema is the JSON Schema a provider validates its parameters against.
@@ -46,6 +46,10 @@ var ErrSizeUnread = errors.New("sizing input unread")
 // ReasonRollingBack is reported once, on the pass that gives up on new settings and
 // puts the last ones that worked back.
 const ReasonRollingBack = "RollingBack"
+
+// ReasonVolumeNotDedicated refuses a volume that is not the instance's to overwrite. It
+// is also an Event: the Deployment stays as it was, and shows nothing.
+const ReasonVolumeNotDedicated = "VolumeNotDedicated"
 
 // AdoptParameter, set, says an instance manages objects it did not create: deleting
 // the FrameService leaves them, whatever its deletionPolicy and status say.

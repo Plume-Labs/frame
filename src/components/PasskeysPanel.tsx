@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react'
-import { enrolPasskey, PasskeyCancelledError } from '@/lib/auth'
-import { listCredentials, revokeCredential, type CredentialSummary } from '@/lib/accounts'
+import { enrolPasskey, PasskeyCancelledError, RateLimitedError } from '@/lib/auth'
+import { createEnrolLink, listCredentials, revokeCredential, type CredentialSummary } from '@/lib/accounts'
+import { toast } from 'sonner'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,7 +15,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Fingerprint, Plus, Trash } from '@phosphor-icons/react'
+import { Copy, Fingerprint, LinkSimple, Plus, Trash } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 
 /**
@@ -35,6 +36,7 @@ export function PasskeysPanel() {
   const [error, setError] = useState<string | undefined>(undefined)
   const [keys, setKeys] = useState<CredentialSummary[]>([])
   const [pendingRevoke, setPendingRevoke] = useState<CredentialSummary | undefined>(undefined)
+  const [enrolLink, setEnrolLink] = useState<string | undefined>(undefined)
 
   const refreshKeys = () => {
     listCredentials()
@@ -69,10 +71,35 @@ export function PasskeysPanel() {
       // A dismissed prompt is the user changing their mind, not a failure —
       // leave the form quiet so they can just try again.
       if (!(err instanceof PasskeyCancelledError)) {
-        setError(err instanceof Error ? err.message : String(err))
+        setError(
+          err instanceof RateLimitedError
+            ? t('login.rateLimited', { seconds: err.retryAfter })
+            : err instanceof Error ? err.message : String(err),
+        )
       }
     } finally {
       setEnrolling(false)
+    }
+  }
+
+  // For a key on another address (the console moved, its old keys no longer
+  // work there): authd returns a ten-minute, one-key link for this account.
+  async function handleEnrolLink() {
+    setError(undefined)
+    try {
+      setEnrolLink(await createEnrolLink())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  async function copyEnrolLink() {
+    if (!enrolLink) return
+    try {
+      await navigator.clipboard.writeText(enrolLink)
+      toast.success(t('updates.prepare.copied'))
+    } catch {
+      toast.error(t('updates.prepare.copyFailed'))
     }
   }
 
@@ -119,6 +146,32 @@ export function PasskeysPanel() {
             {enrolling ? t('passkeys.waiting') : t('passkeys.add')}
           </Button>
         </form>
+
+        <div className="space-y-2 pt-2 border-t border-border">
+          <Button variant="outline" className="w-full gap-1.5" onClick={() => void handleEnrolLink()}>
+            <LinkSimple />
+            {t('passkeys.linkAdd')}
+          </Button>
+          {enrolLink && (
+            <>
+              <p className="text-xs text-muted-foreground">{t('passkeys.linkHelp')}</p>
+              <div className="flex items-start gap-2">
+                <p className="flex-1 text-xs font-mono break-all rounded border border-border bg-secondary/30 p-2">
+                  {enrolLink}
+                </p>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  aria-label={t('updates.prepare.copy')}
+                  title={t('updates.prepare.copy')}
+                  onClick={() => void copyEnrolLink()}
+                >
+                  <Copy />
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
 
         <div className="space-y-1.5 pt-2 border-t border-border">
           <p className="text-xs uppercase tracking-widest text-muted-foreground">

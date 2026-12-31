@@ -31,7 +31,7 @@ const PHASE: Record<TaskRecord['phase'], { tone: string; icon: React.ReactNode }
 export function TasksView() {
   const { t: tr } = useI18n()
   const { state, reload } = useLiveResource<TaskRecord[]>(
-    () => frame.tasks.list(200),
+    () => frame.tasks.list(),
     [],
     [taskListPath()],
   )

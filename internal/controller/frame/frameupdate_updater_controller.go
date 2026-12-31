@@ -28,14 +28,18 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	"github.com/Plume-Labs/frame/internal/updater"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/updater"
 )
 
 const (
 	// updaterDeployment and updaterContainer are the updater's own workload.
 	updaterDeployment = "frame-updater"
 	updaterContainer  = "updater"
+	// releaseSyncDeployment and releaseSyncContainer run cmd/release-sync,
+	// which ships in the updater's image and follows it (see moveReleaseSync).
+	releaseSyncDeployment = "frame-release-sync"
+	releaseSyncContainer  = "release-sync"
 	// updaterReadyDeadline is how long the new updater has to become ready
 	// before the operator puts the previous image back.
 	updaterReadyDeadline = 5 * time.Minute
@@ -53,7 +57,8 @@ const (
 // previous image back if it does not. It is the operator's half of the cross
 // supervision of spec section 4.1; the updater applies the operator.
 //
-// It only ever changes the image of the updater container, and only to a digest.
+// It only ever changes the image of the updater container, and of the
+// release-sync container that ships in the same image, and only to a digest.
 type FrameUpdateUpdaterReconciler struct {
 	client.Client
 	// Namespace is where the updater runs; requests elsewhere are ignored.
@@ -148,6 +153,9 @@ func (r *FrameUpdateUpdaterReconciler) Reconcile(ctx context.Context, req ctrl.R
 	switch st.State {
 	case "", framev1beta1.UpdaterPending:
 		if current == st.To {
+			if err := r.moveReleaseSync(ctx, st.To); err != nil {
+				return ctrl.Result{}, err
+			}
 			return ctrl.Result{}, r.setUpdater(ctx, &upd, func(s *framev1beta1.UpdaterStatus) {
 				s.From = current
 				s.State = framev1beta1.UpdaterReady
@@ -232,6 +240,9 @@ func (r *FrameUpdateUpdaterReconciler) applying(ctx context.Context, upd *framev
 			return wait, r.setUpdater(ctx, upd, func(s *framev1beta1.UpdaterStatus) { s.ReadySince = &now })
 		}
 		if r.now().Sub(st.ReadySince.Time) >= r.stableFor() {
+			if err := r.moveReleaseSync(ctx, st.To); err != nil {
+				return ctrl.Result{}, err
+			}
 			return ctrl.Result{}, r.setUpdater(ctx, upd, func(s *framev1beta1.UpdaterStatus) {
 				s.State = framev1beta1.UpdaterReady
 				s.Message = ""
@@ -312,7 +323,31 @@ func healthy(d *appsv1.Deployment) bool {
 		s.UpdatedReplicas == want && s.Replicas == want && s.ReadyReplicas == want && s.AvailableReplicas >= want
 }
 
-// setImage changes the image of the updater container and nothing else.
+// moveReleaseSync puts release-sync on the image the updater now runs, before
+// the update is called Ready (a decided request is never looked at again, so a
+// move after it would be lost to a restart). release-sync parses and checks
+// release manifests with the updater's code: left on the image it was installed
+// with, it would keep that release's rules (schema, checks) forever, whatever
+// later releases change. It moves only once the new updater has
+// proved stable, so a roll-back never has to touch it. An install without
+// release-sync is not an error: it is a separate kustomize target.
+func (r *FrameUpdateUpdaterReconciler) moveReleaseSync(ctx context.Context, image string) error {
+	var d appsv1.Deployment
+	if err := r.Get(ctx, types.NamespacedName{Namespace: r.Namespace, Name: releaseSyncDeployment}, &d); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	for i := range d.Spec.Template.Spec.Containers {
+		if d.Spec.Template.Spec.Containers[i].Name == releaseSyncContainer {
+			if d.Spec.Template.Spec.Containers[i].Image == image {
+				return nil
+			}
+			return r.setImage(ctx, &d, i, image)
+		}
+	}
+	return nil
+}
+
+// setImage changes the image of one container and nothing else.
 func (r *FrameUpdateUpdaterReconciler) setImage(ctx context.Context, d *appsv1.Deployment, idx int, image string) error {
 	base := d.DeepCopy()
 	d.Spec.Template.Spec.Containers[idx].Image = image

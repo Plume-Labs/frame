@@ -26,12 +26,14 @@ l'installation kustomize (`deploy/kubernetes/...`, `config/...`) :
 | `cluster-control-auth:latest` (authd) | `Dockerfile.authd` | `docker-build-authd` / `docker-push-authd` |
 | `frame-agent:latest` (DaemonSet node-tuning) | `Dockerfile.agent` | `docker-build-agent` / `docker-push-agent` |
 | `frame-updater:latest` (one-click update) | `Dockerfile.updater` | `docker-build-updater` / `docker-push-updater` |
+| `frame-node-updates:latest` (DaemonSet mises à jour des nœuds) | `Dockerfile.node-updates` | `docker-build-node-updates` / `docker-push-node-updates` |
 
 Aucune n'est publiée. L'overlay `deploy/kubernetes/overlays/production`, que le
 job `Release` rend en `cluster-control-vX.Y.Z.yaml`, déclare `cluster-control`
 et `frame-uiproxy` sans `newName`/`newTag` : le manifeste attaché à une release
 référence donc des images qui n'existent sur aucun registre. Ce défaut n'est pas
-corrigé ici.
+corrigé ici. (Depuis, le job `Release` publie `hearthrack-vX.Y.Z.yaml`, rendu par
+`hack/release-bundle.sh` depuis le `release.json` signé, images épinglées par digest.)
 
 ### Ce que fait la CI sur un tag `v*` (avant cette branche)
 
@@ -52,25 +54,25 @@ commit taggé**, pas celui de `main`.
 
 Le job `Build` devient une matrice sur les cinq Dockerfiles que le job `scan`
 contrôle déjà (et dont dépend `Release`) : il pousse
-`ghcr.io/plume-labs/frame-{controller,ui,authd,uiproxy,provisiond}` avec les
+`ghcr.io/hearthrack/frame-{controller,ui,authd,uiproxy,provisiond}` avec les
 mêmes tags (`{{version}}` = `1.0.0`, `{{major}}.{{minor}}`, `sha-…`, branche).
 `Dockerfile.agent` a rejoint la matrice de build et de scan avec la publication
-du chart : six images, `ghcr.io/plume-labs/frame-{controller,ui,authd,uiproxy,provisiond,agent}`.
+du chart : six images, `ghcr.io/hearthrack/frame-{controller,ui,authd,uiproxy,provisiond,agent}`.
 Un job `Publish chart` (sur tag `v*`, mêmes garde-fous que `Release`) empaquette
 `charts/frame` avec la version du tag (`--version` et `--app-version`, tag
-semver exigé) et le pousse sur `oci://ghcr.io/plume-labs/charts`. Le workflow
+semver exigé) et le pousse sur `oci://ghcr.io/hearthrack/charts`. Le workflow
 n'a pas encore tourné sur un vrai tag : le packaging a été vérifié en local
 (helm 4.3.1), pas le push.
 
 ## 2. Conventions proposées
 
-- Images : `ghcr.io/plume-labs/hearthrack-<nom>:<version sans v>` (nom public
+- Images : `ghcr.io/hearthrack/hearthrack-<nom>:<version sans v>` (nom public
   Hearthrack, décision D1 du 17/11/2026), poussées aussi sous l'ancien nom
-  `ghcr.io/plume-labs/frame-<nom>` le temps de la transition (voir
+  `ghcr.io/hearthrack/frame-<nom>` le temps de la transition (voir
   [naming.md](naming.md)). Les commandes de ce document qui citent `frame-<nom>`
   désignent l'alias ; remplacer par `hearthrack-<nom>` pour les nouvelles
   installations.
-- Chart : OCI, `oci://ghcr.io/plume-labs/charts/frame`, version = le tag sans `v` (la CI
+- Chart : OCI, `oci://ghcr.io/hearthrack/charts/frame`, version = le tag sans `v` (la CI
   passe `--version` et `--app-version` ; `Chart.yaml` n'est pas modifié).
 
 Pourquoi un chart OCI sur GHCR plutôt qu'un dépôt Helm classique (`index.yaml`
@@ -86,16 +88,16 @@ sur GitHub Pages, chart-releaser) :
 - **Adressable par digest** : une version poussée ne se réécrit pas en silence,
   alors qu'un `index.yaml` peut pointer ailleurs du jour au lendemain.
 - `charts/` dans le chemin sépare le chart de l'image qui porterait sinon le même
-  nom (`ghcr.io/plume-labs/frame`).
+  nom (`ghcr.io/hearthrack/frame`).
 
 ## 3. Droits et secrets nécessaires
 
 | Pour | Quoi | Qui le détient |
 |---|---|---|
-| Pousser `main` et le tag | droit d'écriture sur `Plume-Labs/frame` | le mainteneur qui publie |
+| Pousser `main` et le tag | droit d'écriture sur `hearthrack/hearthrack` | le mainteneur qui publie |
 | Push des images par la CI | `GITHUB_TOKEN` avec `packages: write` (déjà déclaré sur le job `Build`) ; dans les réglages de l'organisation, « Workflow permissions » ne doit pas interdire l'écriture des packages | aucun secret à créer ; un propriétaire de l'organisation vérifie le réglage |
 | Push manuel (images hors CI, chart) | PAT **classic** avec `write:packages` (inclut `read:packages`), autorisé pour le SSO de l'organisation si celle-ci l'impose | le mainteneur, sur son compte ; jamais committé |
-| Rendre un package public | rôle *admin* du package (ou propriétaire de l'organisation) | propriétaire de `Plume-Labs` |
+| Rendre un package public | rôle *admin* du package (ou propriétaire de l'organisation) | propriétaire de `hearthrack` |
 | Release GitHub | `gh` authentifié avec droit d'écriture, ou l'interface web | le mainteneur |
 
 Les packages GHCR sont **privés à la création**. Tant qu'ils le restent, chaque
@@ -151,8 +153,8 @@ git push origin v1.0.0
 ```
 
 Déclenche `build.yml` : `Build` pousse
-`ghcr.io/plume-labs/frame-{controller,ui,authd,uiproxy,provisiond,agent}:1.0.0`
-(et `:1.0`, `:sha-…`), `Publish chart` pousse `oci://ghcr.io/plume-labs/charts/frame`,
+`ghcr.io/hearthrack/frame-{controller,ui,authd,uiproxy,provisiond,agent}:1.0.0`
+(et `:1.0`, `:sha-…`), `Publish chart` pousse `oci://ghcr.io/hearthrack/charts/frame`,
 puis `Release` crée la release GitHub si `build`,
 `integration` et `scan` sont tous verts. Un job amont rouge fait **sauter
 `Release` et `Publish chart` sans erreur visible** : vérifier leur état.
@@ -161,9 +163,9 @@ Contrôle :
 
 ```bash
 for n in controller ui authd uiproxy provisiond agent; do
-  skopeo inspect --format '{{.Name}}:{{.Digest}}' docker://ghcr.io/plume-labs/frame-$n:$VERSION
+  skopeo inspect --format '{{.Name}}:{{.Digest}}' docker://ghcr.io/hearthrack/frame-$n:$VERSION
 done
-helm show chart oci://ghcr.io/plume-labs/charts/frame --version $VERSION
+helm show chart oci://ghcr.io/hearthrack/charts/frame --version $VERSION
 ```
 
 ### Étape 2 bis — Si la CI ne peut pas publier : pousser à la main (humain)
@@ -173,11 +175,11 @@ Depuis le commit taggé, avec podman :
 ```bash
 git switch --detach v$VERSION
 echo "$GHCR_PAT" | podman login ghcr.io -u <utilisateur-github> --password-stdin
-make docker-build          docker-push          CONTAINER_TOOL=podman IMG=ghcr.io/plume-labs/frame-controller:$VERSION
-make docker-build-provisiond docker-push-provisiond CONTAINER_TOOL=podman IMG_PROVISIOND=ghcr.io/plume-labs/frame-provisiond:$VERSION
-make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/plume-labs/frame-ui:$VERSION
-make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/plume-labs/frame-authd:$VERSION
-make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/plume-labs/frame-uiproxy:$VERSION
+make docker-build          docker-push          CONTAINER_TOOL=podman IMG=ghcr.io/hearthrack/frame-controller:$VERSION
+make docker-build-provisiond docker-push-provisiond CONTAINER_TOOL=podman IMG_PROVISIOND=ghcr.io/hearthrack/frame-provisiond:$VERSION
+make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/hearthrack/frame-ui:$VERSION
+make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/hearthrack/frame-authd:$VERSION
+make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/hearthrack/frame-uiproxy:$VERSION
 git switch main
 ```
 
@@ -192,7 +194,7 @@ Poussée et scannée par la CI comme les cinq autres. Chemin de secours à la
 main, seulement si la CI ne peut pas publier :
 
 ```bash
-make docker-build-agent docker-push-agent CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/plume-labs/frame-agent:$VERSION
+make docker-build-agent docker-push-agent CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/hearthrack/frame-agent:$VERSION
 ```
 
 L'agent est la seconde image non distroless (`debian:13-slim`) et n'a jamais
@@ -201,7 +203,7 @@ en amont ferait sauter `Release` et `Publish chart`.
 
 ### Étape 3 — Rendre les packages publics (propriétaire de l'organisation)
 
-github.com/orgs/Plume-Labs/packages → chaque `frame-*` → *Package settings* →
+github.com/orgs/hearthrack/packages → chaque `hearthrack-*` et `frame-*` → *Package settings* →
 *Change visibility* → *Public*. Même chose pour `charts/frame` après l'étape 4.
 Irréversible sans supprimer le package : décider avant.
 
@@ -213,27 +215,27 @@ secours manuel, si ce job échoue ou n'a pas pu tourner.
 ```bash
 git switch --detach v$VERSION
 grep -E '^(version|appVersion):' charts/frame/Chart.yaml     # doivent valoir $VERSION
-helm lint charts/frame --set image.repository=ghcr.io/plume-labs/frame-controller
+helm lint charts/frame --set image.repository=ghcr.io/hearthrack/frame-controller
 mkdir -p /tmp/frame-chart
 helm package charts/frame -d /tmp/frame-chart                # -> frame-$VERSION.tgz
 echo "$GHCR_PAT" | helm registry login ghcr.io -u <utilisateur-github> --password-stdin
-helm push /tmp/frame-chart/frame-$VERSION.tgz oci://ghcr.io/plume-labs/charts
+helm push /tmp/frame-chart/frame-$VERSION.tgz oci://ghcr.io/hearthrack/charts
 git switch main
 ```
 
 Contrôle :
 
 ```bash
-helm show chart oci://ghcr.io/plume-labs/charts/frame --version $VERSION
+helm show chart oci://ghcr.io/hearthrack/charts/frame --version $VERSION
 ```
 
 Installation qui en résulte (deux valeurs n'ont pas de défaut utilisable) :
 
 ```bash
-helm install frame oci://ghcr.io/plume-labs/charts/frame --version $VERSION \
+helm install frame oci://ghcr.io/hearthrack/charts/frame --version $VERSION \
   --namespace frame-system --create-namespace \
-  --set image.repository=ghcr.io/plume-labs/frame-controller \
-  --set provisiond.image.repository=ghcr.io/plume-labs/frame-provisiond \
+  --set image.repository=ghcr.io/hearthrack/frame-controller \
+  --set provisiond.image.repository=ghcr.io/hearthrack/frame-provisiond \
   --set provisiond.image.tag=$VERSION \
   --set provisiond.media.url=http://<ip-de-gestion>:30581
 ```
@@ -258,6 +260,6 @@ pour les commandes `gh release upload/edit/create`.
 
 - Le job `Build` matriciel n'a jamais tourné : il ne s'exécute que sur GitHub.
   La première exécution sur `main` (étape 1) le prouve, sans tag en jeu.
-- Que `metadata-action` mette `Plume-Labs` en minuscules : c'est déjà ce dont
-  dépendait l'ancien nom `ghcr.io/plume-labs/frame`, non revérifié ici.
+- Que `metadata-action` mette le propriétaire en minuscules : `hearthrack` l'est déjà ;
+  l'ancien nom `ghcr.io/plume-labs/frame` en dépendait, non revérifié ici.
 - Le réglage « Workflow permissions » de l'organisation n'a pas été lu.

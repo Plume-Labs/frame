@@ -8,7 +8,7 @@ import {
   TaskRecord,
   UpdateRequestView,
 } from './frame-sdk'
-import type { RegistryAlert } from './alert-registry'
+import { ongoingAlerts, type RegistryAlert } from './alert-registry'
 import type { Cache } from './caches'
 import type { Database } from './databases'
 import { activeFlags, type CephAction } from './ceph-action'
@@ -77,12 +77,9 @@ export function collectFindings(
   input: {
     nodes?: ClusterNodeInfo[]
     alerts?: AlertsStatus | null
-    /**
-     * The alert registry (FrameAlert). Only its Firing entries count here, and
-     * only those Alertmanager does not already report: the registry outlives
-     * an Alertmanager that is down or has lost an alert, which is exactly when
-     * the live list would say "all quiet".
-     */
+    /** `alerts` was kept from before a failed refresh: it says nothing of what came since. */
+    alertsStale?: boolean
+    /** The alert registry (FrameAlert): `ongoingAlerts` says which of its entries count. */
     registry?: RegistryAlert[]
     ceph?: CephStatus | null
     backups?: BackupStatus | null
@@ -103,31 +100,46 @@ export function collectFindings(
 ): Finding[] {
   const findings: Finding[] = []
 
-  const live = input.alerts?.alerts.slice(0, MAX_ALERTS) ?? []
-  for (const a of live) {
-    findings.push({
-      key: `alert-${a.name}-${a.startsAt}`,
-      tone: a.severity === 'critical' ? 'destructive' : 'warning',
+  const alerts = ongoingAlerts(input.alerts, input.registry, now, !!input.alerts && !input.alertsStale)
+  const rows = [
+    ...alerts.live.map((a) => ({
+      key: `alert-${a.fingerprint}`,
+      severity: a.severity,
       label: a.name,
       detail: a.summary || `${a.namespace} · ${a.severity}`,
+    })),
+    ...alerts.registryOnly.map((a) => ({
+      key: `registry-${a.name || a.fingerprint}`,
+      severity: a.severity,
+      label: a.alertName,
+      detail: { key: 'find.registryOnly', params: { where: a.namespace ? `${a.namespace} · ` : '', severity: a.severity } } as Message,
+    })),
+    // The few slots go to the critical ones first, whichever source they come from.
+  ].sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical'))
+  for (const { severity, ...row } of rows.slice(0, MAX_ALERTS)) {
+    findings.push({ ...row, tone: severity === 'critical' ? 'destructive' : 'warning', screen: 'alerts', tab: 'alerts' })
+  }
+
+  // Said, not dropped: the Alerts screen counts them all.
+  const more = rows.slice(MAX_ALERTS)
+  if (more.length > 0) {
+    findings.push({
+      key: 'alerts-more',
+      tone: more.some((a) => a.severity === 'critical') ? 'destructive' : 'warning',
+      label: { key: 'find.moreAlerts', params: { count: more.length } },
+      detail: { key: 'find.moreAlertsDetail', params: { total: alerts.total } },
       screen: 'alerts',
       tab: 'alerts',
     })
   }
 
-  // Same alert, same namespace = same finding; the registry is a second view of
-  // what Alertmanager already shows, not a second alert.
-  const seen = new Set((input.alerts?.alerts ?? []).map((a) => `${a.name}/${a.namespace}`))
-  // The registry is sorted by time; the few slots left should go to the worst first.
-  const registryOnly = (input.registry ?? [])
-    .filter((a) => a.state === 'Firing' && !seen.has(`${a.alertName}/${a.namespace}`))
-    .sort((a, b) => Number(b.severity === 'critical') - Number(a.severity === 'critical'))
-  for (const a of registryOnly.slice(0, Math.max(0, MAX_ALERTS - live.length))) {
+  // Information, not a problem: nothing says these are still going on, but they are not hidden either.
+  if (alerts.unconfirmed.length > 0) {
     findings.push({
-      key: `registry-${a.name || a.fingerprint}`,
-      tone: a.severity === 'critical' ? 'destructive' : 'warning',
-      label: a.alertName,
-      detail: { key: 'find.registryOnly', params: { where: a.namespace ? `${a.namespace} · ` : '', severity: a.severity } },
+      key: 'alerts-unconfirmed',
+      tone: 'primary',
+      label: { key: 'find.unconfirmedAlerts', params: { count: alerts.unconfirmed.length } },
+      detail: { key: 'find.unconfirmedAlertsDetail' },
       screen: 'alerts',
       tab: 'alerts',
     })

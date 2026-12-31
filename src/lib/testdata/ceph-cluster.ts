@@ -131,6 +131,7 @@ export function osdPod(id: number, over: Partial<OsdPod> = {}): OsdPod {
     waiting: '',
     startedAt: '2026-09-27T01:39:23Z',
     lastTerminationAt: null,
+    lastRunMs: null,
     createdAt: '2026-09-27T01:38:00Z',
     ...over,
   }

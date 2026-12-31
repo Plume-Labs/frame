@@ -269,6 +269,15 @@ spec:
                   command/args/env) without touching the freeze's no-tightening rule,
                   which only binds fields that already existed at v1beta1.
                 properties:
+                  activeDeadlineSeconds:
+                    description: |-
+                      ActiveDeadlineSeconds bounds the pod's running time. It is set on the
+                      pod, so it means the same on a batch/v1 Job and a Volcano Job: the
+                      clock starts when the pod starts, not while it waits to be scheduled,
+                      and a pod past its deadline is killed and the FrameJob ends Failed.
+                    format: int64
+                    minimum: 1
+                    type: integer
                   args:
                     description: Args overrides the image's default command arguments.
                     items:
@@ -284,7 +293,9 @@ spec:
                     maxItems: 64
                     type: array
                   env:
-                    description: Env sets environment variables in the container.
+                    description: |-
+                      Env sets environment variables in the container. A valueFrom
+                      secretKeyRef needs the namespace opt-in described on EnvFrom.
                     items:
                       description: EnvVar represents an environment variable present
                         in a Container.
@@ -455,15 +466,13 @@ spec:
                       whole Secret, not as individual Env entries a caller would have to
                       enumerate by key.
 
-                      Blast radius: the Job this becomes runs in the FrameJob's own
-                      namespace (see the no-namespace-field rule on FrameJobSpec above), and
-                      neither corev1.SecretEnvSource nor corev1.ConfigMapEnvSource carries a
-                      namespace field either — Kubernetes itself only lets envFrom name a
-                      Secret or ConfigMap in the Pod's own namespace. So a FrameJob can only
-                      ever pull in a Secret that already lives beside it, which is exactly
-                      the reach any other Job a principal in that namespace could create
-                      directly already has. This field grants no new access; it only lets a
-                      caller use through Frame the same reach it already had.
+                      Reach: Kubernetes resolves a secretRef or configMapRef in the pod's
+                      namespace, which is the FrameJob's own, so nothing outside it is
+                      reachable. Inside it, the controller would hand a FrameJob's creator
+                      every Secret of the namespace, so a secretRef here (or a secretKeyRef
+                      in Env) is refused unless a cluster administrator labels the namespace
+                      frame.plume-labs.io/job-secrets=allowed (see JobSecretsNamespaceLabel).
+                      A configMapRef needs no opt-in.
                     items:
                       description: EnvFromSource represents the source of a set of
                         ConfigMaps or Secrets
@@ -517,6 +526,14 @@ spec:
                       serviceClass or priority.
                     maxLength: 512
                     type: string
+                  nodeSelector:
+                    additionalProperties:
+                      type: string
+                    description: |-
+                      NodeSelector restricts the pod to nodes carrying all of these labels.
+                      It cannot reach a tainted node: a FrameJob sets no toleration.
+                    maxProperties: 32
+                    type: object
                   resources:
                     description: Resources are the compute resource requirements for
                       the container.
@@ -577,6 +594,80 @@ spec:
                           More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                         type: object
                     type: object
+                  volumes:
+                    description: |-
+                      Volumes are mounted into the container, each at its own path. Only two
+                      sources exist, on purpose: a PersistentVolumeClaim and an emptyDir.
+                      Neither can name a namespace, a host path or a driver, and Kubernetes
+                      resolves claimName in the pod's namespace, which is the FrameJob's own.
+
+                      Reach: a FrameJob could mount every PVC of its namespace through the
+                      controller, so a PVC volume is refused unless a cluster administrator
+                      labels the namespace frame.plume-labs.io/job-volumes=allowed (see
+                      JobVolumesNamespaceLabel and docs/crd-reference.md). An emptyDir needs
+                      no opt-in.
+                    items:
+                      description: |-
+                        JobVolume is one volume of a container FrameJob and where it is mounted.
+                        Volume and mount are one item: a FrameJob mounts each volume once, so a
+                        separate mounts list would only add a name to cross-check.
+                      properties:
+                        emptyDir:
+                          description: EmptyDir is scratch space that lives as long
+                            as the pod.
+                          properties:
+                            sizeLimit:
+                              anyOf:
+                              - type: integer
+                              - type: string
+                              description: SizeLimit caps the space the volume may
+                                use; the pod is evicted past it.
+                              pattern: ^(\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))(([KMGTPE]i)|[numkMGTPE]|([eE](\+|-)?(([0-9]+(\.[0-9]*)?)|(\.[0-9]+))))?$
+                              x-kubernetes-int-or-string: true
+                          type: object
+                        mountPath:
+                          description: MountPath is the absolute path of the volume
+                            in the container.
+                          maxLength: 512
+                          pattern: ^/
+                          type: string
+                        name:
+                          description: Name identifies the volume inside the pod.
+                          maxLength: 63
+                          pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                          type: string
+                        persistentVolumeClaim:
+                          description: PersistentVolumeClaim mounts a claim of the
+                            FrameJob's own namespace.
+                          properties:
+                            claimName:
+                              description: ClaimName is the PersistentVolumeClaim's
+                                name.
+                              maxLength: 253
+                              pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$
+                              type: string
+                          required:
+                          - claimName
+                          type: object
+                        readOnly:
+                          description: ReadOnly mounts the volume read-only.
+                          type: boolean
+                      required:
+                      - mountPath
+                      - name
+                      type: object
+                      x-kubernetes-validations:
+                      - message: exactly one of persistentVolumeClaim or emptyDir
+                          must be set
+                        rule: has(self.persistentVolumeClaim) != has(self.emptyDir)
+                    maxItems: 16
+                    type: array
+                    x-kubernetes-list-map-keys:
+                    - name
+                    x-kubernetes-list-type: map
+                    x-kubernetes-validations:
+                    - message: each volume needs its own mountPath
+                      rule: self.all(v, self.exists_one(w, w.mountPath == v.mountPath))
                 required:
                 - image
                 type: object

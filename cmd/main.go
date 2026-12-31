@@ -49,23 +49,23 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	framev1alpha1 "github.com/Plume-Labs/frame/api/frame/v1alpha1"
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
-	servicesv1alpha1 "github.com/Plume-Labs/frame/api/services/v1alpha1"
-	servicesv1beta1 "github.com/Plume-Labs/frame/api/services/v1beta1"
-	"github.com/Plume-Labs/frame/internal/alerting"
-	"github.com/Plume-Labs/frame/internal/cephmgr"
-	controller "github.com/Plume-Labs/frame/internal/controller/frame"
-	servicescontroller "github.com/Plume-Labs/frame/internal/controller/services"
-	"github.com/Plume-Labs/frame/internal/provision"
-	"github.com/Plume-Labs/frame/internal/services/provider"
-	"github.com/Plume-Labs/frame/internal/services/provider/cache"
-	"github.com/Plume-Labs/frame/internal/services/provider/inference"
-	"github.com/Plume-Labs/frame/internal/services/provider/objects"
-	"github.com/Plume-Labs/frame/internal/services/provider/postgres"
-	webhookcorev1 "github.com/Plume-Labs/frame/internal/webhook/core/v1"
-	webhookv1beta1 "github.com/Plume-Labs/frame/internal/webhook/frame/v1beta1"
-	webhookservicesv1beta1 "github.com/Plume-Labs/frame/internal/webhook/services/v1beta1"
+	framev1alpha1 "github.com/hearthrack/hearthrack/api/frame/v1alpha1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	servicesv1alpha1 "github.com/hearthrack/hearthrack/api/services/v1alpha1"
+	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
+	"github.com/hearthrack/hearthrack/internal/alerting"
+	"github.com/hearthrack/hearthrack/internal/cephmgr"
+	controller "github.com/hearthrack/hearthrack/internal/controller/frame"
+	servicescontroller "github.com/hearthrack/hearthrack/internal/controller/services"
+	"github.com/hearthrack/hearthrack/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/services/provider"
+	"github.com/hearthrack/hearthrack/internal/services/provider/cache"
+	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
+	"github.com/hearthrack/hearthrack/internal/services/provider/objects"
+	"github.com/hearthrack/hearthrack/internal/services/provider/postgres"
+	webhookcorev1 "github.com/hearthrack/hearthrack/internal/webhook/core/v1"
+	webhookv1beta1 "github.com/hearthrack/hearthrack/internal/webhook/frame/v1beta1"
+	webhookservicesv1beta1 "github.com/hearthrack/hearthrack/internal/webhook/services/v1beta1"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -419,7 +419,7 @@ func main() {
 	flag.IntVar(&machineProbeWorkers, "machine-probe-workers", controller.DefaultProbeWorkers,
 		"How many FrameMachines are probed at once. One BMC is never probed by two workers at once; "+
 			"an iLO 4 probe takes about 13s, so each worker keeps up with roughly interval/13s machines.")
-	var alertReceiverAddr, alertNamespace, alertTokenSecret string
+	var alertReceiverAddr, alertNamespace, alertTokenSecret, alertmanagerURL string
 	var alertRetentionDays int
 	flag.StringVar(&alertReceiverAddr, "alert-receiver-bind-address", ":8445",
 		"Address of the Alertmanager webhook receiver. Set to 0 to disable it.")
@@ -427,6 +427,10 @@ func main() {
 		"Namespace holding FrameAlerts, FrameAlertSubscriptions and their token Secrets.")
 	flag.StringVar(&alertTokenSecret, "alert-receiver-token-secret", "frame-alert-receiver-token",
 		"Secret (key `token`) Alertmanager must present as a bearer token.")
+	flag.StringVar(&alertmanagerURL, "alertmanager-url", "http://alertmanager-operated.monitoring.svc:9093",
+		"Alertmanager asked which alerts it still holds, to close the FrameAlerts whose resolution never came. "+
+			"With several replicas, a headless Service: every address is asked. "+
+			"The default is the one the Prometheus Operator creates. Empty disables the check.")
 	flag.IntVar(&alertRetentionDays, "alert-retention-days", 14,
 		"Days a resolved, fully delivered FrameAlert is kept before purge.")
 	opts := zap.Options{
@@ -887,6 +891,15 @@ func main() {
 		}); err != nil {
 			setupLog.Error(err, "Failed to add the alert receiver")
 			os.Exit(1)
+		}
+		if alertmanagerURL != "" {
+			if err := mgr.Add(&alerting.StaleResolver{
+				Client: mgr.GetClient(), Namespace: alertNamespace, URL: alertmanagerURL,
+				Now: time.Now, Log: ctrl.Log.WithName("alert-resolver"),
+			}); err != nil {
+				setupLog.Error(err, "Failed to add the stale alert check")
+				os.Exit(1)
+			}
 		}
 	}
 

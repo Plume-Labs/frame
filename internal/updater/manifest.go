@@ -29,7 +29,12 @@ import (
 // them: CRDs and the operator first (the rest depends on them), the console
 // last (it is the one the person is looking at). The updater itself is applied
 // by the operator, never by itself (spec §4.1), so it is not in this list.
-var Components = []string{"controller", "provisiond", "authd", "uiproxy", "agent", "ui"}
+//
+// A name added here must also be in hack/release-manifest.sh, DefaultWorkloads
+// and the updater's RBAC. An older updater or release-sync accepts a release
+// that names a component it does not know (see ParseManifest) and leaves that
+// component alone, so a release may introduce one.
+var Components = []string{"controller", "provisiond", "authd", "uiproxy", "agent", "node-updates", "ui"}
 
 // UpdaterComponent is the updater's own image. A release names it, but the
 // updater never applies it: it asks the operator to (FrameUpdate.status.updater).
@@ -40,6 +45,9 @@ const UpdaterComponent = "updater"
 func IsPinnedImage(ref string) bool { return digestRef.MatchString(ref) }
 
 var digestRef = regexp.MustCompile(`^[a-z0-9][a-z0-9./_:-]*@sha256:[0-9a-f]{64}$`)
+
+// componentName is what a component may be called, known or not: a DNS label.
+var componentName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
 // Manifest is release.json as hack/release-manifest.sh writes it.
 type Manifest struct {
@@ -52,10 +60,14 @@ type Manifest struct {
 	RollbackSafeTo *string           `json:"rollbackSafeTo"`
 }
 
-// ParseManifest decodes and validates a manifest. It refuses unknown fields and
-// unknown components: a manifest this code does not fully understand must not
-// drive a write. Every image has to be pinned by digest, because a tag can be
-// moved after the signature was made.
+// ParseManifest decodes and validates a manifest. It refuses unknown fields: a
+// manifest whose shape this code does not understand must not drive a write.
+// It accepts a component it does not know, so that a release introducing one
+// still reaches an install running older code; such a name has to be a plain
+// lowercase name and its image pinned like any other (release-sync checks its
+// signature too), and nothing here applies it: the planner only patches the
+// workloads it has. Every image has to be pinned by digest, because a tag can
+// be moved after the signature was made.
 func ParseManifest(data []byte) (Manifest, error) {
 	var m Manifest
 	dec := json.NewDecoder(bytes.NewReader(data))
@@ -75,16 +87,12 @@ func ParseManifest(data []byte) (Manifest, error) {
 	if strings.Contains(m.Version, "-") != (m.Channel == "beta") {
 		return Manifest{}, fmt.Errorf("manifest: version %s does not belong on channel %s", m.Version, m.Channel)
 	}
-	known := map[string]bool{UpdaterComponent: true}
-	for _, c := range Components {
-		known[c] = true
-	}
 	if len(m.Images) == 0 {
 		return Manifest{}, fmt.Errorf("manifest: no images")
 	}
 	for name, ref := range m.Images {
-		if !known[name] {
-			return Manifest{}, fmt.Errorf("manifest: unknown component %q", name)
+		if !componentName.MatchString(name) {
+			return Manifest{}, fmt.Errorf("manifest: bad component name %q", name)
 		}
 		if !digestRef.MatchString(ref) {
 			return Manifest{}, fmt.Errorf("manifest: image %s is not pinned by digest: %q", name, ref)

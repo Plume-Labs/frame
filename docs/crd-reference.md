@@ -268,6 +268,83 @@ enumerating other people's templates isn't Hearthrack's business. See
 `docs/roadmap.md` and
 `docs/superpowers/specs/2026-08-09-frame-api-freeze-inventory.md`.
 
+### Container jobs: deadline, placement, volumes
+
+A container job (`spec.container` instead of `spec.pipeline`) also takes,
+all optional and additive under the freeze:
+
+- `activeDeadlineSeconds` (at least 1): set on the pod, for a batch/v1 Job and
+  a Volcano Job alike. The clock starts when the pod starts, not while it is
+  pending; past it the pod is killed. A batch/v1 Job then fails (no retry),
+  so the FrameJob ends `Failed`; the Volcano path relies on Volcano reporting
+  the failed task, which no test here exercises.
+- `nodeSelector` (at most 32 labels). A FrameJob sets no toleration, so it
+  cannot land on a tainted node.
+- `volumes` (at most 16): each item is a `name`, an absolute `mountPath`, an
+  optional `readOnly`, and exactly one of `persistentVolumeClaim.claimName`
+  or `emptyDir.sizeLimit`. No other source exists: no `hostPath`, no CSI, no
+  projected token, and no field that names a namespace. A key the schema does
+  not know is pruned at admission.
+
+Every container pod is created with `automountServiceAccountToken: false` and
+seccomp `RuntimeDefault`. A pod that mounts volumes is also locked down:
+`allowPrivilegeEscalation: false` and all capabilities dropped. A job without
+volumes keeps root's default capabilities, because software builds run
+`apt-get` and `chown` as root. No pod is forced to run as non-root: most images
+here run as root, and the `default` and `inference` namespaces enforce the
+`baseline` Pod Security level, which allows it (a `restricted` namespace
+refuses these pods). What every container job loses is the Kubernetes API
+token. A job with volumes also loses changing file owners, switching user
+(`gosu`, `su`), installing packages at start, listening below port 1024 and
+writing into a PVC directory owned by another user: the data on a claim must
+be writable by the uid the image runs as. There is no opt-out field. Jobs
+created before this change keep their pod: the controller only builds a
+workload when none exists.
+
+**PVC volumes need a namespace opt-in.** The workload is always created in
+the FrameJob's namespace, and Kubernetes resolves `claimName` in the pod's
+namespace, so a FrameJob cannot reach a claim in another namespace. Inside
+its own namespace it reaches every claim, through the controller, even for
+someone without the right to create pods; and `frame:operators` may create
+FrameJobs in every namespace. So a PVC volume fails closed: it is allowed only
+in a namespace labelled `frame.plume-labs.io/job-volumes=allowed`. The shipped
+RBAC gives `frame:operators` no `update` or `patch` on namespaces
+(`test/manifests/operators_cannot_label_namespaces_test.go`), so only a cluster
+administrator can set it:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-volumes=allowed
+
+Label only a dedicated namespace that holds the job's own claims, never one
+holding data other people should not read. The validating webhook refuses
+such a job early; the controller is the authority (it also covers `v1alpha1`
+writes): it creates no workload, sets the condition `VolumesAllowed=False`
+(reason `NamespaceNotOptedIn`, the message names the label and says a cluster
+administrator must set it), keeps `Ready` at `Submitted`, and retries every
+30 seconds, so labelling the namespace releases the job. The check runs when
+the workload is created; removing the label later does not stop a running
+job. An `emptyDir` needs no opt-in. Results leave through object storage
+(credentials by `envFrom`, see below) or a per-run claim in that namespace;
+CephFS shared volumes are not used.
+
+**Secret references need a namespace opt-in too.** A container job reads a
+Secret through `env[].valueFrom.secretKeyRef` or `envFrom[].secretRef`, always
+in its own namespace. Through the controller that reaches every Secret of the
+namespace, so such a job is allowed only in a namespace labelled
+`frame.plume-labs.io/job-secrets=allowed`, set by a cluster administrator:
+
+    kubectl label namespace <namespace> frame.plume-labs.io/job-secrets=allowed
+
+It is a separate label from `job-volumes`: opening a namespace's claims does
+not open its Secrets. The webhook refuses such a job at creation, and on update
+only when `spec.container` changes, so a stored job stays deletable. The
+controller holds the workload with `SecretsAllowed=False` (reason
+`NamespaceNotOptedIn`), exactly as for volumes; both conditions can be set at
+once. ConfigMap references (`configMapRef`, `configMapKeyRef`), `fieldRef`,
+`resourceFieldRef` and `fileKeyRef` need no opt-in. A container job has no
+field for `imagePullSecrets`, `serviceAccountName`, or a Secret or projected
+volume. A pipeline job names only a WorkflowTemplate and string parameters;
+what that template reads is decided by whoever wrote it, not by the FrameJob.
+
 **Status:** `conditions[]`, `argoWorkflowName`, `startTime`,
 `completionTime`, `message`, `observedGeneration`. There is no
 `status.phase` — see "No `status.phase`" above.
@@ -927,6 +1004,7 @@ Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI nee
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
 | `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
 | `images` | string | no | `false` leaves the vision projector out |
+| `cpuRequest` | string | no | CPU the pod asks the scheduler for: cores (`2`, `1.5`) or millicores (`500m`), above 0 and at most the CPU limit, which `threads` sets. Defaults to the limit, or to `100m` for `placement: cpu`. Only the request moves: the limit, threads, memory and the card stay, and so does what Hearthrack counts: a FrameResourceQuota caps `limits.cpu`, and the placement admission takes the limit of a pod on the card or in the asking instance's namespace (a CPU-placed pod of another models namespace counts by its request, as any other pod). Below the limit, the pod is Burstable, no longer Guaranteed. Setting, changing or removing it restarts the server once, on trial like any new settings. If a catalog edit later lowers `threads` under it, the pod asks for its limit and the status says so. Refused on an adopted instance |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc`. Required on Strata |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
@@ -1558,7 +1636,7 @@ and the console screen: [storage.md](storage.md).
 | `spec.type` | `ceph-rbd`, `ceph-bucket` or `local-path` | What backs the entry. NFS and iSCSI are out: neither exists in the park. |
 | `spec.content[]` | 1–5 of `workload`, `model`, `backup`, `artifact`, `scratch` | What may be stored here. A list, because a Ceph pool legitimately holds several kinds. |
 | `spec.storageClassName` | string | The StorageClass the entry owns or adopts. |
-| `spec.adoptExisting` | bool | **Must be set explicitly** for a class Frame did not create. Without it admission refuses: an entry that silently took ownership of a class with production volumes would delete them on its own deletion. An adopted entry owns nothing and deletes nothing. |
+| `spec.adoptExisting` | bool | **Must be set explicitly** for a class Hearthrack did not create. Without it admission refuses: an entry that silently took ownership of a class with production volumes would delete them on its own deletion. An adopted entry owns nothing and deletes nothing. |
 | `spec.nodes[]` | at most 64 | Empty means every node. |
 
 **Status:** `phase` is `Ready`, `Degraded` or `Unknown`. `shared` is **derived from
@@ -1589,7 +1667,7 @@ Nil on a `local-path` entry.
 
 **Webhook:** validating. It refuses an entry that names an existing StorageClass
 without `adoptExisting`, and re-runs that check on update only when
-`storageClassName` changes, since a Frame-owned entry's class legitimately exists
+`storageClassName` changes, since a Hearthrack-owned entry's class legitimately exists
 once the controller has created it.
 
 ## FrameAlert

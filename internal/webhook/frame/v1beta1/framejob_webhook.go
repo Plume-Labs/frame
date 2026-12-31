@@ -21,11 +21,14 @@ import (
 	"fmt"
 	"sort"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // nolint:unused
@@ -40,7 +43,7 @@ var knownPipelines = map[string]bool{
 // SetupFrameJobWebhookWithManager registers the webhook for FrameJob in the manager.
 func SetupFrameJobWebhookWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewWebhookManagedBy(mgr, &framev1beta1.FrameJob{}).
-		WithValidator(&FrameJobCustomValidator{}).
+		WithValidator(&FrameJobCustomValidator{Client: mgr.GetClient()}).
 		WithDefaulter(&FrameJobCustomDefaulter{}).
 		Complete()
 }
@@ -61,14 +64,54 @@ func (d *FrameJobCustomDefaulter) Default(_ context.Context, obj *framev1beta1.F
 
 // +kubebuilder:webhook:path=/validate-frame-plume-labs-io-v1beta1-framejob,mutating=false,failurePolicy=fail,sideEffects=None,groups=frame.plume-labs.io,resources=framejobs,verbs=create;update,versions=v1beta1,name=vframejob-v1beta1.kb.io,admissionReviewVersions=v1
 
-type FrameJobCustomValidator struct{}
+type FrameJobCustomValidator struct {
+	// Client reads the namespace's opt-in labels. Only used for a job that
+	// mounts a PersistentVolumeClaim or reads a Secret.
+	Client client.Reader
+}
 
-func (v *FrameJobCustomValidator) ValidateCreate(_ context.Context, obj *framev1beta1.FrameJob) (admission.Warnings, error) {
+func (v *FrameJobCustomValidator) ValidateCreate(ctx context.Context, obj *framev1beta1.FrameJob) (admission.Warnings, error) {
+	if err := v.validateOptIns(ctx, obj); err != nil {
+		return nil, err
+	}
 	return validateFrameJob(obj)
 }
 
-func (v *FrameJobCustomValidator) ValidateUpdate(_ context.Context, _, newObj *framev1beta1.FrameJob) (admission.Warnings, error) {
+// ValidateUpdate checks the opt-ins only when spec.container changes: the
+// controller's own finalizer updates, and any metadata edit, must still pass
+// for a job stored before its namespace was opted in, or it could never be
+// deleted.
+func (v *FrameJobCustomValidator) ValidateUpdate(ctx context.Context, oldObj, newObj *framev1beta1.FrameJob) (admission.Warnings, error) {
+	if !equality.Semantic.DeepEqual(oldObj.Spec.Container, newObj.Spec.Container) {
+		if err := v.validateOptIns(ctx, newObj); err != nil {
+			return nil, err
+		}
+	}
 	return validateFrameJob(newObj)
+}
+
+// validateOptIns refuses early a job that mounts a PersistentVolumeClaim or
+// reads a Secret in a namespace not opted in for it. The controller enforces
+// the same rules on every object; this only spares the caller a job that
+// would wait forever.
+func (v *FrameJobCustomValidator) validateOptIns(ctx context.Context, job *framev1beta1.FrameJob) error {
+	claims, secrets := job.Spec.Container.MountsClaim(), job.Spec.Container.ReadsSecret()
+	if !claims && !secrets {
+		return nil
+	}
+	var ns corev1.Namespace
+	if err := v.Client.Get(ctx, client.ObjectKey{Name: job.Namespace}, &ns); err != nil {
+		return fmt.Errorf("reading namespace %q for the job opt-ins: %w", job.Namespace, err)
+	}
+	if claims && !framev1beta1.NamespaceAllowsClaims(ns.Labels) {
+		return fmt.Errorf("spec.container.volumes mounts a PersistentVolumeClaim, and namespace %q is not opted in: a cluster administrator must label it %s=%s",
+			job.Namespace, framev1beta1.JobVolumesNamespaceLabel, framev1beta1.JobVolumesAllowed)
+	}
+	if secrets && !framev1beta1.NamespaceAllowsSecrets(ns.Labels) {
+		return fmt.Errorf("spec.container reads a Secret (env secretKeyRef or envFrom secretRef), and namespace %q is not opted in: a cluster administrator must label it %s=%s",
+			job.Namespace, framev1beta1.JobSecretsNamespaceLabel, framev1beta1.JobSecretsAllowed)
+	}
+	return nil
 }
 
 func (v *FrameJobCustomValidator) ValidateDelete(_ context.Context, _ *framev1beta1.FrameJob) (admission.Warnings, error) {

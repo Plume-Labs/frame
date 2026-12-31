@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // DiskChoice names a disk to install on and carries the person's proof that
@@ -28,6 +28,13 @@ type Answers struct {
 	DNS          []string     `json:"dns"`
 	SSHPublicKey string       `json:"sshPublicKey"`
 	U2FKeys      []string     `json:"u2fKeys"`
+	// NewCluster: this machine starts a new cluster on its first boot and
+	// serves the console (control-plane roles, a medium with the bundle).
+	NewCluster bool `json:"newCluster"`
+	// ConsoleName (optional) serves that console over HTTPS under a name, so
+	// passkeys work; PublishConsole opens it on the network. See provision.Spec.
+	ConsoleName    string `json:"consoleName"`
+	PublishConsole bool   `json:"publishConsole"`
 }
 
 // Plan is a validated Answers: the Spec it makes, and a plain description of
@@ -70,11 +77,17 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 			return Plan{}, fmt.Errorf("the serial retyped for %s does not match the disk's", d.Path)
 		}
 		disks = append(disks, provision.Disk{ByID: d.ByID, SizeBytes: d.SizeBytes})
-		line := fmt.Sprintf("ERASE %s (%s %s, %s, serial %s)", d.Path, d.Model, d.Transport, humanBytes(d.SizeBytes), d.Confirm())
+		line := fmt.Sprintf("ERASE %s (%s, %s, serial %s)", d.Path, strings.TrimSpace(d.Model+" "+d.Transport), humanBytes(d.SizeBytes), d.Confirm())
 		if len(d.Contents) > 0 {
 			line += ", currently holding: " + strings.Join(d.Contents, ", ")
 		}
 		lines = append(lines, line)
+	}
+	if a.NewCluster && !hw.NodeZero {
+		return Plan{}, fmt.Errorf("this installer image carries no cluster bundle: it cannot start a new cluster (build it with --node-zero)")
+	}
+	if a.NewCluster && a.DHCP {
+		return Plan{}, fmt.Errorf("a new cluster needs a fixed address: etcd records the first node's address, and a DHCP lease can change")
 	}
 	kind := provision.LayoutSingleDisk
 	if len(disks) == 2 {
@@ -92,7 +105,9 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 		BootMode:     boot,
 		SSHPublicKey: strings.TrimSpace(a.SSHPublicKey),
 		U2FKeys:      a.U2FKeys,
-		Layout:       provision.Layout{Kind: kind, Disks: disks},
+		NodeZero:     a.NewCluster,
+		ConsoleName:  strings.ToLower(strings.TrimSpace(a.ConsoleName)), PublishConsole: a.PublishConsole,
+		Layout: provision.Layout{Kind: kind, Disks: disks},
 		Network: provision.Network{
 			DHCP: a.DHCP, Address: strings.TrimSpace(a.Address),
 			Gateway: strings.TrimSpace(a.Gateway), DNS: a.DNS,
@@ -107,7 +122,11 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 	} else {
 		lines = append(lines, fmt.Sprintf("Network: %s via %s, DNS %s", spec.Network.Address, spec.Network.Gateway, strings.Join(spec.Network.DNS, ", ")))
 	}
-	if spec.Role != "" {
+	switch {
+	case spec.NodeZero:
+		lines = append(lines, "Role: "+spec.Role+", starts a NEW cluster at first boot (k3s, operator, console; needs internet)")
+		lines = append(lines, consoleLines(spec)...)
+	case spec.Role != "":
 		lines = append(lines, "Role recorded: "+spec.Role+" (joining the cluster stays a separate step after the install)")
 	}
 	if spec.Keyboard != "" && spec.Keyboard != "us" {
@@ -120,6 +139,21 @@ func BuildPlan(hw Hardware, a Answers, uid string) (Plan, error) {
 		lines = append(lines, "Note: this CPU has no AVX; workloads that need it must stay off this node (taint no-avx)")
 	}
 	return Plan{Spec: spec, Summary: lines}, nil
+}
+
+// consoleLines says who will be able to reach the new cluster's console.
+func consoleLines(s provision.Spec) []string {
+	switch {
+	case s.PublishConsole:
+		ip, _, _ := strings.Cut(s.Network.Address, "/")
+		return []string{
+			"Console: https://" + s.ConsoleName + ", OPEN TO THE NETWORK: port 443 on every address of this machine",
+			"Point the DNS name " + s.ConsoleName + " at " + ip + ", and install the console's CA on each computer (the login screen says how)",
+		}
+	case s.ConsoleName != "":
+		return []string{"Console: https://" + s.ConsoleName + ":8443, on this machine's loopback only (reached through ssh -L)"}
+	}
+	return []string{"Console: http://localhost:8080, on this machine's loopback only (reached through ssh -L)"}
 }
 
 // Render is the autoinstall document for the plan. No beacon: nothing outside

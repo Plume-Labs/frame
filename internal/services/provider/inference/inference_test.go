@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Plume-Labs/frame/internal/services/provider/inference"
+	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
 )
 
 // The cluster's Tesla P4 reports 7680 MiB.

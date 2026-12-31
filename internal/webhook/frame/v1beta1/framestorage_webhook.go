@@ -27,7 +27,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	framev1beta1 "github.com/Plume-Labs/frame/api/frame/v1beta1"
+	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
 )
 
 // +kubebuilder:rbac:groups=storage.k8s.io,resources=storageclasses,verbs=get;list;watch
@@ -102,8 +102,8 @@ func (v *FrameStorageCustomValidator) validateAdoption(ctx context.Context, fs *
 	}
 
 	return fmt.Errorf(
-		"StorageClass %q already exists and was not created by Frame: set spec.adoptExisting to true to reference it. "+
-			"An adopted entry owns nothing and deletes nothing; without the flag, Frame would take ownership of a class "+
+		"StorageClass %q already exists and was not created by Hearthrack: set spec.adoptExisting to true to reference it. "+
+			"An adopted entry owns nothing and deletes nothing; without the flag, Hearthrack would take ownership of a class "+
 			"that other volumes already provision from",
 		fs.Spec.StorageClassName,
 	)

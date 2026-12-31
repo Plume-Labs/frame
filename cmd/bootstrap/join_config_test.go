@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Plume-Labs/frame/internal/provision"
+	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
 // testJoinToken is shaped like a real k3s token and is what every secret

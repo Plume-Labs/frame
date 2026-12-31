@@ -109,6 +109,7 @@ describe('bandeau', () => {
       osds: buildOsdRows({ prom, pods: healthyPods(), machines, now: Date.parse('2026-09-27T12:20:00Z') }),
       pools,
       flags: setFlags(prom.flags),
+      health: 'HEALTH_OK',
       healthDetails: {},
       quorum: daemonQuorum(prom),
       objects: objectHealth(prom, pools),

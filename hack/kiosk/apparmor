@@ -1,0 +1,6 @@
+# Lets the kiosk's browser build its own sandbox (Ubuntu 24.04 refuses user namespaces to
+# programs without a profile). The confinement itself is in frame-kiosk.service.
+abi <abi/4.0>,
+profile frame-kiosk flags=(unconfined) {
+  userns,
+}
