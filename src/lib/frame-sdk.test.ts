@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { describe, it, expect, vi, afterEach } from 'vitest'
+import { DEFAULT_DETECTION_SOURCE, loadConfig } from './frame-config'
 import {
   jobWorkloadLabel,
   retryJobSpec,
@@ -1935,5 +1936,34 @@ describe('InferenceClient.list() vision', () => {
       ['back-to-seeing', 'sees', true],
       ['back-to-blind', 'blind', false],
     ])
+  })
+})
+
+describe('the source of the Security screen', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  // Operators can write cluster-control-config; a selector matching nothing would blank the screen.
+  it('is not moved by an override in the ConfigMap operators can edit', async () => {
+    vi.stubGlobal('window', globalThis)
+    const evil = { namespace: 'elsewhere', selector: 'app=nothing', port: 1 }
+    const seen: string[] = []
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input)
+      seen.push(url)
+      if (url.endsWith('/cluster-control-config')) {
+        return new Response(JSON.stringify({ data: { 'config.json': JSON.stringify({ integrations: { falcosidekick: evil } }), 'falcosidekick.json': JSON.stringify(evil) } }))
+      }
+      if (url.endsWith('/cluster-control-security')) return new Response('{}')
+      if (url.includes('/proxy/')) return new Response('')
+      return new Response(JSON.stringify({ items: [{ metadata: { name: 'sidekick-0' }, status: { phase: 'Running' } }] }))
+    }))
+    await loadConfig()
+    seen.length = 0
+    await createFrameClient().cluster.security()
+    const { namespace, selector, port } = DEFAULT_DETECTION_SOURCE
+    expect(seen).toHaveLength(2)
+    expect(seen[0]).toContain(`/namespaces/${namespace}/pods?`)
+    expect(decodeURIComponent(seen[0])).toContain(selector)
+    expect(seen[1]).toContain(`/namespaces/${namespace}/pods/sidekick-0:${port}/proxy/metrics`)
   })
 })

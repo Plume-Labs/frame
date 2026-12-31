@@ -147,7 +147,6 @@ export interface FrameConfig {
     tei: Integration
     whisper: Integration
     piper: Integration
-    falcosidekick: Integration
     tetragon: Integration
     prometheus: Integration
     alertmanager: Integration
@@ -248,11 +247,6 @@ export const DEFAULT_CONFIG: FrameConfig = {
     tei: { namespace: 'inference', selector: 'app=tei', port: 80 },
     whisper: { namespace: 'inference', selector: 'app=whisper' },
     piper: { namespace: 'inference', selector: 'app=piper' },
-    falcosidekick: {
-      namespace: 'falco',
-      selector: 'app.kubernetes.io/name=falcosidekick',
-      port: 2801,
-    },
     tetragon: { namespace: 'tetragon', selector: 'app.kubernetes.io/name=tetragon', port: 2112 },
     prometheus: { namespace: 'monitoring', selector: 'app.kubernetes.io/name=prometheus', port: 9090 },
     alertmanager: {
@@ -310,50 +304,86 @@ const CONFIG_URL = `/api/v1/namespaces/${CONFIG_NAMESPACE}/configmaps/${CONFIG_N
 /** How the active config was obtained — surfaced on the Settings screen. */
 export type ConfigSource = 'configmap' | 'defaults'
 
+/** Where the Security screen reads detections. */
+export type DetectionSource = Required<Pick<Integration, 'namespace' | 'selector' | 'port'>>
+
+export const DEFAULT_DETECTION_SOURCE: DetectionSource = {
+  namespace: 'falco',
+  selector: 'app.kubernetes.io/name=falcosidekick',
+  port: 2801,
+}
+
+export function isDetectionSource(v: unknown): v is DetectionSource {
+  const s = (v ?? {}) as Record<string, unknown>
+  return (
+    typeof s.namespace === 'string' && /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(s.namespace) &&
+    typeof s.selector === 'string' && s.selector.trim() !== '' &&
+    Number.isInteger(s.port) && (s.port as number) > 0 && (s.port as number) < 65536
+  )
+}
+
 /**
- * The expected activity has its own ConfigMap because only admins may write it
- * (deploy/kubernetes/base/rbac.yaml): whoever edits it decides what stops showing as
- * an alert, and operators write the one above.
+ * The expected activity and the source of the detections have their own ConfigMap
+ * because only admins may write it (deploy/kubernetes/base/rbac.yaml): whoever edits
+ * either decides what stops showing as an alert, and operators write the one above.
  */
 const SECURITY_URL = `/api/v1/namespaces/${CONFIG_NAMESPACE}/configmaps/cluster-control-security`
 const EXPECTED_KEY = 'expected.json'
+const SOURCE_KEY = 'falcosidekick.json'
 
 let expected: ExpectedActivity[] = DEFAULT_EXPECTED
-let expectedError: string | undefined
+let detections: DetectionSource = DEFAULT_DETECTION_SOURCE
+let securityError: string | undefined
 
 /** The expected activity in force: the stored list, even empty, or the shipped one. */
 export function expectedActivity(): ExpectedActivity[] {
   return expected
 }
 
-/** Why the stored list could not be read; the shipped one is then in force. */
-export function expectedActivityError(): string | undefined {
-  return expectedError
+export function detectionSource(): DetectionSource {
+  return detections
 }
 
-async function loadExpected(): Promise<void> {
+/** Why a stored value could not be read; the shipped one is then in force. */
+export function securityConfigError(): string | undefined {
+  return securityError
+}
+
+async function loadSecurity(): Promise<void> {
   expected = DEFAULT_EXPECTED
-  expectedError = undefined
+  detections = DEFAULT_DETECTION_SOURCE
+  securityError = undefined
   try {
     const res = await fetch(SECURITY_URL, { headers: authHeaders() })
-    // Not there on an install older than this list: nothing was ever saved.
+    // Not there on an install older than this ConfigMap: nothing was ever saved.
     if (res.status === 404) return
     if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
-    const raw = ((await res.json()) as { data?: Record<string, string> }).data?.[EXPECTED_KEY]?.trim()
+    const data = ((await res.json()) as { data?: Record<string, string> }).data
+    const source = data?.[SOURCE_KEY]?.trim()
+    if (source) {
+      const stored: unknown = JSON.parse(source)
+      if (!isDetectionSource(stored)) throw new Error(`${SOURCE_KEY} needs a namespace, a selector and a port`)
+      detections = { namespace: stored.namespace, selector: stored.selector.trim(), port: stored.port }
+    }
+    const raw = data?.[EXPECTED_KEY]?.trim()
     if (!raw) return
     const stored: unknown = JSON.parse(raw)
     if (!Array.isArray(stored)) throw new Error(`${EXPECTED_KEY} is not a list`)
     expected = sanitizeExpected(stored)
   } catch (e) {
-    expectedError = e instanceof Error ? e.message : String(e)
+    securityError = e instanceof Error ? e.message : String(e)
   }
 }
 
-export async function saveExpected(next: ExpectedActivity[]): Promise<void> {
+export async function saveSecurity(next: ExpectedActivity[], from: DetectionSource): Promise<void> {
   const list = sanitizeExpected(next)
-  await patchConfigMap(SECURITY_URL, { [EXPECTED_KEY]: JSON.stringify(list, null, 2) })
+  await patchConfigMap(SECURITY_URL, {
+    [EXPECTED_KEY]: JSON.stringify(list, null, 2),
+    [SOURCE_KEY]: JSON.stringify(from, null, 2),
+  })
   expected = list
-  expectedError = undefined
+  detections = from
+  securityError = undefined
 }
 
 let active: FrameConfig = DEFAULT_CONFIG
@@ -462,7 +492,7 @@ function merge(stored: unknown): FrameConfig {
  * a blank page.
  */
 export async function loadConfig(): Promise<void> {
-  await Promise.all([loadMain(), loadExpected()])
+  await Promise.all([loadMain(), loadSecurity()])
 }
 
 async function loadMain(): Promise<void> {

@@ -18,8 +18,12 @@ import {
   DEFAULT_EXPECTED,
   EXPECTED_MAX,
   expectedActivity,
-  expectedActivityError,
-  saveExpected,
+  DEFAULT_DETECTION_SOURCE,
+  type DetectionSource,
+  detectionSource,
+  isDetectionSource,
+  securityConfigError,
+  saveSecurity,
   type ExpectedActivity,
   sanitizeExpected,
 } from '@/lib/frame-config'
@@ -60,7 +64,6 @@ const FEEDS: Record<IntegrationKey, MessageKey> = {
   tei: 'settings.feeds.tei',
   whisper: 'settings.feeds.whisper',
   piper: 'settings.feeds.piper',
-  falcosidekick: 'settings.feeds.falcosidekick',
   tetragon: 'settings.feeds.tetragon',
   prometheus: 'settings.feeds.prometheus',
   alertmanager: 'settings.feeds.alertmanager',
@@ -319,7 +322,7 @@ export function SettingsView() {
         </CardContent>
       </Card>
 
-      <ExpectedActivityCard />
+      <SecurityCard />
 
       <Card>
         <CardHeader>
@@ -447,19 +450,20 @@ export function SettingsView() {
   )
 }
 
-/** What the Security screen folds. Saved apart from the rest: only an admin may write it. */
-function ExpectedActivityCard() {
+/** Where the Security screen reads, and what it folds. Saved apart from the rest: only an admin may write it. */
+function SecurityCard() {
   const { t } = useI18n()
   const { admin } = useSession()
   const [list, setList] = useState<ExpectedActivity[]>(() => structuredClone(expectedActivity()))
   const [saving, setSaving] = useState(false)
-  const invalid = list.some((e) => sanitizeExpected([e]).length === 0)
-  const dirty = JSON.stringify(list) !== JSON.stringify(expectedActivity())
+  const [from, setFrom] = useState<DetectionSource>(detectionSource)
+  const invalid = !isDetectionSource(from) || list.some((e) => sanitizeExpected([e]).length === 0)
+  const dirty = JSON.stringify([list, from]) !== JSON.stringify([expectedActivity(), detectionSource()])
 
   async function save() {
     setSaving(true)
     try {
-      await saveExpected(list)
+      await saveSecurity(list, from)
       setList(structuredClone(expectedActivity()))
       toast.success(t('settings.saved'), { description: t('settings.savedHint') })
     } catch (e) {
@@ -488,7 +492,7 @@ function ExpectedActivityCard() {
               >
                 {t('settings.expectedAdd')}
               </Button>
-              <Button size="sm" variant="outline" onClick={() => setList(structuredClone(DEFAULT_EXPECTED))}>
+              <Button size="sm" variant="outline" onClick={() => { setList(structuredClone(DEFAULT_EXPECTED)); setFrom(DEFAULT_DETECTION_SOURCE) }}>
                 {t('common.defaults')}
               </Button>
               <Button size="sm" onClick={save} disabled={!dirty || saving || invalid}>
@@ -498,10 +502,24 @@ function ExpectedActivityCard() {
           )}
         </div>
         {!admin && <p className="text-xs text-muted-foreground">{t('settings.expectedAdminOnly')}</p>}
-        {expectedActivityError() && (
-          <p role="alert" className="text-xs text-warning">{t('settings.expectedUnread', { error: expectedActivityError() ?? '' })}</p>
+        {securityConfigError() && (
+          <p role="alert" className="text-xs text-warning">{t('settings.expectedUnread', { error: securityConfigError() ?? '' })}</p>
         )}
         <fieldset disabled={!admin} className="space-y-3">
+        <div className="rounded border border-border bg-secondary/30 p-3 space-y-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-mono text-sm font-bold">falcosidekick</span>
+            <span className="text-xs text-muted-foreground">{t('settings.feeds.falcosidekick')}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field id="falcosidekick-ns" label={t('settings.namespace')} value={from.namespace} onChange={(v) => setFrom({ ...from, namespace: v })} />
+            <Field id="falcosidekick-sel" label={t('settings.selector')} value={from.selector} onChange={(v) => setFrom({ ...from, selector: v })} />
+            <Field id="falcosidekick-port" label={t('settings.port')} type="number" value={String(from.port)} onChange={(v) => setFrom({ ...from, port: Number(v) || 0 })} />
+          </div>
+          {!isDetectionSource(from) && (
+            <p role="alert" className="text-xs text-destructive">{t('settings.falcoInvalid')}</p>
+          )}
+        </div>
         {list.map((e, i) => {
           const set = (patch: Partial<ExpectedActivity>) => setList((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)))
           return (

@@ -408,10 +408,11 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 
 The screen reads Falcosidekick's counters. It groups them, and sets expected activity apart
 following a list of Falco rules, namespaces and/or users, each with a reason (Settings screen →
-Expected security activity). What is set apart stays listed with its reason and its count.
+Security detections). What is set apart stays listed with its reason and its count.
 
-- The list lives in its own ConfigMap, `cluster-control-security`, which only `frame:admins` may
-  write. A site whose own GitOps tool applies the base adds it to its ignored differences, as
+- The list, and Falcosidekick's namespace, selector and port, live in their own ConfigMap,
+  `cluster-control-security`, which only `frame:admins` may write. A Falcosidekick address saved
+  earlier in `cluster-control-config` is ignored: an admin enters it again if it is not the default. A site whose own GitOps tool applies the base adds it to its ignored differences, as
   `deploy/gitops/argocd/applications/frame.yaml` does, or a sync empties it.
 - The shipped list names no critical rule: a bench or CI namespace whose critical detections you
   expect needs an entry of your own. Once saved, your list replaces the shipped one for good.

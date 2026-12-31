@@ -20,7 +20,7 @@
 import { noteWrite, noteWriteDone } from '@/lib/k8s-watch'
 import { DCGM_QUERY, gpusFromSamples } from '@/lib/gpus'
 import { NODE_UPDATE_QUERIES, nodeUpdateRows, type NodeUpdateRow } from '@/lib/node-updates'
-import { config, CONFIG_NAMESPACE, type Integration } from './frame-config'
+import { config, detectionSource, CONFIG_NAMESPACE, type Integration } from './frame-config'
 import {
   addedDef,
   INFERENCE_SERVICES,
@@ -2667,7 +2667,7 @@ class ClusterClient {
    * metrics). Each series is one (rule, priority, workload) with a firing count.
    */
   async security(): Promise<SecurityStatus | null> {
-    const falco = config().integrations.falcosidekick
+    const falco = detectionSource()
     const pods = await k8sFetch<ListResponse<{ metadata: { name: string } }>>(
       integrationPods(falco),
     )

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, DEFAULT_EXPECTED, expectedActivity, expectedActivityError, sanitizeExpected, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
+import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, DEFAULT_DETECTION_SOURCE, DEFAULT_EXPECTED, detectionSource, expectedActivity, securityConfigError, sanitizeExpected, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
 
 /**
  * `authHeaders()` in frame-config.ts reads a bare `window`, which does not
@@ -214,7 +214,7 @@ describe('expected activity', () => {
       stubConfigMap({ 'expected.json': stored })
       await loadConfig()
       expect(expectedActivity()).toEqual(want)
-      expect(expectedActivityError()).toBeUndefined()
+      expect(securityConfigError()).toBeUndefined()
     }
   })
 
@@ -226,14 +226,14 @@ describe('expected activity', () => {
         : new Response('{}', { status: 404 })))
     await loadConfig()
     expect(expectedActivity()).toEqual(DEFAULT_EXPECTED)
-    expect(expectedActivityError()).toBeUndefined()
+    expect(securityConfigError()).toBeUndefined()
   })
 
   it('falls back to the shipped list and says why when the stored one is unreadable', async () => {
     stubConfigMap({ 'expected.json': '{}' })
     await loadConfig()
     expect(expectedActivity()).toEqual(DEFAULT_EXPECTED)
-    expect(expectedActivityError()).toBeTruthy()
+    expect(securityConfigError()).toBeTruthy()
   })
 
   it('drops an entry that is unbounded, unexplained, or holds one bad value', () => {
@@ -251,5 +251,21 @@ describe('expected activity', () => {
 
   it('trims what the form leaves around commas', () => {
     expect(sanitizeExpected([{ ...entry, namespaces: ['ci', ' bench-*', ''] }])[0].namespaces).toEqual(['ci', 'bench-*'])
+  })
+})
+
+describe('detectionSource', () => {
+  const moved = { namespace: 'security', selector: 'app=sidekick', port: 2802 }
+
+  it('takes the stored address, and the default with a reason when it is unusable', async () => {
+    stubConfigMap({ 'falcosidekick.json': JSON.stringify(moved) })
+    await loadConfig()
+    expect(detectionSource()).toEqual(moved)
+    for (const bad of [{ selector: ' ' }, { namespace: '../x' }, { port: 0 }, { port: '2801' }]) {
+      stubConfigMap({ 'falcosidekick.json': JSON.stringify({ ...moved, ...bad }) })
+      await loadConfig()
+      expect(detectionSource(), JSON.stringify(bad)).toEqual(DEFAULT_DETECTION_SOURCE)
+      expect(securityConfigError()).toBeTruthy()
+    }
   })
 })
