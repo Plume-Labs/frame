@@ -20,3 +20,12 @@ kind: ConfigMap
 metadata:
   name: cluster-control-config
   namespace: cluster-control
+---
+# What the Security screen sets apart as expected (`expected.json`). Its own ConfigMap
+# because only admins may write it: see cluster-control-security-write in rbac.yaml.
+# Empty for the same reason as above.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-control-security
+  namespace: cluster-control

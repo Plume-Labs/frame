@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { PageHeader } from '@/components/Primitives'
 import { useListWindow } from '@/components/ListWindow'
-import { config } from '@/lib/frame-config'
+import { expectedActivity } from '@/lib/frame-config'
 import {
   actorOf,
   groupDetections,
@@ -63,7 +63,7 @@ export function SecurityView() {
     true,
   )
   const times = timesState.phase === 'ready' ? timesState.data : null
-  const groups = useMemo(() => groupDetections(sec?.events ?? [], config().security.expected, times), [sec, times])
+  const groups = useMemo(() => groupDetections(sec?.events ?? [], expectedActivity(), times), [sec, times])
   const attention = groups.filter((g) => g.bucket === 'attention')
   const info = groups.filter((g) => g.bucket === 'info')
   const expected = groups.filter((g) => g.bucket === 'expected')

@@ -220,10 +220,6 @@ export interface FrameConfig {
      */
     osdStableAfterMinutes: number
   }
-  security: {
-    /** Replaces the shipped list once saved; an empty list folds nothing. */
-    expected: ExpectedActivity[]
-  }
 }
 
 /** An https link without credentials. Also what the Settings form checks before saving. */
@@ -278,41 +274,32 @@ export const DEFAULT_CONFIG: FrameConfig = {
   workloads: { extraOperableNamespaces: [] },
   updates: { gitopsUrl: '', prepareCommands: '', apps: [] },
   storage: { osdStableAfterMinutes: 60 },
-  security: {
-    expected: [
-      {
-        rules: ['Drop and execute new binary in container', 'Contact K8S API Server From Container'],
-        namespaces: ['gpu-operator'],
-        users: [],
-        reason: 'sec.why.gpu',
-      },
-      {
-        rules: ['ClusterRole With Write Privileges Created'],
-        namespaces: [],
-        users: ['system:serviceaccount:gpu-operator:*'],
-        reason: 'sec.why.gpuRoles',
-      },
-      {
-        rules: ['Drop and execute new binary in container', 'Contact K8S API Server From Container', 'Run shell untrusted'],
-        namespaces: ['actions-runner-system', 'arc-runners', 'gitlab-runner', '*-runner', '*-runners'],
-        users: [],
-        reason: 'sec.why.ci',
-      },
-      {
-        rules: ['Drop and execute new binary in container'],
-        namespaces: ['bench', 'benchmark', 'benchmarks'],
-        users: [],
-        reason: 'sec.why.bench',
-      },
-      {
-        rules: ['Contact K8S API Server From Container'],
-        namespaces: ['argocd', 'rook-ceph', 'cluster-control', 'frame-system', '*-operator'],
-        users: [],
-        reason: 'sec.why.controllers',
-      },
-    ],
-  },
 }
+
+/**
+ * Shipped entries name no critical rule: folding one is for the site to decide, since a
+ * namespace called `bench` proves nothing about what runs in it.
+ */
+export const DEFAULT_EXPECTED: ExpectedActivity[] = [
+  {
+    rules: ['ClusterRole With Write Privileges Created'],
+    namespaces: [],
+    users: ['system:serviceaccount:gpu-operator:*'],
+    reason: 'sec.why.gpuRoles',
+  },
+  {
+    rules: ['Contact K8S API Server From Container', 'Run shell untrusted'],
+    namespaces: ['actions-runner-system', 'arc-runners', 'gitlab-runner', '*-runner', '*-runners'],
+    users: [],
+    reason: 'sec.why.ci',
+  },
+  {
+    rules: ['Contact K8S API Server From Container'],
+    namespaces: ['argocd', 'rook-ceph', 'cluster-control', 'frame-system', '*-operator'],
+    users: [],
+    reason: 'sec.why.controllers',
+  },
+]
 
 /** Where the stored config lives. Shipped by the kustomize base, so it always exists. */
 export const CONFIG_NAMESPACE = 'cluster-control'
@@ -322,6 +309,52 @@ const CONFIG_URL = `/api/v1/namespaces/${CONFIG_NAMESPACE}/configmaps/${CONFIG_N
 
 /** How the active config was obtained — surfaced on the Settings screen. */
 export type ConfigSource = 'configmap' | 'defaults'
+
+/**
+ * The expected activity has its own ConfigMap because only admins may write it
+ * (deploy/kubernetes/base/rbac.yaml): whoever edits it decides what stops showing as
+ * an alert, and operators write the one above.
+ */
+const SECURITY_URL = `/api/v1/namespaces/${CONFIG_NAMESPACE}/configmaps/cluster-control-security`
+const EXPECTED_KEY = 'expected.json'
+
+let expected: ExpectedActivity[] = DEFAULT_EXPECTED
+let expectedError: string | undefined
+
+/** The expected activity in force: the stored list, even empty, or the shipped one. */
+export function expectedActivity(): ExpectedActivity[] {
+  return expected
+}
+
+/** Why the stored list could not be read; the shipped one is then in force. */
+export function expectedActivityError(): string | undefined {
+  return expectedError
+}
+
+async function loadExpected(): Promise<void> {
+  expected = DEFAULT_EXPECTED
+  expectedError = undefined
+  try {
+    const res = await fetch(SECURITY_URL, { headers: authHeaders() })
+    // Not there on an install older than this list: nothing was ever saved.
+    if (res.status === 404) return
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+    const raw = ((await res.json()) as { data?: Record<string, string> }).data?.[EXPECTED_KEY]?.trim()
+    if (!raw) return
+    const stored: unknown = JSON.parse(raw)
+    if (!Array.isArray(stored)) throw new Error(`${EXPECTED_KEY} is not a list`)
+    expected = sanitizeExpected(stored)
+  } catch (e) {
+    expectedError = e instanceof Error ? e.message : String(e)
+  }
+}
+
+export async function saveExpected(next: ExpectedActivity[]): Promise<void> {
+  const list = sanitizeExpected(next)
+  await patchConfigMap(SECURITY_URL, { [EXPECTED_KEY]: JSON.stringify(list, null, 2) })
+  expected = list
+  expectedError = undefined
+}
 
 let active: FrameConfig = DEFAULT_CONFIG
 let source: ConfigSource = 'defaults'
@@ -416,11 +449,6 @@ function merge(stored: unknown): FrameConfig {
           ? (s.storage!.osdStableAfterMinutes as number)
           : DEFAULT_CONFIG.storage.osdStableAfterMinutes,
     },
-    security: {
-      expected: Array.isArray(s.security?.expected)
-        ? sanitizeExpected(s.security.expected)
-        : DEFAULT_CONFIG.security.expected,
-    },
   }
 }
 
@@ -434,6 +462,10 @@ function merge(stored: unknown): FrameConfig {
  * a blank page.
  */
 export async function loadConfig(): Promise<void> {
+  await Promise.all([loadMain(), loadExpected()])
+}
+
+async function loadMain(): Promise<void> {
   active = DEFAULT_CONFIG
   source = 'defaults'
   loadError = undefined
@@ -462,18 +494,22 @@ export async function loadConfig(): Promise<void> {
  * a live-broadcast setting.
  */
 export async function saveConfig(next: FrameConfig): Promise<void> {
-  const res = await fetch(CONFIG_URL, {
+  await patchConfigMap(CONFIG_URL, { [CONFIG_KEY]: JSON.stringify(next, null, 2) })
+  active = merge(next)
+  source = 'configmap'
+  loadError = undefined
+}
+
+async function patchConfigMap(url: string, data: Record<string, string>): Promise<void> {
+  const res = await fetch(url, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/merge-patch+json' },
-    body: JSON.stringify({ data: { [CONFIG_KEY]: JSON.stringify(next, null, 2) } }),
+    body: JSON.stringify({ data }),
   })
   if (!res.ok) {
     const body = await res.text()
     throw new Error(`cannot save config: ${res.status} ${body}`)
   }
-  active = merge(next)
-  source = 'configmap'
-  loadError = undefined
 }
 
 function authHeaders(): Record<string, string> {

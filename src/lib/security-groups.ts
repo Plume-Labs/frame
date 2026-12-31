@@ -85,6 +85,12 @@ export function parseFalcoMetrics(text: string): SecurityStatus {
 const NEVER_FOLDED =
   /escape|credential|private key|password|sensitive|directory traversal|secret get|ptrace attached|kernel module|fileless|debugfs|cluster-admin|wildcard|anonymous|netcat|clear log/i
 
+/**
+ * Ways to take a node or the cluster that a platform also uses: foldable, like a
+ * critical detection, only by an entry with no wildcard.
+ */
+const EXACT_ONLY = /privileged|host(pid|ipc|network)|system clusterrole|administrative access|disallowed|untrusted node|pod exec|all k8s audit/i
+
 /** `*` stands for any run of characters; everything else is literal. */
 function globMatch(pattern: string, value: string): boolean {
   return new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*+/g, '.*')}$`).test(value)
@@ -92,18 +98,19 @@ function globMatch(pattern: string, value: string): boolean {
 
 /** The first entry that explains this detection, if folding it is allowed at all. */
 export function expectedBy(e: SecurityEvent, entries: readonly ExpectedActivity[]): ExpectedActivity | undefined {
-  if (NEVER_FOLDED.test(e.rule)) return undefined
-  const actor = e.impersonated || e.user || ''
-  // Critical and worse fold only on names written out in full, rule and place alike:
-  // a wildcard would fold them in namespaces nobody has thought about.
-  const critical = e.priorityRank <= CRITICAL
-  const matches = (p: string, value: string) => (critical ? p === value : globMatch(p, value))
+  // An impersonated request is never expected: `user` is then not who asked, and the
+  // name asked for is whatever the caller wrote.
+  if (NEVER_FOLDED.test(e.rule) || e.impersonated) return undefined
+  // These fold only on names written out in full, rule and place alike: a wildcard
+  // would fold them in namespaces nobody has thought about.
+  const exact = e.priorityRank <= CRITICAL || EXACT_ONLY.test(e.rule)
+  const matches = (p: string, value: string) => (exact ? p === value : globMatch(p, value))
   return entries.find(
     (x) =>
-      (x.rules.includes(e.rule) || (x.rules.includes('*') && !critical)) &&
+      (x.rules.includes(e.rule) || (x.rules.includes('*') && !exact)) &&
       (x.namespaces.length > 0 || x.users.length > 0) &&
       (x.namespaces.length === 0 || x.namespaces.some((p) => matches(p, e.namespace))) &&
-      (x.users.length === 0 || x.users.some((p) => matches(p, actor))),
+      (x.users.length === 0 || x.users.some((p) => matches(p, e.user ?? ''))),
   )
 }
 
@@ -170,13 +177,15 @@ const APPEARED = `min_over_time(timestamp(${FALCO_METRIC})${RANGE})`
 
 /**
  * The counters carry no time, so Prometheus' history of them gives it, to within a
- * step. A series appearing is itself an event: `changes()` alone would miss it.
+ * step or two. A series appearing is itself an event: `changes()` alone would miss it.
+ * `changes()` looks back two steps: over one, an increase between the last sample of a
+ * step and the first of the next is in neither window.
  */
 export const SEEN_QUERIES = {
   first: `min by (${SEEN_LABELS}) (${APPEARED})`,
   last:
     `max by (${SEEN_LABELS}) (max_over_time((timestamp(${FALCO_METRIC}) and ` +
-    `changes(${FALCO_METRIC}[${SEEN_STEP_MINUTES}m]) > 0)${RANGE}) or ${APPEARED})`,
+    `changes(${FALCO_METRIC}[${2 * SEEN_STEP_MINUTES}m]) > 0)${RANGE}) or ${APPEARED})`,
 }
 
 type Sample = { labels: Record<string, string>; value: number }
@@ -217,7 +226,7 @@ export function groupDetections(
     if (!g) {
       g = {
         key,
-        bucket: entry ? 'expected' : e.priorityRank >= INFORMATIONAL && !NEVER_FOLDED.test(e.rule) ? 'info' : 'attention',
+        bucket: entry ? 'expected' : e.priorityRank >= INFORMATIONAL && !NEVER_FOLDED.test(e.rule) && !e.impersonated ? 'info' : 'attention',
         expected: entry,
         rule: e.rule,
         priority: e.priority,

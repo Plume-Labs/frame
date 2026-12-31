@@ -143,8 +143,10 @@ func TestNamespacedRolesAreBoundToTheFrameGroups(t *testing.T) {
 			t.Errorf("RoleBinding %s still subjects %s: impersonated requests do not carry the "+
 				"ServiceAccount's identity, so this grants the caller nothing", key, sa)
 		}
-		if !Has(subs, "Group:frame:operators") || !Has(subs, "Group:frame:admins") {
-			t.Errorf("RoleBinding %s reaches neither operators nor admins (subjects: %s)", key, Join(subs))
+		// Admins only on purpose: TestOnlyAdminsWriteTheExpectedActivity.
+		adminOnly := key == "cluster-control/cluster-control-security-write"
+		if (!Has(subs, "Group:frame:operators") && !adminOnly) || !Has(subs, "Group:frame:admins") {
+			t.Errorf("RoleBinding %s does not reach both operators and admins (subjects: %s)", key, Join(subs))
 		}
 		// A read-only Role has to reach the lowest tier too, or the screens
 		// it feeds are blank for viewers.
@@ -423,6 +425,41 @@ func TestVolumeGraphIsReadableAndNeverWritable(t *testing.T) {
 					t.Errorf("frame-%s aggregates %s: the console must not write the volume graph", tier, a)
 				}
 			}
+		}
+	}
+}
+
+// The list of activity the Security screen folds. An operator who could write it
+// could stop their own actions from showing, so it is the admins' alone, by a
+// namespaced Role or through a tier.
+func TestOnlyAdminsWriteTheExpectedActivity(t *testing.T) {
+	file := filepath.Join(Root(t), "deploy", "kubernetes", "base", "rbac.yaml")
+	roles := Roles(t, file)
+	writers := 0
+	for key, rb := range RoleBindings(t, file) {
+		role, ok := roles[rb.Namespace+"/"+rb.RoleRef.Name]
+		if !ok || rb.RoleRef.Kind != "Role" {
+			continue
+		}
+		for _, r := range role.Rules {
+			onIt := Has(r.Resources, "configmaps") &&
+				(len(r.ResourceNames) == 0 || Has(r.ResourceNames, "cluster-control-security"))
+			if !onIt || !writesAnything([]rbacv1.PolicyRule{r}, map[string]bool{"patch": true, "update": true, "delete": true}) {
+				continue
+			}
+			writers++
+			if s := SubjectNames(rb.Subjects); len(s) != 1 || s[0] != "Group:frame:admins" {
+				t.Errorf("RoleBinding %s lets %v write cluster-control-security, want frame:admins only", key, s)
+			}
+		}
+	}
+	if writers == 0 {
+		t.Error("nobody can write cluster-control-security")
+	}
+	editor := AggregatedRules(ClusterRoles(t, tierRoleFiles(t)...), "editor")
+	for _, verb := range []string{"patch", "update", "delete"} {
+		if a := (Access{Group: "", Resource: "configmaps", Verb: verb}); Grants(editor, a) {
+			t.Errorf("frame-editor aggregates %s cluster-wide", a)
 		}
 	}
 }

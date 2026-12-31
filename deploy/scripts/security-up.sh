@@ -9,6 +9,8 @@
 #
 # Env: INSECURE_REGISTRY  optional — a plain-HTTP registry (host:port) trivy
 #                         must be allowed to pull your own images from.
+#      FALCO_AUDIT_TARGET_NAME  optional — set to 1 to also export the name of
+#                         the object each audited action was on.
 set -euo pipefail
 
 say() { echo -e "\n\033[1;31m==>\033[0m $*"; }
@@ -53,14 +55,14 @@ helm repo update falcosecurity >/dev/null 2>&1 || true
 #
 # extralabels: who did an audited action and on what. Without them the Security
 # screen counts exec sessions and role creations but cannot say whose they are.
-# They put user names in Prometheus, and one series per object acted on: drop
-# ka.target.name if that is too many.
+# They put user names in Prometheus. ka.target.name is off by default: it adds one
+# series per object ever acted on, kept until Falcosidekick restarts.
 helm upgrade -i falco falcosecurity/falco -n falco --create-namespace \
   --set driver.kind=modern_ebpf \
   --set falcosidekick.enabled=true \
   --set falcosidekick.replicaCount=1 \
   --set falcosidekick.webui.enabled=false \
-  --set-string 'falcosidekick.config.prometheus.extralabels=ka.user.name\,ka.impuser.name\,ka.target.namespace\,ka.target.name' \
+  --set-string "falcosidekick.config.prometheus.extralabels=ka.user.name\,ka.impuser.name\,ka.target.namespace${FALCO_AUDIT_TARGET_NAME:+\,ka.target.name}" \
   --set collectors.kubernetes.enabled=true \
   --set falco.json_output=true \
   --set resources.requests.cpu=100m \

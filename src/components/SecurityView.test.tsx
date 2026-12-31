@@ -44,10 +44,11 @@ const exec = (labels: string) =>
   `${FALCO_METRIC}{hostname="h",rule="Attach/Exec Pod",priority="3",priority_raw="notice",source="k8s_audit",k8s_ns_name="",k8s_pod_name=""${labels}} 9`
 
 it('counts groups to look at, and still shows what was folded and why', async () => {
-  const c = await render([drop('bench', 500), drop('shop', 3)].join('\n'))
+  const shell = (ns: string, n: number) => drop(ns, n).replace(/rule="[^"]*"/, 'rule="Run shell untrusted"').replace('"6"', '"3"').replace('critical', 'notice')
+  const c = await render([shell('arc-runners', 500), drop('arc-runners', 3)].join('\n'))
   expect(c.querySelector('[data-testid="sec-attention"]')?.textContent).toBe('1')
-  const folded = [...c.querySelectorAll('details')].find((d) => d.textContent?.includes('bench/p'))
-  expect(folded?.textContent).toContain(translate('en', 'sec.why.bench'))
+  const folded = [...c.querySelectorAll('details')].find((d) => d.textContent?.includes('arc-runners/p'))
+  expect(folded?.textContent).toContain(translate('en', 'sec.why.ci'))
   expect(folded?.textContent).toContain('500')
 })
 

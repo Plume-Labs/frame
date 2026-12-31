@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, sanitizeExpected, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
+import { config, DEFAULT_CONFIG, loadConfig, isGitopsUrl, isPrepareCommands, PREPARE_COMMANDS_MAX, DEFAULT_EXPECTED, expectedActivity, expectedActivityError, sanitizeExpected, sanitizeUpdateApps, UPDATE_APPS_MAX } from './frame-config'
 
 /**
  * `authHeaders()` in frame-config.ts reads a bare `window`, which does not
@@ -198,23 +198,42 @@ describe('sanitizeUpdateApps', () => {
   })
 })
 
-describe('security.expected', () => {
+describe('expected activity', () => {
   const entry = { rules: ['R'], namespaces: ['ci'], users: [], reason: 'why' }
 
   it('ships entries its own loader keeps', () => {
-    expect(sanitizeExpected(DEFAULT_CONFIG.security.expected)).toEqual(DEFAULT_CONFIG.security.expected)
+    expect(sanitizeExpected(DEFAULT_EXPECTED)).toEqual(DEFAULT_EXPECTED)
   })
 
   it('takes the stored list, an empty one included, and the default when there is none', async () => {
     for (const [stored, want] of [
-      [{ expected: [entry] }, [entry]],
-      [{ expected: [] }, []],
-      [undefined, DEFAULT_CONFIG.security.expected],
+      [JSON.stringify([entry]), [entry]],
+      ['[]', []],
+      ['', DEFAULT_EXPECTED],
     ] as const) {
-      stubConfigMap({ 'config.json': JSON.stringify({ security: stored }) })
+      stubConfigMap({ 'expected.json': stored })
       await loadConfig()
-      expect(config().security.expected).toEqual(want)
+      expect(expectedActivity()).toEqual(want)
+      expect(expectedActivityError()).toBeUndefined()
     }
+  })
+
+  it('ignores a list written in the ConfigMap operators can edit', async () => {
+    stubBrowser()
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url.endsWith('/cluster-control-config')
+        ? new Response(JSON.stringify({ data: { 'config.json': JSON.stringify({ security: { expected: [entry] } }), 'expected.json': JSON.stringify([entry]) } }))
+        : new Response('{}', { status: 404 })))
+    await loadConfig()
+    expect(expectedActivity()).toEqual(DEFAULT_EXPECTED)
+    expect(expectedActivityError()).toBeUndefined()
+  })
+
+  it('falls back to the shipped list and says why when the stored one is unreadable', async () => {
+    stubConfigMap({ 'expected.json': '{}' })
+    await loadConfig()
+    expect(expectedActivity()).toEqual(DEFAULT_EXPECTED)
+    expect(expectedActivityError()).toBeTruthy()
   })
 
   it('drops an entry that is unbounded, unexplained, or holds one bad value', () => {

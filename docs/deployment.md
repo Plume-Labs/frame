@@ -407,26 +407,34 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 ## Runtime detections (Security screen)
 
 The screen reads Falcosidekick's counters. It groups them, and sets expected activity apart
-following `security.expected` in the console's configuration (Settings screen → Expected security
-activity): Falco rules, namespaces and/or users, and a reason. What is set apart stays listed with
-its reason and its count. A critical detection is set apart only by its exact rule and namespace (or
-user), so a bench or CI namespace of your own needs its name in the list. Saving any setting stores
-the list, which then replaces the shipped one for good.
+following a list of Falco rules, namespaces and/or users, each with a reason (Settings screen →
+Expected security activity). What is set apart stays listed with its reason and its count.
+
+- The list lives in its own ConfigMap, `cluster-control-security`, which only `frame:admins` may
+  write. A site whose own GitOps tool applies the base adds it to its ignored differences, as
+  `deploy/gitops/argocd/applications/frame.yaml` does, or a sync empties it.
+- The shipped list names no critical rule: a bench or CI namespace whose critical detections you
+  expect needs an entry of your own. Once saved, your list replaces the shipped one for good.
+- Critical detections, privileged or host-access pods, and system or full-admin role changes need
+  their exact rule and exact namespace or user; wildcards do not apply to them.
+- Never set apart: credential theft, container escape, takeover, and any impersonated request.
 
 **Who acted.** By default Falcosidekick exports neither the user nor the target of an audit event,
 and the screen says so. `deploy/scripts/security-up.sh` sets both halves:
 
 - Falcosidekick: `config.prometheus.extralabels` =
-  `ka.user.name,ka.impuser.name,ka.target.namespace,ka.target.name`. This puts user names in
-  Prometheus, and one series per object acted on; leave out `ka.target.name` if that is too many.
+  `ka.user.name,ka.impuser.name,ka.target.namespace`. This puts user names in Prometheus.
+  `FALCO_AUDIT_TARGET_NAME=1` adds `ka.target.name`, the object acted on: one more series per
+  object, kept until Falcosidekick restarts, so avoid it on a large or busy cluster.
 - The k8saudit Falco: `append_output` with `ka.impuser.name`, the person the console acted for.
-  Without it, an exec opened from the console shows the console's service account.
+  Without it, an exec opened from the console shows the console's service account, and an entry
+  naming that account would set it apart.
 
 An action made with the cluster's admin certificate shows as such: the audit log holds the
 certificate's name, not the person's.
 
 **First and last seen** come from Prometheus scraping Falcosidekick, over 24 hours and to within
-five minutes. The counters themselves start again when Falcosidekick restarts.
+ten minutes. The counters themselves start again when Falcosidekick restarts.
 
 ## RBAC
 

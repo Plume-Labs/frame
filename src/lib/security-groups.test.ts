@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CONFIG, type ExpectedActivity } from './frame-config'
+import { DEFAULT_EXPECTED, type ExpectedActivity } from './frame-config'
 import {
   actorOf,
   eventFromLabels,
@@ -13,7 +13,8 @@ import {
 
 const DROP = 'Drop and execute new binary in container'
 const EXEC = 'Attach/Exec Pod'
-const defaults = DEFAULT_CONFIG.security.expected
+// What a site adds for its own bench: the shipped list folds no critical detection.
+const site: ExpectedActivity[] = [{ rules: [DROP], namespaces: ['bench'], users: [], reason: 'our bench' }]
 
 // The names and numbers Falcosidekick emits (types/priority.go): the number rises with severity.
 const NUMBER: Record<string, string> = { informational: '2', notice: '3', warning: '4', error: '5', critical: '6' }
@@ -54,10 +55,10 @@ describe('groupDetections', () => {
     line({ ...audit('K8s ConfigMap Created', 'alice'), priority_raw: 'informational' }, 7),
   ].join('\n')
   const { events, total } = parseFalcoMetrics(text)
-  const groups = groupDetections(events, defaults)
+  const groups = groupDetections(events, site)
 
   it('loses no event, whatever is folded', () => {
-    for (const entries of [defaults, []]) {
+    for (const entries of [site, []]) {
       expect(groupDetections(events, entries).reduce((n, g) => n + g.count, 0)).toBe(total)
     }
   })
@@ -94,7 +95,7 @@ describe('groupDetections', () => {
     const old = now - SEEN_WINDOW_HOURS * 3600 + 60
     const sample = (pod: string, value: number) => ({ labels: labels(drop('bench', pod)), value })
     const one = (first: number[], last: number[]) =>
-      groupDetections(events, defaults, {
+      groupDetections(events, site, {
         at,
         first: first.map((v, i) => sample(['load-7x2kd', 'load-4bzqp'][i], v)),
         last: last.map((v, i) => sample(['load-7x2kd', 'load-4bzqp'][i], v)),
@@ -143,11 +144,36 @@ describe('expectedBy', () => {
     expect(expectedBy(e('ci-other', 'system:serviceaccount:ci:bot'), both)).toBeUndefined()
   })
 
-  it('judges the person behind an impersonated request, not the proxy', () => {
-    const proxy: ExpectedActivity[] = [{ rules: [EXEC], namespaces: [], users: ['system:serviceaccount:ui:proxy'], reason: 'x' }]
-    const e = (imp: string) => eventFromLabels(labels(audit(EXEC, 'system:serviceaccount:ui:proxy', { ka_impuser_name: imp })), 1)
-    expect(expectedBy(e(''), proxy)).toBeDefined()
-    expect(expectedBy(e('alice'), proxy)).toBeUndefined()
+  it('never folds an impersonated request, whichever name an entry holds', () => {
+    const entries: ExpectedActivity[] = ['system:serviceaccount:ui:proxy', 'system:serviceaccount:ci:bot'].map((u) => ({
+      rules: [EXEC], namespaces: [], users: [u], reason: 'x',
+    }))
+    const e = (impersonated: string, priority_raw = 'notice') =>
+      eventFromLabels(labels({ ...audit(EXEC, 'system:serviceaccount:ui:proxy', { ka_impuser_name: impersonated }), priority_raw }), 1)
+    expect(expectedBy(e(''), entries)).toBeDefined()
+    expect(expectedBy(e('system:serviceaccount:ci:bot'), entries)).toBeUndefined()
+    expect(groupDetections([e('system:serviceaccount:ci:bot', 'informational')], entries)[0].bucket).toBe('attention')
+  })
+
+  it('folds takeover paths a platform also uses on exact names only', () => {
+    for (const rule of ['Create Privileged Pod', 'Create HostPid Pod', 'System ClusterRole Modified/Deleted', 'Full K8s Administrative Access']) {
+      const e = eventFromLabels(labels(audit(rule, 'system:serviceaccount:ci:bot', { ka_target_namespace: 'ci' })), 1)
+      const on = (rules: string[], namespaces: string[], users: string[]) => expectedBy(e, [{ rules, namespaces, users, reason: 'x' }])
+      expect(on(['*'], ['ci'], []), rule).toBeUndefined()
+      expect(on([rule], ['c*'], []), rule).toBeUndefined()
+      expect(on([rule], [], ['system:serviceaccount:ci:*']), rule).toBeUndefined()
+      expect(on([rule], ['ci'], ['system:serviceaccount:ci:bot']), rule).toBeDefined()
+    }
+  })
+
+  it('ships no entry that folds a critical upstream rule, in any namespace it names', () => {
+    const upstream = [DROP, 'Detect release_agent File Container Escapes', 'Fileless execution via memfd_create']
+    for (const ns of [...DEFAULT_EXPECTED.flatMap((x) => x.namespaces), 'bench', 'gpu-operator']) {
+      for (const rule of upstream) {
+        const e = eventFromLabels(labels({ rule, priority_raw: 'critical', k8s_ns_name: ns }), 1)
+        expect(expectedBy(e, DEFAULT_EXPECTED), `${rule} in ${ns}`).toBeUndefined()
+      }
+    }
   })
 })
 
