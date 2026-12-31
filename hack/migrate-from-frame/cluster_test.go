@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"io"
 	"maps"
 	"os"
 	"strings"
@@ -289,5 +291,123 @@ func TestTheMarkIsNotAChange(t *testing.T) {
 	}
 	if content(oldUser(nil)) == content(oldUser(map[string]string{"frame.plume-labs.io/note": "x"})) {
 		t.Error("a real change is not seen")
+	}
+}
+
+type realDisco struct {
+	*fakedisco.FakeDiscovery
+	pref []*metav1.APIResourceList
+}
+
+func (r *realDisco) ServerPreferredResources() ([]*metav1.APIResourceList, error) { return r.pref, nil }
+
+func serve(tl *tool, gv string, rs ...metav1.APIResource) {
+	tl.disco = &realDisco{tl.disco.(*fakedisco.FakeDiscovery), []*metav1.APIResourceList{{GroupVersion: gv, APIResources: rs}}}
+}
+
+func out(f func()) string {
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+	f()
+	_ = w.Close()
+	os.Stdout = old
+	b, _ := io.ReadAll(r)
+	return string(b)
+}
+
+// Cleanup fails on its first deletion, after stripping the old keys.
+func TestNoRollbackOnceKeysAreStripped(t *testing.T) {
+	ctx := context.Background()
+	ns := mk("v1", "Namespace", "", "apps", "n", nil)
+	ns.SetLabels(map[string]string{"frame.plume-labs.io/job-secrets": "allowed", "hearthrack.com/job-secrets": "allowed"})
+	tl := ready(t, oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser(), mgr(), ns)
+	serve(tl, "v1", metav1.APIResource{Name: "namespaces", Kind: "Namespace", Verbs: []string{"list", "patch"}})
+	fake := tl.dyn.(*dynfake.FakeDynamicClient)
+	fake.PrependReactor("delete", "frameusers", func(clienttesting.Action) (bool, runtime.Object, error) { return true, nil, errors.New("api blip") })
+	cerr := tl.cleanup(ctx)
+	rerr := tl.rollback(ctx)
+	got, _ := tl.get(ctx, namespaces, "", "apps")
+	t.Logf("cleanup err=%v rollback err=%v labels=%v", cerr, rerr, got.GetLabels())
+	if rerr == nil {
+		t.Error("rollback accepted once a cleanup has begun")
+	}
+	if rerr == nil && got.GetLabels()["frame.plume-labs.io/job-secrets"] == "" {
+		t.Error("rollback accepted, old keys gone")
+	}
+}
+
+func TestASecondMoveFreesTheNewAgents(t *testing.T) {
+	ctx := context.Background()
+	ds := mk("apps/v1", "DaemonSet", "kube-system", "hearthrack-node-tuning-agent", "d", map[string]any{"spec": map[string]any{
+		"selector": map[string]any{"matchLabels": map[string]any{"app": "a"}}, "template": map[string]any{"spec": map[string]any{}}}})
+	tl := ready(t, oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser(), ds)
+	if err := tl.rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tl.backup = t.TempDir() + "/fresh"
+	err := tl.move(ctx)
+	got, _ := tl.get(ctx, daemonsets, "kube-system", "hearthrack-node-tuning-agent")
+	v, _, _ := unstructured.NestedString(got.Object, "spec", "template", "spec", "nodeSelector", stoppedKey)
+	t.Logf("second move err=%v selector=%q", err, v)
+	if v != "" {
+		t.Error("new DaemonSet still pinned to no node after rollback and second move")
+	}
+}
+
+func TestCleanupRefusesASecretWithoutCopy(t *testing.T) {
+	tl := ready(t, oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser(), mgr(),
+		mk("v1", "Secret", oldNS, "bmc-late", "s", map[string]any{"type": "Opaque", "data": map[string]any{"password": "eA=="}}),
+		mk("v1", "Secret", oldNS, "control-sa-token", "c", map[string]any{"type": "kubernetes.io/service-account-token"}))
+	serve(tl, "v1", metav1.APIResource{Name: "secrets", Kind: "Secret", Namespaced: true, Verbs: []string{"list", "patch"}})
+	var err error
+	o := out(func() { err = tl.cleanup(context.Background()); _ = tl.leftovers(context.Background()) })
+	t.Logf("cleanup err=%v out=%s", err, o)
+	if !tl.has(oldU) {
+		t.Error("the cleanup went on")
+	}
+	if !strings.Contains(o, "bmc-late") {
+		t.Error("Secret with no copy neither refused nor listed")
+	}
+}
+
+func mgr() *unstructured.Unstructured {
+	m := manager()
+	m.Object["spec"] = map[string]any{"replicas": int64(1), "selector": map[string]any{"matchLabels": map[string]any{"app": "m"}}}
+	return m
+}
+
+// A lost backup directory, every original still in the cluster.
+func TestRollbackWithoutBackupDir(t *testing.T) {
+	tl := ready(t, oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser())
+	tl.backup = t.TempDir() + "/lost"
+	if err := tl.rollback(context.Background()); err != nil || tl.has(newU) || !tl.has(oldU) {
+		t.Errorf("err = %v, copy there: %v, original there: %v", err, tl.has(newU), tl.has(oldU))
+	}
+}
+
+// A node that is down never confirms its pod is gone; one that is up does.
+func TestAnAgentStuckOnADeadNodeIsNotWaitedFor(t *testing.T) {
+	ds := mk("apps/v1", "DaemonSet", kubeSystem, "frame-node-tuning-agent", "d", map[string]any{"spec": map[string]any{
+		"selector": map[string]any{"matchLabels": map[string]any{"app": "a"}}}})
+	for name, tc := range map[string]struct {
+		ready    string
+		deleting bool
+		wait     bool
+	}{
+		"dead node": {"Unknown", true, false}, "node up": {"True", true, true}, "not being deleted": {"Unknown", false, true},
+	} {
+		pod := mk("v1", "Pod", kubeSystem, "agent-x", "p", map[string]any{"spec": map[string]any{"nodeName": "n1"}})
+		pod.SetLabels(map[string]string{"app": "a"})
+		if tc.deleting {
+			now := metav1.Now()
+			pod.SetDeletionTimestamp(&now)
+		}
+		node := mk("v1", "Node", "", "n1", "n", map[string]any{"status": map[string]any{
+			"conditions": []any{map[string]any{"type": "Ready", "status": tc.ready}}}})
+		left, err := rig(t, ds.DeepCopy(), pod, node).running(context.Background(), oldWriters)
+		if err != nil || (left != nil) != tc.wait {
+			t.Errorf("%s: waits for %v, err %v", name, left, err)
+		}
 	}
 }

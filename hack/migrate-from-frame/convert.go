@@ -292,7 +292,7 @@ func busyNode(annotations map[string]string) string {
 
 // alone are the new keys of in with no old one beside them.
 func alone(in map[string]string) []string {
-	paired := map[string]bool{stoppedKey: true, movedAnnotation: true, markAnnotation: true}
+	paired := map[string]bool{stoppedKey: true, movedAnnotation: true, markAnnotation: true, cleanupKey: true}
 	for k := range in {
 		if isOld(k) {
 			paired[domains.Replace(k)] = true

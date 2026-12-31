@@ -317,11 +317,13 @@ tool: its StatefulSet cannot be relabelled.
    `hearthrack-alert-receiver.hearthrack-system.svc`, and your own manifests, dashboards
    (`hearthrack_*` metrics) and clients at the new names.
 6. **To go back**, before step 7: `rollback` instead of `move`, then apply the old version's manifests.
-   What was created or changed since step 5 is lost. Never delete a new object by hand to go
+   What was created or changed since step 5 is lost. It works without the
+   backup directory too: the originals are in the cluster until step 7. Never delete a new object by hand to go
    back: it would take the workload it owns with it.
 7. When satisfied, delete the old objects. **There is no way back from here.** The tool refuses
    while anything still belongs to an old object or names an old label, and unless every object
-   is both copied and in the backup. It never deletes `frame-system`: it lists what is in it.
+   is both copied and in the backup. Cut short, it is run again: no rollback
+   is accepted once it has begun. It never deletes `frame-system`: it lists what is in it.
 
    ```bash
    go run ./hack/migrate-from-frame -backup ~/frame-backup -context <name> -apply cleanup

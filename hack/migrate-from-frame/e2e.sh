@@ -281,14 +281,14 @@ same() {
   echo "same $(wc -l <"$tmp/now") objects after: $1"
 }
 migrate() { "$tmp/migrate" -backup "$tmp/backup" -context "kind-$CLUSTER" "$@"; }
-# cut_at LINE: kill the move as it writes what LINE says, and be sure it was killed.
+# cut_at STEP LINE: kill the step as it writes what LINE says, and be sure it was killed.
 cut_at() {
-  "$tmp/migrate" -backup "$tmp/backup" -context "kind-$CLUSTER" -apply move >"$tmp/cut" 2>&1 &
+  "$tmp/migrate" -backup "$tmp/backup" -context "kind-$CLUSTER" -apply "$1" >"$tmp/cut" 2>&1 &
   local pid=$! status=0
-  until grep -q -- "^- $1" "$tmp/cut"; do kill -0 "$pid" 2>/dev/null || break; done
+  until grep -q -- "^- $2" "$tmp/cut"; do kill -0 "$pid" 2>/dev/null || break; done
   kill -KILL "$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || status=$?
-  [ "$status" = 137 ] || { cat "$tmp/cut"; fail "the move ended with $status before it could be cut at: $1"; }
+  [ "$status" = 137 ] || { cat "$tmp/cut"; fail "$1 ended with $status before it could be cut at: $2"; }
   echo "cut at: $(grep '^- ' "$tmp/cut" | tail -1)"
 }
 
@@ -310,7 +310,7 @@ grep -q 'would create HearthUser cluster-control/ada-example-test' "$tmp/dry" ||
 if k get namespace hearthrack-system >/dev/null 2>&1 || [ -e "$tmp/backup" ] || [ "$(k get hearthnodes,hearthusers -A -o name | wc -l)" != 0 ]; then fail "the dry run wrote something"; fi
 
 log "Moving, cut short, then taken up again"
-for at in 'stop Deployment frame-system/frame-controller-manager' 'create HearthNode' 'create SchedulingPolicy' 'create Secret' 'update .*: .*owner'; do cut_at "$at"; done
+for at in 'stop Deployment frame-system/frame-controller-manager' 'create HearthNode' 'create SchedulingPolicy' 'create Secret' 'update .*: .*owner'; do cut_at move "$at"; done
 migrate -apply move >"$tmp/resumed"
 grep -q '^- update .*owner' "$tmp/resumed" || { cat "$tmp/resumed"; fail "nothing was left to do after the cuts: they proved nothing"; }
 grep -q 'ConfigMap frame-system/site-settings' "$tmp/resumed" || { cat "$tmp/resumed"; fail "what stays in the old namespace is not listed"; }
@@ -403,7 +403,11 @@ k -n apps delete frameservice owned --cascade=background >/dev/null
 wait_for "the canary collected with its owner" sh -c '! kubectl -n apps get configmap canary'
 same "the deletion of an old instance whose objects had moved"
 
-log "Cleaning up"
+log "Cleaning up, cut short: only a cleanup can follow"
+cut_at cleanup 'delete FrameNode'
+if migrate -apply rollback >"$tmp/late" 2>&1; then fail "a rollback was accepted once a cleanup had begun"; fi
+grep -q 'a cleanup has begun' "$tmp/late" || { cat "$tmp/late"; fail "the rollback stopped for another reason"; }
+same "the refused rollback"
 migrate -apply cleanup | tail -12
 wait_for "the old CRDs gone" sh -c '! kubectl get crd -o name | grep plume-labs' # deleted a moment after the call returns
 k get nodes,ns,deploy,pvc,secrets,postgresql -A -o json | jq -r '.items[] | select(.metadata.namespace != "frame-system" and .metadata.name != "frame-system") | (.metadata.labels // {}) + (.metadata.annotations // {} | del(.["kubectl.kubernetes.io/last-applied-configuration"])) | keys[]' | grep plume-labs && fail "an old key is left"

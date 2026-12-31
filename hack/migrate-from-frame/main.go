@@ -54,7 +54,10 @@ var (
 	validating      = schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "validatingwebhookconfigurations"}
 )
 
-const rbacGroup = "rbac.authorization.k8s.io"
+const (
+	rbacGroup  = "rbac.authorization.k8s.io"
+	kubeSystem = "kube-system"
+)
 
 // stoppedKey records, on a Deployment this tool stopped, how many replicas it
 // had. On a DaemonSet it is the node label no node has.
@@ -72,13 +75,13 @@ var (
 	oldWriters = []workload{
 		{deployments, oldNS, "frame-controller-manager"}, {deployments, oldNS, "frame-provisiond"},
 		{deployments, oldNS, "frame-updater"}, {deployments, oldNS, "frame-release-sync"},
-		{daemonsets, "kube-system", "frame-node-tuning-agent"}, {daemonsets, "kube-system", "frame-node-updates"},
+		{daemonsets, kubeSystem, "frame-node-tuning-agent"}, {daemonsets, kubeSystem, "frame-node-updates"},
 		consoleAuth, consoleUI,
 	}
 	newWriters = []workload{
 		{deployments, newNS, "hearthrack-controller-manager"}, {deployments, newNS, "hearthrack-provisiond"},
 		{deployments, newNS, "hearthrack-updater"}, {deployments, newNS, "hearthrack-release-sync"},
-		{daemonsets, "kube-system", "hearthrack-node-tuning-agent"}, {daemonsets, "kube-system", "hearthrack-node-updates"},
+		{daemonsets, kubeSystem, "hearthrack-node-tuning-agent"}, {daemonsets, kubeSystem, "hearthrack-node-updates"},
 		consoleAuth, consoleUI,
 	}
 	// These two keep their name: installing a version replaces the other's.
@@ -459,21 +462,24 @@ func (t *tool) stop(ctx context.Context, ws []workload) error {
 		if err != nil {
 			return err
 		}
-		if left == "" {
+		if left == nil {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%s is still running", left)
+			return fmt.Errorf("%s is still running. If its node is down for good, run this again after:\n"+
+				"  kubectl -n %s delete pod %s --force --grace-period=0", ref(left), left.GetNamespace(), left.GetName())
 		}
 	}
 }
 
-// running names one pod of ws that still exists.
-func (t *tool) running(ctx context.Context, ws []workload) (string, error) {
+// running is one pod of ws that can still write, nil without one. An agent being
+// deleted on a node that does not answer is not waited for: its kubelet never
+// confirms, and it stops the pod before anything else if the node comes back.
+func (t *tool) running(ctx context.Context, ws []workload) (*unstructured.Unstructured, error) {
 	for _, w := range ws {
 		o, err := t.get(ctx, w.gvr, w.ns, w.name)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if o == nil {
 			continue
@@ -481,13 +487,37 @@ func (t *tool) running(ctx context.Context, ws []workload) (string, error) {
 		sel, _, _ := unstructured.NestedStringMap(o.Object, "spec", "selector", "matchLabels")
 		l, err := t.dyn.Resource(pods).Namespace(w.ns).List(ctx, metav1.ListOptions{LabelSelector: metav1.FormatLabelSelector(&metav1.LabelSelector{MatchLabels: sel})})
 		if err != nil {
-			return "", err
+			return nil, err
 		}
-		if len(l.Items) > 0 {
-			return ref(&l.Items[0]), nil
+		for i := range l.Items {
+			p := &l.Items[i]
+			if w.gvr == daemonsets && p.GetDeletionTimestamp() != nil {
+				name, _, _ := unstructured.NestedString(p.Object, "spec", "nodeName")
+				up, err := t.nodeUp(ctx, name)
+				if err != nil {
+					return nil, err
+				}
+				if !up {
+					t.say("note: %s is stuck on %s, which does not answer: not waited for", ref(p), name)
+					continue
+				}
+			}
+			return p, nil
 		}
 	}
-	return "", nil
+	return nil, nil
+}
+
+func (t *tool) nodeUp(ctx context.Context, name string) (bool, error) {
+	n, err := t.get(ctx, nodes, "", name)
+	if err != nil || n == nil {
+		return false, err
+	}
+	conditions, _, _ := unstructured.NestedSlice(n.Object, "status", "conditions")
+	return slices.ContainsFunc(conditions, func(c any) bool {
+		m, _ := c.(map[string]any)
+		return m["type"] == "Ready" && m["status"] == "True"
+	}), nil
 }
 
 // start brings back what stop stopped. The console and the sign-in only when
@@ -502,6 +532,9 @@ func (t *tool) start(ctx context.Context, ws []workload, console bool) error {
 			continue
 		}
 		body := map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"nodeSelector": map[string]any{stoppedKey: nil}}}}}
+		if v, _, _ := unstructured.NestedString(o.Object, "spec", "template", "spec", "nodeSelector", stoppedKey); w.gvr == daemonsets && v == "" {
+			continue
+		}
 		if w.gvr == deployments {
 			n := json.Number(o.GetAnnotations()[stoppedKey])
 			if n == "" {
@@ -516,13 +549,37 @@ func (t *tool) start(ctx context.Context, ws []workload, console bool) error {
 	return nil
 }
 
+// cleanupKey, on the namespace kube-system, says a cleanup has begun and is not
+// over: the old keys may be gone, so nothing but a cleanup can follow. It is in the
+// cluster because a backup directory can be lost.
+const cleanupKey = "hearthrack.com/frame-cleanup-begun"
+
+func (t *tool) cleaning(ctx context.Context) error {
+	ks, err := t.get(ctx, namespaces, "", kubeSystem)
+	if err != nil || ks == nil || ks.GetAnnotations()[cleanupKey] == "" {
+		return err
+	}
+	return errors.New("a cleanup has begun, there is no way back: run cleanup again to finish it")
+}
+
+func (t *tool) markCleaning(ctx context.Context, value any) error {
+	if !t.apply {
+		return nil
+	}
+	ks, err := t.get(ctx, namespaces, "", kubeSystem)
+	if err != nil {
+		return err
+	}
+	return t.patch(ctx, namespaces, ks, map[string]any{"metadata": map[string]any{"annotations": map[string]any{cleanupKey: value}}})
+}
+
 // clusterFile holds the UID of the cluster a backup is of.
 const clusterFile = "cluster"
 
 // ownBackup refuses the backup of another cluster. With create, an empty
 // directory becomes this one's.
 func (t *tool) ownBackup(ctx context.Context, create bool) error {
-	ks, err := t.get(ctx, namespaces, "", "kube-system")
+	ks, err := t.get(ctx, namespaces, "", kubeSystem)
 	if err != nil {
 		return err
 	}
@@ -650,6 +707,9 @@ func (t *tool) refuse(why []string) error {
 }
 
 func (t *tool) move(ctx context.Context) error {
+	if err := t.cleaning(ctx); err != nil {
+		return err
+	}
 	if o, err := t.get(ctx, deployments, newNS, "hearthrack-controller-manager"); err != nil {
 		return err
 	} else if n, _, _ := unstructured.NestedInt64(mapOf(o), "spec", "replicas"); n > 0 {
@@ -716,6 +776,12 @@ func (t *tool) move(ctx context.Context) error {
 		return err
 	}
 	if err := t.carry(ctx); err != nil {
+		return err
+	}
+	// A rollback pinned the new agents to no node, and applying their manifests again
+	// keeps a selector they do not know.
+	agents := slices.DeleteFunc(slices.Clone(newWriters), func(w workload) bool { return w.gvr != daemonsets })
+	if err := t.start(ctx, agents, false); err != nil {
 		return err
 	}
 	return t.leftovers(ctx)
@@ -1166,6 +1232,9 @@ func (t *tool) copiedSecrets(ctx context.Context) (made []unstructured.Unstructu
 
 // nolint:gocyclo // every refusal first, then the way back, in the order that loses nothing
 func (t *tool) rollback(ctx context.Context) error {
+	if err := t.cleaning(ctx); err != nil {
+		return err
+	}
 	why, err := t.orphans(ctx)
 	if err != nil {
 		return err
@@ -1177,7 +1246,12 @@ func (t *tool) rollback(ctx context.Context) error {
 	if err := t.refuse(append(why, alone...)); err != nil {
 		return fmt.Errorf("a cleanup has begun, there is no way back: %w", err)
 	}
-	if err := t.ownBackup(ctx, false); err != nil {
+	// The way back rests on the originals, all there. The backup only adds the webhooks.
+	_, err = os.Stat(t.backup)
+	lost := errors.Is(err, os.ErrNotExist)
+	if lost {
+		fmt.Printf("note: no directory %s: going back without it\n", t.backup)
+	} else if err := t.ownBackup(ctx, false); err != nil {
 		return err
 	}
 
@@ -1274,7 +1348,9 @@ func (t *tool) rollback(ctx context.Context) error {
 	if err := t.start(ctx, oldWriters, false); err != nil {
 		return err
 	}
-	if err := t.do("rename "+t.backup+": another move needs a fresh one", func() error {
+	if lost {
+		// nothing to set aside
+	} else if err := t.do("rename "+t.backup+": another move needs a fresh one", func() error {
 		return os.Rename(t.backup, fmt.Sprintf("%s-rolled-back-%d", filepath.Clean(t.backup), time.Now().Unix()))
 	}); err != nil {
 		return err
@@ -1339,6 +1415,22 @@ func (t *tool) cleanup(ctx context.Context) error {
 			}
 		}
 	}
+	ss, err := t.list(ctx, secrets)
+	if err != nil {
+		return err
+	}
+	for i := range ss {
+		if !copied(&ss[i]) {
+			continue
+		}
+		c, err := t.get(ctx, secrets, newNamespace(ss[i].GetNamespace()), newName(ss[i].GetName()))
+		if err != nil {
+			return err
+		}
+		if c == nil {
+			held = append(held, ref(&ss[i])+" has no copy: make one, or delete it if nothing needs it")
+		}
+	}
 	type edit struct {
 		gvr  schema.GroupVersionResource
 		o    *unstructured.Unstructured
@@ -1387,6 +1479,9 @@ func (t *tool) cleanup(ctx context.Context) error {
 		return err
 	}
 
+	if err := t.markCleaning(ctx, "true"); err != nil {
+		return err
+	}
 	// First: a run cut short once the kinds are gone could not be taken up again.
 	fmt.Println("\n# Old keys and quotas")
 	for _, e := range edits {
@@ -1434,6 +1529,9 @@ func (t *tool) cleanup(ctx context.Context) error {
 		}); err != nil {
 			return err
 		}
+	}
+	if err := t.markCleaning(ctx, nil); err != nil {
+		return err
 	}
 	if err := t.leftovers(ctx); err != nil {
 		return err
