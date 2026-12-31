@@ -5,14 +5,17 @@
 // The banner never goes quiet by omission: when a source is missing
 // (Prometheus unreachable), it says so as a finding of its own rather than
 // render an empty — and therefore reassuring — list.
+//
+// `critical` and `warning` ask for an action and are what the banner counts.
+// `info` is an expected state worth knowing: always listed, never counted.
 
 import type { OsdRow } from './ceph-diagnostic'
 import { osdRange } from './ceph-diagnostic'
-import type { PoolRow, DaemonQuorum, ObjectHealth } from './ceph-pools'
+import { PG_WARNING_STATES, type PoolRow, type DaemonQuorum, type ObjectHealth } from './ceph-pools'
 import type { DiskRow, MdArray } from './disk-inventory'
 import { duplicateSerials } from './disk-inventory'
 import type { Machine } from './machines'
-import { describeDivergence } from './storage'
+import { cephWarningReasons, describeDivergence } from './storage'
 import { localStackItems, nodesWithPublishedMd } from './local-storage'
 import type { Message } from '@/i18n'
 import { fixed } from '@/i18n'
@@ -33,6 +36,8 @@ export interface AttentionInputs {
   osds: OsdRow[]
   pools: PoolRow[]
   flags: string[]
+  /** `status.ceph.health` off the CephCluster CR; '' when it was not reported, which is not HEALTH_OK. */
+  health: string
   /** `status.ceph.details` codes off the CephCluster CR, with their messages. */
   healthDetails: Record<string, { message?: string; severity?: string }>
   quorum: DaemonQuorum
@@ -70,6 +75,58 @@ const RANK: Record<AttentionSeverity, number> = { critical: 0, warning: 1, info:
 
 /** Flags that stop Ceph from healing itself; set on purpose during maintenance, forgotten after. */
 const HEALING_FLAGS = new Set(['noout', 'norebalance', 'nobackfill', 'norecover', 'nodown', 'noup', 'noin'])
+
+/** PG states of data moving to its new place with every copy present: Ceph stays HEALTH_OK through them. */
+const MOVING_STATES = new Set(['remapped', 'backfilling', 'backfill_wait'])
+
+function onlyMoving(p: PoolRow): boolean {
+  return p.trouble === 'warning' && PG_WARNING_STATES.every((s) => !p.pgs.byState[s] || MOVING_STATES.has(s))
+}
+
+/** Disks the BMC or their own SMART self-assessment calls failing. A silent source gives no verdict. */
+function failingDiskItems(m: Machine): AttentionItem[] {
+  const drives = m.inventory?.drives ?? []
+  const smartFailed = (m.storage?.observed ?? []).filter((d) => d.smart?.passed === false)
+  const item = (severity: AttentionSeverity, serial: string, bay: string, source: string): AttentionItem => ({
+    severity,
+    code: 'disk-failing',
+    text: { key: 'sa.diskFailing', params: { machine: m.name, serial: serial || '?', bay: bay ? ` (${bay})` : '', source } },
+  })
+  return [
+    ...smartFailed.map((d) => item('critical', d.serialNumber, drives.find((b) => b.serialNumber && b.serialNumber === d.serialNumber)?.location ?? '', 'SMART')),
+    ...drives
+      .filter((d) => ['Warning', 'Critical'].includes(d.health) && !smartFailed.some((o) => o.serialNumber && o.serialNumber === d.serialNumber))
+      .map((d) => item(d.health === 'Critical' ? 'critical' : 'warning', d.serialNumber, d.location, `BMC ${d.health}`)),
+  ]
+}
+
+/** Ceph health codes a rule already words better, and the rules that do. */
+const COVERED_BY: Record<string, string[]> = {
+  OSD_DOWN: ['osd-down'],
+  MON_DOWN: ['mon-out-of-quorum'],
+  OSDMAP_FLAGS: ['osd-flags'],
+  PG_DEGRADED: ['pool-pg-trouble', 'objects-degraded'],
+  PG_AVAILABILITY: ['pool-pg-trouble'],
+}
+
+/**
+ * What Ceph complains of and no counted finding says, whatever else fired. A
+ * code counts as said only by its own rule, at no lesser severity.
+ */
+function uncoveredCephItems(i: AttentionInputs, found: AttentionItem[]): AttentionItem[] {
+  if (!i.health || i.health === 'HEALTH_OK') return []
+  const severityOf = (health: string): AttentionSeverity => (health === 'HEALTH_WARN' ? 'warning' : 'critical')
+  const details = Object.entries(i.healthDetails)
+  if (details.length === 0) {
+    return cephWarningReasons({ health: i.health, details: {} }).map((text) => ({ severity: severityOf(i.health), code: 'ceph-health', text }))
+  }
+  return details.flatMap(([code, d]): AttentionItem[] => {
+    const severity = severityOf(d.severity || i.health)
+    const rules = /SLOW_OP/.test(code) ? ['slow-ops'] : (COVERED_BY[code] ?? [])
+    if (found.some((a) => rules.includes(a.code) && RANK[a.severity] <= RANK[severity])) return []
+    return [{ severity, code: 'ceph-health', text: d.message || code }]
+  })
+}
 
 export function attentionItems(i: AttentionInputs): AttentionItem[] {
   const out: AttentionItem[] = [...certificateItems(i.certificateNotAfter, i.now)]
@@ -151,13 +208,14 @@ export function attentionItems(i: AttentionInputs): AttentionItem[] {
       ? { key: 'sa.slowNamed', params: { list: named.map((o) => o.name).join(', ') } }
       : { key: 'sa.slowUnattributed' }
     for (const [code, d] of slowCodes) {
-      out.push({ severity: 'warning', code: 'slow-ops', text: { key: 'sa.slowOps', params: { message: d.message || code, who } } })
+      // Listed while Ceph says HEALTH_OK: someone muted the check, or it already cleared.
+      out.push({ severity: i.health === 'HEALTH_OK' ? 'info' : 'warning', code: 'slow-ops', text: { key: 'sa.slowOps', params: { message: d.message || code, who } } })
     }
   }
 
   for (const p of i.pools) {
     if (!p.trouble) continue
-    out.push({ severity: p.trouble, code: 'pool-pg-trouble', text: { key: 'sa.poolTrouble', params: { name: p.name, detail: p.troubleDetail ?? '' } } })
+    out.push({ severity: onlyMoving(p) ? 'info' : p.trouble, code: 'pool-pg-trouble', text: { key: 'sa.poolTrouble', params: { name: p.name, detail: p.troubleDetail ?? '' } } })
   }
 
   if ((i.objects.degraded ?? 0) > 0) {
@@ -181,7 +239,7 @@ export function attentionItems(i: AttentionInputs): AttentionItem[] {
     })
   }
 
-  for (const m of i.machines) out.push(...localStackItems(m))
+  for (const m of i.machines) out.push(...localStackItems(m), ...failingDiskItems(m))
 
   for (const m of i.machines) {
     for (const d of m.storage?.divergences ?? []) {
@@ -216,6 +274,8 @@ export function attentionItems(i: AttentionInputs): AttentionItem[] {
   }
 
   out.push(...(i.extra ?? []))
+
+  out.push(...uncoveredCephItems(i, out))
   return out.sort((a, b) => RANK[a.severity] - RANK[b.severity])
 }
 
@@ -236,4 +296,9 @@ export function undeclaredOsdDiskItems(machine: string, rows: DiskRow[]): Attent
 /** The banner when the diagnostic read itself failed: never an empty list. */
 export function unreadableDiagnosticItems(message: string): AttentionItem[] {
   return [{ severity: 'warning', code: 'diagnostic-unreadable', text: { key: 'sa.diagUnreadable', params: { message } } }]
+}
+
+/** The machine list failed: no disk, md or ZFS rule could run, which is not "nothing found". */
+export function unreadableMachinesItems(message: string): AttentionItem[] {
+  return [{ severity: 'warning', code: 'machines-unreadable', text: { key: 'sa.machinesUnreadable', params: { message } } }]
 }

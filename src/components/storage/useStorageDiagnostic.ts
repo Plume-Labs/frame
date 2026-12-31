@@ -19,7 +19,7 @@ import {
   type PoolRow,
 } from '@/lib/ceph-pools'
 import { buildDiskRows, ioIndex, mdArrays, type DiskIo, type MdArray } from '@/lib/disk-inventory'
-import { attentionItems, undeclaredOsdDiskItems, unreadableDiagnosticItems, type AttentionItem } from '@/lib/storage-attention'
+import { attentionItems, undeclaredOsdDiskItems, unreadableDiagnosticItems, unreadableMachinesItems, type AttentionItem } from '@/lib/storage-attention'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useNow } from '@/hooks/useNow'
 
@@ -87,6 +87,7 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
     const io = ioIndex(prom.diskUtil, prom.diskAwait)
     const cephDevices = raw?.cephDevices ?? []
     const extra = [
+      ...(mState.phase === 'error' ? unreadableMachinesItems(mState.message) : []),
       ...machines.flatMap((m) => undeclaredOsdDiskItems(m.name, buildDiskRows(m, osds, io, cephDevices))),
     ]
     return {
@@ -111,6 +112,7 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
             osds,
             pools,
             flags,
+            health: raw.health,
             healthDetails: raw.healthDetails,
             quorum,
             objects,
