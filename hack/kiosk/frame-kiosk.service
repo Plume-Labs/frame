@@ -34,7 +34,8 @@ RestartSec=2
 TimeoutStopSec=10
 # This program can be talked to by nobody and can talk to this machine only.
 IPAddressDeny=any
-IPAddressAllow=localhost
+# This one address: "localhost" would also cover 127.0.0.53, a resolver that carries names outside.
+IPAddressAllow=127.0.0.1
 # No disk, no other device: a page that got out of the browser still cannot erase anything.
 DevicePolicy=closed
 DeviceAllow=char-drm rw

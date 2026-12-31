@@ -190,7 +190,7 @@ offered to the network: the page still listens on `127.0.0.1` only.
 
 What the browser can do is bounded outside of it (`hack/kiosk/frame-kiosk.service`): an account of
 its own with no capability, no access to any disk device or to the live system's files, and
-`IPAddressDeny=any` except loopback. Chromium's own sandbox stays on. Inside, a managed policy
+`IPAddressDeny=any` except `127.0.0.1` (so no name resolution either). Chromium's own sandbox stays on. Inside, a managed policy
 refuses every other address, developer tools, downloads and file dialogs, and the page swallows the
 browser's shortcuts. The token reaches it in a file only its account can read, not on a command
 line. To take a browser update, change `SNAPSHOT` (and the base digest) in
