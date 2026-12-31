@@ -47,7 +47,7 @@ describe('collectFindings', () => {
   it('reports nothing when the cluster is healthy', () => {
     expect(
       collectFindings(
-        { nodes: [node('a'), node('b')], alerts: { alerts: [], bySeverity: {} }, ceph: healthyCeph, backups: backups() },
+        { nodes: [node('a'), node('b')], alerts: { alerts: [] }, ceph: healthyCeph, backups: backups() },
         NOW,
       ),
     ).toEqual([])
@@ -101,9 +101,10 @@ describe('collectFindings', () => {
     expect(f[0].tone).toBe('destructive')
   })
 
-  it('caps the alert list so the card stays a summary', () => {
+  it('caps the alert list so the card stays a summary, and says how many are left out', () => {
     const alerts = {
       alerts: Array.from({ length: 9 }, (_, i) => ({
+        fingerprint: `f${i}`,
         name: `Alert${i}`,
         severity: i === 0 ? 'critical' : 'warning',
         state: 'firing',
@@ -112,10 +113,11 @@ describe('collectFindings', () => {
         startsAt: `${i}`,
         labels: {},
       })),
-      bySeverity: {},
     }
     const f = collectFindings({ alerts }, NOW)
-    expect(f).toHaveLength(5)
+    const rows = f.filter((x) => x.key !== 'alerts-more')
+    expect(rows).toHaveLength(5)
+    expect(f.find((x) => x.key === 'alerts-more')?.label).toMatchObject({ params: { count: alerts.alerts.length - rows.length } })
     expect(f[0].tone).toBe('destructive')
     expect(f[1].tone).toBe('warning')
   })
@@ -139,12 +141,12 @@ describe('collectFindings', () => {
 
 describe('collectFindings: targets', () => {
   it('every finding lands on a screen and tab the console has', () => {
-    const alert = { name: 'A', severity: 'critical', state: 'firing', summary: '', namespace: 'ns', startsAt: '1', labels: {} }
+    const alert = { fingerprint: 'a', name: 'A', severity: 'critical', state: 'firing', summary: '', namespace: 'ns', startsAt: '1', labels: {} }
     const down = { type: 'StorageDegraded', status: 'True' }
     const link = { type: 'LinkSaturated', status: 'True' }
     const unready = { name: 'x', namespace: 'ns', ready: false, reason: 'R', message: '' }
     const inputs = [
-      { alerts: { alerts: [alert], bySeverity: {} } },
+      { alerts: { alerts: [alert] } },
       { nodes: [node('a', { ready: false }), node('b', { unschedulable: true })] },
       { ceph: { ...healthyCeph, health: 'HEALTH_ERR' } },
       { volumes: [{ key: 'ns/v', namespace: 'ns', name: 'v', usePct: 95, severity: 'critical' as const }] },
@@ -257,20 +259,21 @@ describe('unreadSources', () => {
 describe('collectFindings: alert registry', () => {
   const reg = (over: Partial<RegistryAlert> = {}): RegistryAlert => ({
     name: 'fa-1',
-    fingerprint: 'abc',
+    fingerprint: 'c'.repeat(32),
     alertName: 'DiskFull',
     severity: 'critical',
     namespace: 'frame-system',
     state: 'Firing',
     startsAt: '2026-11-18T00:00:00Z',
     endsAt: '',
+    lastReceivedAt: '',
     deliveries: [],
     labels: {},
     ...over,
   })
 
-  it('reports a firing registry alert Alertmanager no longer shows', () => {
-    const f = collectFindings({ alerts: { alerts: [], bySeverity: {} }, registry: [reg()] }, NOW)
+  it('reports a firing alert the manager raised itself, which Alertmanager never shows', () => {
+    const f = collectFindings({ alerts: { alerts: [] }, registry: [reg()] }, NOW)
     expect(f).toHaveLength(1)
     expect(f[0]).toMatchObject({ label: 'DiskFull', tone: 'destructive', screen: 'alerts', tab: 'alerts' })
   })
@@ -279,8 +282,7 @@ describe('collectFindings: alert registry', () => {
     const f = collectFindings(
       {
         alerts: {
-          alerts: [{ name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }],
-          bySeverity: {},
+          alerts: [{ fingerprint: 'c'.repeat(32), name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }],
         },
         registry: [reg()],
       },
@@ -289,30 +291,59 @@ describe('collectFindings: alert registry', () => {
     expect(f).toHaveLength(1)
   })
 
+  it('mentions, without raising it, an alert the registry kept open after Alertmanager dropped it', () => {
+    const stuck = reg({ fingerprint: '00000000000000aa', lastReceivedAt: new Date(NOW - 60_000).toISOString() })
+    const f = collectFindings({ alerts: { alerts: [] }, registry: [stuck] }, NOW)
+    expect(f).toMatchObject([{ key: 'alerts-unconfirmed', tone: 'primary', label: { params: { count: 1 } } }])
+  })
+
+  it('reports a new registry alert when the Alertmanager list predates a failed refresh', () => {
+    const fresh = reg({ fingerprint: '00000000000000aa', alertName: 'New', lastReceivedAt: new Date(NOW - 60_000).toISOString() })
+    const f = collectFindings({ alerts: { alerts: [] }, alertsStale: true, registry: [fresh] }, NOW)
+    expect(f.map((x) => x.label)).toEqual(['New'])
+  })
+
+  it('without Alertmanager, reports only what it said within the last day', () => {
+    const at = (h: number) => new Date(NOW - h * 3600_000).toISOString()
+    const recent = reg({ name: 'r', fingerprint: '00000000000000aa', alertName: 'Recent', lastReceivedAt: at(5) })
+    const old = reg({ name: 'o', fingerprint: '00000000000000bb', alertName: 'Old', lastReceivedAt: at(24 * 30) })
+    for (const alerts of [undefined, null]) {
+      expect(collectFindings({ alerts, registry: [recent, old] }, NOW).filter((f) => f.tone !== 'primary').map((f) => f.label)).toEqual(['Recent'])
+    }
+  })
+
+  it('gives a slot to a critical registry alert before the live warnings that would fill them all', () => {
+    const live = Array.from({ length: 5 }, (_, i) => ({
+      fingerprint: `f${i}`, name: `Live${i}`, severity: 'warning', state: 'active', summary: '', namespace: 'ns', startsAt: 'x', labels: {},
+    }))
+    const f = collectFindings({ alerts: { alerts: live }, registry: [reg({ alertName: 'Crit' })] }, NOW)
+    expect(f[0]).toMatchObject({ label: 'Crit', tone: 'destructive' })
+    expect(f.find((x) => x.key === 'alerts-more')).toMatchObject({ tone: 'warning', label: { params: { count: 1 } } })
+  })
+
   it('ignores resolved registry alerts', () => {
     expect(collectFindings({ registry: [reg({ state: 'Resolved' })] }, NOW)).toEqual([])
   })
 
   it('gives the remaining slots to critical registry alerts first', () => {
     const live = Array.from({ length: 4 }, (_, i) => ({
-      name: `Live${i}`, severity: 'warning', state: 'active', summary: '', namespace: 'ns', startsAt: 'x', labels: {},
+      fingerprint: `f${i}`, name: `Live${i}`, severity: 'warning', state: 'active', summary: '', namespace: 'ns', startsAt: 'x', labels: {},
     }))
     const f = collectFindings(
       {
-        alerts: { alerts: live, bySeverity: {} },
+        alerts: { alerts: live },
         registry: [reg({ name: 'w', alertName: 'Warn', severity: 'warning' }), reg({ name: 'c', alertName: 'Crit' })],
       },
       NOW,
     )
-    expect(f).toHaveLength(5)
     expect(f.map((x) => x.label)).toContain('Crit')
     expect(f.map((x) => x.label)).not.toContain('Warn')
   })
 
-  it('keeps an alert whose namespace differs from the live one', () => {
+  it('keeps an alert of the same rule on another object', () => {
     const f = collectFindings(
       {
-        alerts: { alerts: [{ name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'other', startsAt: 'x', labels: {} }], bySeverity: {} },
+        alerts: { alerts: [{ fingerprint: 'def', name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }] },
         registry: [reg()],
       },
       NOW,

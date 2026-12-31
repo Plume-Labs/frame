@@ -128,7 +128,7 @@ import {
 import { parseExposition, samplesByNode, valueOf } from './node-exporter'
 import { CEPH_DIAG_QUERIES, promAnswered, toOsdPod, type OsdPod, type OsdPodCR, type PromSample, type PromSnapshot } from './ceph-diagnostic'
 import { parseFalcoMetrics, SEEN_QUERIES, type SecurityStatus, type SecurityTimes } from './security-groups'
-import { projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
+import { META_ALERTS, projectAlerts, projectSubscriptions, type RegistryAlert, type AlertSubscriptionHealth } from './alert-registry'
 
 export type { RegistryAlert, AlertSubscriptionHealth }
 
@@ -518,6 +518,8 @@ export interface BackupStatus {
 
 /** An active alert from Alertmanager. */
 export interface ActiveAlert {
+  /** Alertmanager's hash of the labels, the same one the registry files it under. */
+  fingerprint: string
   name: string
   severity: string
   state: string
@@ -541,7 +543,6 @@ export interface AlertSilence {
 }
 export interface AlertsStatus {
   alerts: ActiveAlert[]
-  bySeverity: Record<string, number>
 }
 
 /** One metric's recent history, from a Prometheus range query. */
@@ -2993,6 +2994,7 @@ class ClusterClient {
     )
     if (!res.ok) throw new FrameAPIError(res.status, 'cannot read Alertmanager alerts')
     const raw: Array<{
+      fingerprint?: string
       labels?: Record<string, string>
       annotations?: Record<string, string>
       status?: { state?: string }
@@ -3000,10 +3002,10 @@ class ClusterClient {
     }> = await res.json()
 
     const rank: Record<string, number> = { critical: 0, warning: 1, info: 2, none: 3 }
-    const bySeverity: Record<string, number> = {}
     const alerts: ActiveAlert[] = raw
-      .filter((a) => !['Watchdog', 'InfoInhibitor'].includes(a.labels?.alertname ?? ''))
+      .filter((a) => !META_ALERTS.includes(a.labels?.alertname ?? ''))
       .map((a) => ({
+        fingerprint: a.fingerprint ?? '',
         name: a.labels?.alertname ?? a.labels?.rule ?? 'Unknown',
         severity: a.labels?.severity ?? 'none',
         state: a.status?.state ?? '',
@@ -3012,11 +3014,10 @@ class ClusterClient {
         startsAt: a.startsAt ?? '',
         labels: a.labels ?? {},
       }))
-    for (const a of alerts) bySeverity[a.severity] = (bySeverity[a.severity] ?? 0) + 1
     alerts.sort(
       (a, b) => (rank[a.severity] ?? 9) - (rank[b.severity] ?? 9) || b.startsAt.localeCompare(a.startsAt),
     )
-    return { alerts, bySeverity }
+    return { alerts }
   }
 
   /** The alert registry (FrameAlert), active and resolved, with relay state. */
@@ -3295,6 +3296,17 @@ export interface InferenceServiceView {
   seen?: string
 }
 
+type ReadOnce = <T>(path: string) => Promise<T>
+
+/** Each path read once: servers of one namespace share its lists instead of asking one by one. */
+function readOnce(): ReadOnce {
+  const seen = new Map<string, Promise<unknown>>()
+  return <T>(path: string) => {
+    if (!seen.has(path)) seen.set(path, k8sFetch<T>(path))
+    return seen.get(path) as Promise<T>
+  }
+}
+
 /**
  * Reads for the Inference panel. The writes are `workloads.restart()` and
  * `workloads.scale()`, the same SDK calls the Workloads screen makes, so the
@@ -3303,15 +3315,16 @@ export interface InferenceServiceView {
 class InferenceServiceClient {
   async list(): Promise<InferenceServiceView[]> {
     const [instances, seeing] = await Promise.all([this.instances().catch(() => []), this.visionModels()])
+    const read = readOnce()
     const views = await Promise.all([
-      ...INFERENCE_SERVICES.map((def) => this.one(def)),
-      ...instances.filter(isAdded).map((i) => this.added(i)),
+      ...INFERENCE_SERVICES.map((def) => this.one(read, def)),
+      ...instances.filter(isAdded).map((i) => this.added(read, i)),
     ])
     // A FrameService that is neither added here nor behind an integration (the chat
     // served by Strata, once llamacpp is off): read-only, its Deployment goes by its name.
     const seen = new Set(views.map((v) => `${v.namespace}/${v.deployment ?? v.seen}`))
     const others = instances.filter((i) => !isAdded(i) && !seen.has(`${i.metadata.namespace}/${i.metadata.name}`))
-    const all = [...views, ...(await Promise.all(others.map((i) => this.otherView(i))))]
+    const all = [...views, ...(await Promise.all(others.map((i) => this.otherView(read, i))))]
     // Strata answers no `/props` here, so its vision is read from the model the instance names.
     for (const v of all) {
       const i = instances.find((i) => `${i.metadata.namespace}/${i.metadata.name}` === `${v.namespace}/${v.deployment ?? v.seen}`)
@@ -3329,24 +3342,24 @@ class InferenceServiceClient {
     return new Set((res?.items ?? []).filter((m) => m.spec?.mmproj || m.spec?.strata?.vision).map((m) => m.metadata.name))
   }
 
-  private async otherView(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+  private async otherView(read: ReadOnce, i: InferenceInstanceCR): Promise<InferenceServiceView> {
     const { name, namespace } = i.metadata
-    const view = await this.one(addedDef(true), { namespace, selector: `app=${name}`, deployment: name })
+    const view = await this.one(read, addedDef(true), { namespace, selector: `app=${name}`, deployment: name })
     return { ...view, model: view.model ?? runningParameters(i).model, other: i }
   }
 
-  private async added(i: InferenceInstanceCR): Promise<InferenceServiceView> {
+  private async added(read: ReadOnce, i: InferenceInstanceCR): Promise<InferenceServiceView> {
     const { name, namespace } = i.metadata
     const p = runningParameters(i)
-    const view = await this.one(addedDef(p.placement === 'gpu'), { namespace, selector: `app=${name}`, deployment: name })
+    const view = await this.one(read, addedDef(p.placement === 'gpu'), { namespace, selector: `app=${name}`, deployment: name })
     // Its server goes by the instance's name, and answers only with its key.
     return { ...view, deployment: name, unresolved: undefined, model: p.model, added: i }
   }
 
-  private async one(def: InferenceServiceDef, i: Integration = config().integrations[def.key]): Promise<InferenceServiceView> {
+  private async one(read: ReadOnce, def: InferenceServiceDef, i: Integration = config().integrations[def.key]): Promise<InferenceServiceView> {
     const view: InferenceServiceView = { def, namespace: i.namespace }
     try {
-      const deployments = await k8sFetch<ListResponse<DeploymentLike>>(workloadPath('Deployment', i.namespace))
+      const deployments = await read<ListResponse<DeploymentLike>>(workloadPath('Deployment', i.namespace))
       const r = resolveDeployment(i, deployments.items ?? [])
       if (r.ok) view.deployment = r.deployment.metadata.name
       else view.unresolved = r.reason
@@ -3357,18 +3370,14 @@ class InferenceServiceClient {
       // `deployment` is set explicitly the two may differ, and the pods that
       // matter are the ones this Deployment actually owns.
       const sel = Object.entries(deployment.spec?.selector?.matchLabels ?? {})
-        .map(([k, v]) => `${k}=${v}`)
-        .join(',')
-      const pods = sel
-        ? (
-            await k8sFetch<ListResponse<PodLike>>(
-              `/api/v1/namespaces/${i.namespace}/pods?labelSelector=${encodeURIComponent(sel)}`,
-            )
-          ).items ?? []
+      const pods = sel.length
+        ? ((await read<ListResponse<PodLike>>(`/api/v1/namespaces/${i.namespace}/pods`)).items ?? []).filter((p) =>
+            sel.every(([k, v]) => p.metadata.labels?.[k] === v),
+          )
         : []
       view.state = serviceState(deployment, pods)
       if (servedByStrata(deployment)) view.engine = 'strata'
-      if (view.state.podName) view.use = await this.podUse(i.namespace, view.state.podName)
+      if (view.state.podName) view.use = await this.podUse(read, i.namespace, view.state.podName)
       if (view.state.pod === 'ready' && view.state.podName && i.port && view.engine !== 'strata') {
         await this.readModel(def, i, view.state.podName, view)
       }
@@ -3378,9 +3387,9 @@ class InferenceServiceClient {
     return view
   }
 
-  private async podUse(namespace: string, pod: string): Promise<InferenceServiceView['use']> {
+  private async podUse(read: ReadOnce, namespace: string, pod: string): Promise<InferenceServiceView['use']> {
     try {
-      const m = await k8sFetch<ListResponse<{ metadata: { name: string }; containers?: { usage?: { cpu?: string; memory?: string } }[] }>>(
+      const m = await read<ListResponse<{ metadata: { name: string }; containers?: { usage?: { cpu?: string; memory?: string } }[] }>>(
         `/apis/metrics.k8s.io/v1beta1/namespaces/${namespace}/pods`,
       )
       const c = m.items?.find((p) => p.metadata.name === pod)?.containers

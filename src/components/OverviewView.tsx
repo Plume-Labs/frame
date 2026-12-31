@@ -1,12 +1,15 @@
 import {
+  InferenceServiceView,
   InferenceStatus,
   MetricSeries,
   createFrameClient,
 } from '@/lib/frame-sdk'
+import type { InferenceInstanceCR } from '@/lib/inference-manager'
 import { formatRate } from '@/lib/inference-rates'
+import { POD_LABEL, serverTitle, splitServers } from '@/lib/inference-services'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { findingsInput, useFindingSources } from '@/hooks/useFindingSources'
-import { isBusy, useLiveResource } from '@/hooks/useLiveResource'
+import { isBusy, useLiveResource, type LiveState } from '@/hooks/useLiveResource'
 import { useNavigation } from '@/hooks/useNavigation'
 import { useNow } from '@/hooks/useNow'
 import { Stat, StatGrid, PageHeader } from '@/components/Primitives'
@@ -96,6 +99,8 @@ const TREND_QUERIES = [
 export function OverviewView() {
   const { t } = useI18n()
   const sources = useFindingSources()
+  // Every model server, as the Inference screen lists them; the figures below are llama.cpp's alone.
+  const servers = useLiveResource<InferenceServiceView[]>(() => frame.inference.list(), [], [], 30_000, true)
   const inference = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
   const trendState = useLiveResource<MetricSeries[] | null>(
     () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
@@ -109,7 +114,7 @@ export function OverviewView() {
   const loading = Object.values(sources).some((r) => isBusy(r.state))
 
   function reloadAll() {
-    ;[...Object.values(sources), inference, trendState].forEach((r) => r.reload())
+    ;[...Object.values(sources), servers, inference, trendState].forEach((r) => r.reload())
   }
 
   // Stale data still lists its findings; what only it says is marked, and is not an operation under way.
@@ -180,7 +185,7 @@ export function OverviewView() {
 
       <TrendCard state={trendState.state} />
 
-      <ServingCard state={inference.state} />
+      <ServingCard servers={servers.state} models={sources.models.state} state={inference.state} />
     </div>
   )
 }
@@ -300,12 +305,26 @@ function TrendCard({ state }: { state: ReturnType<typeof useLiveResource<MetricS
   )
 }
 
-function ServingCard({ state }: { state: ReturnType<typeof useLiveResource<InferenceStatus | null>>['state'] }) {
+function ServingCard({
+  servers,
+  models,
+  state,
+}: {
+  servers: LiveState<InferenceServiceView[]>
+  models: LiveState<InferenceInstanceCR[] | null>
+  state: LiveState<InferenceStatus | null>
+}) {
   const { t } = useI18n()
   const { navigate } = useNavigation()
   const inf = state.phase === 'ready' ? state.data : null
+  const views = held(servers) ?? []
+  const { on } = splitServers(views, held(models) ?? [])
+  const reading = servers.phase === 'loading' || models.phase === 'loading'
+  // The list drops what it could not read: then an empty one is not "none".
+  const unread = !reading && (servers.phase === 'error' || fresh(models) === undefined || views.some((v) => v.error))
   return (
     <>
+      <StaleNotice state={servers} />
       <StaleNotice state={state} />
       <Card>
         <CardHeader>
@@ -320,8 +339,18 @@ function ServingCard({ state }: { state: ReturnType<typeof useLiveResource<Infer
             </button>
           </CardTitle>
         </CardHeader>
-        <CardContent>
-          {inf ? (
+        <CardContent className="space-y-4">
+          {on.length > 0 && (
+            <ul className="space-y-1 text-sm">
+              {on.map((v) => (
+                <li key={`${v.namespace}/${v.deployment ?? v.seen ?? v.def.key}`} className="flex items-center justify-between gap-2.5">
+                  <span className="min-w-0 font-bold [overflow-wrap:anywhere]">{serverTitle(v, t(v.def.label))}</span>
+                  {v.state && <span className={cn('whitespace-nowrap', POD_LABEL[v.state.pod].tone)}>{t(POD_LABEL[v.state.pod].text)}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {inf && (
             <StatGrid count={4}>
               <Stat label={t('ov.serving.decode')} value={formatRate(inf.predictedTokensPerSec)} tone="accent" size="md" />
               <Stat label={t('ov.serving.kv')} value={`${inf.kvUsePct.toFixed(0)}%`} size="md" />
@@ -333,14 +362,14 @@ function ServingCard({ state }: { state: ReturnType<typeof useLiveResource<Infer
                 tone={inf.requestsDeferred > 0 ? 'warning' : 'foreground'}
               />
             </StatGrid>
-          ) : (
+          )}
+          {(unread || (on.length === 0 && !inf)) && (
             <p className="text-sm text-muted-foreground">
-              {state.phase === 'loading'
-                ? t('ov.reading')
-                : state.phase === 'error'
-                  ? t('ov.serving.error')
-                  : t('ov.serving.none')}
+              {reading ? t('ov.reading') : unread ? t('ov.serving.error') : t('mgr.none')}
             </p>
+          )}
+          {state.phase === 'error' && on.length > 0 && (
+            <p className="text-sm text-muted-foreground">{t('ov.serving.noFigures')}</p>
           )}
         </CardContent>
       </Card>

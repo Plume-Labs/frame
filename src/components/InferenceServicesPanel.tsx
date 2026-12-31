@@ -29,37 +29,32 @@ import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceSe
 import { addedTitle, blockedBy, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
 import {
+  POD_LABEL,
   actionsFor,
   applyWarning,
   canConfirm,
   confirmationFor,
   engineLoad,
   formatDuration,
+  instanceOf,
   lastTaskFor,
   permissionFromError,
   reasonMaxLength,
   replicasFor,
   sanitizeReason,
+  serverTitle,
+  splitServers,
   type ActionKind,
   type ActionOffer,
   type InferenceServiceDef,
   type Permission,
   type Permissions,
-  type PodState,
 } from '@/lib/inference-services'
 import { MAX_ACTION_LENGTH } from '@/lib/manifest-diff'
 import { config } from '@/lib/frame-config'
 import { canOperateWorkloads } from '@/lib/workloads'
 
 const frame = createFrameClient()
-
-const POD_LABEL: Record<PodState, { text: MessageKey; tone: string }> = {
-  ready: { text: 'inf.pod.ready', tone: 'text-accent' },
-  loading: { text: 'inf.pod.loading', tone: 'text-warning' },
-  starting: { text: 'inf.pod.starting', tone: 'text-warning' },
-  stopping: { text: 'inf.pod.stopping', tone: 'text-warning' },
-  stopped: { text: 'inf.pod.stopped', tone: 'text-muted-foreground' },
-}
 
 const ENGINES: Record<InferenceServiceDef['engine'] | 'strata', string> = { llamacpp: 'llama.cpp', strata: 'Strata', tei: 'TEI', whisper: 'Whisper', piper: 'Piper' }
 const ICON: Record<ActionKind, typeof Play> = { restart: ArrowClockwise, stop: Stop, start: Play }
@@ -94,9 +89,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const catalog = catalogState.phase === 'ready' ? catalogState.data : []
 
   const [dialog, setDialog] = useState<{ view?: InferenceServiceView; start: DialogStart }>()
-  const instanceOf = (v: InferenceServiceView) =>
-    instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
-  const target = dialog?.view && instanceOf(dialog.view)
+  const target = dialog?.view && instanceOf(dialog.view, instances)
 
   const { admin } = useSession()
   const { navigate } = useNavigation()
@@ -109,12 +102,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const dialogStale = stale || isStaleRead(catalogState, nodeState)
   const reads = [state, instanceState, catalogState, nodeState, gpuState, taskState]
 
-  const shown = state.data.filter((v) => v.state || v.added || v.other)
-  // Stopped on purpose: folded, so it does not read as a second server. A failed start stays in sight.
-  const off = shown.filter(
-    (v) => v.state?.desired === 0 && v.state.pod === 'stopped' && !(v.added ?? instanceOf(v))?.status?.rollout?.failed,
-  )
-  const on = shown.filter((v) => !off.includes(v))
+  const { shown, off, on } = splitServers(state.data, instances)
   // Images served by a model need no vision server of their own, so none is reported missing.
   const sees = on.some((v) => v.vision && v.state?.pod === 'ready')
   const missing = state.data.filter((v) => !shown.includes(v) && !(sees && v.def.role === 'vision' && !v.error))
@@ -139,7 +127,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
     cpu: node?.cpuCores,
   })
   const chatView = shown.find((v) => v.def.role === 'chat')
-  const chat = admin && chatView && instanceOf(chatView) && chatView.state?.desired !== 0 ? chatView : undefined
+  const chat = admin && chatView && instanceOf(chatView, instances) && chatView.state?.desired !== 0 ? chatView : undefined
   const stock = [...new Set(instances.filter((i) => !isAdded(i)).flatMap((i) => downloaded(i, catalog.map((m) => m.name))))]
   const nameOf = (v: InferenceServiceView) => v.model ?? t(v.def.label)
   const namespace = config().namespaces.models
@@ -164,7 +152,7 @@ export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
       gpuGiB={gpuOf(gpus, v.namespace, v.state?.podName)}
       tasks={tasks}
       inFlight={v.def.role === 'chat' ? inFlight : undefined}
-      instance={instanceOf(v)}
+      instance={instanceOf(v, instances)}
       admin={admin}
       onOpen={(kind) => setDialog({ view: v, start: { kind } })}
       onChanged={reload}
@@ -463,7 +451,7 @@ function ServiceCard({
   return (
     <article className="rounded-lg border bg-card p-4">
       <div className="flex items-center justify-between gap-2.5">
-        <h3 className="min-w-0 text-[1.06rem] font-bold leading-snug [overflow-wrap:anywhere]">{added ? addedTitle(view.model, added.metadata.name) : (view.model ?? t(def.label))}</h3>
+        <h3 className="min-w-0 text-[1.06rem] font-bold leading-snug [overflow-wrap:anywhere]">{serverTitle(view, t(def.label))}</h3>
         {s && (
           <span className={`flex items-center gap-1.5 whitespace-nowrap text-sm font-semibold ${POD_LABEL[s.pod].tone}`}>
             <span className="size-2 rounded-full bg-current" />

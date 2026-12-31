@@ -433,7 +433,12 @@ describe('inference.list', () => {
     helm.metadata.labels = { 'app.kubernetes.io/managed-by': 'Helm' }
     const seen = capture((url) => {
       if (url === '/apis/apps/v1/namespaces/inference/deployments') return json({ items: [...ALL, helm, deploy('piper', { app: 'piper' })] })
-      if (url.includes('/pods?')) return json({ items: [pod('p-1', { ready: true })] })
+      if (url === '/api/v1/namespaces/inference/pods') {
+        return json({ items: ['llamacpp', 'llamacpp-vision', 'tei', 'whisper', 'piper'].map((app) => {
+          const p = pod(`${app}-0`, { ready: true })
+          return { ...p, metadata: { ...p.metadata, labels: { app, 'pod-template-hash': 'x' } } }
+        }) })
+      }
       if (url.endsWith('/props')) return json({ model_alias: 'example-model', total_slots: 2, default_generation_settings: { n_ctx: 4096 } })
       if (url.endsWith('/info')) return json({ model_id: 'example/embedder' })
       return json({})
@@ -451,8 +456,9 @@ describe('inference.list', () => {
     // Helm's: its state, why not, and no name to act on.
     expect(views[3]).toMatchObject({ state: { pod: 'ready' }, unresolved: { key: 'inf.res.foreign' } })
     expect(views[0].contextSize).toBe(4096)
-    // Pods are listed by each Deployment's own selector.
-    expect(seen.some((s) => s.url.includes(encodeURIComponent('app=llamacpp-vision')))).toBe(true)
+    // Each Deployment gets the pods of its own selector, from one list for the namespace.
+    expect(views.map((v) => v.state?.podName)).toEqual(['llamacpp-0', 'llamacpp-vision-0', 'tei-0', 'whisper-0', 'piper-0'])
+    expect(seen.filter((s) => s.url.startsWith('/api/v1/namespaces/inference/pods') && !s.url.includes('/proxy'))).toHaveLength(1)
     // Read-only: nothing but GETs.
     expect(seen.every((s) => s.method === 'GET')).toBe(true)
   })
