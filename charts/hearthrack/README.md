@@ -1,4 +1,4 @@
-# frame
+# hearthrack
 
 Helm chart for the Hearthrack Kubernetes operator (kubebuilder v4, 8 CRDs across
 `frame.plume-labs.io` and `services.plume-labs.io`, validating/defaulting
@@ -25,7 +25,7 @@ release name). The operator is already running on a live cluster, installed
 by kustomize. The migration path onto Helm is:
 
 ```
-helm install --take-ownership frame charts/frame -n frame-system
+helm install --take-ownership frame charts/hearthrack -n frame-system
 ```
 
 `--take-ownership` adopts existing objects by name — if this chart's names
@@ -74,7 +74,7 @@ template itself, specifically so the copies stay byte-for-byte identical to
 
 ## Values
 
-Production installs with Helm: add `-f charts/frame/values-production.yaml` (two replicas and a
+Production installs with Helm: add `-f charts/hearthrack/values-production.yaml` (two replicas and a
 PodDisruptionBudget; see `docs/runbook.md`, "Failover").
 
 See `values.yaml` for the full, commented list. Highlights:

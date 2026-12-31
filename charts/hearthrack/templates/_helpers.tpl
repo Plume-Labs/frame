@@ -1,7 +1,7 @@
 {{/*
 Resource names in this chart are a fixed "frame-" prefix, not derived from
 .Release.Name. That is deliberate, not an oversight — see the "Name
-compatibility" section of charts/frame/README.md: the operator is already
+compatibility" section of charts/hearthrack/README.md: the operator is already
 installed on a live cluster by kustomize (which hardcodes the same prefix via
 its namePrefix), and the Helm migration path is `helm install --take-ownership`
 over those exact objects. Do not change this to `include "frame.fullname"`

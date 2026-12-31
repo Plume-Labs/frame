@@ -1,10 +1,10 @@
 # Default values for the frame chart.
-# See charts/frame/README.md for the two load-bearing decisions this chart
+# See charts/hearthrack/README.md for the two load-bearing decisions this chart
 # makes (templated CRDs, fixed resource names) before changing either.
 
 image:
   # No default: there is no published operator image yet (publishing is out
-  # of scope for this chart — see charts/frame/README.md). Leaving this
+  # of scope for this chart — see charts/hearthrack/README.md). Leaving this
   # unset used to install cleanly and land in ImagePullBackOff with
   # example.com/frame; the Deployment template now wraps it in `required` so
   # a missing value fails at install time with an actionable message instead.
@@ -12,7 +12,7 @@ image:
   # for this reason — that isn't this chart's real default, just how the
   # render-only checks get past the guard.
   repository: ""
-  # Defaults to .Chart.AppVersion when empty — see charts/frame/README.md.
+  # Defaults to .Chart.AppVersion when empty — see charts/hearthrack/README.md.
   tag: ""
   pullPolicy: IfNotPresent
 
@@ -71,7 +71,7 @@ podDisruptionBudget:
   minAvailable: 1
 
 # CRDs are rendered from templates/ (not Helm's magic crds/ directory) so
-# `helm upgrade` can evolve schemas — see charts/frame/README.md. Each CRD
+# `helm upgrade` can evolve schemas — see charts/hearthrack/README.md. Each CRD
 # still carries helm.sh/resource-policy: keep, so `helm uninstall` never
 # takes a user's CRs (or the CRDs themselves) down with it.
 crds:
@@ -114,7 +114,7 @@ webhooks:
   # (tls.crt / tls.key), mounted at /tmp/k8s-webhook-server/serving-certs.
   # With certManager.enabled: true, cert-manager owns and rotates this
   # Secret. With it false, you must create the Secret yourself before
-  # installing — see charts/frame/README.md.
+  # installing — see charts/hearthrack/README.md.
   certSecretName: webhook-server-cert
   # Only used when certManager.enabled is false: a PEM CA bundle (base64,
   # as Kubernetes expects for admission webhook clientConfig.caBundle)
@@ -128,7 +128,7 @@ certManager:
   # if metrics.enabled, metrics) serving certificates via a self-signed
   # Issuer, exactly like config/certmanager does today. When false, the
   # chart renders no Issuer/Certificate objects and expects the Secrets
-  # named above to already exist — see charts/frame/README.md.
+  # named above to already exist — see charts/hearthrack/README.md.
   enabled: true
 
 inference:

@@ -1,7 +1,7 @@
 # Publier les images et le chart Helm de Hearthrack
 
 Procédure pour publier une version de Hearthrack : les images de conteneur (opérateur,
-UI et les autres), puis le chart `charts/frame`. Chaque étape est exécutée par un
+UI et les autres), puis le chart `charts/hearthrack`. Chaque étape est exécutée par un
 **humain** ; aucun agent ne pousse, ne publie ni n'écrit sur un cluster.
 
 Rédigé le 2026-09-24 sur la branche `fix/ci-green`. Les exemples utilisent
@@ -54,12 +54,12 @@ commit taggé**, pas celui de `main`.
 
 Le job `Build` devient une matrice sur les cinq Dockerfiles que le job `scan`
 contrôle déjà (et dont dépend `Release`) : il pousse
-`ghcr.io/hearthrack/frame-{controller,ui,authd,uiproxy,provisiond}` avec les
+`ghcr.io/hearthrack/hearthrack-{controller,ui,authd,uiproxy,provisiond}` avec les
 mêmes tags (`{{version}}` = `1.0.0`, `{{major}}.{{minor}}`, `sha-…`, branche).
 `Dockerfile.agent` a rejoint la matrice de build et de scan avec la publication
-du chart : six images, `ghcr.io/hearthrack/frame-{controller,ui,authd,uiproxy,provisiond,agent}`.
+du chart : six images, `ghcr.io/hearthrack/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent}`.
 Un job `Publish chart` (sur tag `v*`, mêmes garde-fous que `Release`) empaquette
-`charts/frame` avec la version du tag (`--version` et `--app-version`, tag
+`charts/hearthrack` avec la version du tag (`--version` et `--app-version`, tag
 semver exigé) et le pousse sur `oci://ghcr.io/hearthrack/charts`. Le workflow
 n'a pas encore tourné sur un vrai tag : le packaging a été vérifié en local
 (helm 4.3.1), pas le push.
@@ -67,12 +67,9 @@ n'a pas encore tourné sur un vrai tag : le packaging a été vérifié en local
 ## 2. Conventions proposées
 
 - Images : `ghcr.io/hearthrack/hearthrack-<nom>:<version sans v>` (nom public
-  Hearthrack, décision D1 du 17/11/2026), poussées aussi sous l'ancien nom
-  `ghcr.io/hearthrack/frame-<nom>` le temps de la transition (voir
-  [naming.md](naming.md)). Les commandes de ce document qui citent `frame-<nom>`
-  désignent l'alias ; remplacer par `hearthrack-<nom>` pour les nouvelles
-  installations.
-- Chart : OCI, `oci://ghcr.io/hearthrack/charts/frame`, version = le tag sans `v` (la CI
+  Hearthrack, décision D1 du 17/11/2026). L'ancien nom `frame-<nom>` n'est plus
+  poussé (voir [naming.md](naming.md)).
+- Chart : OCI, `oci://ghcr.io/hearthrack/charts/hearthrack`, version = le tag sans `v` (la CI
   passe `--version` et `--app-version` ; `Chart.yaml` n'est pas modifié).
 
 Pourquoi un chart OCI sur GHCR plutôt qu'un dépôt Helm classique (`index.yaml`
@@ -87,8 +84,8 @@ sur GitHub Pages, chart-releaser) :
   utilise Helm v4.3.1.
 - **Adressable par digest** : une version poussée ne se réécrit pas en silence,
   alors qu'un `index.yaml` peut pointer ailleurs du jour au lendemain.
-- `charts/` dans le chemin sépare le chart de l'image qui porterait sinon le même
-  nom (`ghcr.io/hearthrack/frame`).
+- `charts/` dans le chemin sépare le chart d'une image qui porterait le même
+  nom (`ghcr.io/hearthrack/hearthrack`).
 
 ## 3. Droits et secrets nécessaires
 
@@ -153,8 +150,8 @@ git push origin v1.0.0
 ```
 
 Déclenche `build.yml` : `Build` pousse
-`ghcr.io/hearthrack/frame-{controller,ui,authd,uiproxy,provisiond,agent}:1.0.0`
-(et `:1.0`, `:sha-…`), `Publish chart` pousse `oci://ghcr.io/hearthrack/charts/frame`,
+`ghcr.io/hearthrack/hearthrack-{controller,ui,authd,uiproxy,provisiond,agent}:1.0.0`
+(et `:1.0`, `:sha-…`), `Publish chart` pousse `oci://ghcr.io/hearthrack/charts/hearthrack`,
 puis `Release` crée la release GitHub si `build`,
 `integration` et `scan` sont tous verts. Un job amont rouge fait **sauter
 `Release` et `Publish chart` sans erreur visible** : vérifier leur état.
@@ -163,9 +160,9 @@ Contrôle :
 
 ```bash
 for n in controller ui authd uiproxy provisiond agent; do
-  skopeo inspect --format '{{.Name}}:{{.Digest}}' docker://ghcr.io/hearthrack/frame-$n:$VERSION
+  skopeo inspect --format '{{.Name}}:{{.Digest}}' docker://ghcr.io/hearthrack/hearthrack-$n:$VERSION
 done
-helm show chart oci://ghcr.io/hearthrack/charts/frame --version $VERSION
+helm show chart oci://ghcr.io/hearthrack/charts/hearthrack --version $VERSION
 ```
 
 ### Étape 2 bis — Si la CI ne peut pas publier : pousser à la main (humain)
@@ -175,11 +172,11 @@ Depuis le commit taggé, avec podman :
 ```bash
 git switch --detach v$VERSION
 echo "$GHCR_PAT" | podman login ghcr.io -u <utilisateur-github> --password-stdin
-make docker-build          docker-push          CONTAINER_TOOL=podman IMG=ghcr.io/hearthrack/frame-controller:$VERSION
-make docker-build-provisiond docker-push-provisiond CONTAINER_TOOL=podman IMG_PROVISIOND=ghcr.io/hearthrack/frame-provisiond:$VERSION
-make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/hearthrack/frame-ui:$VERSION
-make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/hearthrack/frame-authd:$VERSION
-make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/hearthrack/frame-uiproxy:$VERSION
+make docker-build          docker-push          CONTAINER_TOOL=podman IMG=ghcr.io/hearthrack/hearthrack-controller:$VERSION
+make docker-build-provisiond docker-push-provisiond CONTAINER_TOOL=podman IMG_PROVISIOND=ghcr.io/hearthrack/hearthrack-provisiond:$VERSION
+make docker-build-ui       docker-push-ui       CONTAINER_TOOL=podman IMG_UI=ghcr.io/hearthrack/hearthrack-ui:$VERSION
+make docker-build-authd    docker-push-authd    CONTAINER_TOOL=podman IMG_AUTHD=ghcr.io/hearthrack/hearthrack-authd:$VERSION
+make docker-build-uiproxy  docker-push-uiproxy  CONTAINER_TOOL=podman IMG_UIPROXY=ghcr.io/hearthrack/hearthrack-uiproxy:$VERSION
 git switch main
 ```
 
@@ -194,7 +191,7 @@ Poussée et scannée par la CI comme les cinq autres. Chemin de secours à la
 main, seulement si la CI ne peut pas publier :
 
 ```bash
-make docker-build-agent docker-push-agent CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/hearthrack/frame-agent:$VERSION
+make docker-build-agent docker-push-agent CONTAINER_TOOL=podman IMG_AGENT=ghcr.io/hearthrack/hearthrack-agent:$VERSION
 ```
 
 L'agent est la seconde image non distroless (`debian:13-slim`) et n'a jamais
@@ -203,8 +200,8 @@ en amont ferait sauter `Release` et `Publish chart`.
 
 ### Étape 3 — Rendre les packages publics (propriétaire de l'organisation)
 
-github.com/orgs/hearthrack/packages → chaque `hearthrack-*` et `frame-*` → *Package settings* →
-*Change visibility* → *Public*. Même chose pour `charts/frame` après l'étape 4.
+github.com/orgs/hearthrack/packages → chaque `hearthrack-*` → *Package settings* →
+*Change visibility* → *Public*. Même chose pour `charts/hearthrack` après l'étape 4.
 Irréversible sans supprimer le package : décider avant.
 
 ### Étape 4 — Publier le chart (humain)
@@ -214,28 +211,28 @@ secours manuel, si ce job échoue ou n'a pas pu tourner.
 
 ```bash
 git switch --detach v$VERSION
-grep -E '^(version|appVersion):' charts/frame/Chart.yaml     # doivent valoir $VERSION
-helm lint charts/frame --set image.repository=ghcr.io/hearthrack/frame-controller
+grep -E '^(version|appVersion):' charts/hearthrack/Chart.yaml     # doivent valoir $VERSION
+helm lint charts/hearthrack --set image.repository=ghcr.io/hearthrack/hearthrack-controller
 mkdir -p /tmp/frame-chart
-helm package charts/frame -d /tmp/frame-chart                # -> frame-$VERSION.tgz
+helm package charts/hearthrack -d /tmp/frame-chart                # -> hearthrack-$VERSION.tgz
 echo "$GHCR_PAT" | helm registry login ghcr.io -u <utilisateur-github> --password-stdin
-helm push /tmp/frame-chart/frame-$VERSION.tgz oci://ghcr.io/hearthrack/charts
+helm push /tmp/frame-chart/hearthrack-$VERSION.tgz oci://ghcr.io/hearthrack/charts
 git switch main
 ```
 
 Contrôle :
 
 ```bash
-helm show chart oci://ghcr.io/hearthrack/charts/frame --version $VERSION
+helm show chart oci://ghcr.io/hearthrack/charts/hearthrack --version $VERSION
 ```
 
 Installation qui en résulte (deux valeurs n'ont pas de défaut utilisable) :
 
 ```bash
-helm install frame oci://ghcr.io/hearthrack/charts/frame --version $VERSION \
+helm install frame oci://ghcr.io/hearthrack/charts/hearthrack --version $VERSION \
   --namespace frame-system --create-namespace \
-  --set image.repository=ghcr.io/hearthrack/frame-controller \
-  --set provisiond.image.repository=ghcr.io/hearthrack/frame-provisiond \
+  --set image.repository=ghcr.io/hearthrack/hearthrack-controller \
+  --set provisiond.image.repository=ghcr.io/hearthrack/hearthrack-provisiond \
   --set provisiond.image.tag=$VERSION \
   --set provisiond.media.url=http://<ip-de-gestion>:30581
 ```

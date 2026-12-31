@@ -58,7 +58,7 @@ import (
 // StateSecretName is the dedicated Secret, in the manager's namespace. The
 // deployment manifests create it empty, so the manager needs only get and
 // update on this one name (config/manager/ceph_dashboard_state.yaml,
-// charts/frame/templates/ceph-dashboard-state.yaml).
+// charts/hearthrack/templates/ceph-dashboard-state.yaml).
 const StateSecretName = "frame-ceph-dashboard-state"
 
 // MaxRefused bounds each list. refused is a FIFO: past it the oldest entry

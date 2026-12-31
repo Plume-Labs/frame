@@ -12,7 +12,7 @@ import (
 // one replica is exactly the setup the production overlay exists to leave: the
 // overlay must keep the two settings consistent.
 func TestProductionValuesAreHighlyAvailable(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(Root(t), "charts/frame/values-production.yaml"))
+	raw, err := os.ReadFile(filepath.Join(Root(t), "charts/hearthrack/values-production.yaml"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -109,7 +109,7 @@ for up to a minute is unremarkable, but with one replica the same window is one
 where *nobody can write a Hearthrack CR at all*.
 
 Helm installs for production should start from
-`charts/frame/values-production.yaml` (`replicaCount: 2` and a
+`charts/hearthrack/values-production.yaml` (`replicaCount: 2` and a
 PodDisruptionBudget). The kustomize path (`make deploy-production`) stays at one
 replica: scale it with `kubectl scale deploy -n frame-system
 frame-controller-manager --replicas=2` and add your own PodDisruptionBudget.

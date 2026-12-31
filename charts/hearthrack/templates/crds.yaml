@@ -4,7 +4,7 @@ once on `helm install` and never touches it again on upgrade, but Frame's
 whole Phase B is CRD schema evolution — new printer columns, new versions,
 tightened validation. Rendering from templates/ (reading the synced files
 from files/crds/, which carries no special Helm meaning) means `helm upgrade`
-actually applies CRD changes. See charts/frame/README.md.
+actually applies CRD changes. See charts/hearthrack/README.md.
 
 files/crds/*.yaml are verbatim copies of config/crd/bases/*.yaml, kept in
 sync by `make helm-sync-crds` (wired into `make manifests` and checked in CI

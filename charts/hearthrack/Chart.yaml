@@ -1,5 +1,5 @@
 apiVersion: v2
-name: frame
+name: hearthrack
 description: |
   Hearthrack (formerly Frame) Kubernetes platform operator: node classification, hardware over
   Redfish, Debian provisioning, workload scheduling, resource quotas, and

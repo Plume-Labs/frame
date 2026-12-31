@@ -24,7 +24,7 @@ turns out never worked in the first place, and what has to be rebuilt.
 Thirty-four files carry Talos in their name, totalling **4,412 lines**: two
 CRDs (`TalosMachineConfig`, `TalosUpgrade`) in both API versions, their
 controllers, webhooks, schema tests, RBAC roles, CRD manifests in both
-`config/crd/bases` and `charts/frame/files/crds`, two shell scripts
+`config/crd/bases` and `charts/hearthrack/files/crds`, two shell scripts
 (`gen-talos-iso.sh`, `bootstrap-talos.sh`), and one UI panel
 (`TalosOperationsPanel.tsx`).
 
@@ -137,7 +137,7 @@ one.
 
 3. **Retire the Talos CRDs.** Deliberately last. `v1beta1` is frozen and
    removing a served kind is a breaking API change; the kinds also appear in
-   `charts/frame/files/crds`, `hack/migrate-storage-version.sh`, the webhook
+   `charts/hearthrack/files/crds`, `hack/migrate-storage-version.sh`, the webhook
    configurations and the RBAC roles. Nothing is gained by rushing it, and
    the CRDs are inert — zero objects exist. Leaving them in place costs
    nothing but the reading.

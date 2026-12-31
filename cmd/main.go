@@ -547,7 +547,7 @@ func main() {
 		// not: the manager missed the 10s renew deadline, logged "leader
 		// election lost" and exited 1 — seventeen times in four days. With a
 		// single replica a longer lease costs nothing (no standby waits); with
-		// two (charts/frame/values-production.yaml) it is the failover time:
+		// two (charts/hearthrack/values-production.yaml) it is the failover time:
 		// a standby takes over up to LeaseDuration + RetryPeriod after a crash.
 		LeaseDuration: ptr.To(60 * time.Second),
 		RenewDeadline: ptr.To(40 * time.Second),
@@ -726,7 +726,7 @@ func main() {
 		Nodes:              &controller.ClusterNodeChecker{Frame: mgr.GetClient()},
 		// POD_NAMESPACE is the downward-API-injected namespace this pod
 		// itself runs in (config/manager/manager.yaml,
-		// charts/frame/templates/deployment.yaml) -- there is no other
+		// charts/hearthrack/templates/deployment.yaml) -- there is no other
 		// portable way for the process to learn it. Empty when unset (a
 		// checkout that has not wired the env var yet), which
 		// writeKubeconfigSecret already treats as "fall back to the

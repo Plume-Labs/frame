@@ -14,7 +14,7 @@ Hearthrack operator installed as release "{{ .Release.Name }}" in namespace "{{ 
 2. CRDs installed by this chart carry `helm.sh/resource-policy: keep`, so
    `helm uninstall` leaves them (and any CRs) in place. They're synced
    verbatim from config/crd/bases/ and carry no chart labels of their own
-   (see charts/frame/README.md), so list them by group instead:
+   (see charts/hearthrack/README.md), so list them by group instead:
 
      kubectl get crd | grep plume-labs.io
 
@@ -30,7 +30,7 @@ Hearthrack operator installed as release "{{ .Release.Name }}" in namespace "{{ 
    certManager.enabled is false — this chart expects the Secret
    "{{ .Values.webhooks.certSecretName }}" (keys tls.crt, tls.key) to already exist in
    {{ .Release.Namespace }}, and webhooks.caBundle to hold the matching CA bundle.
-   See charts/frame/README.md for the exact requirements before applying any CRs.
+   See charts/hearthrack/README.md for the exact requirements before applying any CRs.
 {{- end }}
 
    Once the manager is Ready and (if applicable) the CA is injected, a sample

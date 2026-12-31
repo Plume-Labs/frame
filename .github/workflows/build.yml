@@ -157,7 +157,7 @@ jobs:
   # ── 3. Build and push the container images ───────────────────────────────
   #
   # One image per Dockerfile, each under its own name:
-  # ghcr.io/<owner>/hearthrack-<name> (and the former frame-<name>). This used to be a single leg building the
+  # ghcr.io/<owner>/hearthrack-<name>. This used to be a single leg building the
   # root Dockerfile -- the UI -- and pushing it as ghcr.io/<owner>/frame, the
   # bare repository name, while the operator the Helm chart installs
   # (Dockerfile.controller) and provisiond (Dockerfile.provisiond, also
@@ -246,14 +246,7 @@ jobs:
         with:
           # metadata-action lowercases the name (the owner is hearthrack, already lowercase;
           # registries only accept lowercase repositories).
-          #
-          # The product is named Hearthrack. The second line keeps pushing the
-          # former frame-<name> image, same tags and digest, so manifests that
-          # still pull it keep working (docs/naming.md). When to drop it is
-          # a later decision.
-          images: |
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/hearthrack-${{ matrix.name }}
-            ${{ env.REGISTRY }}/${{ github.repository_owner }}/frame-${{ matrix.name }}
+          images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/hearthrack-${{ matrix.name }}
           tags: |
             type=ref,event=branch
             type=ref,event=pr
@@ -292,9 +285,8 @@ jobs:
           sbom: true
           provenance: mode=max
 
-      # Keyless signature of every pushed image, by digest, under both names
-      # (hearthrack-* and the former frame-*). There is no key to guard or
-      # rotate: the certificate says "built by this workflow on this ref" and
+      # Keyless signature of every pushed image, by digest. There is no key to
+      # guard or rotate: the certificate says "built by this workflow on this ref" and
       # is logged in the public Rekor transparency log. Verification command:
       # docs/deployment.md ("Verify the images"). Signing by digest, never by tag,
       # because a tag can be moved after the fact. Not run on pull requests,
@@ -666,7 +658,7 @@ jobs:
 
   # ── 6. Publish the Helm chart as an OCI artifact on tags ──────────────────
   #
-  # oci://ghcr.io/<owner>/charts/frame, next to the images (see
+  # oci://ghcr.io/<owner>/charts/hearthrack, next to the images (see
   # docs/publication-chart-et-image.md for why OCI rather than a gh-pages
   # index). The chart version and appVersion are taken from the tag, so
   # `helm install` of a published chart defaults image.tag to a version that
@@ -710,10 +702,10 @@ jobs:
             echo "Tag ${REF_NAME} is not a semver version; refusing to publish a chart." >&2
             exit 1
           fi
-          helm package charts/frame --version "${version}" --app-version "${version}"
+          helm package charts/hearthrack --version "${version}" --app-version "${version}"
           echo "${TOKEN}" | helm registry login ghcr.io --username "${ACTOR}" --password-stdin
           # OCI registries want a lowercase repository; the owner is hearthrack.
-          helm push "frame-${version}.tgz" "oci://ghcr.io/${OWNER,,}/charts"
+          helm push "hearthrack-${version}.tgz" "oci://ghcr.io/${OWNER,,}/charts"
 
   # ── 7. Create a versioned release package on tags ─────────────────────────
   release:
