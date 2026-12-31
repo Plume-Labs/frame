@@ -7,22 +7,22 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-func object(kind, group, ns string, generation int64, spec, status map[string]any) *unstructured.Unstructured {
+func object(kind, ns string, generation int64, spec, status map[string]any) *unstructured.Unstructured {
 	o := &unstructured.Unstructured{Object: map[string]any{"spec": spec, "status": status}}
-	o.SetAPIVersion(group + "/v1beta1")
+	o.SetAPIVersion("frame.plume-labs.io/v1beta1")
 	o.SetKind(kind)
 	o.SetName("x")
 	o.SetNamespace(ns)
 	o.SetUID("old-uid")
 	o.SetResourceVersion("7")
 	o.SetGeneration(generation)
-	o.SetFinalizers([]string{group + "/finalizer"})
+	o.SetFinalizers([]string{"frame.plume-labs.io/finalizer"})
 	return o
 }
 
 func TestCopyCarriesStatusAndDropsIdentity(t *testing.T) {
 	c := converter{renamed: map[string]bool{"frame-high": true}}
-	old := object("SchedulingPolicy", "frame.plume-labs.io", oldNS, 3,
+	old := object("SchedulingPolicy", oldNS, 3,
 		map[string]any{"priorityClass": "frame-high", "queueName": "frame-of-mine"},
 		map[string]any{
 			"observedGeneration": int64(3), "ownedPriorityClass": "frame-high", "ownedQueue": "frame-of-mine",
@@ -54,7 +54,7 @@ func TestCopyCarriesStatusAndDropsIdentity(t *testing.T) {
 }
 
 func TestReleaseLosesItsVerificationNotItsQuarantine(t *testing.T) {
-	old := object("FrameRelease", "frame.plume-labs.io", oldNS, 1, nil, map[string]any{"verified": true})
+	old := object("FrameRelease", oldNS, 1, nil, map[string]any{"verified": true})
 	old.SetAnnotations(map[string]string{"frame.plume-labs.io/quarantined": "why"})
 	old.SetLabels(map[string]string{"app.kubernetes.io/managed-by": "frame-release-sync"})
 	got, status := converter{}.copyOf(old)
@@ -67,7 +67,7 @@ func TestReleaseLosesItsVerificationNotItsQuarantine(t *testing.T) {
 }
 
 func TestAMachineIsNotPoweredByItsCopy(t *testing.T) {
-	got, _ := converter{}.copyOf(object("FrameMachine", "frame.plume-labs.io", oldNS, 2, map[string]any{
+	got, _ := converter{}.copyOf(object("FrameMachine", oldNS, 2, map[string]any{
 		"bmc":          map[string]any{"address": "192.0.2.1"},
 		"powerRequest": map[string]any{"action": "ForceOff"}, "alertRelease": map[string]any{"device": "md0"},
 	}, nil))
@@ -96,7 +96,7 @@ func TestUnfinishedWorkIsRefused(t *testing.T) {
 		"service in the operator": {"FrameService", oldNS, nil, true},
 		"node":                    {"FrameNode", oldNS, nil, false},
 	} {
-		if why := unfinished(object(tc.kind, "frame.plume-labs.io", tc.ns, 1, nil, tc.status)); (why != "") != tc.refused {
+		if why := unfinished(object(tc.kind, tc.ns, 1, nil, tc.status)); (why != "") != tc.refused {
 			t.Errorf("%s: %q", name, why)
 		}
 	}

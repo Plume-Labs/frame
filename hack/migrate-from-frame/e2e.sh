@@ -366,7 +366,7 @@ same "the deletion of an old instance whose objects had moved"
 
 log "Cleaning up"
 migrate -apply cleanup | tail -12
-k get crd -o name | grep plume-labs && fail "an old CRD is left"
+wait_for "the old CRDs gone" sh -c '! kubectl get crd -o name | grep plume-labs' # deleted a moment after the call returns
 k get nodes,ns,deploy,pvc,secrets,postgresql -A -o json | jq -r '.items[] | select(.metadata.namespace != "frame-system" and .metadata.name != "frame-system") | (.metadata.labels // {}) + (.metadata.annotations // {} | del(.["kubectl.kubernetes.io/last-applied-configuration"])) | keys[]' | grep plume-labs && fail "an old key is left"
 sleep 10
 moved
