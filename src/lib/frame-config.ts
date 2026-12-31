@@ -75,6 +75,50 @@ export function sanitizeUpdateApps(v: unknown): UpdateApp[] {
   return out
 }
 
+/**
+ * Activity the site expects, folded on the Security screen with its reason shown.
+ * Every non-empty list must match. `*` is a wildcard in namespaces and users; a rule
+ * is an exact Falco rule name, or `*`. Wildcards never apply to critical detections.
+ */
+export interface ExpectedActivity {
+  rules: string[]
+  namespaces: string[]
+  /** Kubernetes identities (`system:serviceaccount:ns:name`), for audit detections. */
+  users: string[]
+  /** Shown beside what it folds; the shipped ones are message keys. */
+  reason: string
+}
+
+export const EXPECTED_MAX = 50
+
+/**
+ * The entries the loader keeps, trimmed. One bad value drops its whole entry: dropping
+ * only the value would widen what the rest of the entry folds.
+ */
+export function sanitizeExpected(v: unknown): ExpectedActivity[] {
+  if (!Array.isArray(v)) return []
+  const list = (x: unknown, ok: (s: string) => boolean): string[] | null => {
+    if (x === undefined) return []
+    if (!Array.isArray(x) || !x.every((s) => typeof s === 'string')) return null
+    const values = x.map((s: string) => s.trim()).filter(Boolean)
+    return values.every((s) => s.length <= 253 && ok(s)) ? values : null
+  }
+  const out: ExpectedActivity[] = []
+  for (const e of v) {
+    if (out.length >= EXPECTED_MAX || typeof e !== 'object' || e === null) continue
+    const r = e as Record<string, unknown>
+    const rules = list(r.rules, (s) => s === '*' || !s.includes('*'))
+    // Never a bare wildcard: an entry must say where, or who.
+    const namespaces = list(r.namespaces, (s) => /^[-a-z0-9*]{1,63}$/.test(s) && /[a-z0-9]/.test(s))
+    const users = list(r.users, (s) => /[^*:]/.test(s))
+    const reason = typeof r.reason === 'string' ? r.reason.trim() : ''
+    if (!rules?.length || !namespaces || !users || namespaces.length + users.length === 0) continue
+    if (reason === '' || reason.length > 200) continue
+    out.push({ rules, namespaces, users, reason })
+  }
+  return out
+}
+
 export interface FrameConfig {
   /** Namespace holding the Frame CRs (FrameJob, FrameNode, SchedulingPolicy…). */
   frameNamespace: string
@@ -103,7 +147,6 @@ export interface FrameConfig {
     tei: Integration
     whisper: Integration
     piper: Integration
-    falcosidekick: Integration
     tetragon: Integration
     prometheus: Integration
     alertmanager: Integration
@@ -204,11 +247,6 @@ export const DEFAULT_CONFIG: FrameConfig = {
     tei: { namespace: 'inference', selector: 'app=tei', port: 80 },
     whisper: { namespace: 'inference', selector: 'app=whisper' },
     piper: { namespace: 'inference', selector: 'app=piper' },
-    falcosidekick: {
-      namespace: 'falco',
-      selector: 'app.kubernetes.io/name=falcosidekick',
-      port: 2801,
-    },
     tetragon: { namespace: 'tetragon', selector: 'app.kubernetes.io/name=tetragon', port: 2112 },
     prometheus: { namespace: 'monitoring', selector: 'app.kubernetes.io/name=prometheus', port: 9090 },
     alertmanager: {
@@ -232,6 +270,31 @@ export const DEFAULT_CONFIG: FrameConfig = {
   storage: { osdStableAfterMinutes: 60 },
 }
 
+/**
+ * Shipped entries name no critical rule: folding one is for the site to decide, since a
+ * namespace called `bench` proves nothing about what runs in it.
+ */
+export const DEFAULT_EXPECTED: ExpectedActivity[] = [
+  {
+    rules: ['ClusterRole With Write Privileges Created'],
+    namespaces: [],
+    users: ['system:serviceaccount:gpu-operator:*'],
+    reason: 'sec.why.gpuRoles',
+  },
+  {
+    rules: ['Contact K8S API Server From Container', 'Run shell untrusted'],
+    namespaces: ['actions-runner-system', 'arc-runners', 'gitlab-runner', '*-runner', '*-runners'],
+    users: [],
+    reason: 'sec.why.ci',
+  },
+  {
+    rules: ['Contact K8S API Server From Container'],
+    namespaces: ['argocd', 'rook-ceph', 'cluster-control', 'frame-system', '*-operator'],
+    users: [],
+    reason: 'sec.why.controllers',
+  },
+]
+
 /** Where the stored config lives. Shipped by the kustomize base, so it always exists. */
 export const CONFIG_NAMESPACE = 'cluster-control'
 export const CONFIG_NAME = 'cluster-control-config'
@@ -240,6 +303,88 @@ const CONFIG_URL = `/api/v1/namespaces/${CONFIG_NAMESPACE}/configmaps/${CONFIG_N
 
 /** How the active config was obtained — surfaced on the Settings screen. */
 export type ConfigSource = 'configmap' | 'defaults'
+
+/** Where the Security screen reads detections. */
+export type DetectionSource = Required<Pick<Integration, 'namespace' | 'selector' | 'port'>>
+
+export const DEFAULT_DETECTION_SOURCE: DetectionSource = {
+  namespace: 'falco',
+  selector: 'app.kubernetes.io/name=falcosidekick',
+  port: 2801,
+}
+
+export function isDetectionSource(v: unknown): v is DetectionSource {
+  const s = (v ?? {}) as Record<string, unknown>
+  return (
+    typeof s.namespace === 'string' && /^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$/.test(s.namespace) &&
+    typeof s.selector === 'string' && s.selector.trim() !== '' &&
+    Number.isInteger(s.port) && (s.port as number) > 0 && (s.port as number) < 65536
+  )
+}
+
+/**
+ * The expected activity and the source of the detections have their own ConfigMap
+ * because only admins may write it (deploy/kubernetes/base/rbac.yaml): whoever edits
+ * either decides what stops showing as an alert, and operators write the one above.
+ */
+const SECURITY_URL = `/api/v1/namespaces/${CONFIG_NAMESPACE}/configmaps/cluster-control-security`
+const EXPECTED_KEY = 'expected.json'
+const SOURCE_KEY = 'falcosidekick.json'
+
+let expected: ExpectedActivity[] = DEFAULT_EXPECTED
+let detections: DetectionSource = DEFAULT_DETECTION_SOURCE
+let securityError: string | undefined
+
+/** The expected activity in force: the stored list, even empty, or the shipped one. */
+export function expectedActivity(): ExpectedActivity[] {
+  return expected
+}
+
+export function detectionSource(): DetectionSource {
+  return detections
+}
+
+/** Why a stored value could not be read; the shipped one is then in force. */
+export function securityConfigError(): string | undefined {
+  return securityError
+}
+
+async function loadSecurity(): Promise<void> {
+  expected = DEFAULT_EXPECTED
+  detections = DEFAULT_DETECTION_SOURCE
+  securityError = undefined
+  try {
+    const res = await fetch(SECURITY_URL, { headers: authHeaders() })
+    // Not there on an install older than this ConfigMap: nothing was ever saved.
+    if (res.status === 404) return
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`)
+    const data = ((await res.json()) as { data?: Record<string, string> }).data
+    const source = data?.[SOURCE_KEY]?.trim()
+    if (source) {
+      const stored: unknown = JSON.parse(source)
+      if (!isDetectionSource(stored)) throw new Error(`${SOURCE_KEY} needs a namespace, a selector and a port`)
+      detections = { namespace: stored.namespace, selector: stored.selector.trim(), port: stored.port }
+    }
+    const raw = data?.[EXPECTED_KEY]?.trim()
+    if (!raw) return
+    const stored: unknown = JSON.parse(raw)
+    if (!Array.isArray(stored)) throw new Error(`${EXPECTED_KEY} is not a list`)
+    expected = sanitizeExpected(stored)
+  } catch (e) {
+    securityError = e instanceof Error ? e.message : String(e)
+  }
+}
+
+export async function saveSecurity(next: ExpectedActivity[], from: DetectionSource): Promise<void> {
+  const list = sanitizeExpected(next)
+  await patchConfigMap(SECURITY_URL, {
+    [EXPECTED_KEY]: JSON.stringify(list, null, 2),
+    [SOURCE_KEY]: JSON.stringify(from, null, 2),
+  })
+  expected = list
+  detections = from
+  securityError = undefined
+}
 
 let active: FrameConfig = DEFAULT_CONFIG
 let source: ConfigSource = 'defaults'
@@ -347,6 +492,10 @@ function merge(stored: unknown): FrameConfig {
  * a blank page.
  */
 export async function loadConfig(): Promise<void> {
+  await Promise.all([loadMain(), loadSecurity()])
+}
+
+async function loadMain(): Promise<void> {
   active = DEFAULT_CONFIG
   source = 'defaults'
   loadError = undefined
@@ -375,18 +524,22 @@ export async function loadConfig(): Promise<void> {
  * a live-broadcast setting.
  */
 export async function saveConfig(next: FrameConfig): Promise<void> {
-  const res = await fetch(CONFIG_URL, {
+  await patchConfigMap(CONFIG_URL, { [CONFIG_KEY]: JSON.stringify(next, null, 2) })
+  active = merge(next)
+  source = 'configmap'
+  loadError = undefined
+}
+
+async function patchConfigMap(url: string, data: Record<string, string>): Promise<void> {
+  const res = await fetch(url, {
     method: 'PATCH',
     headers: { ...authHeaders(), 'Content-Type': 'application/merge-patch+json' },
-    body: JSON.stringify({ data: { [CONFIG_KEY]: JSON.stringify(next, null, 2) } }),
+    body: JSON.stringify({ data }),
   })
   if (!res.ok) {
     const body = await res.text()
     throw new Error(`cannot save config: ${res.status} ${body}`)
   }
-  active = merge(next)
-  source = 'configmap'
-  loadError = undefined
 }
 
 function authHeaders(): Record<string, string> {

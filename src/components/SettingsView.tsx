@@ -15,6 +15,17 @@ import {
   isPrepareCommands,
   UPDATE_APPS_MAX,
   type UpdateApp,
+  DEFAULT_EXPECTED,
+  EXPECTED_MAX,
+  expectedActivity,
+  DEFAULT_DETECTION_SOURCE,
+  type DetectionSource,
+  detectionSource,
+  isDetectionSource,
+  securityConfigError,
+  saveSecurity,
+  type ExpectedActivity,
+  sanitizeExpected,
 } from '@/lib/frame-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -33,6 +44,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { FloppyDisk, ArrowCounterClockwise, Warning } from '@phosphor-icons/react'
+import { useSession } from '@/hooks/useSession'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { INFERENCE_SERVICES } from '@/lib/inference-services'
@@ -52,7 +64,6 @@ const FEEDS: Record<IntegrationKey, MessageKey> = {
   tei: 'settings.feeds.tei',
   whisper: 'settings.feeds.whisper',
   piper: 'settings.feeds.piper',
-  falcosidekick: 'settings.feeds.falcosidekick',
   tetragon: 'settings.feeds.tetragon',
   prometheus: 'settings.feeds.prometheus',
   alertmanager: 'settings.feeds.alertmanager',
@@ -311,6 +322,8 @@ export function SettingsView() {
         </CardContent>
       </Card>
 
+      <SecurityCard />
+
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">{t('settings.updates')}</CardTitle>
@@ -434,6 +447,102 @@ export function SettingsView() {
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  )
+}
+
+/** Where the Security screen reads, and what it folds. Saved apart from the rest: only an admin may write it. */
+function SecurityCard() {
+  const { t } = useI18n()
+  const { admin } = useSession()
+  const [list, setList] = useState<ExpectedActivity[]>(() => structuredClone(expectedActivity()))
+  const [saving, setSaving] = useState(false)
+  const [from, setFrom] = useState<DetectionSource>(detectionSource)
+  const invalid = !isDetectionSource(from) || list.some((e) => sanitizeExpected([e]).length === 0)
+  const dirty = JSON.stringify([list, from]) !== JSON.stringify([expectedActivity(), detectionSource()])
+
+  async function save() {
+    setSaving(true)
+    try {
+      await saveSecurity(list, from)
+      setList(structuredClone(expectedActivity()))
+      toast.success(t('settings.saved'), { description: t('settings.savedHint') })
+    } catch (e) {
+      toast.error(t('settings.saveFailed'), { description: e instanceof Error ? e.message : String(e) })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-lg">{t('settings.expected')}</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">{t('settings.expectedHint')}</p>
+          {admin && (
+            <div className="flex shrink-0 gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="font-mono"
+                disabled={list.length >= EXPECTED_MAX}
+                onClick={() => setList((list) => [...list, { rules: [], namespaces: [], users: [], reason: '' }])}
+              >
+                {t('settings.expectedAdd')}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => { setList(structuredClone(DEFAULT_EXPECTED)); setFrom(DEFAULT_DETECTION_SOURCE) }}>
+                {t('common.defaults')}
+              </Button>
+              <Button size="sm" onClick={save} disabled={!dirty || saving || invalid}>
+                {saving ? t('common.saving') : t('common.save')}
+              </Button>
+            </div>
+          )}
+        </div>
+        {!admin && <p className="text-xs text-muted-foreground">{t('settings.expectedAdminOnly')}</p>}
+        {securityConfigError() && (
+          <p role="alert" className="text-xs text-warning">{t('settings.expectedUnread', { error: securityConfigError() ?? '' })}</p>
+        )}
+        <fieldset disabled={!admin} className="space-y-3">
+        <div className="rounded border border-border bg-secondary/30 p-3 space-y-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-mono text-sm font-bold">falcosidekick</span>
+            <span className="text-xs text-muted-foreground">{t('settings.feeds.falcosidekick')}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <Field id="falcosidekick-ns" label={t('settings.namespace')} value={from.namespace} onChange={(v) => setFrom({ ...from, namespace: v })} />
+            <Field id="falcosidekick-sel" label={t('settings.selector')} value={from.selector} onChange={(v) => setFrom({ ...from, selector: v })} />
+            <Field id="falcosidekick-port" label={t('settings.port')} type="number" value={String(from.port)} onChange={(v) => setFrom({ ...from, port: Number(v) || 0 })} />
+          </div>
+          {!isDetectionSource(from) && (
+            <p role="alert" className="text-xs text-destructive">{t('settings.falcoInvalid')}</p>
+          )}
+        </div>
+        {list.map((e, i) => {
+          const set = (patch: Partial<ExpectedActivity>) => setList((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)))
+          return (
+            <div key={i} className="space-y-3 rounded-md border border-border p-3">
+              {/* Split and joined untouched so a comma can be typed; the loader trims. */}
+              <Field id={`expected-rules-${i}`} label={t('settings.expectedRules')} value={e.rules.join(',')} onChange={(v) => set({ rules: v.split(',') })} />
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field id={`expected-ns-${i}`} label={t('settings.expectedNamespaces')} value={e.namespaces.join(',')} onChange={(v) => set({ namespaces: v.split(',') })} />
+                <Field id={`expected-users-${i}`} label={t('settings.expectedUsers')} value={e.users.join(',')} onChange={(v) => set({ users: v.split(',') })} />
+              </div>
+              <Field id={`expected-reason-${i}`} label={t('settings.expectedReason')} value={t(e.reason as MessageKey)} onChange={(v) => set({ reason: v })} />
+              {sanitizeExpected([e]).length === 0 && (
+                <p role="alert" className="text-xs text-destructive">{t('settings.expectedInvalid')}</p>
+              )}
+              <Button size="sm" variant="outline" className="font-mono" onClick={() => setList((list) => list.filter((_, j) => j !== i))}>
+                {t('settings.expectedRemove')}
+              </Button>
+            </div>
+          )
+        })}
+        </fieldset>
+      </CardContent>
+    </Card>
   )
 }
 

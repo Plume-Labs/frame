@@ -42,6 +42,12 @@ spec:
       namespace: cluster-control
       jsonPointers:
         - /data
+    - group: ''
+      kind: ConfigMap
+      name: cluster-control-security
+      namespace: cluster-control
+      jsonPointers:
+        - /data
   syncPolicy:
     syncOptions:
       - CreateNamespace=true
