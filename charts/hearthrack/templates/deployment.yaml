@@ -1,22 +1,22 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "frame.name" . }}-controller-manager
+  name: {{ include "hearthrack.name" . }}-controller-manager
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
     control-plane: controller-manager
 spec:
   replicas: {{ .Values.replicaCount }}
   selector:
     matchLabels:
-      {{- include "frame.selectorLabels" . | nindent 6 }}
+      {{- include "hearthrack.selectorLabels" . | nindent 6 }}
   template:
     metadata:
       annotations:
         kubectl.kubernetes.io/default-container: manager
       labels:
-        {{- include "frame.selectorLabels" . | nindent 8 }}
+        {{- include "hearthrack.selectorLabels" . | nindent 8 }}
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -28,37 +28,37 @@ spec:
           type: RuntimeDefault
       containers:
       - name: manager
-        image: "{{ required "image.repository is required: set it to wherever you pushed the operator image built from Dockerfile.controller (NOT the root Dockerfile, which is the UI) — there is no default published image yet, so leaving this unset would otherwise install cleanly and then sit in ImagePullBackOff." .Values.image.repository }}:{{ include "frame.imageTag" . }}"
+        image: "{{ required "image.repository is required: set it to wherever you pushed the operator image built from Dockerfile.controller (NOT the root Dockerfile, which is the UI) — there is no default published image yet, so leaving this unset would otherwise install cleanly and then sit in ImagePullBackOff." .Values.image.repository }}:{{ include "hearthrack.imageTag" . }}"
         imagePullPolicy: {{ .Values.image.pullPolicy }}
         command:
         - /manager
         args:
         {{- if .Values.metrics.enabled }}
-        - --metrics-bind-address=:{{ include "frame.metricsPort" . }}
+        - --metrics-bind-address=:{{ include "hearthrack.metricsPort" . }}
         {{- end }}
         - --leader-elect
         - --health-probe-bind-address=:8081
         {{- if not .Values.metrics.secure }}
         - --metrics-secure=false
         {{- end }}
-        # The in-cluster build API. frame.name is a fixed literal, not
+        # The in-cluster build API. hearthrack.name is a fixed literal, not
         # release-scoped (_helpers.tpl), so provisiond.build.url is empty by
         # default and this falls back to the address provisiond-service.yaml
         # always publishes; set the value only to reach a provisiond outside
         # this release.
-        - --provisiond-build-url={{ .Values.provisiond.build.url | default (printf "http://%s-provisiond:8080" (include "frame.name" .)) }}
+        - --provisiond-build-url={{ .Values.provisiond.build.url | default (printf "http://%s-provisiond:8080" (include "hearthrack.name" .)) }}
         # Required, not defaulted -- but only when provisiond is enabled.
         # There is no address this chart could pick that is guaranteed
         # reachable from a management network it knows nothing about, so a
         # cluster that provisions machines must say. A cluster that does not
         # run provisiond has nothing to say and must still be able to
         # upgrade: unconditional `required` here made a value only the
-        # FrameInstall controller uses block every release of this chart.
-        # With it unset, the manager starts and FrameInstall reconciliation
-        # refuses (internal/controller/frame/frameinstall_controller.go),
+        # HearthInstall controller uses block every release of this chart.
+        # With it unset, the manager starts and HearthInstall reconciliation
+        # refuses (internal/controller/hearthrack/hearthinstall_controller.go),
         # which is where the missing setting is actually noticed.
         {{- if .Values.provisiond.enabled }}
-        - --provisiond-media-url={{ required "provisiond.media.url is required when provisiond.enabled is true: the base URL a machine's BMC (on the management network, not the pod network) will reach frame-provisiond's media listener at once it is exposed (provisiond.media.service.type NodePort or LoadBalancer, or your own load balancer), e.g. http://192.0.2.10:30581. Set provisiond.enabled=false if this cluster will never provision a machine." .Values.provisiond.media.url }}
+        - --provisiond-media-url={{ required "provisiond.media.url is required when provisiond.enabled is true: the base URL a machine's BMC (on the management network, not the pod network) will reach hearthrack-provisiond's media listener at once it is exposed (provisiond.media.service.type NodePort or LoadBalancer, or your own load balancer), e.g. http://192.0.2.10:30581. Set provisiond.enabled=false if this cluster will never provision a machine." .Values.provisiond.media.url }}
         {{- end }}
         - --alert-receiver-bind-address=:8445
         - --alertmanager-url={{ .Values.alerting.alertmanagerURL }}
@@ -67,7 +67,7 @@ spec:
         - --webhook-cert-path=/tmp/k8s-webhook-server/serving-certs
         {{- end }}
         env:
-        # POD_NAMESPACE is how the FrameInstall controller learns the
+        # POD_NAMESPACE is how the HearthInstall controller learns the
         # operator's own namespace for the kubeconfig Secret a cluster-init
         # install produces (Reconciler.OperatorNamespace) -- there is no
         # other portable way for the process to learn it. Always present,
@@ -133,7 +133,7 @@ spec:
       {{- else }}
       volumes: []
       {{- end }}
-      serviceAccountName: {{ include "frame.name" . }}-controller-manager
+      serviceAccountName: {{ include "hearthrack.name" . }}-controller-manager
       terminationGracePeriodSeconds: 10
       {{- with .Values.nodeSelector }}
       nodeSelector:
@@ -147,7 +147,7 @@ spec:
       affinity:
         {{- toYaml .Values.affinity | nindent 8 }}
       {{- else if .Values.podAntiAffinity.enabled }}
-      # Soft (preferred) anti-affinity built from frame.selectorLabels — the
+      # Soft (preferred) anti-affinity built from hearthrack.selectorLabels — the
       # same helper the Deployment's own selector and every Service/
       # NetworkPolicy/ServiceMonitor selector use (N-4: values.yaml can't call
       # a template helper, so a hand-written copy of these two labels there
@@ -161,6 +161,6 @@ spec:
             podAffinityTerm:
               labelSelector:
                 matchLabels:
-                  {{- include "frame.selectorLabels" . | nindent 18 }}
+                  {{- include "hearthrack.selectorLabels" . | nindent 18 }}
               topologyKey: kubernetes.io/hostname
       {{- end }}

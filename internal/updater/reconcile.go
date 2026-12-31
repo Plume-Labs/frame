@@ -26,7 +26,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // stateReady is a component that finished its step and passed its health gate.
@@ -40,8 +40,8 @@ type WorkCluster interface {
 	Unready(ctx context.Context) (int, error)
 }
 
-// Reconciler turns one FrameUpdate into an outcome written on its status. It
-// trusts FrameRelease.status.verified and never sets it: the signature check
+// Reconciler turns one HearthUpdate into an outcome written on its status. It
+// trusts HearthRelease.status.verified and never sets it: the signature check
 // belongs to the code that creates releases, and the RBAC keeps everything else
 // from writing that field.
 type Reconciler struct {
@@ -61,26 +61,26 @@ const stepApplyingUpdater = "Applying updater"
 // Reconcile handles one request. A request that is already decided is left
 // alone; one that waits behind another update returns a delay to retry after.
 func (r *Reconciler) Reconcile(ctx context.Context, name string) (time.Duration, error) {
-	var upd framev1beta1.FrameUpdate
+	var upd hearthrackv1beta1.HearthUpdate
 	key := types.NamespacedName{Namespace: r.Namespace, Name: name}
 	if err := r.Client.Get(ctx, key, &upd); err != nil {
 		return 0, client.IgnoreNotFound(err)
 	}
 	switch upd.Status.Phase {
-	case framev1beta1.UpdatePhaseSucceeded, framev1beta1.UpdatePhaseRolledBack,
-		framev1beta1.UpdatePhaseRefused, framev1beta1.UpdatePhaseFailed:
+	case hearthrackv1beta1.UpdatePhaseSucceeded, hearthrackv1beta1.UpdatePhaseRolledBack,
+		hearthrackv1beta1.UpdatePhaseRefused, hearthrackv1beta1.UpdatePhaseFailed:
 		return 0, nil
-	case framev1beta1.UpdatePhaseApplying:
+	case hearthrackv1beta1.UpdatePhaseApplying:
 		if upd.Status.Updater != nil {
 			// Everything this process applies is done: what is left is the
 			// updater's own image, which the operator applies. A restart of
 			// this process (it is the thing being replaced) lands here.
 			return r.waitForUpdater(ctx, &upd)
 		}
-	case framev1beta1.UpdatePhaseRollingBack:
+	case hearthrackv1beta1.UpdatePhaseRollingBack:
 		// A revert cut short by a restart cannot be resumed with certainty which
 		// image each component holds: say so instead of guessing.
-		return 0, r.finish(ctx, &upd, framev1beta1.UpdatePhaseFailed,
+		return 0, r.finish(ctx, &upd, hearthrackv1beta1.UpdatePhaseFailed,
 			"the updater stopped during a revert: check each component's image and ready state by hand")
 	}
 
@@ -88,7 +88,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, name string) (time.Duration,
 	if err != nil {
 		return 0, err
 	}
-	resuming := upd.Status.Phase == framev1beta1.UpdatePhaseApplying
+	resuming := upd.Status.Phase == hearthrackv1beta1.UpdatePhaseApplying
 	for i := range all {
 		o := &all[i]
 		if o.Name == upd.Name {
@@ -124,7 +124,7 @@ func (r *Reconciler) Reconcile(ctx context.Context, name string) (time.Duration,
 		// already done.
 		from, ok := releases[upd.Status.FromVersion]
 		if !ok {
-			return 0, r.finish(ctx, &upd, framev1beta1.UpdatePhaseFailed,
+			return 0, r.finish(ctx, &upd, hearthrackv1beta1.UpdatePhaseFailed,
 				fmt.Sprintf("cannot resume: the starting version %q is not a known release", upd.Status.FromVersion))
 		}
 		in.Current = upd.Status.FromVersion
@@ -145,20 +145,20 @@ func (r *Reconciler) Reconcile(ctx context.Context, name string) (time.Duration,
 	if plan.Refusal != nil && resuming {
 		// The update is half done: "Refused" would tell the console nothing was
 		// touched. Say what is true and leave the decision to a person.
-		return 0, r.finish(ctx, &upd, framev1beta1.UpdatePhaseFailed,
+		return 0, r.finish(ctx, &upd, hearthrackv1beta1.UpdatePhaseFailed,
 			"the update was interrupted and cannot resume ("+plan.Refusal.Code+": "+plan.Refusal.Message+"): check each component's image and ready state by hand")
 	}
 	if onlyTheUpdaterChanges(plan, resuming, releases[plan.Target]) {
 		return r.startWithUpdaterOnly(ctx, &upd, plan, in.Current, releases[plan.Target])
 	}
 	if plan.Refusal != nil {
-		return 0, r.finish(ctx, &upd, framev1beta1.UpdatePhaseRefused,
+		return 0, r.finish(ctx, &upd, hearthrackv1beta1.UpdatePhaseRefused,
 			plan.Refusal.Code+": "+plan.Refusal.Message)
 	}
 
 	if !resuming {
 		now := metav1.NewTime(r.now())
-		upd.Status.Phase = framev1beta1.UpdatePhaseApplying
+		upd.Status.Phase = hearthrackv1beta1.UpdatePhaseApplying
 		upd.Status.FromVersion = in.Current
 		upd.Status.StartedAt = &now
 		upd.Status.Components = componentStatuses(plan, nil, "")
@@ -189,9 +189,9 @@ func onlyTheUpdaterChanges(p Plan, resuming bool, rel Release) bool {
 	return p.Refusal != nil && p.Refusal.Code == RefusedNothingToChange && !resuming && askForUpdater(p, rel, time.Time{}) != nil
 }
 
-func (r *Reconciler) startWithUpdaterOnly(ctx context.Context, upd *framev1beta1.FrameUpdate, p Plan, current string, rel Release) (time.Duration, error) {
+func (r *Reconciler) startWithUpdaterOnly(ctx context.Context, upd *hearthrackv1beta1.HearthUpdate, p Plan, current string, rel Release) (time.Duration, error) {
 	now := metav1.NewTime(r.now())
-	upd.Status.Phase = framev1beta1.UpdatePhaseApplying
+	upd.Status.Phase = hearthrackv1beta1.UpdatePhaseApplying
 	upd.Status.FromVersion = current
 	upd.Status.StartedAt = &now
 	upd.Status.Step = stepApplyingUpdater
@@ -199,9 +199,9 @@ func (r *Reconciler) startWithUpdaterOnly(ctx context.Context, upd *framev1beta1
 	return 10 * time.Second, r.Client.Status().Update(ctx, upd)
 }
 
-func (r *Reconciler) awaitUpdater(ctx context.Context, key types.NamespacedName, p Plan, final State, req *framev1beta1.UpdaterStatus) error {
+func (r *Reconciler) awaitUpdater(ctx context.Context, key types.NamespacedName, p Plan, final State, req *hearthrackv1beta1.UpdaterStatus) error {
 	ctx = context.WithoutCancel(ctx)
-	var cur framev1beta1.FrameUpdate
+	var cur hearthrackv1beta1.HearthUpdate
 	if err := r.Client.Get(ctx, key, &cur); err != nil {
 		return err
 	}
@@ -219,32 +219,32 @@ func (r *Reconciler) awaitUpdater(ctx context.Context, key types.NamespacedName,
 // to be ready, one to be stable) with a wide margin.
 const updaterGiveUp = 20 * time.Minute
 
-func (r *Reconciler) giveUpOnUpdater(u *framev1beta1.UpdaterStatus) bool {
+func (r *Reconciler) giveUpOnUpdater(u *hearthrackv1beta1.UpdaterStatus) bool {
 	switch u.State {
-	case framev1beta1.UpdaterReady, framev1beta1.UpdaterRolledBack, framev1beta1.UpdaterFailed:
+	case hearthrackv1beta1.UpdaterReady, hearthrackv1beta1.UpdaterRolledBack, hearthrackv1beta1.UpdaterFailed:
 		return false
 	}
 	return u.RequestedAt != nil && r.now().Sub(u.RequestedAt.Time) > updaterGiveUp
 }
 
-func (r *Reconciler) waitForUpdater(ctx context.Context, upd *framev1beta1.FrameUpdate) (time.Duration, error) {
+func (r *Reconciler) waitForUpdater(ctx context.Context, upd *hearthrackv1beta1.HearthUpdate) (time.Duration, error) {
 	u := upd.Status.Updater
 	if r.giveUpOnUpdater(u) {
 		// Written on its own, with a lock: if the operator has just moved the
 		// request on, its write wins and this one is refused.
 		base := upd.DeepCopy()
-		u.State = framev1beta1.UpdaterFailed
+		u.State = hearthrackv1beta1.UpdaterFailed
 		u.Message = "the operator did not settle the updater's image in time"
 		return 10 * time.Second, r.Client.Status().Patch(ctx, upd, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{}))
 	}
 	switch u.State {
-	case framev1beta1.UpdaterReady:
-		return 0, r.finish(ctx, upd, framev1beta1.UpdatePhaseSucceeded, "")
-	case framev1beta1.UpdaterRolledBack:
-		return 0, r.finish(ctx, upd, framev1beta1.UpdatePhaseSucceeded,
+	case hearthrackv1beta1.UpdaterReady:
+		return 0, r.finish(ctx, upd, hearthrackv1beta1.UpdatePhaseSucceeded, "")
+	case hearthrackv1beta1.UpdaterRolledBack:
+		return 0, r.finish(ctx, upd, hearthrackv1beta1.UpdatePhaseSucceeded,
 			"the other components are updated; the new updater did not become ready and the previous one is back")
-	case framev1beta1.UpdaterFailed:
-		return 0, r.finish(ctx, upd, framev1beta1.UpdatePhaseSucceeded,
+	case hearthrackv1beta1.UpdaterFailed:
+		return 0, r.finish(ctx, upd, hearthrackv1beta1.UpdatePhaseSucceeded,
 			"the other components are updated; the updater itself was not updated: "+u.Message)
 	}
 	return 10 * time.Second, nil
@@ -258,13 +258,13 @@ func (r *Reconciler) waitForUpdater(ctx context.Context, upd *framev1beta1.Frame
 // the image against, and an updater from before this mechanism could not resume
 // it. The updater stays at the newer image, which is built to read what the
 // older components wrote (spec section 4.4).
-func askForUpdater(p Plan, rel Release, now time.Time) *framev1beta1.UpdaterStatus {
+func askForUpdater(p Plan, rel Release, now time.Time) *hearthrackv1beta1.UpdaterStatus {
 	img := rel.Images[UpdaterComponent]
 	if img == "" || p.Rollback {
 		return nil
 	}
 	at := metav1.NewTime(now)
-	return &framev1beta1.UpdaterStatus{To: img, State: framev1beta1.UpdaterPending, RequestedAt: &at}
+	return &hearthrackv1beta1.UpdaterStatus{To: img, State: hearthrackv1beta1.UpdaterPending, RequestedAt: &at}
 }
 
 func (r *Reconciler) now() time.Time {
@@ -290,8 +290,8 @@ func (r *Reconciler) activity(ctx context.Context) (Activity, error) {
 	return a, nil
 }
 
-func (r *Reconciler) list(ctx context.Context) ([]framev1beta1.FrameUpdate, error) {
-	var l framev1beta1.FrameUpdateList
+func (r *Reconciler) list(ctx context.Context) ([]hearthrackv1beta1.HearthUpdate, error) {
+	var l hearthrackv1beta1.HearthUpdateList
 	if err := r.Client.List(ctx, &l, client.InNamespace(r.Namespace)); err != nil {
 		return nil, err
 	}
@@ -299,7 +299,7 @@ func (r *Reconciler) list(ctx context.Context) ([]framev1beta1.FrameUpdate, erro
 	return l.Items, nil
 }
 
-func older(a, b *framev1beta1.FrameUpdate) bool {
+func older(a, b *hearthrackv1beta1.HearthUpdate) bool {
 	if !a.CreationTimestamp.Equal(&b.CreationTimestamp) {
 		return a.CreationTimestamp.Before(&b.CreationTimestamp)
 	}
@@ -307,28 +307,28 @@ func older(a, b *framev1beta1.FrameUpdate) bool {
 }
 
 // updaterBusy: the operator is still replacing the updater for this request.
-func updaterBusy(u *framev1beta1.FrameUpdate) bool {
+func updaterBusy(u *hearthrackv1beta1.HearthUpdate) bool {
 	s := u.Status.Updater
 	switch {
-	case s == nil, s.State == framev1beta1.UpdaterReady, s.State == framev1beta1.UpdaterRolledBack,
-		s.State == framev1beta1.UpdaterFailed:
+	case s == nil, s.State == hearthrackv1beta1.UpdaterReady, s.State == hearthrackv1beta1.UpdaterRolledBack,
+		s.State == hearthrackv1beta1.UpdaterFailed:
 		return false
 	}
 	return true
 }
 
 func isActive(p string) bool {
-	return p == framev1beta1.UpdatePhaseApplying || p == framev1beta1.UpdatePhaseRollingBack
+	return p == hearthrackv1beta1.UpdatePhaseApplying || p == hearthrackv1beta1.UpdatePhaseRollingBack
 }
 
 // isWaiting: not started. Verifying is never written by this updater (the
 // signature is checked when a release is created), so it counts as not started.
 func isWaiting(p string) bool {
-	return p == "" || p == framev1beta1.UpdatePhasePending || p == framev1beta1.UpdatePhaseVerifying
+	return p == "" || p == hearthrackv1beta1.UpdatePhasePending || p == hearthrackv1beta1.UpdatePhaseVerifying
 }
 
 func (r *Reconciler) releases(ctx context.Context) (map[string]Release, error) {
-	var l framev1beta1.FrameReleaseList
+	var l hearthrackv1beta1.HearthReleaseList
 	if err := r.Client.List(ctx, &l, client.InNamespace(r.Namespace)); err != nil {
 		return nil, err
 	}
@@ -349,10 +349,10 @@ func (r *Reconciler) releases(ctx context.Context) (map[string]Release, error) {
 // previousFor is the version an install ran before it reached `current`: the
 // start of the latest successful, non-rollback update that ended on it. After a
 // rollback there is no earlier version to offer.
-func (r *Reconciler) previousFor(all []framev1beta1.FrameUpdate, current string) string {
+func (r *Reconciler) previousFor(all []hearthrackv1beta1.HearthUpdate, current string) string {
 	for i := len(all) - 1; i >= 0; i-- {
 		u := all[i]
-		if u.Status.Phase != framev1beta1.UpdatePhaseSucceeded {
+		if u.Status.Phase != hearthrackv1beta1.UpdatePhaseSucceeded {
 			continue
 		}
 		if u.Spec.Rollback {
@@ -419,7 +419,7 @@ func runningFrom(from Release, now []Running) []Running {
 	return out
 }
 
-func appliedFrom(u *framev1beta1.FrameUpdate) []string {
+func appliedFrom(u *hearthrackv1beta1.HearthUpdate) []string {
 	var out []string
 	for _, c := range u.Status.Components {
 		if c.State == stateReady {
@@ -432,19 +432,19 @@ func appliedFrom(u *framev1beta1.FrameUpdate) []string {
 func mapPhase(p string) string {
 	switch p {
 	case PhaseSucceeded:
-		return framev1beta1.UpdatePhaseSucceeded
+		return hearthrackv1beta1.UpdatePhaseSucceeded
 	case PhaseRolledBack:
-		return framev1beta1.UpdatePhaseRolledBack
+		return hearthrackv1beta1.UpdatePhaseRolledBack
 	}
-	return framev1beta1.UpdatePhaseFailed
+	return hearthrackv1beta1.UpdatePhaseFailed
 }
 
-func componentStatuses(p Plan, applied []string, inStep string) []framev1beta1.UpdateComponentStatus {
+func componentStatuses(p Plan, applied []string, inStep string) []hearthrackv1beta1.UpdateComponentStatus {
 	done := map[string]bool{}
 	for _, a := range applied {
 		done[a] = true
 	}
-	out := make([]framev1beta1.UpdateComponentStatus, 0, len(p.Steps))
+	out := make([]hearthrackv1beta1.UpdateComponentStatus, 0, len(p.Steps))
 	for _, s := range p.Steps {
 		st := "Pending"
 		switch {
@@ -453,16 +453,16 @@ func componentStatuses(p Plan, applied []string, inStep string) []framev1beta1.U
 		case s.Component == inStep:
 			st = "Applying"
 		}
-		out = append(out, framev1beta1.UpdateComponentStatus{Name: s.Component, From: s.From, To: s.To, State: st})
+		out = append(out, hearthrackv1beta1.UpdateComponentStatus{Name: s.Component, From: s.From, To: s.To, State: st})
 	}
 	return out
 }
 
 // finish writes the end of a request. It runs even when the caller's context
 // has ended: an outcome that is known must not be lost.
-func (r *Reconciler) finish(ctx context.Context, upd *framev1beta1.FrameUpdate, phase, msg string) error {
+func (r *Reconciler) finish(ctx context.Context, upd *hearthrackv1beta1.HearthUpdate, phase, msg string) error {
 	ctx = context.WithoutCancel(ctx)
-	var cur framev1beta1.FrameUpdate
+	var cur hearthrackv1beta1.HearthUpdate
 	if err := r.Client.Get(ctx, client.ObjectKeyFromObject(upd), &cur); err != nil {
 		return err
 	}
@@ -475,11 +475,11 @@ func (r *Reconciler) finish(ctx context.Context, upd *framev1beta1.FrameUpdate, 
 	for i := range cur.Status.Components {
 		c := &cur.Status.Components[i]
 		switch {
-		case phase == framev1beta1.UpdatePhaseSucceeded:
+		case phase == hearthrackv1beta1.UpdatePhaseSucceeded:
 			c.State = stateReady
-		case phase == framev1beta1.UpdatePhaseRolledBack && c.State != "Pending":
+		case phase == hearthrackv1beta1.UpdatePhaseRolledBack && c.State != "Pending":
 			c.State = "RolledBack"
-		case phase == framev1beta1.UpdatePhaseFailed && c.State == "Applying":
+		case phase == hearthrackv1beta1.UpdatePhaseFailed && c.State == "Applying":
 			c.State = PhaseFailed // same word, a component state
 		}
 	}
@@ -497,7 +497,7 @@ func truncate(s string, n int) string {
 	return string(r[:n-1]) + "…"
 }
 
-// statusJournal writes the executor's progress on the FrameUpdate's status.
+// statusJournal writes the executor's progress on the HearthUpdate's status.
 type statusJournal struct {
 	r    *Reconciler
 	key  types.NamespacedName
@@ -505,23 +505,23 @@ type statusJournal struct {
 }
 
 func (j *statusJournal) Record(ctx context.Context, s State) error {
-	var cur framev1beta1.FrameUpdate
+	var cur hearthrackv1beta1.HearthUpdate
 	if err := j.r.Client.Get(ctx, j.key, &cur); err != nil {
 		return err
 	}
 	// Only our own live update may be written: a read that is behind, or a
 	// request already decided, must not be dragged back to Applying.
 	switch cur.Status.Phase {
-	case framev1beta1.UpdatePhaseApplying, framev1beta1.UpdatePhaseRollingBack:
+	case hearthrackv1beta1.UpdatePhaseApplying, hearthrackv1beta1.UpdatePhaseRollingBack:
 	default:
 		return fmt.Errorf("the update is %q, not in progress: refusing to write progress", cur.Status.Phase)
 	}
 	base := cur.DeepCopy()
 	switch s.Phase {
 	case PhaseApplying:
-		cur.Status.Phase = framev1beta1.UpdatePhaseApplying
+		cur.Status.Phase = hearthrackv1beta1.UpdatePhaseApplying
 	case PhaseRollingBack:
-		cur.Status.Phase = framev1beta1.UpdatePhaseRollingBack
+		cur.Status.Phase = hearthrackv1beta1.UpdatePhaseRollingBack
 	}
 	switch {
 	case s.Step == "":

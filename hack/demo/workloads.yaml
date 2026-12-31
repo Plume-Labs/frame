@@ -6,37 +6,37 @@
 #
 # Fictional data only. Nothing here points at hardware.
 
-# --- Scheduling: the four frame-* tiers. A FrameJob names a PriorityClass and
+# --- Scheduling: the four hearthrack-* tiers. A HearthJob names a PriorityClass and
 # a pod naming one that does not exist is rejected, so the operator has to
 # reconcile these before any job is submitted (see docs/roadmap.md, F10).
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: SchedulingPolicy
 metadata:
   name: demo-critical
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
-spec: {scheduler: default, priorityClass: frame-critical, priorityValue: 1000000, preemption: true}
+spec: {scheduler: default, priorityClass: hearthrack-critical, priorityValue: 1000000, preemption: true}
 ---
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: SchedulingPolicy
 metadata:
   name: demo-high
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
-spec: {scheduler: default, priorityClass: frame-high, priorityValue: 100000, preemption: true}
+spec: {scheduler: default, priorityClass: hearthrack-high, priorityValue: 100000, preemption: true}
 ---
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: SchedulingPolicy
 metadata:
   name: demo-medium
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
-spec: {scheduler: default, priorityClass: frame-medium, priorityValue: 10000}
+spec: {scheduler: default, priorityClass: hearthrack-medium, priorityValue: 10000}
 ---
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: SchedulingPolicy
 metadata:
   name: demo-low
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
-spec: {scheduler: default, priorityClass: frame-low, priorityValue: 1000}
+spec: {scheduler: default, priorityClass: hearthrack-low, priorityValue: 1000}

@@ -39,7 +39,7 @@ export function formatAmount(n: number, locale: string): string {
   return n.toLocaleString(locale, { maximumFractionDigits: 1 })
 }
 
-/** `status.metrics` of a FrameService: every figure is optional, an absent one is not zero. */
+/** `status.metrics` of a HearthService: every figure is optional, an absent one is not zero. */
 export interface EngineMetrics {
   observedAt?: string
   gpuName?: string
@@ -52,7 +52,7 @@ export interface EngineMetrics {
   tokensPerSecond?: number
 }
 
-/** A FrameService of type inference, as the manager reads it. */
+/** A HearthService of type inference, as the manager reads it. */
 export interface InferenceInstanceCR {
   metadata: { name: string; namespace: string; generation?: number; resourceVersion?: string; uid?: string }
   spec: { type?: string; parameters?: Record<string, string> }
@@ -92,8 +92,8 @@ export interface AddedModel {
 
 export function addedBody(a: AddedModel) {
   return {
-    apiVersion: 'services.plume-labs.io/v1beta1',
-    kind: 'FrameService',
+    apiVersion: 'services.hearthrack.com/v1beta1',
+    kind: 'HearthService',
     metadata: { name: a.name, namespace: a.namespace },
     spec: { type: 'inference', serviceClass: a.serviceClass, parameters: a.parameters },
   }

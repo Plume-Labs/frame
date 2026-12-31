@@ -12,14 +12,14 @@ import (
 	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/resource"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 // requestCycle sets parameters.cpuRequest and removes it again. Only the CPU request of
 // each container moves, and removing it gives back the very pod there was before.
-func requestCycle(t *testing.T, p *Provider, svc *servicesv1beta1.FrameService,
+func requestCycle(t *testing.T, p *Provider, svc *servicesv1beta1.HearthService,
 	template func() corev1.PodSpec, request, defaultRequest string) {
 	t.Helper()
 	pass := func() {
@@ -50,7 +50,7 @@ func requestCycle(t *testing.T, p *Provider, svc *servicesv1beta1.FrameService,
 		}
 	}
 
-	svc.Spec.Parameters[cpuRequestParam] = framev1beta1.ParameterValue(request)
+	svc.Spec.Parameters[cpuRequestParam] = hearthrackv1beta1.ParameterValue(request)
 	pass()
 	set := template()
 	for i, c := range containers(&set) {

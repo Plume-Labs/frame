@@ -37,5 +37,5 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: "`kubectl -n frame-system logs deploy/frame-controller-manager`, and `kubectl describe` of the object involved"
+      description: "`kubectl -n hearthrack-system logs deploy/hearthrack-controller-manager`, and `kubectl describe` of the object involved"
       render: shell

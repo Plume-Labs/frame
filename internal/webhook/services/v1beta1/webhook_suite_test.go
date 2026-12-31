@@ -119,7 +119,7 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	err = SetupFrameServiceWebhookWithManager(mgr, provider.NewRegistry(inference.New(7680, mgr.GetClient(), mgr.GetAPIReader())))
+	err = SetupHearthServiceWebhookWithManager(mgr, provider.NewRegistry(inference.New(7680, mgr.GetClient(), mgr.GetAPIReader())))
 	Expect(err).NotTo(HaveOccurred())
 
 	err = SetupInferenceModelWebhookWithManager(mgr, inference.New(7680, nil, mgr.GetAPIReader()))

@@ -23,7 +23,7 @@ type refusingProvisioner struct {
 	message *string
 }
 
-func (p refusingProvisioner) Reconcile(context.Context, *servicesv1beta1.FrameService) (provider.Result, error) {
+func (p refusingProvisioner) Reconcile(context.Context, *servicesv1beta1.HearthService) (provider.Result, error) {
 	return provider.Result{Reason: provider.ReasonVolumeNotDedicated, Message: *p.message}, nil
 }
 
@@ -33,14 +33,14 @@ func TestVolumeRefusalIsAWarningEventOnce(t *testing.T) {
 	sch := runtime.NewScheme()
 	_ = corev1.AddToScheme(sch)
 	_ = servicesv1beta1.AddToScheme(sch)
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "stub"},
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "stub"},
 	}
-	c := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc).WithStatusSubresource(&servicesv1beta1.FrameService{}).Build()
+	c := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc).WithStatusSubresource(&servicesv1beta1.HearthService{}).Build()
 	rec := record.NewFakeRecorder(16)
 	message := "volume v is not given"
-	r := &FrameServiceReconciler{Client: c, Scheme: sch, Recorder: rec,
+	r := &HearthServiceReconciler{Client: c, Scheme: sch, Recorder: rec,
 		Registry: provider.NewRegistry(refusingProvisioner{message: &message})}
 	pass := func() {
 		t.Helper()

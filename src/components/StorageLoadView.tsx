@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { StorageEntry, createFrameClient } from '@/lib/frame-sdk'
+import { StorageEntry, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { placementOf } from '@/lib/ceph-placement'
 import { formatIec } from '@/lib/storage'
 import { useI18n } from '@/i18n/context'
@@ -23,7 +23,7 @@ import { TONE_TEXT } from '@/lib/thresholds'
 import { ArrowClockwise, HardDrives, WarningCircle } from '@phosphor-icons/react'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const ms = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v)} ms`)
 
@@ -40,10 +40,10 @@ const FILL_TEXT: Record<NonNullable<VolumeRow['fill']>, string> = {
  */
 export function StorageLoadView() {
   const { t } = useI18n()
-  const { state: storageState } = useLiveResource<StorageEntry[]>(() => frame.storage.list(), [], [frame.storage.watchPath()])
+  const { state: storageState } = useLiveResource<StorageEntry[]>(() => hearthrack.storage.list(), [], [hearthrack.storage.watchPath()])
   const entries = storageState.phase === 'ready' ? storageState.data : null
   const diag = useStorageDiagnostic(entries)
-  const { state, reload } = useLiveResource<VolumeLoadRaw>(() => frame.cluster.volumeLoad(), [], [], 30_000)
+  const { state, reload } = useLiveResource<VolumeLoadRaw>(() => hearthrack.cluster.volumeLoad(), [], [], 30_000)
   const [open, setOpen] = useState<string | null>(null)
 
   const raw = state.phase === 'ready' ? state.data : null

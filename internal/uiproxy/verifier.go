@@ -52,7 +52,7 @@ const jwksMinRefresh = time.Minute
 // HTTPClientWithCA builds the client the verifier should use when authd's
 // JWKS endpoint is served with a certificate no public root chains to —
 // which is every real deployment: authd's serving certificate comes from the
-// in-cluster `frame-auth-ca` Issuer (deploy/kubernetes/authd/certificate.yaml)
+// in-cluster `hearthrack-auth-ca` Issuer (deploy/kubernetes/authd/certificate.yaml)
 // and the uiproxy image is distroless/static, so it carries public roots
 // only.
 //
@@ -192,7 +192,7 @@ func (v *JWKSVerifier) Verify(ctx context.Context, raw string) (Identity, error)
 	return Identity{User: claims.Subject, Groups: claims.Groups}, nil
 }
 
-// maxSubjectLen mirrors FrameUserSpec.Email's MaxLength.
+// maxSubjectLen mirrors HearthUserSpec.Email's MaxLength.
 const maxSubjectLen = 254
 
 // checkSubject refuses a subject that is not an ordinary email address.
@@ -201,7 +201,7 @@ const maxSubjectLen = 254
 // `resourceNames` — email addresses are not enumerable, so there is nothing
 // to bind it to — and the subject goes verbatim into `Impersonate-User`. The
 // only thing keeping `system:kube-controller-manager` out of that header was
-// the pattern on `FrameUserSpec.Email`, in another kind's CRD, enforced by a
+// the pattern on `HearthUserSpec.Email`, in another kind's CRD, enforced by a
 // component that is not this one. This makes the invariant local, so it
 // holds whatever authd does next (whole-branch review, I6).
 //

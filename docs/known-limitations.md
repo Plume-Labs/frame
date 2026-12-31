@@ -20,7 +20,7 @@ issue).
   and labelled `hearthrack.demo/seeded` (`kubectl get -A -l hearthrack.demo/seeded`):
   three container jobs (one completes, one runs, one fails on purpose) on Kind's
   workers, two local-path volumes, two firing alerts with fictional content, and the
-  four `frame-*` priority tiers. Argo pipelines and Rook/Ceph storage are **not**
+  four `hearthrack-*` priority tiers. Argo pipelines and Rook/Ceph storage are **not**
   in the demo, so the pipeline-job and Ceph screens stay empty.
 
   Argo Workflows is optional: without its

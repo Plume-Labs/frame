@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 	"github.com/hearthrack/hearthrack/internal/services/provider/bucketclaim"
@@ -55,14 +55,14 @@ func liveClaim(phase string) *unstructured.Unstructured {
 	return u
 }
 
-func service(params map[string]string, endpoint string) *servicesv1beta1.FrameService {
-	spec := servicesv1beta1.FrameServiceSpec{Type: "objects", Parameters: map[string]framev1beta1.ParameterValue{}}
+func service(params map[string]string, endpoint string) *servicesv1beta1.HearthService {
+	spec := servicesv1beta1.HearthServiceSpec{Type: "objects", Parameters: map[string]hearthrackv1beta1.ParameterValue{}}
 	for k, v := range params {
-		spec.Parameters[k] = framev1beta1.ParameterValue(v)
+		spec.Parameters[k] = hearthrackv1beta1.ParameterValue(v)
 	}
 	// The binding Secret is named apart, as a default one would clash with the claim's.
 	spec.Binding.SecretName = "shop-files-binding"
-	svc := &servicesv1beta1.FrameService{ObjectMeta: metav1.ObjectMeta{Name: "shop-files", Namespace: ns}, Spec: spec}
+	svc := &servicesv1beta1.HearthService{ObjectMeta: metav1.ObjectMeta{Name: "shop-files", Namespace: ns}, Spec: spec}
 	svc.Status.Binding.Endpoint = endpoint
 	return svc
 }
@@ -86,7 +86,7 @@ func newProvider(t *testing.T, objs ...client.Object) (*Provider, client.Client,
 	return New(c), c, w
 }
 
-func reconcile(t *testing.T, p *Provider, svc *servicesv1beta1.FrameService) provider.Result {
+func reconcile(t *testing.T, p *Provider, svc *servicesv1beta1.HearthService) provider.Result {
 	t.Helper()
 	res, err := p.Reconcile(context.Background(), svc)
 	if err != nil {

@@ -24,7 +24,7 @@ import (
 	"testing"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // The audit's proof, replayed with real processes (no nsenter: Prefix is
@@ -182,7 +182,7 @@ func TestLocalStorageSpacesLVMAndKeepsBusyLists(t *testing.T) {
 			t.Errorf("LVM re-read one minute later: %q", c)
 		}
 	}
-	if second.ZFS.State != framev1beta1.StackBusy || len(second.ZFS.Pools) != 2 || !second.ZFS.ReadAt.Equal(first.ZFS.ReadAt) {
+	if second.ZFS.State != hearthrackv1beta1.StackBusy || len(second.ZFS.Pools) != 2 || !second.ZFS.ReadAt.Equal(first.ZFS.ReadAt) {
 		t.Errorf("busy ZFS: state %q, %d pools, readAt %v (first %v)", second.ZFS.State, len(second.ZFS.Pools), second.ZFS.ReadAt, first.ZFS.ReadAt)
 	}
 

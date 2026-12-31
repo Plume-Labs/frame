@@ -52,10 +52,12 @@ const ownerless = `{"metadata":{"ownerReferences":[{"apiVersion":"v1","kind":"Co
 	`"uid":"00000000-0000-0000-0000-000000000001"}]}}`
 
 const (
-	ns      = "frame-system"
-	updater = "system:serviceaccount:frame-system:frame-updater"
-	oldImg  = "registry.invalid/frame-controller@sha256:1111111111111111111111111111111111111111111111111111111111111111"
-	newImg  = "registry.invalid/frame-controller@sha256:2222222222222222222222222222222222222222222222222222222222222222"
+	ns      = "hearthrack-system"
+	updater = "system:serviceaccount:hearthrack-system:hearthrack-updater"
+	oldImg  = "registry.invalid/hearthrack-controller@sha256:" +
+		"1111111111111111111111111111111111111111111111111111111111111111"
+	newImg = "registry.invalid/hearthrack-controller@sha256:" +
+		"2222222222222222222222222222222222222222222222222222222222222222"
 )
 
 var (
@@ -145,7 +147,7 @@ func deployment(name string) *appsv1.Deployment {
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels()},
 				Spec: corev1.PodSpec{
-					ServiceAccountName: "frame-controller-manager",
+					ServiceAccountName: "hearthrack-controller-manager",
 					InitContainers:     []corev1.Container{container("init")},
 					Containers:         []corev1.Container{container("manager"), container("sidecar")},
 				},
@@ -198,7 +200,7 @@ func grantPatch(t *testing.T) {
 // deniedByPolicy is true only when the policy refused the request: a refusal
 // by RBAC or by anything else must not pass for it.
 func deniedByPolicy(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "frame-updater-image-only")
+	return err != nil && strings.Contains(err.Error(), "hearthrack-updater-image-only")
 }
 
 // patchDeployment applies a strategic merge patch, the way kube.go does.
@@ -253,7 +255,7 @@ func TestPolicy(t *testing.T) {
 	}{
 		{"image to a digest", img("manager", newImg), true},
 		{"image of the other container to a digest", img("sidecar", newImg), true},
-		{"image to a tag", img("manager", "registry.invalid/frame-controller:latest"), false},
+		{"image to a tag", img("manager", "registry.invalid/hearthrack-controller:latest"), false},
 		{"image with a digest-looking tag", img("manager", "registry.invalid/x:sha256:"+strings.Repeat("a", 64)), false},
 		{"image to a short digest", img("manager", "registry.invalid/x@sha256:abc"), false},
 		{"a new argument", ctr(`"name":"manager","args":["--leader-elect","--x"]`), false},

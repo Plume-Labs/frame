@@ -1,0 +1,37 @@
+# No rbac.hearthrack.com/tier label: no tier aggregates write access to a
+# HearthRelease (only the updater writes it). Same as the hearthuser inverse case.
+
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants full administrative access to HearthRelease resources including bulk deletion.
+# This role is intended for administrators who manage the complete lifecycle of
+# releases including collection-level operations.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthrelease-admin-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthreleases
+  verbs:
+  - create
+  - delete
+  - deletecollection
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthreleases/status
+  verbs:
+  - get

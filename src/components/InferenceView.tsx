@@ -1,4 +1,4 @@
-import { InferenceStatus, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
+import { InferenceStatus, MetricSeries, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const WINDOW_HOURS = 3
 
@@ -37,9 +37,9 @@ export function InferenceView() {
   // llama.cpp's own /metrics, not a Kubernetes object — nothing to watch.
   // Decode rate and KV depth move within a single generation, so this wants a
   // faster read than the slower node-level gauges elsewhere.
-  const { state, reload } = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
+  const { state, reload } = useLiveResource<InferenceStatus | null>(() => hearthrack.cluster.inference(), [], [], 10_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

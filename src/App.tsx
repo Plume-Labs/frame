@@ -5,7 +5,7 @@ import { currentSession, ensureToken, identityFromToken, isAdminToken, logout, o
 import { enrolLinkTokenFromLocation, inviteTokenFromLocation } from '@/lib/accounts'
 import { isScreen, resolveRoute, titleKeys, visibleTabs, type ScreenId, type TabId } from '@/lib/nav'
 import { formatRoute, parseRoute } from '@/lib/route'
-import { loadConfig } from '@/lib/frame-config'
+import { loadConfig } from '@/lib/hearthrack-config'
 
 import { TopBar } from '@/components/TopBar'
 import { LoginView } from '@/components/LoginView'
@@ -18,18 +18,18 @@ import { InviteAcceptView } from '@/components/InviteAcceptView'
 // only when its nav item is actually clicked.
 const OverviewView = lazy(() => import('@/components/OverviewView').then((m) => ({ default: m.OverviewView })))
 const ClusterNodesView = lazy(() => import('@/components/ClusterNodesView').then((m) => ({ default: m.ClusterNodesView })))
-const FrameNodesView = lazy(() => import('@/components/FrameNodesView').then((m) => ({ default: m.FrameNodesView })))
+const HearthNodesView = lazy(() => import('@/components/HearthNodesView').then((m) => ({ default: m.HearthNodesView })))
 const RacksView = lazy(() => import('@/components/RacksView').then((m) => ({ default: m.RacksView })))
 const InstallsTab = lazy(() => import('@/components/hardware/InstallsTab').then((m) => ({ default: m.InstallsTab })))
 const WorkloadsView = lazy(() => import('@/components/workloads/WorkloadsView').then((m) => ({ default: m.WorkloadsView })))
 const ApplicationsView = lazy(() => import('@/components/ApplicationsView').then((m) => ({ default: m.ApplicationsView })))
-const FrameJobsView = lazy(() => import('@/components/FrameJobsView').then((m) => ({ default: m.FrameJobsView })))
-const FrameSchedulerView = lazy(() => import('@/components/FrameSchedulerView').then((m) => ({ default: m.FrameSchedulerView })))
+const HearthJobsView = lazy(() => import('@/components/HearthJobsView').then((m) => ({ default: m.HearthJobsView })))
+const HearthrackSchedulerView = lazy(() => import('@/components/HearthrackSchedulerView').then((m) => ({ default: m.HearthrackSchedulerView })))
 const ServiceClassesView = lazy(() => import('@/components/ServiceClassesView').then((m) => ({ default: m.ServiceClassesView })))
 const LineageView = lazy(() => import('@/components/LineageView').then((m) => ({ default: m.LineageView })))
 const GpuView = lazy(() => import('@/components/GpuView').then((m) => ({ default: m.GpuView })))
 const ClusterStorageView = lazy(() => import('@/components/ClusterStorageView').then((m) => ({ default: m.ClusterStorageView })))
-const FrameStorageView = lazy(() => import('@/components/FrameStorageView').then((m) => ({ default: m.FrameStorageView })))
+const HearthStorageView = lazy(() => import('@/components/HearthStorageView').then((m) => ({ default: m.HearthStorageView })))
 const DatabasesView = lazy(() => import('@/components/DatabasesView').then((m) => ({ default: m.DatabasesView })))
 const CachesView = lazy(() => import('@/components/CachesView').then((m) => ({ default: m.CachesView })))
 
@@ -323,7 +323,7 @@ function App() {
     )
   }
 
-  // Same gate as an invitation: accepting writes frame_session, so in a
+  // Same gate as an invitation: accepting writes hearthrack_session, so in a
   // browser already signed in on this host it would replace that session —
   // the lifeline tab's, if the link is opened before the address moves.
   if (enrolLinkToken && sessionState.phase !== 'signed-in') {
@@ -369,9 +369,9 @@ function App() {
       case 'applications':
         return <ApplicationsView />
       case 'jobs':
-        return <FrameJobsView />
+        return <HearthJobsView />
       case 'scheduler':
-        return <FrameSchedulerView />
+        return <HearthrackSchedulerView />
       case 'service-classes':
         return <ServiceClassesView />
       case 'lineage':
@@ -381,7 +381,7 @@ function App() {
       case 'nodes':
         return <ClusterNodesView />
       case 'provisioned-nodes':
-        return <FrameNodesView />
+        return <HearthNodesView />
       case 'racks':
         return <RacksView />
       case 'installs':
@@ -392,7 +392,7 @@ function App() {
       case 'storage':
         return <ClusterStorageView />
       case 'storage-entries':
-        return <FrameStorageView />
+        return <HearthStorageView />
       case 'storage-load':
         return <StorageLoadView />
       case 'storage-osd-replacement':

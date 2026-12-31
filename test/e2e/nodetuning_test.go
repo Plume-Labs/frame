@@ -30,18 +30,18 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/test/utils"
 )
 
 // agentImage is the node agent image built and loaded for these specs. Its own
 // image, not the manager's: the agent is a separate binary in a separate,
 // deliberately larger runtime image (it carries tuned).
-const agentImage = "example.com/frame-agent:v0.0.1"
+const agentImage = "example.com/hearthrack-agent:v0.0.1"
 
 const (
 	agentNamespace = "kube-system"
-	agentDaemonSet = "frame-node-tuning-agent"
+	agentDaemonSet = "hearthrack-node-tuning-agent"
 	nodeTuningName = "e2e"
 )
 
@@ -57,7 +57,7 @@ const e2eUnit = "k3s"
 // e2eUnitFile is written into the node's systemd tree and started, so
 // DetectKSMUnit, which asks systemd for the active unit, finds one.
 const e2eUnitFile = `[Unit]
-Description=Frame e2e stand-in for k3s.service
+Description=Hearthrack e2e stand-in for k3s.service
 [Service]
 ExecStart=/usr/bin/sleep infinity
 Restart=always
@@ -123,14 +123,14 @@ var _ = Describe("NodeTuning", Ordered, func() {
 			execOnNode(nodeName, fmt.Sprintf(
 				"systemctl stop %s.service || true; "+
 					"rm -rf /etc/systemd/system/%s.service /etc/systemd/system/%s.service.d "+
-					"/run/frame-agent; systemctl daemon-reload || true",
+					"/run/hearthrack-agent; systemctl daemon-reload || true",
 				e2eUnit, e2eUnit, e2eUnit))
 
 			By("dropping the annotations and labels the agent published")
 			for _, key := range []string{
-				framev1beta1.TuningUnitAnnotation,
-				framev1beta1.TuningUnitActiveEnterAnnotation,
-				framev1beta1.TuningRestartRequestedAnnotation,
+				hearthrackv1beta1.TuningUnitAnnotation,
+				hearthrackv1beta1.TuningUnitActiveEnterAnnotation,
+				hearthrackv1beta1.TuningRestartRequestedAnnotation,
 			} {
 				_, _ = utils.Run(exec.Command("kubectl", "annotate", "node", nodeName, key+"-"))
 			}
@@ -157,7 +157,7 @@ var _ = Describe("NodeTuning", Ordered, func() {
 	// wrote nothing at all fails the file assertion.
 	It("must not read a drop-in on disk as applied", func() {
 		applyCR(fmt.Sprintf(`
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: NodeTuning
 metadata:
   name: %s
@@ -176,7 +176,7 @@ spec:
 		}, 3*time.Minute, 5*time.Second).Should(ContainSubstring("MemoryKSM=yes"))
 
 		By("checking what it reported while systemd has not reloaded")
-		Eventually(func(g Gomega) *framev1beta1.ObservedKSM {
+		Eventually(func(g Gomega) *hearthrackv1beta1.ObservedKSM {
 			return nodeStatus(g, nodeName).Observed.KSM
 		}, 2*time.Minute, 5*time.Second).ShouldNot(BeNil(), "the agent never reported this node")
 
@@ -184,8 +184,8 @@ spec:
 		Expect(obs.Observed.KSM.MemoryKSM).To(BeFalse(),
 			"the agent must report what systemd says, not the file it just wrote")
 		Expect(obs.Phase).To(BeElementOf(
-			framev1beta1.PhaseRebootPending,
-			framev1beta1.PhaseDrifted,
+			hearthrackv1beta1.PhaseRebootPending,
+			hearthrackv1beta1.PhaseDrifted,
 		), "a file on disk must not read as applied")
 	})
 
@@ -196,10 +196,10 @@ spec:
 	// and then timing out into Failed.
 	It("publishes the unit it detected and that unit's ActiveEnterTimestamp", func() {
 		Eventually(func(g Gomega) string {
-			return nodeAnnotation(g, nodeName, framev1beta1.TuningUnitAnnotation)
+			return nodeAnnotation(g, nodeName, hearthrackv1beta1.TuningUnitAnnotation)
 		}, 2*time.Minute, 5*time.Second).Should(Equal(e2eUnit))
 
-		raw := nodeAnnotation(Default, nodeName, framev1beta1.TuningUnitActiveEnterAnnotation)
+		raw := nodeAnnotation(Default, nodeName, hearthrackv1beta1.TuningUnitActiveEnterAnnotation)
 		// Parsed exactly the way the controller parses it (annotationTime in
 		// nodetuning_rollout.go). A value in any other format reads to the
 		// controller as "no timestamp yet", forever and silently.
@@ -213,22 +213,22 @@ spec:
 	// the request annotation stays on the node until the controller has
 	// verified the restart.
 	It("services a restart request once, detached, and republishes the new timestamp", func() {
-		before := nodeAnnotation(Default, nodeName, framev1beta1.TuningUnitActiveEnterAnnotation)
+		before := nodeAnnotation(Default, nodeName, hearthrackv1beta1.TuningUnitActiveEnterAnnotation)
 		Expect(before).NotTo(BeEmpty())
 
 		By("asking for a restart the way the controller does")
 		_, err := utils.Run(exec.Command("kubectl", "annotate", "node", nodeName, "--overwrite",
-			fmt.Sprintf("%s=%s", framev1beta1.TuningRestartRequestedAnnotation,
+			fmt.Sprintf("%s=%s", hearthrackv1beta1.TuningRestartRequestedAnnotation,
 				time.Now().UTC().Format(time.RFC3339Nano))))
 		Expect(err).NotTo(HaveOccurred())
 
 		By("waiting for the unit to actually come back")
 		Eventually(func(g Gomega) string {
-			return nodeAnnotation(g, nodeName, framev1beta1.TuningUnitActiveEnterAnnotation)
+			return nodeAnnotation(g, nodeName, hearthrackv1beta1.TuningUnitActiveEnterAnnotation)
 		}, 3*time.Minute, 5*time.Second).ShouldNot(Equal(before),
 			"the unit's ActiveEnterTimestamp never moved: nothing restarted it")
 
-		after := nodeAnnotation(Default, nodeName, framev1beta1.TuningUnitActiveEnterAnnotation)
+		after := nodeAnnotation(Default, nodeName, hearthrackv1beta1.TuningUnitActiveEnterAnnotation)
 
 		// The request annotation is still on the node — the controller only
 		// clears it once it has verified and uncordoned — so an agent keyed on
@@ -237,7 +237,7 @@ spec:
 		// discriminating observation.
 		By("checking it is not replayed while the request is unchanged")
 		Consistently(func(g Gomega) string {
-			return nodeAnnotation(g, nodeName, framev1beta1.TuningUnitActiveEnterAnnotation)
+			return nodeAnnotation(g, nodeName, hearthrackv1beta1.TuningUnitActiveEnterAnnotation)
 		}, 90*time.Second, 10*time.Second).Should(Equal(after),
 			"the unit restarted again on an unchanged request")
 	})
@@ -246,22 +246,22 @@ spec:
 // nodeStatus returns this node's entry in the NodeTuning's status. Read as
 // JSON and unmarshalled rather than picked apart with a jsonpath filter, so
 // the spec asserts against the same typed shape the controller writes.
-func nodeStatus(g Gomega, nodeName string) framev1beta1.NodeTuningNodeStatus {
+func nodeStatus(g Gomega, nodeName string) hearthrackv1beta1.NodeTuningNodeStatus {
 	out, err := kubectlGet(g, "nodetuning", nodeTuningName, "", "{.status.nodes}")
 	g.Expect(err).NotTo(HaveOccurred())
 
 	raw := strings.TrimSpace(out)
 	if raw == "" {
-		return framev1beta1.NodeTuningNodeStatus{}
+		return hearthrackv1beta1.NodeTuningNodeStatus{}
 	}
-	var nodes []framev1beta1.NodeTuningNodeStatus
+	var nodes []hearthrackv1beta1.NodeTuningNodeStatus
 	g.Expect(json.Unmarshal([]byte(raw), &nodes)).To(Succeed(), "status.nodes was %q", raw)
 	for _, n := range nodes {
 		if n.Name == nodeName {
 			return n
 		}
 	}
-	return framev1beta1.NodeTuningNodeStatus{}
+	return hearthrackv1beta1.NodeTuningNodeStatus{}
 }
 
 // nodeAnnotation reads one annotation off a Node.

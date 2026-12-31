@@ -305,7 +305,7 @@ export function mdArrays(
 }
 
 /**
- * OSDs whose node has no FrameMachine — the VM nodes. Their disks exist only
+ * OSDs whose node has no HearthMachine — the VM nodes. Their disks exist only
  * in Ceph's view; the screen lists them and says plainly that there is no
  * BMC and no agent publication behind them.
  */

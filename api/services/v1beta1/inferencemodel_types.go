@@ -249,7 +249,7 @@ type StrataModel struct {
 // +kubebuilder:printcolumn:name="Context",type=integer,JSONPath=`.spec.contextLength`
 // +kubebuilder:printcolumn:name="KV cache",type=string,JSONPath=`.spec.kvCacheType`
 
-// InferenceModel is one entry of the catalog FrameServices of type inference
+// InferenceModel is one entry of the catalog HearthServices of type inference
 // choose from. It has no status: nothing reconciles it, the provider reads it on
 // each pass, so an edit that moves a flag or the pod's resources restarts the
 // instances on their next one.

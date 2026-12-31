@@ -1,0 +1,37 @@
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants read-only access to HearthAlertSubscription resources — who receives
+# the cluster's alerts and where. This role is intended for users who need
+# visibility into the routing without permissions to change it.
+#
+# NO EDITOR ROLE FOR THIS KIND. Deciding who receives the cluster's alerts is
+# an admin call (see hearthalertsubscription_admin_role.yaml); the editor tier
+# gets nothing beyond what it already inherits from this viewer role through
+# aggregation (hearthrack-editor selects tier: viewer too, see commit 092720e), so
+# a separate, unlabelled editor role — the hearthmachine/hearthinstall/
+# hearthuser pattern — would grant nothing this role does not already cover.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+    rbac.hearthrack.com/tier: viewer
+  name: hearthalertsubscription-viewer-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthalertsubscriptions
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthalertsubscriptions/status
+  verbs:
+  - get

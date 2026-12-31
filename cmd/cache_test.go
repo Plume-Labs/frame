@@ -70,7 +70,7 @@ func TestManagerCache(t *testing.T) {
 	jobTmpl.Spec.RestartPolicy = corev1.RestartPolicyNever
 	unmarked := []client.Object{
 		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "adopted", Namespace: ns,
-			Annotations: map[string]string{"services.plume-labs.io/allow-adoption": "true"}},
+			Annotations: map[string]string{"services.hearthrack.com/allow-adoption": "true"}},
 			Spec: appsv1.DeploymentSpec{Selector: &metav1.LabelSelector{MatchLabels: labels}, Template: tmpl}},
 		&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "adopted", Namespace: ns},
 			Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 80}}}},

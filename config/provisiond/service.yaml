@@ -1,4 +1,4 @@
-# frame-provisiond gets two Services on purpose, mirroring its two listeners
+# hearthrack-provisiond gets two Services on purpose, mirroring its two listeners
 # (deployment.yaml). Collapsing them into one Service, even with two ports,
 # would put both behind whatever the Service's own exposure is -- and the
 # whole design point here is that the build listener (writes a 700 MB file
@@ -19,24 +19,24 @@
 # nothing else", which is false and was the stated reason the token being
 # sent here looked acceptable.
 #
-# Both Service names below are bare, not "frame-provisiond"/
-# "frame-provisiond-media": config/default/kustomization.yaml's namePrefix
-# ("frame-") adds that prefix at build time, the same as deployment.yaml's
+# Both Service names below are bare, not "hearthrack-provisiond"/
+# "hearthrack-provisiond-media": config/default/kustomization.yaml's namePrefix
+# ("hearthrack-") adds that prefix at build time, the same as deployment.yaml's
 # name. See that file's comment.
 apiVersion: v1
 kind: Service
 metadata:
   name: provisiond
-  # Placeholder, not the literal "frame-system" -- see deployment.yaml's
+  # Placeholder, not the literal "hearthrack-system" -- see deployment.yaml's
   # comment.
   namespace: system
   labels:
-    app.kubernetes.io/name: frame-provisiond
-    app.kubernetes.io/part-of: frame
+    app.kubernetes.io/name: hearthrack-provisiond
+    app.kubernetes.io/part-of: hearthrack
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: frame-provisiond
+    app.kubernetes.io/name: hearthrack-provisiond
   ports:
     - name: build
       port: 8080
@@ -52,28 +52,28 @@ spec:
 # ClusterIP by default: closed to the machine network. It used to be a
 # NodePort fixed at 30581, which opened that port on every node of every
 # cluster that applied config/default, whether or not it would ever
-# provision a machine, and collided with any second Frame cluster (or
+# provision a machine, and collided with any second Hearthrack cluster (or
 # anything else holding 30581) on the same management network. Opening it
 # is now the operator's explicit choice, with the port the operator picks:
 # config/overlays/production/kustomization.yaml carries a commented patch
 # to copy, and the chart's provisiond.media.service.* does the same. Until
 # it is exposed, a BMC cannot reach it, and the shipped placeholder media
-# URL makes every FrameInstall fail at once with that placeholder named
+# URL makes every HearthInstall fail at once with that placeholder named
 # (docs/deployment.md, "Exposing the media listener").
 apiVersion: v1
 kind: Service
 metadata:
   name: provisiond-media
-  # Placeholder, not the literal "frame-system" -- see deployment.yaml's
+  # Placeholder, not the literal "hearthrack-system" -- see deployment.yaml's
   # comment.
   namespace: system
   labels:
-    app.kubernetes.io/name: frame-provisiond
-    app.kubernetes.io/part-of: frame
+    app.kubernetes.io/name: hearthrack-provisiond
+    app.kubernetes.io/part-of: hearthrack
 spec:
   type: ClusterIP
   selector:
-    app.kubernetes.io/name: frame-provisiond
+    app.kubernetes.io/name: hearthrack-provisiond
   ports:
     - name: media
       port: 8081

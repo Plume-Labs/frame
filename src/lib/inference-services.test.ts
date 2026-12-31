@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
 
 import { translate, type Message } from '@/i18n'
-import { DEFAULT_CONFIG, config, loadConfig, type Integration } from './frame-config'
-import { createFrameClient, FrameAPIError, type TaskRecord } from './frame-sdk'
+import { DEFAULT_CONFIG, config, loadConfig, type Integration } from './hearthrack-config'
+import { createHearthrackClient, HearthrackAPIError, type TaskRecord } from './hearthrack-sdk'
 import { MAX_ACTION_LENGTH } from './manifest-diff'
 import {
   INFERENCE_SERVICES,
@@ -251,10 +251,10 @@ describe('actionsFor', () => {
 
 describe('permissionFromError', () => {
   it('reads a 403 as a denial and anything else as no answer', () => {
-    const denied = permissionFromError(new FrameAPIError(403, 'forbidden'), 'patch deployments', NS)
+    const denied = permissionFromError(new HearthrackAPIError(403, 'forbidden'), 'patch deployments', NS)
     expect(denied.state).toBe('denied')
     expect(denied.state === 'denied' && en(denied.reason)).toContain('patch deployments in inference')
-    expect(permissionFromError(new FrameAPIError(500, 'boom'), 'patch deployments', NS).state).toBe('unknown')
+    expect(permissionFromError(new HearthrackAPIError(500, 'boom'), 'patch deployments', NS).state).toBe('unknown')
   })
 })
 
@@ -318,7 +318,7 @@ describe('lastTaskFor', () => {
 
 // ── Config ───────────────────────────────────────────────────────────────────
 
-describe('frame-config', () => {
+describe('hearthrack-config', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   function stubConfigMap(stored: unknown) {
@@ -379,7 +379,7 @@ describe('patches sent', () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-01-05T12:00:00.000Z'))
     const seen = capture()
-    await createFrameClient().workloads.restart('Deployment', NS, 'llamacpp')
+    await createHearthrackClient().workloads.restart('Deployment', NS, 'llamacpp')
     expect(seen[0].url).toBe('/apis/apps/v1/namespaces/inference/deployments/llamacpp')
     expect(seen[0].method).toBe('PATCH')
     expect(seen[0].headers['Content-Type']).toBe('application/strategic-merge-patch+json')
@@ -390,37 +390,37 @@ describe('patches sent', () => {
 
   it('stops with replicas 0 on /scale, recording the reason', async () => {
     const seen = capture()
-    await createFrameClient().workloads.scale('Deployment', NS, 'llamacpp', replicasFor(chatDef, 'stop'), 'disk swap')
+    await createHearthrackClient().workloads.scale('Deployment', NS, 'llamacpp', replicasFor(chatDef, 'stop'), 'disk swap')
     expect(seen[0].url).toBe('/apis/apps/v1/namespaces/inference/deployments/llamacpp/scale')
     expect(seen[0].headers['Content-Type']).toBe('application/merge-patch+json')
     expect(seen[0].body).toBe('{"spec":{"replicas":0}}')
-    expect(seen[0].headers['X-Frame-Action']).toBe('scale deployment inference/llamacpp to 0: disk swap')
+    expect(seen[0].headers['X-Hearthrack-Action']).toBe('scale deployment inference/llamacpp to 0: disk swap')
   })
 
   it('starts with replicas 1 on /scale', async () => {
     const seen = capture()
-    await createFrameClient().workloads.scale('Deployment', NS, 'llamacpp', replicasFor(chatDef, 'start'))
+    await createHearthrackClient().workloads.scale('Deployment', NS, 'llamacpp', replicasFor(chatDef, 'start'))
     expect(seen[0].body).toBe('{"spec":{"replicas":1}}')
-    expect(seen[0].headers['X-Frame-Action']).toBe('scale deployment inference/llamacpp to 1')
+    expect(seen[0].headers['X-Hearthrack-Action']).toBe('scale deployment inference/llamacpp to 1')
   })
 
   // A dry run is authorized like the write and stores nothing; the uiproxy
-  // records no FrameTask for it. An empty patch changes nothing either way.
+  // records no HearthTask for it. An empty patch changes nothing either way.
   it('probes permissions with dry-run empty patches on the same paths', async () => {
     const seen = capture()
-    const c = createFrameClient()
+    const c = createHearthrackClient()
     await c.workloads.probeWrite(NS, 'llamacpp', 'patch')
     await c.workloads.probeWrite(NS, 'llamacpp', 'scale')
     expect(seen.map((s) => [s.method, s.url, s.body])).toEqual([
       ['PATCH', '/apis/apps/v1/namespaces/inference/deployments/llamacpp?dryRun=All', '{}'],
       ['PATCH', '/apis/apps/v1/namespaces/inference/deployments/llamacpp/scale?dryRun=All', '{}'],
     ])
-    expect(seen.every((s) => !s.headers['X-Frame-Action'])).toBe(true)
+    expect(seen.every((s) => !s.headers['X-Hearthrack-Action'])).toBe(true)
   })
 
   it('surfaces a denied probe as a 403', async () => {
     capture(() => new Response(JSON.stringify({ message: 'forbidden' }), { status: 403 }))
-    const err = await createFrameClient().workloads.probeWrite(NS, 'llamacpp', 'scale').catch((e) => e)
+    const err = await createHearthrackClient().workloads.probeWrite(NS, 'llamacpp', 'scale').catch((e) => e)
     expect(permissionFromError(err, 'patch deployments/scale', NS).state).toBe('denied')
   })
 })
@@ -445,7 +445,7 @@ describe('inference.list', () => {
     })
     // The config test above left a stored `deployment` in force; back to defaults.
     await loadConfig()
-    const views = await createFrameClient().inference.list()
+    const views = await createHearthrackClient().inference.list()
     expect(views.map((v) => [v.def.key, v.deployment, v.model])).toEqual([
       ['llamacpp', 'llamacpp', 'example-model'],
       ['llamacppVision', 'llamacpp-vision', 'example-model'],
@@ -479,7 +479,7 @@ describe('reason', () => {
     expect(canConfirm(stop, 'llamacpp', '🔥 ok')).toBe(true)
   })
 
-  it('bounds the reason so the whole label fits the FrameTask cap', () => {
+  it('bounds the reason so the whole label fits the HearthTask cap', () => {
     const max = reasonMaxLength(NS, 'llamacpp', MAX_ACTION_LENGTH)
     expect(`scale deployment inference/llamacpp to 0: ${'x'.repeat(max)}`.length).toBe(MAX_ACTION_LENGTH)
   })
@@ -487,8 +487,8 @@ describe('reason', () => {
   it('records the folded reason, whole, at the maximum length', async () => {
     const seen = capture()
     const max = reasonMaxLength(NS, 'llamacpp', MAX_ACTION_LENGTH)
-    await createFrameClient().workloads.scale('Deployment', NS, 'llamacpp', 0, 'arrêt ' + 'x'.repeat(max - 6))
-    const label = seen[0].headers['X-Frame-Action']
+    await createHearthrackClient().workloads.scale('Deployment', NS, 'llamacpp', 0, 'arrêt ' + 'x'.repeat(max - 6))
+    const label = seen[0].headers['X-Hearthrack-Action']
     expect(label.length).toBe(MAX_ACTION_LENGTH)
     expect(label.endsWith('arret ' + 'x'.repeat(max - 6))).toBe(true)
   })

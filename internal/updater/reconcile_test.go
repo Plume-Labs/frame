@@ -30,10 +30,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-const ns = "frame-system"
+const ns = "hearthrack-system"
 
 func deployment(namespace, name string, ready int32, containers ...corev1.Container) *appsv1.Deployment {
 	one := int32(1)
@@ -44,11 +44,11 @@ func deployment(namespace, name string, ready int32, containers ...corev1.Contai
 	}
 }
 
-func release(version string, verified bool, over func(*framev1beta1.FrameRelease)) *framev1beta1.FrameRelease {
-	r := &framev1beta1.FrameRelease{
+func release(version string, verified bool, over func(*hearthrackv1beta1.HearthRelease)) *hearthrackv1beta1.HearthRelease {
+	r := &hearthrackv1beta1.HearthRelease{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "r-" + strings.ReplaceAll(version, ".", "-")},
-		Spec:       framev1beta1.FrameReleaseSpec{Version: version, Channel: "stable", Images: map[string]string{"ui": "ui@" + version, "uiproxy": "proxy@" + version}},
-		Status:     framev1beta1.FrameReleaseStatus{Verified: verified},
+		Spec:       hearthrackv1beta1.HearthReleaseSpec{Version: version, Channel: "stable", Images: map[string]string{"ui": "ui@" + version, "uiproxy": "proxy@" + version}},
+		Status:     hearthrackv1beta1.HearthReleaseStatus{Verified: verified},
 	}
 	if over != nil {
 		over(r)
@@ -56,8 +56,8 @@ func release(version string, verified bool, over func(*framev1beta1.FrameRelease
 	return r
 }
 
-func updateReq(name string, ts time.Time, spec framev1beta1.FrameUpdateSpec, status framev1beta1.FrameUpdateStatus) *framev1beta1.FrameUpdate {
-	return &framev1beta1.FrameUpdate{
+func updateReq(name string, ts time.Time, spec hearthrackv1beta1.HearthUpdateSpec, status hearthrackv1beta1.HearthUpdateStatus) *hearthrackv1beta1.HearthUpdate {
+	return &hearthrackv1beta1.HearthUpdate{
 		ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, CreationTimestamp: metav1.NewTime(ts)},
 		Spec:       spec, Status: status,
 	}
@@ -73,12 +73,12 @@ func newRecFixture(t *testing.T, uiReady int32, extra ...client.Object) recFixtu
 	t.Helper()
 	s := runtime.NewScheme()
 	_ = appsv1.AddToScheme(s)
-	_ = framev1beta1.AddToScheme(s)
+	_ = hearthrackv1beta1.AddToScheme(s)
 	ui := deployment("cluster-control", "cluster-control-ui", uiReady,
 		corev1.Container{Name: "ui", Image: "ui@1.0.0"}, corev1.Container{Name: "uiproxy", Image: "proxy@1.0.0"})
 	objs := append([]client.Object{ui}, extra...)
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(objs...).
-		WithStatusSubresource(ui, &framev1beta1.FrameUpdate{}, &framev1beta1.FrameRelease{}).Build()
+		WithStatusSubresource(ui, &hearthrackv1beta1.HearthUpdate{}, &hearthrackv1beta1.HearthRelease{}).Build()
 	w := map[string]Workload{
 		"uiproxy": DefaultWorkloads()["uiproxy"],
 		"ui":      DefaultWorkloads()["ui"],
@@ -87,9 +87,9 @@ func newRecFixture(t *testing.T, uiReady int32, extra ...client.Object) recFixtu
 	return recFixture{c: c, r: &Reconciler{Client: c, Cluster: k, Namespace: ns, Now: func() time.Time { return time.Unix(1700000000, 0) }}}
 }
 
-func (f recFixture) status(t *testing.T) framev1beta1.FrameUpdateStatus {
+func (f recFixture) status(t *testing.T) hearthrackv1beta1.HearthUpdateStatus {
 	t.Helper()
-	var u framev1beta1.FrameUpdate
+	var u hearthrackv1beta1.HearthUpdate
 	if err := f.c.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: "u1"}, &u); err != nil {
 		t.Fatal(err)
 	}
@@ -109,12 +109,12 @@ var t0 = time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 
 func TestReconcileAppliesAVerifiedUpdate(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status(t)
-	if st.Phase != framev1beta1.UpdatePhaseSucceeded || st.FromVersion != "1.0.0" {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || st.FromVersion != "1.0.0" {
 		t.Fatalf("status = %+v", st)
 	}
 	if got := f.uiImage(t); got != "ui@1.1.0,proxy@1.1.0" {
@@ -129,12 +129,12 @@ func TestReconcileAppliesAVerifiedUpdate(t *testing.T) {
 
 func TestReconcileRefusesAnUnverifiedReleaseAndTouchesNothing(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", false, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0", Force: true}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0", Force: true}, hearthrackv1beta1.HearthUpdateStatus{}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status(t)
-	if st.Phase != framev1beta1.UpdatePhaseRefused || !strings.Contains(st.Message, RefusedUnverified) {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseRefused || !strings.Contains(st.Message, RefusedUnverified) {
 		t.Fatalf("status = %+v", st)
 	}
 	if got := f.uiImage(t); got != "ui@1.0.0,proxy@1.0.0" {
@@ -145,13 +145,13 @@ func TestReconcileRefusesAnUnverifiedReleaseAndTouchesNothing(t *testing.T) {
 func TestReconcileRevertsWhenTheHealthGateFails(t *testing.T) {
 	// The Deployment never becomes ready (fake clusters do not roll out).
 	f := newRecFixture(t, 0, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0", Force: true}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0", Force: true}, hearthrackv1beta1.HearthUpdateStatus{}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status(t)
 	// The revert cannot get healthy either, so the honest outcome is Failed with a message.
-	if st.Phase != framev1beta1.UpdatePhaseFailed || !strings.Contains(st.Message, "manual intervention") {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseFailed || !strings.Contains(st.Message, "manual intervention") {
 		t.Fatalf("status = %+v", st)
 	}
 	if got := f.uiImage(t); got != "ui@1.0.0,proxy@1.0.0" {
@@ -164,16 +164,16 @@ func cephErr(context.Context) (Activity, error) { return Activity{CephNotHealthy
 func TestReconcileUnderHealthErrRefusesUnlessForced(t *testing.T) {
 	for _, force := range []bool{false, true} {
 		f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-			updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0", Force: force}, framev1beta1.FrameUpdateStatus{}))
+			updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0", Force: force}, hearthrackv1beta1.HearthUpdateStatus{}))
 		f.r.Activity = cephErr
 		if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 			t.Fatal(err)
 		}
 		st, img := f.status(t), f.uiImage(t)
-		if force && (st.Phase != framev1beta1.UpdatePhaseSucceeded || img != "ui@1.1.0,proxy@1.1.0") {
+		if force && (st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || img != "ui@1.1.0,proxy@1.1.0") {
 			t.Fatalf("forced: status = %+v, images = %s", st, img)
 		}
-		if !force && (st.Phase != framev1beta1.UpdatePhaseRefused || !strings.Contains(st.Message, RefusedCephNotHealthy) || img != "ui@1.0.0,proxy@1.0.0") {
+		if !force && (st.Phase != hearthrackv1beta1.UpdatePhaseRefused || !strings.Contains(st.Message, RefusedCephNotHealthy) || img != "ui@1.0.0,proxy@1.0.0") {
 			t.Fatalf("unforced: status = %+v, images = %s", st, img)
 		}
 	}
@@ -181,20 +181,20 @@ func TestReconcileUnderHealthErrRefusesUnlessForced(t *testing.T) {
 
 func TestReconcileRetriesWhenTheActivityCannotBeRead(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	f.r.Activity = func(context.Context) (Activity, error) { return Activity{}, errors.New("connection refused") }
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err == nil {
 		t.Fatal("an unreadable activity did not ask for a retry")
 	}
-	if st := f.status(t); st.Phase == framev1beta1.UpdatePhaseRefused || st.Phase == framev1beta1.UpdatePhaseFailed || f.uiImage(t) != "ui@1.0.0,proxy@1.0.0" {
+	if st := f.status(t); st.Phase == hearthrackv1beta1.UpdatePhaseRefused || st.Phase == hearthrackv1beta1.UpdatePhaseFailed || f.uiImage(t) != "ui@1.0.0,proxy@1.0.0" {
 		t.Fatalf("status = %+v, images = %s", st, f.uiImage(t))
 	}
 }
 
 func TestReconcileWaitsBehindAnUpdateInProgress(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u0", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{Phase: framev1beta1.UpdatePhaseApplying}),
-		updateReq("u1", t0.Add(time.Minute), framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u0", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{Phase: hearthrackv1beta1.UpdatePhaseApplying}),
+		updateReq("u1", t0.Add(time.Minute), hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	after, err := f.r.Reconcile(context.Background(), "u1")
 	if err != nil || after == 0 {
 		t.Fatalf("after=%v err=%v", after, err)
@@ -206,8 +206,8 @@ func TestReconcileWaitsBehindAnUpdateInProgress(t *testing.T) {
 
 func TestReconcileServesTheOldestRequestFirst(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u0", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}),
-		updateReq("u1", t0.Add(time.Minute), framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u0", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}),
+		updateReq("u1", t0.Add(time.Minute), hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	after, _ := f.r.Reconcile(context.Background(), "u1")
 	if after == 0 || f.status(t).Phase != "" {
 		t.Fatal("the newer request jumped the queue")
@@ -216,7 +216,7 @@ func TestReconcileServesTheOldestRequestFirst(t *testing.T) {
 
 func TestReconcileLeavesDecidedRequestsAlone(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{Phase: framev1beta1.UpdatePhaseRefused, Message: "x"}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{Phase: hearthrackv1beta1.UpdatePhaseRefused, Message: "x"}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
@@ -228,9 +228,9 @@ func TestReconcileLeavesDecidedRequestsAlone(t *testing.T) {
 func TestReconcileRollsBackToThePreviousVersion(t *testing.T) {
 	// 1.0.0 -> 1.1.0 succeeded earlier; the cluster now runs 1.1.0.
 	f := newRecFixture(t, 1,
-		release("1.0.0", true, nil), release("1.1.0", true, func(r *framev1beta1.FrameRelease) { r.Spec.RollbackSafeTo = "1.0.0" }),
-		updateReq("u0", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{Phase: framev1beta1.UpdatePhaseSucceeded, FromVersion: "1.0.0"}),
-		updateReq("u1", t0.Add(time.Hour), framev1beta1.FrameUpdateSpec{Rollback: true}, framev1beta1.FrameUpdateStatus{}))
+		release("1.0.0", true, nil), release("1.1.0", true, func(r *hearthrackv1beta1.HearthRelease) { r.Spec.RollbackSafeTo = "1.0.0" }),
+		updateReq("u0", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{Phase: hearthrackv1beta1.UpdatePhaseSucceeded, FromVersion: "1.0.0"}),
+		updateReq("u1", t0.Add(time.Hour), hearthrackv1beta1.HearthUpdateSpec{Rollback: true}, hearthrackv1beta1.HearthUpdateStatus{}))
 	// Put the cluster on 1.1.0 first.
 	var d appsv1.Deployment
 	_ = f.c.Get(context.Background(), client.ObjectKey{Namespace: "cluster-control", Name: "cluster-control-ui"}, &d)
@@ -241,7 +241,7 @@ func TestReconcileRollsBackToThePreviousVersion(t *testing.T) {
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.status(t); st.Phase != framev1beta1.UpdatePhaseSucceeded {
+	if st := f.status(t); st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded {
 		t.Fatalf("status = %+v", st)
 	}
 	if got := f.uiImage(t); got != "ui@1.0.0,proxy@1.0.0" {
@@ -266,9 +266,9 @@ func TestDetectCurrentDoesNotGuessBetweenEqualMatches(t *testing.T) {
 func TestReconcileResumesAnInterruptedUpdate(t *testing.T) {
 	// ui was done, uiproxy not: the journal says so and the cluster agrees.
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{
-			Phase: framev1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
-			Components: []framev1beta1.UpdateComponentStatus{
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{
+			Phase: hearthrackv1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
+			Components: []hearthrackv1beta1.UpdateComponentStatus{
 				{Name: "uiproxy", From: "proxy@1.0.0", To: "proxy@1.1.0", State: "Applying"},
 				{Name: "ui", From: "ui@1.0.0", To: "ui@1.1.0", State: "Ready"},
 			},
@@ -278,7 +278,7 @@ func TestReconcileResumesAnInterruptedUpdate(t *testing.T) {
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.status(t); st.Phase != framev1beta1.UpdatePhaseSucceeded {
+	if st := f.status(t); st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded {
 		t.Fatalf("status = %+v", st)
 	}
 	if got := f.uiImage(t); got != "ui@1.0.0,proxy@1.1.0" {
@@ -290,38 +290,38 @@ func TestReconcileResumesAnInterruptedUpdate(t *testing.T) {
 func TestReconcileDoesNotReportRefusedWhenAnInterruptedUpdateCannotResume(t *testing.T) {
 	// The target lost its verification during the restart.
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", false, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{
-			Phase: framev1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{
+			Phase: hearthrackv1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
 		}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status(t)
-	if st.Phase != framev1beta1.UpdatePhaseFailed || !strings.Contains(st.Message, "by hand") {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseFailed || !strings.Contains(st.Message, "by hand") {
 		t.Fatalf("status = %+v", st)
 	}
 }
 
 func TestReconcileFailsHonestlyAfterAnInterruptedRevert(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{Phase: framev1beta1.UpdatePhaseRollingBack}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{Phase: hearthrackv1beta1.UpdatePhaseRollingBack}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.status(t); st.Phase != framev1beta1.UpdatePhaseFailed {
+	if st := f.status(t); st.Phase != hearthrackv1beta1.UpdatePhaseFailed {
 		t.Fatalf("status = %+v", st)
 	}
 }
 
 func TestReconcileLeavesAnInterruptedRunForTheNextStart(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	ctx, cancel := context.WithCancel(context.Background())
 	f.r.Cluster = &stopsOnSetImage{WorkCluster: f.r.Cluster, stop: cancel} // the updater is being stopped
 	if _, err := f.r.Reconcile(ctx, "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.status(t); st.Phase != framev1beta1.UpdatePhaseApplying {
+	if st := f.status(t); st.Phase != hearthrackv1beta1.UpdatePhaseApplying {
 		t.Fatalf("an interrupted update was decided: %+v", st)
 	}
 }
@@ -349,17 +349,17 @@ func (s *stopsOnSetImage) WaitReady(ctx context.Context, c string) error {
 const newUpdaterImage = "ghcr.io/hearthrack/hearthrack-updater@sha256:2222222222222222222222222222222222222222222222222222222222222222"
 
 func TestReconcileAsksTheOperatorToApplyTheUpdaterImage(t *testing.T) {
-	withUpdater := func(r *framev1beta1.FrameRelease) { r.Spec.Images[UpdaterComponent] = newUpdaterImage }
+	withUpdater := func(r *hearthrackv1beta1.HearthRelease) { r.Spec.Images[UpdaterComponent] = newUpdaterImage }
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, withUpdater),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status(t)
-	if st.Phase != framev1beta1.UpdatePhaseApplying || st.Step != "Applying updater" {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseApplying || st.Step != "Applying updater" {
 		t.Fatalf("the update is not over while the updater is still to be applied: %+v", st)
 	}
-	if st.Updater == nil || st.Updater.To != newUpdaterImage || st.Updater.State != framev1beta1.UpdaterPending {
+	if st.Updater == nil || st.Updater.To != newUpdaterImage || st.Updater.State != hearthrackv1beta1.UpdaterPending {
 		t.Fatalf("updater request = %+v", st.Updater)
 	}
 	// The updater is asked for, never patched by the updater itself.
@@ -370,7 +370,7 @@ func TestReconcileAsksTheOperatorToApplyTheUpdaterImage(t *testing.T) {
 
 func TestReconcileAsksNothingWhenTheReleaseHasNoUpdaterImage(t *testing.T) {
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
@@ -380,27 +380,27 @@ func TestReconcileAsksNothingWhenTheReleaseHasNoUpdaterImage(t *testing.T) {
 }
 
 func TestReconcileUpdaterOnlyReleaseIsNotNothingToChange(t *testing.T) {
-	withUpdater := func(r *framev1beta1.FrameRelease) {
+	withUpdater := func(r *hearthrackv1beta1.HearthRelease) {
 		// Fewer images than 1.0.0 names, so the running version stays 1.0.0.
 		r.Spec.Images = map[string]string{"ui": "ui@1.0.0", UpdaterComponent: newUpdaterImage}
 	}
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.0.1", true, withUpdater),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.0.1"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.0.1"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
 	st := f.status(t)
-	if st.Phase != framev1beta1.UpdatePhaseApplying || st.Updater == nil || st.Updater.To != newUpdaterImage {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseApplying || st.Updater == nil || st.Updater.To != newUpdaterImage {
 		t.Fatalf("status = %+v", st)
 	}
 }
 
 func TestReconcileWaitsWhileTheOperatorReplacesTheUpdater(t *testing.T) {
-	busy := updateReq("u0", t0.Add(-time.Hour), framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"},
-		framev1beta1.FrameUpdateStatus{Phase: framev1beta1.UpdatePhaseSucceeded,
-			Updater: &framev1beta1.UpdaterStatus{To: newUpdaterImage, State: framev1beta1.UpdaterApplying}})
+	busy := updateReq("u0", t0.Add(-time.Hour), hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"},
+		hearthrackv1beta1.HearthUpdateStatus{Phase: hearthrackv1beta1.UpdatePhaseSucceeded,
+			Updater: &hearthrackv1beta1.UpdaterStatus{To: newUpdaterImage, State: hearthrackv1beta1.UpdaterApplying}})
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil), busy,
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{}))
 	after, err := f.r.Reconcile(context.Background(), "u1")
 	if err != nil || after == 0 {
 		t.Fatalf("after=%v err=%v", after, err)
@@ -416,33 +416,33 @@ func TestReconcileEndsWhenTheOperatorHasDecidedAboutTheUpdater(t *testing.T) {
 		message string
 		wait    bool
 	}{
-		"pending":      {framev1beta1.UpdaterPending, "", true},
-		"applying":     {framev1beta1.UpdaterApplying, "", true},
-		"rolling back": {framev1beta1.UpdaterRollingBack, "", true},
-		"ready":        {framev1beta1.UpdaterReady, "", false},
-		"rolled back":  {framev1beta1.UpdaterRolledBack, "previous one is back", false},
-		"failed":       {framev1beta1.UpdaterFailed, "was not updated", false},
+		"pending":      {hearthrackv1beta1.UpdaterPending, "", true},
+		"applying":     {hearthrackv1beta1.UpdaterApplying, "", true},
+		"rolling back": {hearthrackv1beta1.UpdaterRollingBack, "", true},
+		"ready":        {hearthrackv1beta1.UpdaterReady, "", false},
+		"rolled back":  {hearthrackv1beta1.UpdaterRolledBack, "previous one is back", false},
+		"failed":       {hearthrackv1beta1.UpdaterFailed, "was not updated", false},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
 			f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-				updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{
-					Phase: framev1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
-					Updater: &framev1beta1.UpdaterStatus{To: newUpdaterImage, State: c.state}}))
+				updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{
+					Phase: hearthrackv1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
+					Updater: &hearthrackv1beta1.UpdaterStatus{To: newUpdaterImage, State: c.state}}))
 			after, err := f.r.Reconcile(context.Background(), "u1")
 			if err != nil {
 				t.Fatal(err)
 			}
 			st := f.status(t)
 			if c.wait {
-				if after == 0 || st.Phase != framev1beta1.UpdatePhaseApplying {
+				if after == 0 || st.Phase != hearthrackv1beta1.UpdatePhaseApplying {
 					t.Fatalf("after=%v status=%+v", after, st)
 				}
 				return
 			}
 			// The other components are updated either way: a success, with the
 			// reason when the updater itself was not.
-			if st.Phase != framev1beta1.UpdatePhaseSucceeded || !strings.Contains(st.Message, c.message) {
+			if st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || !strings.Contains(st.Message, c.message) {
 				t.Fatalf("status=%+v", st)
 			}
 		})
@@ -454,7 +454,7 @@ func TestAskForUpdaterNeverAsksOnARollback(t *testing.T) {
 	if askForUpdater(Plan{Rollback: true}, rel, t0) != nil {
 		t.Fatal("a rollback must leave the updater alone")
 	}
-	if got := askForUpdater(Plan{}, rel, t0); got == nil || got.RequestedAt == nil || got.State != framev1beta1.UpdaterPending {
+	if got := askForUpdater(Plan{}, rel, t0); got == nil || got.RequestedAt == nil || got.State != hearthrackv1beta1.UpdaterPending {
 		t.Fatalf("request = %+v", got)
 	}
 }
@@ -462,21 +462,21 @@ func TestAskForUpdaterNeverAsksOnARollback(t *testing.T) {
 func TestReconcileGivesUpOnAnOperatorThatNeverSettlesTheUpdater(t *testing.T) {
 	asked := metav1.NewTime(t0)
 	f := newRecFixture(t, 1, release("1.0.0", true, nil), release("1.1.0", true, nil),
-		updateReq("u1", t0, framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"}, framev1beta1.FrameUpdateStatus{
-			Phase: framev1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
-			Updater: &framev1beta1.UpdaterStatus{To: newUpdaterImage, State: framev1beta1.UpdaterPending, RequestedAt: &asked}}))
+		updateReq("u1", t0, hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"}, hearthrackv1beta1.HearthUpdateStatus{
+			Phase: hearthrackv1beta1.UpdatePhaseApplying, FromVersion: "1.0.0",
+			Updater: &hearthrackv1beta1.UpdaterStatus{To: newUpdaterImage, State: hearthrackv1beta1.UpdaterPending, RequestedAt: &asked}}))
 	f.r.Now = func() time.Time { return t0.Add(updaterGiveUp + time.Minute) }
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.status(t); st.Updater.State != framev1beta1.UpdaterFailed {
+	if st := f.status(t); st.Updater.State != hearthrackv1beta1.UpdaterFailed {
 		t.Fatalf("status = %+v", st)
 	}
 	// The next pass ends the request: the other components are updated.
 	if _, err := f.r.Reconcile(context.Background(), "u1"); err != nil {
 		t.Fatal(err)
 	}
-	if st := f.status(t); st.Phase != framev1beta1.UpdatePhaseSucceeded || !strings.Contains(st.Message, "not updated") {
+	if st := f.status(t); st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || !strings.Contains(st.Message, "not updated") {
 		t.Fatalf("status = %+v", st)
 	}
 }

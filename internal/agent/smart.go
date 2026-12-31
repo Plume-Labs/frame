@@ -29,7 +29,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Reading a solid-state disk's own health data, read-only.
@@ -87,8 +87,8 @@ type SMARTReader struct {
 	now  func() time.Time
 
 	mu      sync.Mutex
-	last    map[string]*framev1beta1.DiskSMART // by serial
-	due     map[string]time.Time               // by serial
+	last    map[string]*hearthrackv1beta1.DiskSMART // by serial
+	due     map[string]time.Time                    // by serial
 	nextAt  time.Time
 	running bool
 }
@@ -98,12 +98,12 @@ func NewNodeSMARTReader() *SMARTReader { return NewSMARTReader(NewImageStorageEx
 
 // NewSMARTReader reads through x.
 func NewSMARTReader(x StorageExecutor) *SMARTReader {
-	return &SMARTReader{exec: x, now: time.Now, last: map[string]*framev1beta1.DiskSMART{}, due: map[string]time.Time{}}
+	return &SMARTReader{exec: x, now: time.Now, last: map[string]*hearthrackv1beta1.DiskSMART{}, due: map[string]time.Time{}}
 }
 
 // Annotate fills in the last read of each disk and starts a refresh when one
 // is due. It never waits for it.
-func (r *SMARTReader) Annotate(disks []framev1beta1.ObservedDisk) {
+func (r *SMARTReader) Annotate(disks []hearthrackv1beta1.ObservedDisk) {
 	if r == nil {
 		return
 	}
@@ -117,7 +117,7 @@ func (r *SMARTReader) Annotate(disks []framev1beta1.ObservedDisk) {
 		}
 	}
 	// A disk that comes back is read anew, not shown as it left.
-	maps.DeleteFunc(r.last, func(serial string, _ *framev1beta1.DiskSMART) bool { return !present[serial] })
+	maps.DeleteFunc(r.last, func(serial string, _ *hearthrackv1beta1.DiskSMART) bool { return !present[serial] })
 	maps.DeleteFunc(r.due, func(serial string, _ time.Time) bool { return !present[serial] })
 	if r.running || r.now().Before(r.nextAt) {
 		return
@@ -127,7 +127,7 @@ func (r *SMARTReader) Annotate(disks []framev1beta1.ObservedDisk) {
 	go r.refresh(slices.Clone(disks))
 }
 
-func (r *SMARTReader) refresh(disks []framev1beta1.ObservedDisk) {
+func (r *SMARTReader) refresh(disks []hearthrackv1beta1.ObservedDisk) {
 	// From the start of the pass, like nextAt: from the end of the read, a disk
 	// would not be due yet at the next pass and would wait for the one after.
 	start := r.now()
@@ -157,10 +157,10 @@ func (r *SMARTReader) refresh(disks []framev1beta1.ObservedDisk) {
 	r.mu.Unlock()
 }
 
-func (r *SMARTReader) read(d *framev1beta1.ObservedDisk) *framev1beta1.DiskSMART {
+func (r *SMARTReader) read(d *hearthrackv1beta1.ObservedDisk) *hearthrackv1beta1.DiskSMART {
 	now := metav1.NewTime(r.now())
-	failed := func(err error) *framev1beta1.DiskSMART {
-		return &framev1beta1.DiskSMART{ReadAt: &now, Error: clipRunes(err.Error(), 256)}
+	failed := func(err error) *hearthrackv1beta1.DiskSMART {
+		return &hearthrackv1beta1.DiskSMART{ReadAt: &now, Error: clipRunes(err.Error(), 256)}
 	}
 	argv, err := smartArgv(d.Path)
 	if err != nil {
@@ -249,7 +249,7 @@ var wearAttributes = []string{
 	"Wear_Leveling_Count",
 }
 
-func parseSMART(stdout string) (*framev1beta1.DiskSMART, error) {
+func parseSMART(stdout string) (*hearthrackv1beta1.DiskSMART, error) {
 	var j smartJSON
 	if err := json.Unmarshal([]byte(stdout), &j); err != nil {
 		return nil, fmt.Errorf("parsing smartctl output: %w", err)
@@ -261,7 +261,7 @@ func parseSMART(stdout string) (*framev1beta1.DiskSMART, error) {
 		}
 		return nil, errors.New(why)
 	}
-	out := &framev1beta1.DiskSMART{WearUsedPercent: wearOf(&j)}
+	out := &hearthrackv1beta1.DiskSMART{WearUsedPercent: wearOf(&j)}
 	if j.SmartStatus != nil {
 		out.Passed = j.SmartStatus.Passed
 		if out.Passed != nil && j.NVMe != nil && j.NVMe.CriticalWarning != nil && *j.NVMe.CriticalWarning == nvmeTemperatureWarning {

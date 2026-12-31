@@ -1,0 +1,37 @@
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants the full set of verbs over hearthrack.com/hearthalertsubscriptions,
+# enumerated explicitly (no deletecollection, same reasoning as
+# hearthtask_admin_role.yaml — a frozen tier does not silently acquire a bulk
+# verb). Deciding who receives the cluster's alerts is an admin call: this is
+# the only tier that may create, update or delete a subscription. See
+# hearthalertsubscription_viewer_role.yaml for why there is no editor role.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+    rbac.hearthrack.com/tier: admin
+  name: hearthalertsubscription-admin-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthalertsubscriptions
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthalertsubscriptions/status
+  verbs:
+  - get

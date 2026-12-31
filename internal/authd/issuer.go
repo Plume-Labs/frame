@@ -9,12 +9,12 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // keyID is stable because the apiserver caches the JWKS: a changing kid would
 // make it refetch on every token.
-const keyID = "frame-authd"
+const keyID = "hearthrack-authd"
 
 // Issuer mints the ID tokens the Kubernetes apiserver validates, and publishes
 // the two documents it needs to do so.
@@ -41,15 +41,15 @@ func NewIssuer(url, clientID string, key *ecdsa.PrivateKey) (*Issuer, error) {
 	}, nil
 }
 
-// GroupForRole maps a FrameUser role to the group claim. The apiserver adds
-// its own `frame:` prefix, so these stay unprefixed here.
+// GroupForRole maps a HearthUser role to the group claim. The apiserver adds
+// its own `hearthrack:` prefix, so these stay unprefixed here.
 func GroupForRole(role string) string {
 	switch role {
-	case framev1beta1.RoleAdmin:
+	case hearthrackv1beta1.RoleAdmin:
 		return "admins"
-	case framev1beta1.RoleOperator:
+	case hearthrackv1beta1.RoleOperator:
 		return "operators"
-	case framev1beta1.RoleViewer:
+	case hearthrackv1beta1.RoleViewer:
 		return "viewers"
 	default:
 		return ""

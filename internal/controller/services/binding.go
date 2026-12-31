@@ -35,17 +35,17 @@ import (
 
 // ownedByLabel is written onto every Secret this controller creates, purely
 // so a human running `kubectl get secret --show-labels` can see which
-// FrameService a Secret belongs to. It is NOT an authority: a label is data,
+// HearthService a Secret belongs to. It is NOT an authority: a label is data,
 // and anyone able to patch one onto an arbitrary Secret — a strictly weaker
 // right than deleting or overwriting that Secret — must never be able to
 // make this controller do either on their behalf by forging it. Ownership is
 // decided by status.binding.projected instead (see reconcileBinding); do not
 // reintroduce a label-based ownership check here.
-const ownedByLabel = "frame.plume-labs.io/owned-by"
+const ownedByLabel = "hearthrack.com/owned-by"
 
 // bindingDegradation is returned by reconcileBinding when it cannot proceed
 // for a reason an operator needs to see, not a transient error: a Secret it
-// would need to write already exists at a coordinate this FrameService has
+// would need to write already exists at a coordinate this HearthService has
 // never recorded as its own, or a namespace listed in spec.binding.projectTo
 // does not exist or is not a valid namespace name. Reconcile reports all of
 // these as a Degraded condition carrying Reason, the same way an unready
@@ -59,32 +59,32 @@ type bindingDegradation struct {
 func (e *bindingDegradation) Error() string { return e.Message }
 
 // ownedByValue is the ownedByLabel value written onto every Secret this
-// FrameService's controller creates. Display-only — see ownedByLabel.
-func ownedByValue(svc *servicesv1beta1.FrameService) string {
+// HearthService's controller creates. Display-only — see ownedByLabel.
+func ownedByValue(svc *servicesv1beta1.HearthService) string {
 	return svc.Namespace + "." + svc.Name
 }
 
 // secretName resolves spec.binding.secretName, defaulting to the
-// FrameService's own name.
-func secretName(svc *servicesv1beta1.FrameService) string {
+// HearthService's own name.
+func secretName(svc *servicesv1beta1.HearthService) string {
 	if svc.Spec.Binding.SecretName != "" {
 		return svc.Spec.Binding.SecretName
 	}
 	return svc.Name
 }
 
-// reconcileBinding writes the credentials Secret beside the FrameService and
+// reconcileBinding writes the credentials Secret beside the HearthService and
 // reconciles its projected copies, returning the name to publish as
 // status.binding.secretRef.
 //
 // # Ownership: a record, not a label
 //
 // Earlier, ownership of a Secret was decided by whether it carried this
-// FrameService's ownedByLabel, and pruneProjections found what to delete by
+// HearthService's ownedByLabel, and pruneProjections found what to delete by
 // listing Secrets cluster-wide on that same label. Both readings trusted data
 // an attacker could write for free: patching a label onto a Secret is a
 // weaker right than deleting or overwriting it, so anyone who could patch one
-// could have Frame delete or overwrite that Secret for them — a confused
+// could have Hearthrack delete or overwrite that Secret for them — a confused
 // deputy, and a security review caught it experimentally on both paths.
 //
 // Ownership is now decided by status.binding.projected: the list of
@@ -123,20 +123,20 @@ func secretName(svc *servicesv1beta1.FrameService) string {
 // The Secret in svc.Namespace is additionally an exposing object under the
 // ownership contract documented on Provisioner.Reconcile (see
 // internal/services/provider/provider.go): a consumer reads its credentials
-// from that Secret, so it carries a controller reference to the FrameService
-// and garbage collection removes it the moment the FrameService is deleted,
+// from that Secret, so it carries a controller reference to the HearthService
+// and garbage collection removes it the moment the HearthService is deleted,
 // regardless of spec.deletionPolicy.
 //
 // Projected copies in other namespaces CANNOT carry that owner reference —
 // owner references do not cross namespaces — so their deletion is handled
 // explicitly instead: here, when a namespace leaves projectTo or secretName
-// changes, and in reconcileDelete, when the FrameService itself is deleted. A
+// changes, and in reconcileDelete, when the HearthService itself is deleted. A
 // reader used to the owner-reference story above should not mistake the
 // missing reference on a projected copy for an oversight; it is the only
 // mechanism that could ever have worked.
-func (r *FrameServiceReconciler) reconcileBinding(
+func (r *HearthServiceReconciler) reconcileBinding(
 	ctx context.Context,
-	svc *servicesv1beta1.FrameService,
+	svc *servicesv1beta1.HearthService,
 	binding provider.Binding,
 ) (string, error) {
 	name := secretName(svc)
@@ -185,14 +185,14 @@ func (r *FrameServiceReconciler) reconcileBinding(
 }
 
 // claimNewCoordinates verifies every coordinate in toAdd is actually free —
-// no Secret already sits there — before this FrameService is allowed to
+// no Secret already sits there — before this HearthService is allowed to
 // record it as its own. This is the only place a genuinely new coordinate is
 // still checked against live cluster state; a coordinate already in
 // status.binding.projected from an earlier reconcile is trusted without
 // re-checking, because that record is what ownership means now, not a label.
-func (r *FrameServiceReconciler) claimNewCoordinates(
+func (r *HearthServiceReconciler) claimNewCoordinates(
 	ctx context.Context,
-	svc *servicesv1beta1.FrameService,
+	svc *servicesv1beta1.HearthService,
 	toAdd []servicesv1beta1.ProjectedSecretRef,
 ) error {
 	for _, coord := range toAdd {
@@ -203,7 +203,7 @@ func (r *FrameServiceReconciler) claimNewCoordinates(
 			return &bindingDegradation{
 				Reason: "BindingConflict",
 				Message: fmt.Sprintf(
-					"Secret %s/%s already exists and was not written by FrameService %s/%s",
+					"Secret %s/%s already exists and was not written by HearthService %s/%s",
 					coord.Namespace, coord.Name, svc.Namespace, svc.Name),
 			}
 		case apierrors.IsNotFound(err):
@@ -221,10 +221,10 @@ func (r *FrameServiceReconciler) claimNewCoordinates(
 // Secret named in it is written. See the "Recording before writing" section
 // on reconcileBinding for exactly what this ordering buys and what it leaves
 // possible.
-func (r *FrameServiceReconciler) persistBindingStatus(ctx context.Context, svc *servicesv1beta1.FrameService) error {
-	var fresh servicesv1beta1.FrameService
+func (r *HearthServiceReconciler) persistBindingStatus(ctx context.Context, svc *servicesv1beta1.HearthService) error {
+	var fresh servicesv1beta1.HearthService
 	if err := r.Get(ctx, client.ObjectKeyFromObject(svc), &fresh); err != nil {
-		return fmt.Errorf("re-fetching FrameService %s/%s before recording binding: %w", svc.Namespace, svc.Name, err)
+		return fmt.Errorf("re-fetching HearthService %s/%s before recording binding: %w", svc.Namespace, svc.Name, err)
 	}
 	fresh.Status.Binding.Projected = svc.Status.Binding.Projected
 	if err := r.Status().Update(ctx, &fresh); err != nil {
@@ -250,7 +250,7 @@ func (r *FrameServiceReconciler) persistBindingStatus(ctx context.Context, svc *
 //   - A well-formed name that simply does not exist yet is the ordinary,
 //     recoverable case: an operator creates the namespace, or removes it from
 //     projectTo, and the next reconcile proceeds.
-func (r *FrameServiceReconciler) checkNamespaceExists(ctx context.Context, ns string) error {
+func (r *HearthServiceReconciler) checkNamespaceExists(ctx context.Context, ns string) error {
 	if errs := validation.IsDNS1123Label(ns); len(errs) > 0 {
 		return &bindingDegradation{
 			Reason: "ProjectedNamespaceInvalid",
@@ -275,7 +275,7 @@ func (r *FrameServiceReconciler) checkNamespaceExists(ctx context.Context, ns st
 }
 
 // writeSecret creates or converges the Secret at coord with data. Whether
-// this FrameService may write there was already decided before writeSecret is
+// this HearthService may write there was already decided before writeSecret is
 // ever called — by claimNewCoordinates for anything new this pass, or by an
 // earlier pass's successful reconcile for anything already in
 // status.binding.projected — so this function's only job is converging
@@ -291,9 +291,9 @@ func (r *FrameServiceReconciler) checkNamespaceExists(ctx context.Context, ns st
 // secretRef it last reached, forever. Degrading instead makes the same
 // failure visible in status, exactly like a rejected namespace or a
 // conflicting Secret already is.
-func (r *FrameServiceReconciler) writeSecret(
+func (r *HearthServiceReconciler) writeSecret(
 	ctx context.Context,
-	svc *servicesv1beta1.FrameService,
+	svc *servicesv1beta1.HearthService,
 	coord servicesv1beta1.ProjectedSecretRef,
 	data map[string][]byte,
 ) error {
@@ -323,10 +323,10 @@ func (r *FrameServiceReconciler) writeSecret(
 }
 
 // deleteSecrets removes the Secret at each coordinate in stale — coordinates
-// this FrameService had recorded as its own but no longer desires, because a
+// this HearthService had recorded as its own but no longer desires, because a
 // namespace left projectTo or spec.binding.secretName changed. Driven by an
 // explicit list rather than a cluster-wide label lookup: see reconcileBinding.
-func (r *FrameServiceReconciler) deleteSecrets(ctx context.Context, stale []servicesv1beta1.ProjectedSecretRef) error {
+func (r *HearthServiceReconciler) deleteSecrets(ctx context.Context, stale []servicesv1beta1.ProjectedSecretRef) error {
 	for _, coord := range stale {
 		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: coord.Name, Namespace: coord.Namespace}}
 		err := r.Delete(ctx, secret)
@@ -344,13 +344,13 @@ func (r *FrameServiceReconciler) deleteSecrets(ctx context.Context, stale []serv
 	return nil
 }
 
-// deleteAllProjections removes every projected Secret this FrameService ever
+// deleteAllProjections removes every projected Secret this HearthService ever
 // recorded — everything in status.binding.projected outside its own
 // namespace. Called from reconcileDelete: those Secrets carry no owner
 // reference (owner references do not cross namespaces), so this explicit
 // delete, driven by the controller's own record rather than a cluster-wide
 // label lookup, is the only thing that will ever remove them.
-func (r *FrameServiceReconciler) deleteAllProjections(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+func (r *HearthServiceReconciler) deleteAllProjections(ctx context.Context, svc *servicesv1beta1.HearthService) error {
 	var stale []servicesv1beta1.ProjectedSecretRef
 	for _, coord := range svc.Status.Binding.Projected {
 		if coord.Namespace != svc.Namespace {
@@ -380,7 +380,7 @@ func coordsMissingFrom(
 
 // secretAccessForbidden names the missing grant: the manager holds nothing
 // on Secrets cluster-wide, only per namespace through a RoleBinding to
-// frame-manager-secret-writer (docs/deployment.md, "Manager access to
+// hearthrack-manager-secret-writer (docs/deployment.md, "Manager access to
 // Secrets"). A retry cannot fix it; an operator's binding can.
 func secretAccessForbidden(ns string) error {
 	return &bindingDegradation{

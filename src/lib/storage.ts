@@ -73,7 +73,7 @@ export function claimGapLine(className: string, c: ClaimCounts): Message {
 
 /**
  * Rook's own shape for `status.ceph.details` off the CephCluster CR — the
- * field `cmd/main.go`'s `readCephHealth` already reads for FrameStorage's
+ * field `cmd/main.go`'s `readCephHealth` already reads for HearthStorage's
  * `Healthy` condition. Deliberately not Ceph's own `status --format json`
  * `checks[code].summary.message` shape: that is a different source this
  * screen never reads, and R18 struck the translation between the two after

@@ -5,7 +5,7 @@
  * `follow=true` — not a WebSocket, so this needs no protocol, only a path and
  * a reader that copes with chunk boundaries falling anywhere.
  *
- * Worth stating where it will be read: **a log read leaves no FrameTask.** The
+ * Worth stating where it will be read: **a log read leaves no HearthTask.** The
  * recorder ignores reads by design and this is a read, so there is no record
  * that anyone read one — and a log is a likely place for a credential to
  * appear in plain text. The mitigation is the RBAC tier (`pods/log` starts at

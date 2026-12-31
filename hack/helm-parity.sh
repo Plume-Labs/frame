@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compares the resource set `helm template` renders for charts/hearthrack against
-# `kustomize build config/default` — the two install paths Frame supports
+# `kustomize build config/default` — the two install paths Hearthrack supports
 # (kustomize for day-to-day dev, Helm for the versioned/published path) — so
 # they can never silently diverge. Fails when either side grows a resource
 # the other lacks, except for the intended, documented differences allow-listed
@@ -29,7 +29,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CHART_DIR="$ROOT_DIR/charts/hearthrack"
 KUSTOMIZE="${KUSTOMIZE:-$ROOT_DIR/bin/kustomize}"
 HELM="${HELM:-helm}"
-CI_PLACEHOLDER_IMAGE="${CI_PLACEHOLDER_IMAGE:-ci-placeholder.invalid/frame}"
+CI_PLACEHOLDER_IMAGE="${CI_PLACEHOLDER_IMAGE:-ci-placeholder.invalid/hearthrack}"
 CI_PLACEHOLDER_MEDIA_URL="${CI_PLACEHOLDER_MEDIA_URL:-http://ci-placeholder.invalid:30581}"
 
 command -v "$KUSTOMIZE" >/dev/null 2>&1 || { echo "kustomize not found at $KUSTOMIZE (run 'make kustomize')" >&2; exit 1; }
@@ -171,13 +171,13 @@ triples "$tmpdir/kustomize.jsonl" > "$tmpdir/kustomize.set"
 
 # Namespace: kustomize renders one because config/default owns/prefixes the
 # namespace. The chart deliberately does NOT template a Namespace object —
-# it's supplied externally by `helm install -n frame-system --create-namespace`
+# it's supplied externally by `helm install -n hearthrack-system --create-namespace`
 # (see charts/hearthrack/README.md, "Name compatibility"). Strip it before
 # diffing so it isn't reported as a kustomize-only resource.
 grep -v '^Namespace|' "$tmpdir/kustomize.set" > "$tmpdir/kustomize.set.filtered"
 
 # --- helm side: default values ----------------------------------------------
-"$HELM" template frame "$CHART_DIR" --namespace frame-system \
+"$HELM" template hearthrack "$CHART_DIR" --namespace hearthrack-system \
   --set image.repository="$CI_PLACEHOLDER_IMAGE" \
   --set provisiond.media.url="$CI_PLACEHOLDER_MEDIA_URL" \
   > "$tmpdir/helm-default.yaml"
@@ -193,10 +193,10 @@ fi
 echo "OK: identical resource sets."
 echo
 
-# --- frame-provisiond-media: closed by default, opened only on request ------
+# --- hearthrack-provisiond-media: closed by default, opened only on request ------
 # The body diff below proves the chart and config/provisiond agree; it would
 # stay green if both reopened the media listener together. Being closed by
-# default is the decision (CHANGELOG, "frame-provisiond's media listener
+# default is the decision (CHANGELOG, "hearthrack-provisiond's media listener
 # closed by default"), so assert it on both renders, and assert that the
 # chart's opt-in actually opens it and that the removed key is refused
 # rather than silently ignored.
@@ -204,18 +204,18 @@ echo "== provisiond media Service: ClusterIP by default, NodePort only when aske
 media_fail=0
 media_shape() {
   # $1 = JSONL file. "<type> <nodePort or -> <externalTrafficPolicy or ->"
-  jq -r 'select(.kind=="Service" and .metadata.name=="frame-provisiond-media")
+  jq -r 'select(.kind=="Service" and .metadata.name=="hearthrack-provisiond-media")
     | "\(.spec.type) \(.spec.ports[0].nodePort // "-") \(.spec.externalTrafficPolicy // "-")"' "$1"
 }
 for side in kustomize helm-default; do
   shape="$(media_shape "$tmpdir/$side.jsonl")"
   if [ "$shape" != "ClusterIP - -" ]; then
-    echo "FAIL: $side renders frame-provisiond-media as '$shape', want 'ClusterIP - -': the media listener is closed by default." >&2
+    echo "FAIL: $side renders hearthrack-provisiond-media as '$shape', want 'ClusterIP - -': the media listener is closed by default." >&2
     media_fail=1
   fi
 done
 
-"$HELM" template frame "$CHART_DIR" --namespace frame-system \
+"$HELM" template hearthrack "$CHART_DIR" --namespace hearthrack-system \
   --set image.repository="$CI_PLACEHOLDER_IMAGE" \
   --set provisiond.media.url="$CI_PLACEHOLDER_MEDIA_URL" \
   --set provisiond.media.service.type=NodePort \
@@ -228,13 +228,13 @@ if [ "$shape" != "NodePort 30999 Local" ]; then
   echo "FAIL: provisiond.media.service.type=NodePort,nodePort=30999,externalTrafficPolicy=Local renders '$shape', want 'NodePort 30999 Local'." >&2
   media_fail=1
 fi
-build_type="$(jq -r 'select(.kind=="Service" and .metadata.name=="frame-provisiond") | .spec.type' "$tmpdir/helm-media-open.jsonl")"
+build_type="$(jq -r 'select(.kind=="Service" and .metadata.name=="hearthrack-provisiond") | .spec.type' "$tmpdir/helm-media-open.jsonl")"
 if [ "$build_type" != "ClusterIP" ]; then
   echo "FAIL: opening the media listener changed the build API's Service to '$build_type'; it must stay ClusterIP." >&2
   media_fail=1
 fi
 
-if "$HELM" template frame "$CHART_DIR" --namespace frame-system \
+if "$HELM" template hearthrack "$CHART_DIR" --namespace hearthrack-system \
   --set image.repository="$CI_PLACEHOLDER_IMAGE" \
   --set provisiond.media.url="$CI_PLACEHOLDER_MEDIA_URL" \
   --set provisiond.media.nodePort=30581 > /dev/null 2> "$tmpdir/helm-media-oldkey.err"; then
@@ -249,7 +249,7 @@ fi
 # The documented migration nulls the removed key (docs/upgrading.md). With
 # no default left to delete, Helm keeps it as a nil-valued key: that must
 # read as absent (ClusterIP here), not as the removed key.
-"$HELM" template frame "$CHART_DIR" --namespace frame-system \
+"$HELM" template hearthrack "$CHART_DIR" --namespace hearthrack-system \
   --set image.repository="$CI_PLACEHOLDER_IMAGE" \
   --set provisiond.media.url="$CI_PLACEHOLDER_MEDIA_URL" \
   --set provisiond.media.nodePort=null > "$tmpdir/helm-media-null.yaml" 2> "$tmpdir/helm-media-null.err" || {
@@ -269,7 +269,7 @@ fi
 if [ "$media_fail" -ne 0 ]; then
   exit 1
 fi
-echo "OK: frame-provisiond-media is ClusterIP on both install paths by default; the chart's opt-in opens it as asked, and the removed key is refused."
+echo "OK: hearthrack-provisiond-media is ClusterIP on both install paths by default; the chart's opt-in opens it as asked, and the removed key is refused."
 echo
 
 # --- default content diff: body-level, not just kind/namespace/name --------
@@ -289,7 +289,7 @@ echo
 #    sync is already verified by make helm-crds-check / helm-sync-crds
 #    keeping files/crds/ byte-identical to config/crd/bases/. Diffing their
 #    (large) OpenAPI schemas here would be slow and redundant.
-#  - Deployment frame-controller-manager: `.image`/`.imagePullPolicy` differ
+#  - Deployment hearthrack-controller-manager: `.image`/`.imagePullPolicy` differ
 #    because this run and kustomize's default point at different
 #    placeholders (expected — nobody ships the same image reference by
 #    coincidence); `.spec.template.spec.affinity` differs because the chart
@@ -315,7 +315,7 @@ while IFS= read -r triple; do
   fi
 
   redact='.'
-  if [ "$kind" = "Deployment" ] && [ "$name" = "frame-controller-manager" ]; then
+  if [ "$kind" = "Deployment" ] && [ "$name" = "hearthrack-controller-manager" ]; then
     redact='.spec.template.spec.containers[0].image = "IGNORED (different placeholder images — see hack/helm-parity.sh)" | .spec.template.spec.containers[0].imagePullPolicy = "IGNORED" | .spec.template.spec.affinity = "IGNORED (N-3: chart default soft anti-affinity — see values.yaml)"'
   fi
 
@@ -352,21 +352,21 @@ echo
 # --- tier label diff: which ClusterRoles the aggregation picks up ------------
 # The body diff above deletes .metadata, because Helm's standard labels
 # legitimately differ from kustomize's — which also means it is blind to the
-# one label that decides authorization. `rbac.frame.plume-labs.io/tier` is
-# what the three aggregated `frame-viewer`/`-editor`/`-admin` ClusterRoles
+# one label that decides authorization. `rbac.hearthrack.com/tier` is
+# what the three aggregated `hearthrack-viewer`/`-editor`/`-admin` ClusterRoles
 # select on: a role that carries it is granted to a whole tier of people, and
 # a role that carries the wrong one is granted to the wrong tier.
 #
-# The whole-branch review's C4 was exactly that — frameuser-editor-role
-# labelled `tier: editor`, so an operator held `patch frameusers` and could
+# The whole-branch review's C4 was exactly that — hearthuser-editor-role
+# labelled `tier: editor`, so an operator held `patch hearthusers` and could
 # PATCH themselves to `role: admin`. Fixing it in config/rbac/ alone would
 # have left the chart shipping the escalation, silently, with this script
 # green. So compare the label, per ClusterRole name, on both sides.
-echo "== tier labels: which ClusterRoles the frame-* aggregation picks up =="
+echo "== tier labels: which ClusterRoles the hearthrack-* aggregation picks up =="
 tier_labels() {
   jq -r '
     select(.kind == "ClusterRole")
-    | "\(.metadata.name)\t\((.metadata.labels // {})["rbac.frame.plume-labs.io/tier"] // "-")"
+    | "\(.metadata.name)\t\((.metadata.labels // {})["rbac.hearthrack.com/tier"] // "-")"
   ' "$1" | sort
 }
 tier_labels "$tmpdir/kustomize.jsonl"    > "$tmpdir/kustomize.tiers"
@@ -375,16 +375,16 @@ tier_labels "$tmpdir/helm-default.jsonl" > "$tmpdir/helm-default.tiers"
 if ! diff -u "$tmpdir/kustomize.tiers" "$tmpdir/helm-default.tiers"; then
   cat >&2 <<'MSG'
 FAIL: the chart and kustomize disagree on which ClusterRoles carry
-rbac.frame.plume-labs.io/tier, or on which tier.
+rbac.hearthrack.com/tier, or on which tier.
 
 This label is an authorization decision, not a tag: the three aggregated
-frame-* ClusterRoles select on it, so it decides which tier of user holds the
+hearthrack-* ClusterRoles select on it, so it decides which tier of user holds the
 role. The body diff above cannot see it — it deletes .metadata, because Helm's
 standard labels legitimately differ.
 
 The two copies are config/rbac/*_role.yaml and
 charts/hearthrack/templates/rbac-tier-roles.yaml (driven by `aggregate` in
-frame.tierRoleCRDs, charts/hearthrack/templates/_helpers.tpl). Make them agree. Do
+hearthrack.tierRoleCRDs, charts/hearthrack/templates/_helpers.tpl). Make them agree. Do
 not allow-list this.
 MSG
   exit 1
@@ -393,10 +393,10 @@ echo "OK: identical tier labels."
 echo
 
 # --- RBAC safety: no delete verb on PersistentVolume(Claim), either path ----
-# Frame never deletes a PersistentVolume or a PersistentVolumeClaim, in any
-# branch: a FrameStorage entry describes where volumes may live, and removing
+# Hearthrack never deletes a PersistentVolume or a PersistentVolumeClaim, in any
+# branch: a HearthStorage entry describes where volumes may live, and removing
 # the description must never remove the volumes (see the "no delete verb"
-# comment on the framestorages/storageclasses blocks in
+# comment on the hearthstorages/storageclasses blocks in
 # charts/hearthrack/templates/rbac-manager.yaml and config/rbac/role.yaml). That
 # guarantee lives only in prose unless something fails a build the day a
 # well-meaning cleanup patch adds `delete` back to one of those blocks — so
@@ -497,7 +497,7 @@ echo
 # with this whole script staying green — while the webhook stopped being
 # opt-in and started evaluating every PersistentVolumeClaim in the cluster
 # the moment the manager next started answering. Demonstrated in Task 9: with
-# the (unrelated) framestorage entry gap in the chart set aside, removing
+# the (unrelated) hearthstorage entry gap in the chart set aside, removing
 # objectSelector from both sides made the rest of this script pass outright.
 #
 # failurePolicy: Ignore is the other property with no room for silent loss:
@@ -521,7 +521,7 @@ expected_pvc_props='{
   "objectSelector": {
     "matchExpressions": [
       {
-        "key": "frame.plume-labs.io/usage",
+        "key": "hearthrack.com/usage",
         "operator": "Exists"
       }
     ]
@@ -540,7 +540,7 @@ for side in kustomize helm-default; do
   if [ "$actual" != "$expected_pvc_props_sorted" ]; then
     cat >&2 <<MSG
 FAIL: $side's vpersistentvolumeclaim.kb.io webhook does not carry both
-failurePolicy: Ignore and objectSelector matching frame.plume-labs.io/usage.
+failurePolicy: Ignore and objectSelector matching hearthrack.com/usage.
 
 A manager that cannot be reached must never block volume creation
 (failurePolicy), and no PVC may be evaluated unless it opted in
@@ -574,12 +574,12 @@ echo
 # and the chart writes it into one hand-ordered entry of
 # charts/hearthrack/templates/webhookconfigurations.yaml. Insert a webhook above
 # either one and the selector lands on a different entry — and a webhook that
-# gains `frame.plume-labs.io/usage: Exists` stops being called for every
+# gains `hearthrack.com/usage: Exists` stops being called for every
 # object in the cluster that does not carry that label, which is all of them.
 # It does not fail. It goes quiet, and the resource it was validating is
 # admitted unchecked from then on.
 #
-# Nothing else in Frame is opt-in per object, so the invariant is flat: exactly
+# Nothing else in Hearthrack is opt-in per object, so the invariant is flat: exactly
 # one webhook, vpersistentvolumeclaim.kb.io, may carry an objectSelector. Green
 # today; red and naming the victim the day the index-addressed patch lands on
 # the wrong entry.
@@ -647,14 +647,14 @@ echo
 # counterpart at all (no config/pdb/ anywhere), so it gets a presence +
 # minimal shape assertion below rather than a content diff against config/.
 EXPECTED_EXTRAS=(
-  "NetworkPolicy|frame-system|frame-allow-metrics-traffic"
-  "NetworkPolicy|frame-system|frame-allow-webhook-traffic"
-  "ServiceMonitor|frame-system|frame-controller-manager-metrics-monitor"
-  "PodDisruptionBudget|frame-system|frame-controller-manager"
-  "PrometheusRule|frame-system|frame-operator-alerts"
+  "NetworkPolicy|hearthrack-system|hearthrack-allow-metrics-traffic"
+  "NetworkPolicy|hearthrack-system|hearthrack-allow-webhook-traffic"
+  "ServiceMonitor|hearthrack-system|hearthrack-controller-manager-metrics-monitor"
+  "PodDisruptionBudget|hearthrack-system|hearthrack-controller-manager"
+  "PrometheusRule|hearthrack-system|hearthrack-operator-alerts"
 )
 
-"$HELM" template frame "$CHART_DIR" --namespace frame-system \
+"$HELM" template hearthrack "$CHART_DIR" --namespace hearthrack-system \
   --set image.repository="$CI_PLACEHOLDER_IMAGE" \
   --set provisiond.media.url="$CI_PLACEHOLDER_MEDIA_URL" \
   --set networkPolicy.enabled=true \
@@ -784,9 +784,9 @@ if [ "$pdb_min" != "1" ]; then
   content_fail=1
 fi
 pdb_selector="$(jq -S 'select(.kind=="PodDisruptionBudget") | .spec.selector.matchLabels' "$tmpdir/helm-extras.jsonl")"
-expected_selector='{"app.kubernetes.io/name":"frame","control-plane":"controller-manager"}'
+expected_selector='{"app.kubernetes.io/name":"hearthrack","control-plane":"controller-manager"}'
 if [ "$pdb_selector" != "$(echo "$expected_selector" | jq -S .)" ]; then
-  echo "FAIL: PodDisruptionBudget selector is $pdb_selector, expected it to match frame.selectorLabels ($expected_selector)." >&2
+  echo "FAIL: PodDisruptionBudget selector is $pdb_selector, expected it to match hearthrack.selectorLabels ($expected_selector)." >&2
   content_fail=1
 fi
 

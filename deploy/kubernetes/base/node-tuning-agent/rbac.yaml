@@ -1,5 +1,5 @@
 ---
-# RBAC for the Frame node-tuning agent.
+# RBAC for the Hearthrack node-tuning agent.
 #
 # A second identity, deliberately not the manager's. The manager may cordon
 # nodes and evict pods; the agent runs on *every* node, privileged and with
@@ -9,33 +9,33 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: frame-node-tuning-agent
+  name: hearthrack-node-tuning-agent
   namespace: kube-system
   labels:
-    app.kubernetes.io/name: frame-node-tuning-agent
+    app.kubernetes.io/name: hearthrack-node-tuning-agent
     app.kubernetes.io/component: node-tuning
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: frame-node-tuning-agent
+  name: hearthrack-node-tuning-agent
   labels:
-    app.kubernetes.io/name: frame-node-tuning-agent
+    app.kubernetes.io/name: hearthrack-node-tuning-agent
     app.kubernetes.io/component: node-tuning
 rules:
   # NodeTuning is read-only to the agent: it applies what a NodeTuning
   # declares and reports what it measured, but the object itself — and every
   # decision about approval, cordon and restart — belongs to the controller.
-  - apiGroups: ["frame.plume-labs.io"]
+  - apiGroups: ["hearthrack.com"]
     resources: ["nodetunings"]
     verbs: ["get", "list", "watch"]
   # status.nodes[].observed is the agent's one write into the API's own
   # objects. update as well as patch because the subresource's writers are
   # not required to be able to express every change as a merge patch.
-  - apiGroups: ["frame.plume-labs.io"]
+  - apiGroups: ["hearthrack.com"]
     resources: ["nodetunings/status"]
     verbs: ["patch", "update"]
-  # FrameMachine is the storage lot's addition: the agent lists it once to
+  # HearthMachine is the storage lot's addition: the agent lists it once to
   # find the one whose spec.nodeRef names this node, then reads that one by
   # name (internal/agent/diskstatus.go, OwnMachine), and patches only
   # status.storage and status.network on it — never spec, and
@@ -43,11 +43,11 @@ rules:
   # sensors, power state, event log) is the other writer of this same
   # status; internal/agent/diskstatus.go documents the two mechanisms that
   # keep the two writers from clobbering each other.
-  - apiGroups: ["frame.plume-labs.io"]
-    resources: ["framemachines"]
+  - apiGroups: ["hearthrack.com"]
+    resources: ["hearthmachines"]
     verbs: ["get", "list", "watch"]
-  - apiGroups: ["frame.plume-labs.io"]
-    resources: ["framemachines/status"]
+  - apiGroups: ["hearthrack.com"]
+    resources: ["hearthmachines/status"]
     verbs: ["get", "patch", "update"]
   # The widest privilege this agent holds, and the reason it gets a role of
   # its own rather than sharing one. The agent publishes the systemd unit it
@@ -69,15 +69,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: frame-node-tuning-agent
+  name: hearthrack-node-tuning-agent
   labels:
-    app.kubernetes.io/name: frame-node-tuning-agent
+    app.kubernetes.io/name: hearthrack-node-tuning-agent
     app.kubernetes.io/component: node-tuning
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: frame-node-tuning-agent
+  name: hearthrack-node-tuning-agent
 subjects:
   - kind: ServiceAccount
-    name: frame-node-tuning-agent
+    name: hearthrack-node-tuning-agent
     namespace: kube-system

@@ -13,12 +13,12 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // sessionFor mints a session cookie for u against srv, which is how every
 // test below authenticates as a caller without driving a login ceremony.
-func sessionFor(t *testing.T, srv *Server, u *framev1beta1.FrameUser) *http.Cookie {
+func sessionFor(t *testing.T, srv *Server, u *hearthrackv1beta1.HearthUser) *http.Cookie {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	if !srv.setSession(rec, u) {
@@ -54,7 +54,7 @@ func inviteURLToken(t *testing.T, rawURL string) string {
 
 func countUsers(t *testing.T, c client.Client) int {
 	t.Helper()
-	var list framev1beta1.FrameUserList
+	var list hearthrackv1beta1.HearthUserList
 	if err := c.List(context.Background(), &list); err != nil {
 		t.Fatalf("list: %v", err)
 	}
@@ -62,7 +62,7 @@ func countUsers(t *testing.T, c client.Client) int {
 }
 
 func TestInviteRequiresAnAdminSession(t *testing.T) {
-	viewer := fixture("bob", "bob@example.com", framev1beta1.RoleViewer)
+	viewer := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer)
 	srv, c := bootstrapServer(t, false, viewer)
 
 	if rec := do(t, srv, http.MethodPost, "/auth/invite",
@@ -75,7 +75,7 @@ func TestInviteRequiresAnAdminSession(t *testing.T) {
 		t.Fatalf("invite from a viewer = %d, want 403", rec.Code)
 	}
 
-	operator := fixture("carol", "carol@example.com", framev1beta1.RoleOperator)
+	operator := fixture("carol", "carol@example.com", hearthrackv1beta1.RoleOperator)
 	if err := c.Create(context.Background(), operator); err != nil {
 		t.Fatalf("seed operator: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestInviteRequiresAnAdminSession(t *testing.T) {
 }
 
 func TestInviteCreatesAPasskeylessAccountAndReturnsALink(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 
 	rec := doWithCookie(t, srv, "/auth/invite",
@@ -136,13 +136,13 @@ func TestInviteCreatesAPasskeylessAccountAndReturnsALink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the invited account was not created: %v", err)
 	}
-	if created.Spec.Role != framev1beta1.RoleViewer {
+	if created.Spec.Role != hearthrackv1beta1.RoleViewer {
 		t.Fatalf("role = %q, want viewer", created.Spec.Role)
 	}
-	if created.Spec.State != framev1beta1.StateEnabled {
+	if created.Spec.State != hearthrackv1beta1.StateEnabled {
 		t.Fatalf("state = %q, want enabled", created.Spec.State)
 	}
-	if created.Spec.PasswordAuth != framev1beta1.PasswordDisabled {
+	if created.Spec.PasswordAuth != hearthrackv1beta1.PasswordDisabled {
 		t.Fatalf("passwordAuth = %q, want disabled — an invited account is passkey-only", created.Spec.PasswordAuth)
 	}
 	if len(created.Status.Credentials) != 0 {
@@ -150,7 +150,7 @@ func TestInviteCreatesAPasskeylessAccountAndReturnsALink(t *testing.T) {
 	}
 	// The object name is the lowercased, "-at-"-spelled derivation of the
 	// email, plus a hash suffix that keeps two distinct addresses from ever
-	// deriving the same name (frameUserNameForEmail). The suffix itself is
+	// deriving the same name (hearthUserNameForEmail). The suffix itself is
 	// not pinned here — only that the readable prefix is right and a
 	// disambiguating suffix is actually present.
 	const wantPrefix = "bob-at-example.com-"
@@ -159,12 +159,12 @@ func TestInviteCreatesAPasskeylessAccountAndReturnsALink(t *testing.T) {
 	}
 }
 
-// authd creates the FrameUser under its own ServiceAccount, and the admission
+// authd creates the HearthUser under its own ServiceAccount, and the admission
 // webhook refuses a `spec.role: admin` create from anyone who is not already
 // an admin. So an admin invite would fail at admission with an opaque 500;
 // this refuses it here, with a message naming the way through.
 func TestInviteRefusesAnAdminRole(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 
 	rec := doWithCookie(t, srv, "/auth/invite",
@@ -181,7 +181,7 @@ func TestInviteRefusesAnAdminRole(t *testing.T) {
 }
 
 func TestInviteRefusesAMalformedEmailAndAnUnknownRole(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 	session := sessionFor(t, srv, admin)
 
@@ -218,7 +218,7 @@ func TestInviteRefusesAMalformedEmailAndAnUnknownRole(t *testing.T) {
 }
 
 // The fixture's object name — "bob-at-example.com" — is deliberately the
-// pre-disambiguation derivation, not what frameUserNameForEmail produces
+// pre-disambiguation derivation, not what hearthUserNameForEmail produces
 // today (which appends a hash suffix). This is the live cluster's bootstrap
 // admin's shape: an account created before invite existed, under whatever
 // name derivation was in force then. Identity here is Spec.Email, checked by
@@ -227,12 +227,12 @@ func TestInviteRefusesAMalformedEmailAndAnUnknownRole(t *testing.T) {
 // name (so two distinct addresses can never collide) without also adding
 // that email pre-check would compute a fresh, different name for this same
 // address, see no name collision at Create, and silently create a second
-// FrameUser with the same Spec.Email — this test would then observe 200, not
+// HearthUser with the same Spec.Email — this test would then observe 200, not
 // 409, and fail.
 func TestInviteRefusesADuplicate(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin,
-		fixture("bob-at-example.com", "bob@example.com", framev1beta1.RoleViewer))
+		fixture("bob-at-example.com", "bob@example.com", hearthrackv1beta1.RoleViewer))
 
 	rec := doWithCookie(t, srv, "/auth/invite",
 		`{"email":"bob@example.com","role":"viewer"}`, sessionFor(t, srv, admin))
@@ -258,7 +258,7 @@ func TestInviteRefusesADuplicate(t *testing.T) {
 // purpose is the only thing keeping a 24-hour invitation from being presented
 // as a session — and a session from being spent as an invitation.
 func TestAnInvitationTokenIsNotASession(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 
 	rec := doWithCookie(t, srv, "/auth/invite",
@@ -286,7 +286,7 @@ func TestAnInvitationTokenIsNotASession(t *testing.T) {
 // inviteBob drives a real /auth/invite of bob@example.com as a viewer, as an
 // admin, and returns the token from the link. Going through the route rather than sealing a token by hand is
 // what makes the tests below cover the pair rather than one half of it.
-func inviteBob(t *testing.T, srv *Server, admin *framev1beta1.FrameUser) string {
+func inviteBob(t *testing.T, srv *Server, admin *hearthrackv1beta1.HearthUser) string {
 	t.Helper()
 	rec := doWithCookie(t, srv, "/auth/invite",
 		`{"email":"bob@example.com","role":"viewer"}`, sessionFor(t, srv, admin))
@@ -303,7 +303,7 @@ func inviteBob(t *testing.T, srv *Server, admin *framev1beta1.FrameUser) string 
 }
 
 func TestInviteAcceptGrantsAShortSessionThatCanEnrol(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
@@ -331,7 +331,7 @@ func TestInviteAcceptGrantsAShortSessionThatCanEnrol(t *testing.T) {
 // must be refused. Delete the credential check in handleInviteAccept and this
 // returns 204 — the link would be a standing key to the account.
 func TestSecondInviteAcceptIsRefusedOnceAKeyIsEnrolled(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
@@ -345,7 +345,7 @@ func TestSecondInviteAcceptIsRefusedOnceAKeyIsEnrolled(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ByEmail: %v", err)
 	}
-	if err := store.AddCredential(context.Background(), bob, framev1beta1.WebAuthnCredential{
+	if err := store.AddCredential(context.Background(), bob, hearthrackv1beta1.WebAuthnCredential{
 		ID: "ZW5yb2xsZWQ", PublicKey: "cGs", AddedAt: metav1.Now(), Label: "YubiKey 5C",
 	}); err != nil {
 		t.Fatalf("AddCredential: %v", err)
@@ -364,15 +364,15 @@ func TestSecondInviteAcceptIsRefusedOnceAKeyIsEnrolled(t *testing.T) {
 // this state is unreachable — which is exactly why it is pinned: "any
 // credential" must keep meaning any credential when one arrives.
 func TestInviteAcceptIsRefusedOnceAPasswordExists(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
-	var bob framev1beta1.FrameUser
-	// Derive the name rather than spelling it: frameUserNameForEmail appends a
+	var bob hearthrackv1beta1.HearthUser
+	// Derive the name rather than spelling it: hearthUserNameForEmail appends a
 	// hash suffix, so a literal "bob-at-example.com" is NotFound here.
 	if err := c.Get(context.Background(),
-		client.ObjectKey{Name: frameUserNameForEmail("bob@example.com"), Namespace: "cluster-control"}, &bob); err != nil {
+		client.ObjectKey{Name: hearthUserNameForEmail("bob@example.com"), Namespace: "cluster-control"}, &bob); err != nil {
 		t.Fatalf("get: %v", err)
 	}
 	bob.Status.PasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA"
@@ -397,18 +397,18 @@ func TestInviteAcceptIsRefusedOnceAPasswordExists(t *testing.T) {
 // named the same way, because the defect guarded against is "the check exists
 // in three places out of four".
 func TestInviteAcceptPathRefusesADisabledAccount(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
-	var bob framev1beta1.FrameUser
-	// Derive the name rather than spelling it: frameUserNameForEmail appends a
+	var bob hearthrackv1beta1.HearthUser
+	// Derive the name rather than spelling it: hearthUserNameForEmail appends a
 	// hash suffix, so a literal "bob-at-example.com" is NotFound here.
 	if err := c.Get(context.Background(),
-		client.ObjectKey{Name: frameUserNameForEmail("bob@example.com"), Namespace: "cluster-control"}, &bob); err != nil {
+		client.ObjectKey{Name: hearthUserNameForEmail("bob@example.com"), Namespace: "cluster-control"}, &bob); err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	bob.Spec.State = framev1beta1.StateDisabled
+	bob.Spec.State = hearthrackv1beta1.StateDisabled
 	if err := c.Update(context.Background(), &bob); err != nil {
 		t.Fatalf("disable bob: %v", err)
 	}
@@ -423,7 +423,7 @@ func TestInviteAcceptPathRefusesADisabledAccount(t *testing.T) {
 }
 
 func TestInviteAcceptRefusesForgedExpiredAndUnknown(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 
 	expired, err := testCodec().Seal(PurposeInvite, []byte("bob@example.com"), -time.Second)
@@ -474,7 +474,7 @@ func TestInviteAcceptRefusesForgedExpiredAndUnknown(t *testing.T) {
 // session would be. If this test's expectation ever needs to become 410 on
 // the second call, that is a deliberate design change, not a silent one.
 func TestAcceptingAnUnspentLinkTwiceIsNotItselfSpending(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
@@ -503,7 +503,7 @@ func TestAcceptingAnUnspentLinkTwiceIsNotItselfSpending(t *testing.T) {
 // is the one that would have caught it, since /auth/token is exactly the
 // route a full session — but not an enrolment cookie — must be able to reach.
 func TestAnAcceptedInvitationCannotMintATokenOrInvite(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
@@ -533,12 +533,12 @@ func TestAnAcceptedInvitationCannotMintATokenOrInvite(t *testing.T) {
 	// sessionUserFor(PurposeSession, PurposeEnrol), this request would then
 	// succeed, and an enrolment-only cookie on a since-promoted admin could
 	// mint further invitation links indefinitely.
-	var bob framev1beta1.FrameUser
+	var bob hearthrackv1beta1.HearthUser
 	if err := c.Get(context.Background(),
-		client.ObjectKey{Name: frameUserNameForEmail("bob@example.com"), Namespace: "cluster-control"}, &bob); err != nil {
+		client.ObjectKey{Name: hearthUserNameForEmail("bob@example.com"), Namespace: "cluster-control"}, &bob); err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	bob.Spec.Role = framev1beta1.RoleAdmin
+	bob.Spec.Role = hearthrackv1beta1.RoleAdmin
 	if err := c.Update(context.Background(), &bob); err != nil {
 		t.Fatalf("promote bob to admin: %v", err)
 	}
@@ -555,7 +555,7 @@ func TestAnAcceptedInvitationCannotMintATokenOrInvite(t *testing.T) {
 // PurposeEnrol one, or ordinary passkey management (adding a second key from
 // an already-signed-in session) would break.
 func TestOrdinarySessionStillWorksOnRegisterRoutes(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 	session := sessionFor(t, srv, admin)
 
@@ -584,7 +584,7 @@ func TestOrdinarySessionStillWorksOnRegisterRoutes(t *testing.T) {
 // assertion available from here, and it is exactly the one that
 // distinguishes "the cookie was admitted" from "the cookie was refused."
 func TestEnrolCookieCanReachRegisterFinish(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 	token := inviteBob(t, srv, admin)
 
@@ -630,8 +630,8 @@ func TestEnrolCookieCanReachRegisterFinish(t *testing.T) {
 // sessionUser's ok and skipped the role comparison would let the viewer and
 // operator cases below through as 200.
 func TestInviteLinkRequiresAnAdminSession(t *testing.T) {
-	viewer := fixture("bob", "bob@example.com", framev1beta1.RoleViewer)
-	target := fixture("dana-at-example.com", "dana@example.com", framev1beta1.RoleViewer)
+	viewer := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer)
+	target := fixture("dana-at-example.com", "dana@example.com", hearthrackv1beta1.RoleViewer)
 	srv, c := bootstrapServer(t, false, viewer, target)
 
 	if rec := do(t, srv, http.MethodPost, "/auth/invite/link",
@@ -644,7 +644,7 @@ func TestInviteLinkRequiresAnAdminSession(t *testing.T) {
 		t.Fatalf("invite/link from a viewer = %d, want 403", rec.Code)
 	}
 
-	operator := fixture("carol", "carol@example.com", framev1beta1.RoleOperator)
+	operator := fixture("carol", "carol@example.com", hearthrackv1beta1.RoleOperator)
 	if err := c.Create(context.Background(), operator); err != nil {
 		t.Fatalf("seed operator: %v", err)
 	}
@@ -661,8 +661,8 @@ func TestInviteLinkRequiresAnAdminSession(t *testing.T) {
 // no-store, the token in the fragment (never the query string), sealed under
 // PurposeInvite, and opening to the target's own address.
 func TestInviteLinkReturnsAFreshLinkForAnExistingAccount(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
-	target := fixture("bob-at-example.com", "bob@example.com", framev1beta1.RoleViewer)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
+	target := fixture("bob-at-example.com", "bob@example.com", hearthrackv1beta1.RoleViewer)
 	srv, _ := bootstrapServer(t, false, admin, target)
 
 	rec := doWithCookie(t, srv, "/auth/invite/link", `{"email":"bob@example.com"}`, sessionFor(t, srv, admin))
@@ -708,7 +708,7 @@ func TestInviteLinkReturnsAFreshLinkForAnExistingAccount(t *testing.T) {
 // TestInviteLinkReturns404ForAnUnknownEmail covers the case the gap
 // description calls out first: no account holds the address at all.
 func TestInviteLinkReturns404ForAnUnknownEmail(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, _ := bootstrapServer(t, false, admin)
 
 	rec := doWithCookie(t, srv, "/auth/invite/link", `{"email":"ghost@example.com"}`, sessionFor(t, srv, admin))
@@ -733,8 +733,8 @@ func TestInviteLinkReturns404ForAnUnknownEmail(t *testing.T) {
 // input, or swapped in a case-insensitive lookup, would turn this into a
 // 200 instead of the 404 that ByEmail's exact-match contract requires.
 func TestInviteLinkResolvesByEmailExactlyNotCaseInsensitively(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
-	target := fixture("bob-at-example.com", "bob@example.com", framev1beta1.RoleViewer)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
+	target := fixture("bob-at-example.com", "bob@example.com", hearthrackv1beta1.RoleViewer)
 	srv, _ := bootstrapServer(t, false, admin, target)
 
 	rec := doWithCookie(t, srv, "/auth/invite/link", `{"email":"Bob@Example.com"}`, sessionFor(t, srv, admin))
@@ -752,9 +752,9 @@ func TestInviteLinkResolvesByEmailExactlyNotCaseInsensitively(t *testing.T) {
 // handleInviteAccept uses for the same state. Deleting this guard would
 // turn this into a 200 that mints a link acceptance would refuse anyway.
 func TestInviteLinkRefusesAnAccountThatAlreadyHasACredential(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
-	target := fixture("bob-at-example.com", "bob@example.com", framev1beta1.RoleViewer,
-		framev1beta1.WebAuthnCredential{ID: "ZW5yb2xsZWQ", PublicKey: "cGs", AddedAt: metav1.Now(), Label: "YubiKey 5C"})
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
+	target := fixture("bob-at-example.com", "bob@example.com", hearthrackv1beta1.RoleViewer,
+		hearthrackv1beta1.WebAuthnCredential{ID: "ZW5yb2xsZWQ", PublicKey: "cGs", AddedAt: metav1.Now(), Label: "YubiKey 5C"})
 	srv, _ := bootstrapServer(t, false, admin, target)
 
 	rec := doWithCookie(t, srv, "/auth/invite/link", `{"email":"bob@example.com"}`, sessionFor(t, srv, admin))
@@ -769,11 +769,11 @@ func TestInviteLinkRefusesAnAccountThatAlreadyHasACredential(t *testing.T) {
 // TestInviteLinkRefusesAnAccountThatAlreadyHasAPassword is the password
 // branch of the same 410 guard.
 func TestInviteLinkRefusesAnAccountThatAlreadyHasAPassword(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, admin)
 
-	var bob framev1beta1.FrameUser
-	target := fixture("bob-at-example.com", "bob@example.com", framev1beta1.RoleViewer)
+	var bob hearthrackv1beta1.HearthUser
+	target := fixture("bob-at-example.com", "bob@example.com", hearthrackv1beta1.RoleViewer)
 	if err := c.Create(context.Background(), target); err != nil {
 		t.Fatalf("seed target: %v", err)
 	}
@@ -796,9 +796,9 @@ func TestInviteLinkRefusesAnAccountThatAlreadyHasAPassword(t *testing.T) {
 // cannot be issued an identity, so a link for it is useless. Deleting the
 // requireIssuable check would turn this into a 200.
 func TestInviteLinkRefusesADisabledAccount(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin)
-	target := fixture("bob-at-example.com", "bob@example.com", framev1beta1.RoleViewer)
-	target.Spec.State = framev1beta1.StateDisabled
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin)
+	target := fixture("bob-at-example.com", "bob@example.com", hearthrackv1beta1.RoleViewer)
+	target.Spec.State = hearthrackv1beta1.StateDisabled
 	srv, _ := bootstrapServer(t, false, admin, target)
 
 	rec := doWithCookie(t, srv, "/auth/invite/link", `{"email":"bob@example.com"}`, sessionFor(t, srv, admin))

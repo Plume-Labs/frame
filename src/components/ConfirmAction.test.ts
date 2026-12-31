@@ -17,7 +17,7 @@ const workloads = vi.hoisted(() => ({
   deletePod: vi.fn(async () => {}),
 }))
 const live = vi.hoisted(() => ({ staleError: undefined as string | undefined }))
-vi.mock('@/lib/frame-sdk', () => ({ createFrameClient: () => ({ updates, machines, workloads, installs: { watchPath: () => '' } }), coreListPath: () => 'nodes' }))
+vi.mock('@/lib/hearthrack-sdk', () => ({ createHearthrackClient: () => ({ updates, machines, workloads, installs: { watchPath: () => '' } }), coreListPath: () => 'nodes' }))
 vi.mock('@/hooks/useLiveResource', async (original) => ({
   ...(await original<object>()),
   useLiveResource: (_fetch: unknown, _deps: unknown, watch: string[] = []) => ({

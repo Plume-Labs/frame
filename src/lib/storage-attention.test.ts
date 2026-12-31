@@ -27,7 +27,7 @@ function inputs(prom = healthyProm(), pods = healthyPods(), over: Partial<Attent
     objects: objectHealth(prom, pools),
     mdArrays: mdArrays(prom.mdDisks, prom.mdRequired, prom.mdState),
     machines: [machine],
-    frameStorageCount: 1,
+    hearthStorageCount: 1,
     certificateNotAfter: null,
     now: 0,
     ...over,
@@ -174,9 +174,9 @@ describe('bandeau À traiter', () => {
     expect(codes(inputs(healthyProm(), healthyPods(), { certificateNotAfter: '2027-10-20T00:00:00Z', now }))).toEqual([])
   })
 
-  it('dit qu-aucune FrameStorage n-est déclarée, mais pas quand la liste est inconnue', () => {
-    expect(codes(inputs(healthyProm(), healthyPods(), { frameStorageCount: 0 }))).toContain('no-framestorage')
-    expect(codes(inputs(healthyProm(), healthyPods(), { frameStorageCount: null }))).not.toContain('no-framestorage')
+  it('dit qu-aucune HearthStorage n-est déclarée, mais pas quand la liste est inconnue', () => {
+    expect(codes(inputs(healthyProm(), healthyPods(), { hearthStorageCount: 0 }))).toContain('no-hearthstorage')
+    expect(codes(inputs(healthyProm(), healthyPods(), { hearthStorageCount: null }))).not.toContain('no-hearthstorage')
   })
 })
 

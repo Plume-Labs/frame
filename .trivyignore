@@ -17,7 +17,7 @@
 # UI image base layer — nginx:alpine
 # ---------------------------------------------------------------------------
 # All four are Alpine package CVEs in the nginx:alpine base, not in anything
-# Frame writes. They clear when the base image is rebuilt against a newer
+# Hearthrack writes. They clear when the base image is rebuilt against a newer
 # Alpine, so the fix is to pin and bump the base rather than to patch anything
 # here — which is also review finding I11 (the UI image is unpinned
 # `nginx:alpine` and runs as root). Expect these to disappear with that work.

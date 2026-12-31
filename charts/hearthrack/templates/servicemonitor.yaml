@@ -2,10 +2,10 @@
 apiVersion: monitoring.coreos.com/v1
 kind: ServiceMonitor
 metadata:
-  name: {{ include "frame.name" . }}-controller-manager-metrics-monitor
+  name: {{ include "hearthrack.name" . }}-controller-manager-metrics-monitor
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
     control-plane: controller-manager
     {{- with .Values.metrics.serviceMonitor.labels }}
     {{- toYaml . | nindent 4 }}
@@ -13,8 +13,8 @@ metadata:
 spec:
   endpoints:
   - path: /metrics
-    port: {{ include "frame.metricsPortName" . }}
-    scheme: {{ include "frame.metricsPortName" . }}
+    port: {{ include "hearthrack.metricsPortName" . }}
+    scheme: {{ include "hearthrack.metricsPortName" . }}
     {{- with .Values.metrics.serviceMonitor.interval }}
     interval: {{ . }}
     {{- end }}
@@ -36,5 +36,5 @@ spec:
     {{- end }}
   selector:
     matchLabels:
-      {{- include "frame.selectorLabels" . | nindent 6 }}
+      {{- include "hearthrack.selectorLabels" . | nindent 6 }}
 {{- end }}

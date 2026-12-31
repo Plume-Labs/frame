@@ -1,12 +1,12 @@
-# Dockerfile for frame-updater, the component that applies a FrameUpdate: it
-# moves Hearthrack's own components to a signed FrameRelease, waits for each to
+# Dockerfile for hearthrack-updater, the component that applies a HearthUpdate: it
+# moves Hearthrack's own components to a signed HearthRelease, waits for each to
 # become ready, and puts them back if one does not
 # (docs/specs/2026-11-24-mise-a-jour-en-un-clic.md). Its own minimal image, like
 # authd and uiproxy: it holds the one grant that can change another component's
 # image, so nothing else lives next to it.
 #
 # The image also carries /release-sync, the component that copies signed
-# releases from the registry into FrameRelease objects. They are two binaries
+# releases from the registry into HearthRelease objects. They are two binaries
 # run as two Deployments under two ServiceAccounts: the updater reads what
 # release-sync verified and cannot write it. The updater is the image's
 # entrypoint; release-sync's Deployment sets its command.

@@ -1,10 +1,10 @@
-// The Caches screen's reading of a FrameService of type cache. Pure.
+// The Caches screen's reading of a HearthService of type cache. Pure.
 //
 // maxMemory and, for a queue, volumeSize are what moves once an instance
 // exists; the provider degrades on any other change, so the screen shows the
 // rest without offering to edit it.
 
-import type { FrameServiceCR } from './databases'
+import type { HearthServiceCR } from './databases'
 import type { Message } from '@/i18n'
 
 export interface CacheSettings {
@@ -23,7 +23,7 @@ export interface Cache extends CacheSettings {
   endpoint: string
 }
 
-export function toCache(cr: FrameServiceCR): Cache {
+export function toCache(cr: HearthServiceCR): Cache {
   const p = cr.spec?.parameters ?? {}
   const ready = cr.status?.conditions?.find((c) => c.type === 'Ready')
   return {

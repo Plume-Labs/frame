@@ -1,19 +1,19 @@
 {{- if .Values.webhooks.enabled }}
 {{- if and (not .Values.certManager.enabled) (not .Values.webhooks.caBundle) }}
-{{ fail "certManager.enabled is false and webhooks.caBundle is empty: every FrameJob/FrameNode/FrameService/... create and update would fail cluster-wide with an x509 error the moment the manager comes up (failurePolicy: Fail on all 10 webhooks), because the API server has no CA to trust the manager's serving cert. Set webhooks.caBundle to the base64 PEM CA bundle that signed webhooks.certSecretName's certificate — see charts/hearthrack/README.md, \"Installing without cert-manager\" — or leave certManager.enabled: true." }}
+{{ fail "certManager.enabled is false and webhooks.caBundle is empty: every HearthJob/HearthNode/HearthService/... create and update would fail cluster-wide with an x509 error the moment the manager comes up (failurePolicy: Fail on all 10 webhooks), because the API server has no CA to trust the manager's serving cert. Set webhooks.caBundle to the base64 PEM CA bundle that signed webhooks.certSecretName's certificate — see charts/hearthrack/README.md, \"Installing without cert-manager\" — or leave certManager.enabled: true." }}
 {{- end }}
-{{- $svc := printf "%s-webhook-service" (include "frame.name" .) }}
+{{- $svc := printf "%s-webhook-service" (include "hearthrack.name" .) }}
 {{- $ns := .Release.Namespace }}
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
-  name: {{ include "frame.name" . }}-mutating-webhook-configuration
+  name: {{ include "hearthrack.name" . }}-mutating-webhook-configuration
   {{- if .Values.certManager.enabled }}
   annotations:
-    cert-manager.io/inject-ca-from: {{ $ns }}/{{ include "frame.name" . }}-serving-cert
+    cert-manager.io/inject-ca-from: {{ $ns }}/{{ include "hearthrack.name" . }}-serving-cert
   {{- end }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 webhooks:
 - admissionReviewVersions:
   - v1
@@ -24,19 +24,19 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /mutate-frame-plume-labs-io-v1beta1-framejob
+      path: /mutate-hearthrack-com-v1beta1-hearthjob
   failurePolicy: Fail
-  name: mframejob-v1beta1.kb.io
+  name: mhearthjob-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framejobs
+    - hearthjobs
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -47,31 +47,31 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /mutate-frame-plume-labs-io-v1beta1-framenode
+      path: /mutate-hearthrack-com-v1beta1-hearthnode
   failurePolicy: Fail
-  name: mframenode-v1beta1.kb.io
+  name: mhearthnode-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framenodes
+    - hearthnodes
   sideEffects: None
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingWebhookConfiguration
 metadata:
-  name: {{ include "frame.name" . }}-validating-webhook-configuration
+  name: {{ include "hearthrack.name" . }}-validating-webhook-configuration
   {{- if .Values.certManager.enabled }}
   annotations:
-    cert-manager.io/inject-ca-from: {{ $ns }}/{{ include "frame.name" . }}-serving-cert
+    cert-manager.io/inject-ca-from: {{ $ns }}/{{ include "hearthrack.name" . }}-serving-cert
   {{- end }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 webhooks:
 - admissionReviewVersions:
   - v1
@@ -82,19 +82,19 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-frame-plume-labs-io-v1beta1-framejob
+      path: /validate-hearthrack-com-v1beta1-hearthjob
   failurePolicy: Fail
-  name: vframejob-v1beta1.kb.io
+  name: vhearthjob-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framejobs
+    - hearthjobs
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -105,19 +105,19 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-frame-plume-labs-io-v1beta1-framenode
+      path: /validate-hearthrack-com-v1beta1-hearthnode
   failurePolicy: Fail
-  name: vframenode-v1beta1.kb.io
+  name: vhearthnode-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framenodes
+    - hearthnodes
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -128,19 +128,19 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-frame-plume-labs-io-v1beta1-frameresourcequota
+      path: /validate-hearthrack-com-v1beta1-hearthresourcequota
   failurePolicy: Fail
-  name: vframeresourcequota-v1beta1.kb.io
+  name: vhearthresourcequota-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - frameresourcequotas
+    - hearthresourcequotas
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -151,19 +151,19 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-services-plume-labs-io-v1beta1-frameservice
+      path: /validate-services-hearthrack-com-v1beta1-hearthservice
   failurePolicy: Fail
-  name: vframeservice-v1beta1.kb.io
+  name: vhearthservice-v1beta1.kb.io
   rules:
   - apiGroups:
-    - services.plume-labs.io
+    - services.hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - frameservices
+    - hearthservices
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -174,23 +174,23 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-frame-plume-labs-io-v1beta1-framestorage
-  # This guards a Frame CRD nobody else writes, unlike the PVC webhook below:
+      path: /validate-hearthrack-com-v1beta1-hearthstorage
+  # This guards a Hearthrack CRD nobody else writes, unlike the PVC webhook below:
   # its unavailability can't stop the cluster from provisioning storage, so
   # failurePolicy: Fail (the default posture for every other kind here) is
   # correct, not Ignore.
   failurePolicy: Fail
-  name: vframestorage-v1beta1.kb.io
+  name: vhearthstorage-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framestorages
+    - hearthstorages
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -201,13 +201,13 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-frame-plume-labs-io-v1beta1-frameuser
+      path: /validate-hearthrack-com-v1beta1-hearthuser
   failurePolicy: Fail
   matchPolicy: Equivalent
-  name: vframeuser-v1beta1.kb.io
+  name: vhearthuser-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
@@ -215,7 +215,7 @@ webhooks:
     - UPDATE
     - DELETE
     resources:
-    - frameusers
+    - hearthusers
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -226,7 +226,7 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-services-plume-labs-io-v1beta1-inferencemodel
+      path: /validate-services-hearthrack-com-v1beta1-inferencemodel
   failurePolicy: Fail
   # The manager seeds the catalog before it serves this webhook.
   matchConditions:
@@ -235,7 +235,7 @@ webhooks:
   name: vinferencemodel-v1beta1.kb.io
   rules:
   - apiGroups:
-    - services.plume-labs.io
+    - services.hearthrack.com
     apiVersions:
     - v1beta1
     operations:
@@ -257,14 +257,14 @@ webhooks:
       path: /validate--v1-persistentvolumeclaim
   # A policy that cannot be evaluated must not stop the cluster from
   # creating volumes. Every other webhook in this file is failurePolicy:
-  # Fail because it guards a Frame CRD nobody else writes; this one guards
+  # Fail because it guards a Hearthrack CRD nobody else writes; this one guards
   # a core type the whole cluster uses.
   failurePolicy: Ignore
   # Enforcement is opt-in per object. No PVC in the cluster carries this
   # label today, so the day this lands nothing happens.
   objectSelector:
     matchExpressions:
-    - key: frame.plume-labs.io/usage
+    - key: hearthrack.com/usage
       operator: Exists
   name: vpersistentvolumeclaim.kb.io
   rules:
@@ -287,12 +287,12 @@ webhooks:
     service:
       name: {{ $svc }}
       namespace: {{ $ns }}
-      path: /validate-frame-plume-labs-io-v1beta1-schedulingpolicy
+      path: /validate-hearthrack-com-v1beta1-schedulingpolicy
   failurePolicy: Fail
   name: vschedulingpolicy-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:

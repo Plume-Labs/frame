@@ -15,9 +15,9 @@ Hearthrack is a full-stack mainframe framework: a React control-plane UI, a Type
 ## Essential Features
 
 **CRD API & TypeScript SDK** *(primary)*
-- Functionality: the Hearthrack CRDs are the API. The TypeScript `FrameClient` SDK reads and writes them directly against the Kubernetes API — job submission, scheduling policy management, resource quota control, node inspection. There is no intermediate REST server.
+- Functionality: the Hearthrack CRDs are the API. The TypeScript `HearthrackClient` SDK reads and writes them directly against the Kubernetes API — job submission, scheduling policy management, resource quota control, node inspection. There is no intermediate REST server.
 - Purpose: Lets workloads, CI pipelines, and operator CLIs interact with Hearthrack programmatically without the UI, using ordinary Kubernetes clients if they prefer
-- Trigger: Any client writes a Hearthrack CR — `POST /apis/frame.plume-labs.io/v1beta1/namespaces/:ns/framejobs`, and so on — through the SDK, `kubectl`, or its own client
+- Trigger: Any client writes a Hearthrack CR — `POST /apis/hearthrack.com/v1beta1/namespaces/:ns/hearthjobs`, and so on — through the SDK, `kubectl`, or its own client
 - Progression: Client calls SDK → SDK calls the Kubernetes API → operator reconciles the CR into real cluster state → status subresource reports back
 - Success criteria: every CRD kind is readable and writable through the SDK with accurate TypeScript types; the schema contract is the CRD's own OpenAPI, served by the apiserver and generated from the kubebuilder markers, not a hand-maintained document
 
@@ -57,8 +57,8 @@ Hearthrack is a full-stack mainframe framework: a React control-plane UI, a Type
 **GitOps Deployment Infrastructure**
 - Functionality: Complete IaC for bare-metal Kubernetes with RDMA networking, Ceph (RGW) storage, HPC scheduling (Volcano/YuniKorn), Argo Workflows, and GitOps workflows
 - Purpose: Production-ready deployment scripts for mainframe-like clustering with automated provisioning and continuous delivery
-- Trigger: Operations team registers each machine's BMC (FrameMachine) and installs it (FrameInstall)
-- Progression: Register BMC → FrameInstall builds a Debian preseed and boots it over virtual media → k3s join → FrameNode classifies the node → Flux/ArgoCD syncs from Git → Hearthrack API + UI deployed
+- Trigger: Operations team registers each machine's BMC (HearthMachine) and installs it (HearthInstall)
+- Progression: Register BMC → HearthInstall builds a Debian preseed and boots it over virtual media → k3s join → HearthNode classifies the node → Flux/ArgoCD syncs from Git → Hearthrack API + UI deployed
 - Success criteria: Full cluster deployed with RDMA networking, Ceph (RGW) storage, automated GitOps, hot-add node capability, HPC scheduler, and Hearthrack API server running
 
 ## Edge Case Handling

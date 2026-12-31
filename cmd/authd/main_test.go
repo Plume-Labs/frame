@@ -12,7 +12,7 @@ func setRequiredEnv(t *testing.T) {
 	t.Helper()
 	for k, v := range map[string]string{
 		"OIDC_ISSUER_URL": "https://auth.example.com",
-		"OIDC_CLIENT_ID":  "frame-ui",
+		"OIDC_CLIENT_ID":  "hearthrack-ui",
 		"RP_ID":           "example.com",
 		"RP_ORIGIN":       "https://example.com",
 		"NAMESPACE":       "cluster-control",

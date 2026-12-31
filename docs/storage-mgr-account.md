@@ -4,7 +4,7 @@ Storage → Health → Ceph shows, per pool, `min_size` and the CRUSH rule, and 
 OSD the CRUSH weight. Prometheus exports none of these (`ceph_osd_weight`
 is the reweight, not the CRUSH weight). The Hearthrack manager reads them from
 the Ceph dashboard's REST API (`internal/cephmgr`), every 5 minutes, into
-`status.cephPlacement` of each `ceph-*` FrameStorage entry.
+`status.cephPlacement` of each `ceph-*` HearthStorage entry.
 
 Until the steps below are done, the screen says "not collected (no read-only
 dashboard account configured)". Nothing breaks.
@@ -70,28 +70,28 @@ kubectl -n $NS patch cephcluster rook-ceph --type merge -p '{"spec":{"dashboard"
 kubectl -n $NS get svc rook-ceph-mgr-dashboard   # port 8443
 
 # 3. The role: read on the pool and osd scopes, nothing else.
-$TOOLS ceph dashboard ac-role-create frame-storage-reader "Hearthrack console: pools and OSDs, read only"
-$TOOLS ceph dashboard ac-role-add-scope-perms frame-storage-reader pool read
-$TOOLS ceph dashboard ac-role-add-scope-perms frame-storage-reader osd read
-$TOOLS ceph dashboard ac-role-show frame-storage-reader
+$TOOLS ceph dashboard ac-role-create hearthrack-storage-reader "Hearthrack console: pools and OSDs, read only"
+$TOOLS ceph dashboard ac-role-add-scope-perms hearthrack-storage-reader pool read
+$TOOLS ceph dashboard ac-role-add-scope-perms hearthrack-storage-reader osd read
+$TOOLS ceph dashboard ac-role-show hearthrack-storage-reader
 
 # 4. The account, with a password read from a file (never on a command line).
-openssl rand -base64 32 | tr -d '\n' > frame-mgr.pass
-kubectl -n $NS exec -i deploy/rook-ceph-tools -- sh -c 'umask 077; cat > /tmp/frame-mgr.pass' < frame-mgr.pass
-$TOOLS ceph dashboard ac-user-create frame-storage-reader -i /tmp/frame-mgr.pass frame-storage-reader
-$TOOLS rm -f /tmp/frame-mgr.pass
+openssl rand -base64 32 | tr -d '\n' > hearthrack-mgr.pass
+kubectl -n $NS exec -i deploy/rook-ceph-tools -- sh -c 'umask 077; cat > /tmp/hearthrack-mgr.pass' < hearthrack-mgr.pass
+$TOOLS ceph dashboard ac-user-create hearthrack-storage-reader -i /tmp/hearthrack-mgr.pass hearthrack-storage-reader
+$TOOLS rm -f /tmp/hearthrack-mgr.pass
 
 # 5. The Secret the manager reads (its own namespace).
-kubectl -n frame-system create secret generic frame-ceph-dashboard \
+kubectl -n hearthrack-system create secret generic hearthrack-ceph-dashboard \
   --from-literal=url=https://$SVC:8443 \
-  --from-literal=username=frame-storage-reader \
-  --from-file=password=frame-mgr.pass \
+  --from-literal=username=hearthrack-storage-reader \
+  --from-file=password=hearthrack-mgr.pass \
   --from-file=ca.crt=dashboard.crt \
   --from-literal=serverName=$SVC
-shred -u frame-mgr.pass dashboard.key
+shred -u hearthrack-mgr.pass dashboard.key
 ```
 
-Within 5 minutes, `kubectl get framestorage -o jsonpath='{.items[*].status.cephPlacement.state}'`
+Within 5 minutes, `kubectl get hearthstorage -o jsonpath='{.items[*].status.cephPlacement.state}'`
 says `Collected`.
 
 If a step fails, the screen shows why: `Error` with the message, and it
@@ -99,7 +99,7 @@ keeps the last good read with its date.
 
 **RBAC.** The manager holds nothing on Secrets cluster-wide. In its own
 namespace, a Role grants get and create on Secrets (the account Secret is
-read with that) and update only on `frame-ceph-dashboard-state`, by name.
+read with that) and update only on `hearthrack-ceph-dashboard-state`, by name.
 That the manager never creates the state Secret is a property of its code:
 the Role's create verb, needed for other Secrets of that namespace, can't
 be restricted by name. See docs/deployment.md, "Manager access to
@@ -111,9 +111,9 @@ If TLS breaks the dashboard or something that depends on port 7000,
 undo it, in this order:
 
 ```sh
-kubectl -n frame-system delete secret frame-ceph-dashboard   # the manager stops logging in: NotConfigured
-$TOOLS ceph dashboard ac-user-delete frame-storage-reader
-$TOOLS ceph dashboard ac-role-delete frame-storage-reader
+kubectl -n hearthrack-system delete secret hearthrack-ceph-dashboard   # the manager stops logging in: NotConfigured
+$TOOLS ceph dashboard ac-user-delete hearthrack-storage-reader
+$TOOLS ceph dashboard ac-role-delete hearthrack-storage-reader
 kubectl -n $NS patch cephcluster rook-ceph --type merge -p '{"spec":{"dashboard":{"ssl":false}}}'
 kubectl -n $NS get svc rook-ceph-mgr-dashboard   # port 7000 again
 ```
@@ -138,7 +138,7 @@ further.
 
 The certificate of step 1 is valid 825 days. Its expiry date is in
 `dashboard.crt` (`openssl x509 -noout -enddate -in dashboard.crt`) and
-in the FrameStorage status (`status.cephPlacement.certificateNotAfter`,
+in the HearthStorage status (`status.cephPlacement.certificateNotAfter`,
 read from `ca.crt` in the account Secret). The Storage → Health screen's
 "À traiter" banner warns from 30 days before (warning), then says it has
 expired (critical): every read then fails on TLS. Write the date in the
@@ -150,26 +150,26 @@ step 1 — and certificate, same subjectAltName), check that
 replace `ca.crt` in the account Secret with the new certificate:
 
 ```sh
-kubectl -n frame-system create secret generic frame-ceph-dashboard \
+kubectl -n hearthrack-system create secret generic hearthrack-ceph-dashboard \
   --from-literal=url=https://$SVC:8443 \
-  --from-literal=username=frame-storage-reader \
-  --from-file=password=frame-mgr.pass \
+  --from-literal=username=hearthrack-storage-reader \
+  --from-file=password=hearthrack-mgr.pass \
   --from-file=ca.crt=dashboard.crt \
   --from-literal=serverName=$SVC \
   --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-`frame-mgr.pass` was shredded in step 5: read the password back from the
-Secret first (`kubectl -n frame-system get secret frame-ceph-dashboard
--o jsonpath='{.data.password}' | base64 -d > frame-mgr.pass`, `umask 077`),
+`hearthrack-mgr.pass` was shredded in step 5: read the password back from the
+Secret first (`kubectl -n hearthrack-system get secret hearthrack-ceph-dashboard
+-o jsonpath='{.data.password}' | base64 -d > hearthrack-mgr.pass`, `umask 077`),
 and shred it again afterwards, with `dashboard.key`. Restart the mgr if the dashboard keeps
 serving the old certificate (`$TOOLS ceph mgr fail`). Between the two
 steps, reads fail on TLS (the pinned certificate no longer matches): an
 `Error`, not a failed login, since the TLS handshake fails before any
 password is sent.
 
-To remove access: `ceph dashboard ac-user-delete frame-storage-reader`, then
-`kubectl -n frame-system delete secret frame-ceph-dashboard`. The state goes
+To remove access: `ceph dashboard ac-user-delete hearthrack-storage-reader`, then
+`kubectl -n hearthrack-system delete secret hearthrack-ceph-dashboard`. The state goes
 back to `NotConfigured`.
 
 ## A refused account: no automatic retry
@@ -183,7 +183,7 @@ a locked account. Ceph answers a refused login with HTTP 400 and
 
 So the manager never sends a login that the cluster could forget. Before
 each login it writes the intention of that login, durably, to a
-dedicated Secret, `frame-system/frame-ceph-dashboard-state`
+dedicated Secret, `hearthrack-system/hearthrack-ceph-dashboard-state`
 (write-ahead):
 
 1. It reads the Secret and validates it strictly (see below). Then it
@@ -234,9 +234,9 @@ limits. The state Secret has never been deployed with them; if one
 exists, clear `pending` and `refused` (see Unblocking) before deploying.
 
 The password is never stored, and without the key the values can't be
-checked against guesses. The FrameStorage status carries only
+checked against guesses. The HearthStorage status carries only
 `AuthRefused` or an `Error` and its message, never these values.
-FrameStorage is readable by every Hearthrack viewer; the state Secret is not.
+HearthStorage is readable by every Hearthrack viewer; the state Secret is not.
 
 **Strict validation.** The manager does not log in, and the status says
 "state Secret corrupt", in any of these cases:
@@ -257,7 +257,7 @@ manager logs in no more, for any account, and the status is an `Error`
 would unblock an account that may already have failed. Clear `pending`
 (below) once the accounts are checked.
 
-The deployment manifests create `frame-ceph-dashboard-state` empty
+The deployment manifests create `hearthrack-ceph-dashboard-state` empty
 (`config/manager/ceph_dashboard_state.yaml`,
 `charts/hearthrack/templates/ceph-dashboard-state.yaml`, kept on uninstall).
 The manager's Role names it: get and update on that one Secret (no create
@@ -266,13 +266,13 @@ under Steps).
 
 ### A missing state Secret
 
-If `frame-ceph-dashboard-state` doesn't exist, the manager does not log
+If `hearthrack-ceph-dashboard-state` doesn't exist, the manager does not log
 in, because the intention couldn't be written. The status says `Error`
-with "state Secret missing: frame-system/frame-ceph-dashboard-state,
+with "state Secret missing: hearthrack-system/hearthrack-ceph-dashboard-state,
 recreate it". The manager never creates it. Recreate it empty:
 
 ```sh
-kubectl -n frame-system create secret generic frame-ceph-dashboard-state
+kubectl -n hearthrack-system create secret generic hearthrack-ceph-dashboard-state
 ```
 
 A `helm upgrade` of the chart (`templates/ceph-dashboard-state.yaml`) or a
@@ -282,26 +282,26 @@ read logs in.
 ### Unblocking
 
 - **The password in the account Secret is wrong**: put the right one in
-  (`kubectl -n frame-system create secret generic frame-ceph-dashboard …
+  (`kubectl -n hearthrack-system create secret generic hearthrack-ceph-dashboard …
   --dry-run=client -o yaml | kubectl apply -f -`). It is a different
   account, and the next read tries it.
 - **The account is disabled in Ceph, or its counter is high**: on the
-  Ceph side, run `ceph dashboard ac-user-enable frame-storage-reader`,
+  Ceph side, run `ceph dashboard ac-user-enable hearthrack-storage-reader`,
   then set a new password (`ceph dashboard ac-user-set-password
-  frame-storage-reader -i <file>`) and put it in the account Secret. The
+  hearthrack-storage-reader -i <file>`) and put it in the account Secret. The
   first successful login resets Ceph's counter.
 - **"too many unresolved logins"**: check the accounts on the Ceph side
   (counter, enabled), then clear `pending` only:
 
   ```sh
-  kubectl -n frame-system patch secret frame-ceph-dashboard-state --type json \
+  kubectl -n hearthrack-system patch secret hearthrack-ceph-dashboard-state --type json \
     -p '[{"op":"remove","path":"/data/pending"}]'
   ```
 - **Retry the same account deliberately** ("outcome unknown", or after
   re-enabling it in Ceph): clear the lists and keep the key:
 
   ```sh
-  kubectl -n frame-system patch secret frame-ceph-dashboard-state --type json \
+  kubectl -n hearthrack-system patch secret hearthrack-ceph-dashboard-state --type json \
     -p '[{"op":"remove","path":"/data/pending"},{"op":"remove","path":"/data/refused"}]'
   ```
 
@@ -317,7 +317,7 @@ read logs in.
 
 ## Usable capacity: what the figure is, and what it ignores
 
-The usable capacity of a `ceph-rbd` FrameStorage entry is the cluster's
+The usable capacity of a `ceph-rbd` HearthStorage entry is the cluster's
 raw bytes divided by the pool's replicated size. This has two limits:
 
 - The raw figure counts every device class. A pool whose CRUSH rule

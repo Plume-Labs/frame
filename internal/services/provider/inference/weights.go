@@ -41,7 +41,7 @@ import (
 const (
 	// filesLabel is, on a Job and its pod, the files it fetches. The pod has none of
 	// the server's labels: its Service must not select it.
-	filesLabel = "services.plume-labs.io/model-files"
+	filesLabel = "services.hearthrack.com/model-files"
 	hfHost     = "https://huggingface.co"
 	// fetchMarginMiB is left free on the volume.
 	fetchMarginMiB = 1024
@@ -107,7 +107,7 @@ func losesImages(has, wants []string) bool {
 
 // downloadRate is the MiB per second a placed instance downloads at, and 0, no limit,
 // for any other.
-func downloadRate(svc *servicesv1beta1.FrameService) int64 {
+func downloadRate(svc *servicesv1beta1.HearthService) int64 {
 	params := provider.Params(svc.Spec.Parameters)
 	if params[placementParam] == "" {
 		return 0
@@ -121,7 +121,7 @@ func downloadRate(svc *servicesv1beta1.FrameService) int64 {
 // download brings a placed pinned model's files before its server is made or changed,
 // and says why that waits. A server that runs is left as it is meanwhile.
 func (p *Provider) download(
-	ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string, m model, args []string,
+	ctx context.Context, svc *servicesv1beta1.HearthService, cacheName string, m model, args []string,
 ) (*provider.Result, error) {
 	var d appsv1.Deployment
 	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d); client.IgnoreNotFound(err) != nil {
@@ -166,7 +166,7 @@ type unfetched struct {
 // fetch has the model's files brought to the cache, once that is approved, which a
 // placed instance's first try needs not. It returns nil when they are there.
 func (p *Provider) fetch(
-	ctx context.Context, svc *servicesv1beta1.FrameService, d *appsv1.Deployment, cacheName string, m model,
+	ctx context.Context, svc *servicesv1beta1.HearthService, d *appsv1.Deployment, cacheName string, m model,
 ) (*unfetched, error) {
 	files := revisionFiles(m)
 	key := shortHash("%q %q %q %q", cacheName, hfRepository(m), m.HFRevision, files)
@@ -250,11 +250,11 @@ func (p *Provider) fetch(
 	}, nil
 }
 
-// stopOtherDownloads deletes the FrameService's downloads that have not ended, and says
+// stopOtherDownloads deletes the HearthService's downloads that have not ended, and says
 // whether one may still write: two never do at once on a volume. In the foreground, a
 // Job stays until its pod is gone.
 func (p *Provider) stopOtherDownloads(
-	ctx context.Context, svc *servicesv1beta1.FrameService, key string, last *batchv1.Job,
+	ctx context.Context, svc *servicesv1beta1.HearthService, key string, last *batchv1.Job,
 ) (bool, error) {
 	var jobs batchv1.JobList
 	// Uncached: a Job made a moment ago counts.
@@ -312,7 +312,7 @@ func (p *Provider) fetchFailure(ctx context.Context, j *batchv1.Job) (string, er
 
 // fetchJob runs fetch.sh beside the server, as its user, without the card.
 func (p *Provider) fetchJob(
-	ctx context.Context, svc *servicesv1beta1.FrameService, d *appsv1.Deployment, cacheName string, m model,
+	ctx context.Context, svc *servicesv1beta1.HearthService, d *appsv1.Deployment, cacheName string, m model,
 	files []string, key, code string,
 ) (*batchv1.Job, error) {
 	server := &d.Spec.Template.Spec

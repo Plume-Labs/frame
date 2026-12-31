@@ -5,9 +5,9 @@
 Big workloads want big, unified hardware, the way a mainframe gives it. Most of us cannot afford a mainframe.
 
 Hearthrack turns a rack of bare-metal servers into a unified, self-healing, mainframe-like computing platform:
-21 CRDs across two API groups (`frame.plume-labs.io`, `services.plume-labs.io`), all at `v1beta1`, a React UI, and a TypeScript SDK for job orchestration, scheduling, resource management, node tuning, and observability.
+21 CRDs across two API groups (`hearthrack.com`, `services.hearthrack.com`), all at `v1beta1`, a React UI, and a TypeScript SDK for job orchestration, scheduling, resource management, node tuning, and observability.
 
-> **Hearthrack was called Frame until 2026-11.** The API group (`frame.plume-labs.io`), the `Frame*` kinds, namespaces and object names keep the old name on purpose, so existing installs keep working. See [naming.md](docs/naming.md) for what stays and why.
+> **Coming from Frame?** The project had that name until 2026-12. A cluster installed under it does not upgrade in place: see [upgrading.md](docs/upgrading.md), "Coming from Frame".
 
 > **Status: pre-release.** There is no tagged release yet and the API is still `v1beta1`. See [known limitations](docs/known-limitations.md) for what has and has not been proven.
 
@@ -21,12 +21,12 @@ Hearthrack turns a rack of bare-metal servers into a unified, self-healing, main
 
 ```
 UI / SDK / CI
-    │  direct K8s API calls (/apis/frame.plume-labs.io/v1beta1/…)
+    │  direct K8s API calls (/apis/hearthrack.com/v1beta1/…)
     ▼
 Hearthrack CRDs  →  Hearthrack operator  →  cluster primitives (Argo, PriorityClasses, …)
 ```
 
-Deployed: the console talks to the apiserver through the in-pod `frame-uiproxy` sidecar, which impersonates the signed-in user (passkey login via `authd`). Local development has its own loop: see [docs/development.md](docs/development.md).
+Deployed: the console talks to the apiserver through the in-pod `hearthrack-uiproxy` sidecar, which impersonates the signed-in user (passkey login via `authd`). Local development has its own loop: see [docs/development.md](docs/development.md).
 
 ---
 
@@ -58,7 +58,7 @@ The console needs the API proxy *and* `authd` reachable (two terminals plus the 
 |---|---|
 | [Getting Started](docs/getting-started.md) | Prerequisites, local dev, first deploy |
 | [Architecture](docs/architecture.md) | Three layers, data flows, topology constraints |
-| [API & SDK](docs/api.md) | `FrameClient` SDK, auth, raw K8s API, RBAC |
+| [API & SDK](docs/api.md) | `HearthrackClient` SDK, auth, raw K8s API, RBAC |
 | [CRD Reference](docs/crd-reference.md) | All 21 CRDs across two API groups — fields, controllers, webhooks |
 | [Runbook](docs/runbook.md) | Health checks, failover, certificates, backup/restore, node tuning |
 | [Moving the console](docs/console-host-move.md) | New host name, passkeys and the order that keeps an admin signed in |
@@ -66,7 +66,7 @@ The console needs the API proxy *and* `authd` reachable (two terminals plus the 
 | [Deployment](docs/deployment.md) | Image build, kustomize overlays, cert-manager |
 | [Upgrading](docs/upgrading.md) | Chart adoption, chart upgrades, and what the API guarantees |
 | [Roadmap](docs/roadmap.md) | `v1beta1` beta → stable V1 |
-| [Naming](docs/naming.md) | Hearthrack vs. the `frame` names that remain in the API and on disk |
+| [Naming](docs/naming.md) | API groups, kinds, namespaces and images, and the former name |
 | [Known limitations](docs/known-limitations.md) | What is unproven, unsupported or deliberately out of scope |
 
 ---

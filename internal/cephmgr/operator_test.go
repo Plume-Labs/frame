@@ -113,7 +113,7 @@ func newOpDashboard(t *testing.T) *opDashboard {
 func (d *opDashboard) operator(t *testing.T) *Operator {
 	t.Helper()
 	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: d.srv.Certificate().Raw})
-	op, err := NewOperator(Config{BaseURL: d.srv.URL, Username: "frame-osd-operator", Password: "p", CAPEM: ca, ServerName: "example.com"}, nil)
+	op, err := NewOperator(Config{BaseURL: d.srv.URL, Username: "hearthrack-osd-operator", Password: "p", CAPEM: ca, ServerName: "example.com"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -301,7 +301,7 @@ func TestOperatorSetFlagSendsNothingWhenAlreadyThereOrNotSettable(t *testing.T) 
 func TestOperatorSetFlagReportsOtherFlagsThatMoved(t *testing.T) {
 	d := newOpDashboard(t)
 	op := d.operator(t)
-	// Someone sets norecover between Frame's read and its write.
+	// Someone sets norecover between Hearthrack's read and its write.
 	d.afterPut = func(f []string) []string { return append(f, "norecover") }
 	_, err := op.SetFlag(context.Background(), "noscrub", true)
 	var drift *FlagDriftError

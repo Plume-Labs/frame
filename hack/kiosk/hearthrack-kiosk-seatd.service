@@ -1,0 +1,24 @@
+# Opens the screen and input devices for the kiosk, so the browser's side needs no privilege.
+[Unit]
+Description=Hearthrack installer kiosk: seat daemon
+
+[Service]
+RootImage=/cdrom/hearthrack/kiosk/kiosk.squashfs
+# seatd's socket is /run/seatd.sock, fixed when it is built: its /run is a directory the kiosk also sees.
+Type=exec
+RuntimeDirectory=hearthrack-kiosk-seat
+MountAPIVFS=no
+BindPaths=/dev /run/hearthrack-kiosk-seat:/run
+ExecStart=/usr/sbin/seatd -u kiosk -g kiosk
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+DeviceAllow=char-input rw
+DeviceAllow=char-tty rw
+DeviceAllow=char-4 rw
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_SYS_TTY_CONFIG CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+NoNewPrivileges=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes

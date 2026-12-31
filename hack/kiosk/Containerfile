@@ -1,5 +1,5 @@
 # The installer kiosk's own root (hack/build-kiosk.sh): one Wayland compositor (cage), its seat
-# daemon and Chromium, nothing else. It is mounted read-only by frame-kiosk.service on the live
+# daemon and Chromium, nothing else. It is mounted read-only by hearthrack-kiosk.service on the live
 # installer and never reaches the installed machine.
 # Everything is pinned: the base by digest, every package by the snapshot date (apt checks
 # Debian's signature and each package's digest). A browser update is a new SNAPSHOT.
@@ -12,8 +12,8 @@ RUN set -eu; rm -f /etc/apt/sources.list.d/*; \
     apt-get -o Acquire::Retries=5 install -y --no-install-recommends cage seatd chromium fonts-dejavu-core; \
     dpkg-query -W -f '${Package} ${Version}\n' >/packages.txt; \
     echo 'kiosk:x:59990:59990::/run/kiosk:/usr/sbin/nologin' >>/etc/passwd; echo 'kiosk:x:59990:' >>/etc/group
-COPY policy.json /etc/chromium/policies/managed/frame.json
-RUN mkdir -p /run/frame-kiosk /run/frame-kiosk-seat /run/kiosk /run/udev /run/systemd/incoming; \
+COPY policy.json /etc/chromium/policies/managed/hearthrack.json
+RUN mkdir -p /run/hearthrack-kiosk /run/hearthrack-kiosk-seat /run/kiosk /run/udev /run/systemd/incoming; \
     # The pixman renderer needs no OpenGL: Mesa's drivers and LLVM are most of the weight.
     rm -rf /usr/lib/x86_64-linux-gnu/libLLVM* /usr/lib/x86_64-linux-gnu/libgallium* /usr/lib/x86_64-linux-gnu/dri \
       /usr/lib/x86_64-linux-gnu/gbm /usr/lib/x86_64-linux-gnu/libvulkan_* /usr/lib/chromium/libVkLayer* /usr/share/doc /usr/share/man /usr/share/info \

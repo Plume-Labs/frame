@@ -11,7 +11,7 @@ func TestRoleIsRecordedOnTheTargetBeforeTheRelock(t *testing.T) {
 	late := commands(t, parsed(t, s, ""), "late-commands")
 	n := -1
 	for i, c := range late {
-		if strings.Contains(c, "frame-node-role") {
+		if strings.Contains(c, "hearthrack-node-role") {
 			n = i
 		}
 	}
@@ -25,7 +25,7 @@ func TestRoleIsRecordedOnTheTargetBeforeTheRelock(t *testing.T) {
 
 func TestNoRoleRecordsNothing(t *testing.T) {
 	for _, c := range commands(t, parsed(t, goodSpec(), ""), "late-commands") {
-		if strings.Contains(c, "frame-node-role") {
+		if strings.Contains(c, "hearthrack-node-role") {
 			t.Errorf("role file written without a role: %s", c)
 		}
 	}

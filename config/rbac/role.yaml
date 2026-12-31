@@ -139,9 +139,9 @@ rules:
   - get
   - patch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts
+  - hearthalerts
   verbs:
   - create
   - delete
@@ -150,21 +150,21 @@ rules:
   - patch
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts/status
-  - framealertsubscriptions/status
-  - framecephactions/status
-  - framediskclaims/status
-  - frameinstalls/status
-  - framejobs/status
-  - framemachines/status
-  - framenodes/status
-  - frameosdreplacements/status
-  - frameresourcequotas/status
-  - framestorages/status
-  - frametasks/status
-  - frameupdates/status
+  - hearthalerts/status
+  - hearthalertsubscriptions/status
+  - hearthcephactions/status
+  - hearthdiskclaims/status
+  - hearthinstalls/status
+  - hearthjobs/status
+  - hearthmachines/status
+  - hearthnodes/status
+  - hearthosdreplacements/status
+  - hearthresourcequotas/status
+  - hearthstorages/status
+  - hearthtasks/status
+  - hearthupdates/status
   - nodetunings/status
   - schedulingpolicies/status
   verbs:
@@ -172,12 +172,12 @@ rules:
   - patch
   - update
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealertsubscriptions
-  - framereleases
-  - frameupdates
-  - frameusers
+  - hearthalertsubscriptions
+  - hearthreleases
+  - hearthupdates
+  - hearthusers
   - networkhealthpolicies
   - storagehealthpolicies
   verbs:
@@ -185,13 +185,13 @@ rules:
   - list
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framecephactions
-  - framediskclaims
-  - frameinstalls
-  - framemachines
-  - frameosdreplacements
+  - hearthcephactions
+  - hearthdiskclaims
+  - hearthinstalls
+  - hearthmachines
+  - hearthosdreplacements
   verbs:
   - get
   - list
@@ -199,27 +199,27 @@ rules:
   - update
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framecephactions/finalizers
-  - framediskclaims/finalizers
-  - frameinstalls/finalizers
-  - framejobs/finalizers
-  - framemachines/finalizers
-  - framenodes/finalizers
-  - frameosdreplacements/finalizers
-  - frameresourcequotas/finalizers
-  - framestorages/finalizers
+  - hearthcephactions/finalizers
+  - hearthdiskclaims/finalizers
+  - hearthinstalls/finalizers
+  - hearthjobs/finalizers
+  - hearthmachines/finalizers
+  - hearthnodes/finalizers
+  - hearthosdreplacements/finalizers
+  - hearthresourcequotas/finalizers
+  - hearthstorages/finalizers
   - nodetunings/finalizers
   - schedulingpolicies/finalizers
   verbs:
   - update
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framejobs
-  - framenodes
-  - frameresourcequotas
+  - hearthjobs
+  - hearthnodes
+  - hearthresourcequotas
   - nodetunings
   - schedulingpolicies
   verbs:
@@ -231,9 +231,9 @@ rules:
   - update
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framestorages
+  - hearthstorages
   verbs:
   - create
   - get
@@ -242,9 +242,9 @@ rules:
   - update
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - frametasks
+  - hearthtasks
   verbs:
   - create
 - apiGroups:
@@ -293,9 +293,9 @@ rules:
   - update
   - watch
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
-  - frameservices
+  - hearthservices
   verbs:
   - create
   - delete
@@ -305,21 +305,21 @@ rules:
   - update
   - watch
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
-  - frameservices/finalizers
+  - hearthservices/finalizers
   verbs:
   - update
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
-  - frameservices/status
+  - hearthservices/status
   verbs:
   - get
   - patch
   - update
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
   - inferencemodels
   verbs:
@@ -340,7 +340,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: manager-role
-  namespace: frame-system
+  namespace: hearthrack-system
 rules:
 - apiGroups:
   - ""
@@ -352,7 +352,7 @@ rules:
 - apiGroups:
   - ""
   resourceNames:
-  - frame-ceph-dashboard-state
+  - hearthrack-ceph-dashboard-state
   resources:
   - secrets
   verbs:

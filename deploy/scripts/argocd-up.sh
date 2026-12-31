@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # argocd-up.sh — install Argo CD for GitOps continuous delivery.
 #
-# Why: without it every deploy (applications, Frame's own UI) is manual —
+# Why: without it every deploy (applications, Hearthrack's own UI) is manual —
 # build, push or import the image on each node, kubectl set image.
 # Argo CD watches a git repo and reconciles the cluster to match; `git push`
 # replaces that whole dance for anything it manages.

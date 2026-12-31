@@ -20,7 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 const lastReceivedRefresh = 15 * time.Minute
@@ -91,9 +91,9 @@ func (r *Receiver) serve(req *http.Request) int {
 		return http.StatusBadRequest
 	}
 	for _, a := range p.Alerts {
-		state := framev1beta1.AlertStateFiring
+		state := hearthrackv1beta1.AlertStateFiring
 		if a.Status == StatusResolved {
-			state = framev1beta1.AlertStateResolved
+			state = hearthrackv1beta1.AlertStateResolved
 		}
 		alertsReceived.WithLabelValues(state).Inc()
 		if err := r.Record(req.Context(), a); err != nil {
@@ -130,15 +130,15 @@ func (r *Receiver) authorize(req *http.Request) int {
 	return 0
 }
 
-// Record writes one alert to its FrameAlert, whoever raised it: the webhook
+// Record writes one alert to its HearthAlert, whoever raised it: the webhook
 // above, or a controller with something of its own to say. Same object, same
 // relay, same subscriptions.
 func (r *Receiver) Record(ctx context.Context, a Alert) error {
 	now := metav1.NewTime(r.Now())
-	state := framev1beta1.AlertStateFiring
+	state := hearthrackv1beta1.AlertStateFiring
 	var endsAt *metav1.Time
 	if a.Status == StatusResolved {
-		state = framev1beta1.AlertStateResolved
+		state = hearthrackv1beta1.AlertStateResolved
 		t := metav1.NewTime(a.EndsAt.Truncate(time.Second))
 		endsAt = &t
 	}
@@ -149,7 +149,7 @@ func (r *Receiver) Record(ctx context.Context, a Alert) error {
 	// carries the original nanoseconds. Without truncating here first, the
 	// DeepEqual comparison below never matches on a resend and every single
 	// notification would issue an empty PATCH.
-	spec := framev1beta1.FrameAlertSpec{
+	spec := hearthrackv1beta1.HearthAlertSpec{
 		Fingerprint:  a.Fingerprint,
 		AlertName:    truncate(cmp.Or(a.Labels["alertname"], a.Labels["rule"]), 256), // Falco names its rule only
 		Severity:     truncate(a.Labels["severity"], 64),
@@ -161,11 +161,11 @@ func (r *Receiver) Record(ctx context.Context, a Alert) error {
 		GeneratorURL: truncate(a.GeneratorURL, 2048),
 	}
 
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	key := types.NamespacedName{Namespace: r.Namespace, Name: AlertObjectName(a.Fingerprint)}
 	err := r.Client.Get(ctx, key, &fa)
 	if apierrors.IsNotFound(err) {
-		fa = framev1beta1.FrameAlert{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}, Spec: spec}
+		fa = hearthrackv1beta1.HearthAlert{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}, Spec: spec}
 		if err := r.Client.Create(ctx, &fa); err != nil {
 			return err
 		}
@@ -191,7 +191,7 @@ func (r *Receiver) Record(ctx context.Context, a Alert) error {
 
 // patchStatus touches only state and lastReceivedAt; deliveries belong to
 // the relay and must not be sent back in this patch.
-func (r *Receiver) patchStatus(ctx context.Context, fa *framev1beta1.FrameAlert, state string, now metav1.Time) error {
+func (r *Receiver) patchStatus(ctx context.Context, fa *hearthrackv1beta1.HearthAlert, state string, now metav1.Time) error {
 	orig := fa.DeepCopy()
 	fa.Status.State = state
 	fa.Status.LastReceivedAt = &now

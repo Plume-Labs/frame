@@ -7,7 +7,7 @@
 #   hack/qemu-iso-test.sh bios|uefi
 #
 # Needs: qemu-system-x86_64, qemu-img (qemu-utils), ovmf (UEFI), xorriso, jq, ssh, a built provisiond
-# (FRAME_PROVISIOND_BIN, default: go build ./cmd/provisiond). Without /dev/kvm
+# (HEARTHRACK_PROVISIOND_BIN, default: go build ./cmd/provisiond). Without /dev/kvm
 # QEMU emulates the CPU and an install takes an hour or more: set TIMEOUT
 # (seconds, default 5400). Work files go in WORK (default ./qemu-out).
 #
@@ -36,7 +36,7 @@ case "$mode" in
   *) die "mode must be bios or uefi" ;;
 esac
 
-bin=${FRAME_PROVISIOND_BIN:-}
+bin=${HEARTHRACK_PROVISIOND_BIN:-}
 if [ -z "$bin" ]; then bin=$w/provisiond; (cd "$here" && go build -o "$bin" ./cmd/provisiond); fi
 [ -f "$w/key" ] || ssh-keygen -q -t ed25519 -N '' -C qemu-bench -f "$w/key"
 
@@ -51,12 +51,12 @@ u2f=(); if [ "${U2F:-0}" = 1 ]; then
   printf '%s\n%s\n' 'Z3JlZW5Ub21hdG9LZXlIYW5kbGU,cHVibGljS2V5QmxvYkFBQUFBQQ==,es256,+presence+pin' 'YmFja3VwS2V5SGFuZGxlQkJC,YmFja3VwUHVibGljS2V5QkJCQg==,es256,+presence+pin' >"$w/u2f-keys.txt"
   u2f=(--u2f-keys "$w/u2f-keys.txt")
 fi
-serial=frametest; size=$((8<<30))
+serial=hearthracktest; size=$((8<<30))
 qemu-img create -q -f qcow2 "$w/disk.qcow2" 8G
 
 trap '"$here/hack/build-iso.sh" --stop >/dev/null 2>&1 || true; [ -f "$w/qemu.pid" ] && kill "$(cat "$w/qemu.pid")" 2>/dev/null || true' EXIT
 export OUT=$w   # build-iso.sh --stop in the trap must find the same pid file
-FRAME_PROVISIOND_BIN=$bin MEDIA_BIND=127.0.0.1 "$here/hack/build-iso.sh" \
+HEARTHRACK_PROVISIOND_BIN=$bin MEDIA_BIND=127.0.0.1 "$here/hack/build-iso.sh" \
   --hostname qemu-$mode --boot "$mode" --ssh-key "$w/key.pub" --media-ip 10.0.2.2 \
   "${net[@]}" "${u2f[@]}" \
   --disk "/dev/disk/by-id/virtio-$serial:$size"
@@ -73,7 +73,7 @@ echo "==> waiting up to ${TIMEOUT}s for ssh hearthrack@127.0.0.1:$SSH_PORT (prog
 end=$((SECONDS+TIMEOUT))
 while [ $SECONDS -lt $end ]; do
   if got=$(ssh -i "$w/key" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-        -o ConnectTimeout=5 hearthrack@127.0.0.1 'cat /etc/frame-install-uid' 2>/dev/null) && [ -n "$got" ]; then
+        -o ConnectTimeout=5 hearthrack@127.0.0.1 'cat /etc/hearthrack-install-uid' 2>/dev/null) && [ -n "$got" ]; then
     echo "$got" >"$w/installed-uid"
     if [ "${U2F:-0}" = 1 ]; then
       ssh -i "$w/key" -p "$SSH_PORT" -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null hearthrack@127.0.0.1 \

@@ -133,10 +133,10 @@ func TestBundleIsDetectedAsItsRelease(t *testing.T) {
 		t.Fatalf("a release with another console image was detected: %q", v)
 	}
 
-	for _, name := range []string{"frame-updater", "frame-release-sync"} {
+	for _, name := range []string{"hearthrack-updater", "hearthrack-release-sync"} {
 		found := false
 		for _, o := range objs {
-			if d, ok := o.(*appsv1.Deployment); ok && d.Name == name && d.Namespace == "frame-system" {
+			if d, ok := o.(*appsv1.Deployment); ok && d.Name == name && d.Namespace == "hearthrack-system" {
 				found = true
 				for _, ctr := range d.Spec.Template.Spec.Containers {
 					if ctr.Image != m.Images[updater.UpdaterComponent] {
@@ -146,7 +146,7 @@ func TestBundleIsDetectedAsItsRelease(t *testing.T) {
 			}
 		}
 		if !found {
-			t.Errorf("Deployment frame-system/%s is not in the bundle", name)
+			t.Errorf("Deployment hearthrack-system/%s is not in the bundle", name)
 		}
 	}
 }

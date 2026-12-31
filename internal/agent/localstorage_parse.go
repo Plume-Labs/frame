@@ -23,7 +23,7 @@ import (
 	"strconv"
 	"strings"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Parsers for the local-storage reader. Text formats, not JSON, for ZFS on
@@ -62,14 +62,14 @@ func optPercent(s string) *int32 {
 }
 
 // parseZpoolList reads name,size,alloc,free,frag,cap,health, tab-separated.
-func parseZpoolList(out string) []framev1beta1.ZPool {
-	var pools []framev1beta1.ZPool
+func parseZpoolList(out string) []hearthrackv1beta1.ZPool {
+	var pools []hearthrackv1beta1.ZPool
 	for line := range strings.SplitSeq(out, "\n") {
 		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		if len(f) < 7 || f[0] == "" {
 			continue
 		}
-		pools = append(pools, framev1beta1.ZPool{
+		pools = append(pools, hearthrackv1beta1.ZPool{
 			Name:                 clipRunes(f[0], 128),
 			SizeBytes:            parseInt64(f[1]),
 			AllocatedBytes:       parseInt64(f[2]),
@@ -86,7 +86,7 @@ func parseZpoolList(out string) []framev1beta1.ZPool {
 
 type zpoolStatus struct {
 	name, scan, errors string
-	vdevs              []framev1beta1.ZVdev
+	vdevs              []hearthrackv1beta1.ZVdev
 }
 
 // zpoolKey is any "key:" line of zpool status (pool, state, status,
@@ -231,8 +231,8 @@ func zpoolStateIndex(f []string) int {
 
 // zpoolVdev builds one vdev row from its name, depth and the fields from
 // its state word on (state, then three counters when present, then a note).
-func zpoolVdev(name string, depth int, rest []string) framev1beta1.ZVdev {
-	v := framev1beta1.ZVdev{Name: clipRunes(name, 512), Depth: int32(max(depth, 0))}
+func zpoolVdev(name string, depth int, rest []string) hearthrackv1beta1.ZVdev {
+	v := hearthrackv1beta1.ZVdev{Name: clipRunes(name, 512), Depth: int32(max(depth, 0))}
 	if len(rest) >= 1 {
 		v.State = clipRunes(rest[0], 32)
 	}
@@ -257,7 +257,7 @@ var scrubDone = regexp.MustCompile(`scrub repaired .* with (\d+) errors on (.+?)
 // mergeZpoolStatus folds status into the pools listed by zpool list,
 // matched on name. A pool status knows but list does not (a race between
 // the two commands) is skipped: the next cycle sees it in both.
-func mergeZpoolStatus(pools []framev1beta1.ZPool, st []zpoolStatus) {
+func mergeZpoolStatus(pools []hearthrackv1beta1.ZPool, st []zpoolStatus) {
 	byName := map[string]int{}
 	for i := range pools {
 		byName[pools[i].Name] = i
@@ -283,8 +283,8 @@ func mergeZpoolStatus(pools []framev1beta1.ZPool, st []zpoolStatus) {
 
 // ── zfs list -Hp ───────────────────────────────────────────────────────────
 
-func parseZfsList(out string) []framev1beta1.ZFSDataset {
-	var ds []framev1beta1.ZFSDataset
+func parseZfsList(out string) []hearthrackv1beta1.ZFSDataset {
+	var ds []hearthrackv1beta1.ZFSDataset
 	for line := range strings.SplitSeq(out, "\n") {
 		f := strings.Split(strings.TrimRight(line, "\r"), "\t")
 		if len(f) < 6 || f[0] == "" {
@@ -294,7 +294,7 @@ func parseZfsList(out string) []framev1beta1.ZFSDataset {
 		if mp == "-" || mp == "none" {
 			mp = ""
 		}
-		ds = append(ds, framev1beta1.ZFSDataset{
+		ds = append(ds, hearthrackv1beta1.ZFSDataset{
 			Name:       clipRunes(f[0], 256),
 			UsedBytes:  parseInt64(f[1]),
 			AvailBytes: parseInt64(f[2]),
@@ -319,9 +319,9 @@ var (
 // parseMdstat reads /proc/mdstat. "Personalities" and "unused devices" are
 // not arrays; each "mdN : state [level] members…" line starts one, and the
 // indented lines after it carry its counts and sync progress.
-func parseMdstat(data string) []framev1beta1.MDArray {
-	var arrays []framev1beta1.MDArray
-	var cur *framev1beta1.MDArray
+func parseMdstat(data string) []hearthrackv1beta1.MDArray {
+	var arrays []hearthrackv1beta1.MDArray
+	var cur *hearthrackv1beta1.MDArray
 	for line := range strings.SplitSeq(data, "\n") {
 		if m := mdHeader.FindStringSubmatch(line); m != nil {
 			arrays = append(arrays, parseMdHeader(m[1], m[2]))
@@ -360,8 +360,8 @@ func parseMdstat(data string) []framev1beta1.MDArray {
 
 // parseMdHeader reads "active raid1 sdd2[0] sdc2[1](F)" or
 // "active (auto-read-only) raid1 …" or "inactive sdb[0](S)".
-func parseMdHeader(name, rest string) framev1beta1.MDArray {
-	a := framev1beta1.MDArray{Name: clipRunes(name, 32)}
+func parseMdHeader(name, rest string) hearthrackv1beta1.MDArray {
+	a := hearthrackv1beta1.MDArray{Name: clipRunes(name, 32)}
 	f := strings.Fields(rest)
 	i := 0
 	if i < len(f) {
@@ -386,7 +386,7 @@ func parseMdHeader(name, rest string) framev1beta1.MDArray {
 			a.MembersOmitted++
 			continue
 		}
-		a.Members = append(a.Members, framev1beta1.MDMember{
+		a.Members = append(a.Members, hearthrackv1beta1.MDMember{
 			Device: clipRunes(m[1], 64),
 			Failed: strings.Contains(m[2], "(F)"),
 			Spare:  strings.Contains(m[2], "(S)"),
@@ -413,7 +413,7 @@ func lvmRows(out, key string) ([]map[string]string, error) {
 	return rows, nil
 }
 
-func parseLVM(pvOut, vgOut, lvOut string) ([]framev1beta1.LVMPhysicalVolume, []framev1beta1.LVMVolumeGroup, []framev1beta1.LVMLogicalVolume, error) {
+func parseLVM(pvOut, vgOut, lvOut string) ([]hearthrackv1beta1.LVMPhysicalVolume, []hearthrackv1beta1.LVMVolumeGroup, []hearthrackv1beta1.LVMLogicalVolume, error) {
 	pvRows, err := lvmRows(pvOut, "pv")
 	if err != nil {
 		return nil, nil, nil, err
@@ -426,9 +426,9 @@ func parseLVM(pvOut, vgOut, lvOut string) ([]framev1beta1.LVMPhysicalVolume, []f
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	var pvs []framev1beta1.LVMPhysicalVolume
+	var pvs []hearthrackv1beta1.LVMPhysicalVolume
 	for _, r := range pvRows {
-		pvs = append(pvs, framev1beta1.LVMPhysicalVolume{
+		pvs = append(pvs, hearthrackv1beta1.LVMPhysicalVolume{
 			Name:      clipRunes(r["pv_name"], 512),
 			VG:        clipRunes(r["vg_name"], 128),
 			SizeBytes: parseInt64(r["pv_size"]),
@@ -436,9 +436,9 @@ func parseLVM(pvOut, vgOut, lvOut string) ([]framev1beta1.LVMPhysicalVolume, []f
 			Attr:      clipRunes(r["pv_attr"], 16),
 		})
 	}
-	var vgs []framev1beta1.LVMVolumeGroup
+	var vgs []hearthrackv1beta1.LVMVolumeGroup
 	for _, r := range vgRows {
-		vgs = append(vgs, framev1beta1.LVMVolumeGroup{
+		vgs = append(vgs, hearthrackv1beta1.LVMVolumeGroup{
 			Name:      clipRunes(r["vg_name"], 128),
 			SizeBytes: parseInt64(r["vg_size"]),
 			FreeBytes: parseInt64(r["vg_free"]),
@@ -447,9 +447,9 @@ func parseLVM(pvOut, vgOut, lvOut string) ([]framev1beta1.LVMPhysicalVolume, []f
 			Attr:      clipRunes(r["vg_attr"], 16),
 		})
 	}
-	var lvs []framev1beta1.LVMLogicalVolume
+	var lvs []hearthrackv1beta1.LVMLogicalVolume
 	for _, r := range lvRows {
-		lvs = append(lvs, framev1beta1.LVMLogicalVolume{
+		lvs = append(lvs, hearthrackv1beta1.LVMLogicalVolume{
 			Name:        clipRunes(r["lv_name"], 128),
 			VG:          clipRunes(r["vg_name"], 128),
 			SizeBytes:   parseInt64(r["lv_size"]),

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Application, AppComponent, APPLICATION_WATCH_PATHS, createFrameClient } from '@/lib/frame-sdk'
+import { Application, AppComponent, APPLICATION_WATCH_PATHS, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import type { WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
@@ -41,7 +41,7 @@ import {
 } from '@phosphor-icons/react'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const HEALTH_TONE: Record<Application['health'], Tone> = {
   healthy: 'accent',
@@ -70,7 +70,7 @@ const WATCHED = [...APPLICATION_WATCH_PATHS]
 
 export function ApplicationsView() {
   const { t } = useI18n()
-  const { state, reload } = useLiveResource<Application[]>(() => frame.apps.list(), [], WATCHED)
+  const { state, reload } = useLiveResource<Application[]>(() => hearthrack.apps.list(), [], WATCHED)
 
   return (
     <div className="space-y-6">
@@ -99,7 +99,7 @@ export function ApplicationsView() {
             <div className="text-xs text-muted-foreground">
               {richText(t('apps.unreachableHint'), {
                 path: <span className="font-mono">/apis</span>,
-                proxy: <span className="font-mono">frame-uiproxy</span>,
+                proxy: <span className="font-mono">hearthrack-uiproxy</span>,
               })}
             </div>
           </CardContent>
@@ -142,7 +142,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
     setPod(null)
     setLogsError(null)
     try {
-      const found = await frame.apps.pods(c)
+      const found = await hearthrack.apps.pods(c)
       setLogPods(found)
       setPod(found[0] ?? null)
     } catch (e) {
@@ -153,7 +153,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
   async function doRestart(c: AppComponent) {
     setBusy(c.name)
     try {
-      await frame.apps.restart(c)
+      await hearthrack.apps.restart(c)
       toast.success(t('apps.restarting', { name: c.name }))
       onChanged()
     } catch (e) {
@@ -169,7 +169,7 @@ function ApplicationCard({ app, onChanged, stale }: { app: Application; onChange
     if (target === c.desiredReplicas) return
     setBusy(c.name)
     try {
-      await frame.apps.scale(c, target)
+      await hearthrack.apps.scale(c, target)
       toast.success(t('apps.scaled', { name: c.name, n: target }))
       onChanged()
     } catch (e) {

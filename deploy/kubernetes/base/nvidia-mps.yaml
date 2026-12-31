@@ -20,7 +20,7 @@ metadata:
   namespace: kube-system
   labels:
     app: nvidia-mps
-    frame.plume-labs.io/optimization: nvidia-mps
+    hearthrack.com/optimization: nvidia-mps
 spec:
   selector:
     matchLabels:
@@ -149,10 +149,10 @@ spec:
 # ── LimitRange: enforce per-pod SM percentage via env injection ───────────────
 # Admission webhook (or pod mutating webhook) should inject
 # CUDA_MPS_ACTIVE_THREAD_PERCENTAGE into every inference pod.
-# The annotation below serves as the Frame convention.
+# The annotation below serves as the Hearthrack convention.
 #
 # Per-pod annotation:
-#   frame.plume-labs.io/mps-thread-pct: "25"
+#   hearthrack.com/mps-thread-pct: "25"
 #
 # Pods without the annotation get the DaemonSet default (25%).
 apiVersion: v1
@@ -161,7 +161,7 @@ metadata:
   name: nvidia-mps-defaults
   namespace: kube-system
   labels:
-    frame.plume-labs.io/optimization: nvidia-mps
+    hearthrack.com/optimization: nvidia-mps
 data:
   # Default SM percentage per client (tune per service class)
   HIGH_SERVICE_CLASS_THREAD_PCT: "50"

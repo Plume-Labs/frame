@@ -36,7 +36,7 @@ func validateDisks(disks []Disk) error {
 }
 
 // diskSizeAssertion is the last-ditch check, run on the machine itself before
-// the installer probes or wipes anything. Frame checked the serial remotely; this checks the
+// the installer probes or wipes anything. Hearthrack checked the serial remotely; this checks the
 // disks locally. Both can be wrong, but not in the same way.
 func diskSizeAssertion(l Layout) string {
 	if len(l.Disks) == 0 {

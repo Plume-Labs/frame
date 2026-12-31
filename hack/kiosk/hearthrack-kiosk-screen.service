@@ -1,0 +1,11 @@
+# Puts the kiosk's terminal (tty9) on the screen while the kiosk runs, and the text assistant's
+# (tty8) back once it has stopped for good.
+[Unit]
+Description=Hearthrack installer kiosk: switch the screen
+BindsTo=hearthrack-kiosk.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'echo "Starting the graphical installer (up to a minute). Text mode: Ctrl+Alt+F8" >/dev/tty9; exec chvt 9'
+ExecStop=/usr/bin/chvt 8

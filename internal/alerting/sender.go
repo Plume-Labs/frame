@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 type Outcome int
@@ -33,7 +33,7 @@ func NewSender() *Sender {
 	}}
 }
 
-func (s *Sender) Send(ctx context.Context, url, token, receiver string, a *framev1beta1.FrameAlert, state string) (Outcome, error) {
+func (s *Sender) Send(ctx context.Context, url, token, receiver string, a *hearthrackv1beta1.HearthAlert, state string) (Outcome, error) {
 	body, err := json.Marshal(buildPayload(receiver, a, state))
 	if err != nil {
 		return Permanent, err
@@ -60,10 +60,10 @@ func (s *Sender) Send(ctx context.Context, url, token, receiver string, a *frame
 	}
 }
 
-func buildPayload(receiver string, a *framev1beta1.FrameAlert, state string) Payload {
+func buildPayload(receiver string, a *hearthrackv1beta1.HearthAlert, state string) Payload {
 	status := StatusFiring
 	var endsAt time.Time
-	if state == framev1beta1.AlertStateResolved {
+	if state == hearthrackv1beta1.AlertStateResolved {
 		status = StatusResolved
 		if a.Spec.EndsAt != nil {
 			endsAt = a.Spec.EndsAt.Time

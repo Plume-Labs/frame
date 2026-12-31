@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
@@ -75,10 +75,10 @@ func TestSeedCatalogFillsOnlyAnEmptyCatalog(t *testing.T) {
 // A seed cut short leaves a catalog that is not empty and not whole.
 func TestSeedFinishesForAnInstanceAndLeavesDeletedDefaultsDeleted(t *testing.T) {
 	ctx := context.Background()
-	serving := &servicesv1beta1.FrameService{
+	serving := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "shop"},
-		Spec: servicesv1beta1.FrameServiceSpec{
-			Type: "inference", Parameters: map[string]framev1beta1.ParameterValue{"model": "qwen2.5-7b-instruct"},
+		Spec: servicesv1beta1.HearthServiceSpec{
+			Type: "inference", Parameters: map[string]hearthrackv1beta1.ParameterValue{"model": "qwen2.5-7b-instruct"},
 		},
 	}
 	spec := catalog["llama-3.1-8b-instruct"]
@@ -101,12 +101,12 @@ func TestSeedFinishesForAnInstanceAndLeavesDeletedDefaultsDeleted(t *testing.T) 
 }
 
 // An empty catalog is seeded before this manager serves the webhook
-// that listing FrameServices can need.
-func TestAnEmptyCatalogIsSeededWithoutListingFrameServices(t *testing.T) {
+// that listing HearthServices can need.
+func TestAnEmptyCatalogIsSeededWithoutListingHearthServices(t *testing.T) {
 	inner := catalogClient(t)
 	c := interceptor.NewClient(inner, interceptor.Funcs{
 		List: func(ctx context.Context, w client.WithWatch, list client.ObjectList, opts ...client.ListOption) error {
-			if _, ok := list.(*servicesv1beta1.FrameServiceList); ok {
+			if _, ok := list.(*servicesv1beta1.HearthServiceList); ok {
 				return apierrors.NewServiceUnavailable("webhook: connection refused")
 			}
 			return w.List(ctx, list, opts...)

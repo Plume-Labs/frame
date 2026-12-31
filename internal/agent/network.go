@@ -30,7 +30,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Reading the node's links. Files only, under root: no command, so nothing
@@ -55,17 +55,17 @@ const (
 // through the driver, and one that hangs must not hold up the agent's tick. A read
 // that never returns leaves the last report to age, which the controller sees.
 type NetworkCollector struct {
-	read func() *framev1beta1.MachineNetwork
+	read func() *hearthrackv1beta1.MachineNetwork
 
 	mu      sync.Mutex
-	last    *framev1beta1.MachineNetwork
+	last    *hearthrackv1beta1.MachineNetwork
 	running chan struct{}
 }
 
 // NewNetworkCollector reads root's links.
 func NewNetworkCollector(root string) *NetworkCollector {
 	windows := newTrafficWindows(filepath.Join(root, sysClassNet))
-	return &NetworkCollector{read: func() *framev1beta1.MachineNetwork {
+	return &NetworkCollector{read: func() *hearthrackv1beta1.MachineNetwork {
 		n := ObserveNetwork(root, time.Now())
 		// Its own time: a slow driver above must not read as a long interval.
 		windows.annotate(n, time.Now())
@@ -75,7 +75,7 @@ func NewNetworkCollector(root string) *NetworkCollector {
 
 // Latest returns the newest report, waiting at most wait for a read started now
 // or already running. nil only before the first read has ever finished.
-func (c *NetworkCollector) Latest(wait time.Duration) *framev1beta1.MachineNetwork {
+func (c *NetworkCollector) Latest(wait time.Duration) *hearthrackv1beta1.MachineNetwork {
 	c.mu.Lock()
 	done := c.running
 	if done == nil {
@@ -104,9 +104,9 @@ func (c *NetworkCollector) Latest(wait time.Duration) *framev1beta1.MachineNetwo
 
 // ObserveNetwork reads root's links. It never fails: a tree it cannot read
 // comes back with Error set, which is a state and not an empty node.
-func ObserveNetwork(root string, now time.Time) *framev1beta1.MachineNetwork {
+func ObserveNetwork(root string, now time.Time) *hearthrackv1beta1.MachineNetwork {
 	seen := metav1.NewTime(now)
-	out := &framev1beta1.MachineNetwork{ObservedAt: &seen}
+	out := &hearthrackv1beta1.MachineNetwork{ObservedAt: &seen}
 	base := filepath.Join(root, sysClassNet)
 	entries, err := os.ReadDir(base)
 	if err != nil {
@@ -119,7 +119,7 @@ func ObserveNetwork(root string, now time.Time) *framev1beta1.MachineNetwork {
 	}
 	sort.Strings(names)
 
-	port := func(i framev1beta1.NetworkInterface) {
+	port := func(i hearthrackv1beta1.NetworkInterface) {
 		if len(out.Interfaces) == maxInterfaces {
 			out.InterfacesOmitted++
 			return
@@ -135,7 +135,7 @@ func ObserveNetwork(root string, now time.Time) *framev1beta1.MachineNetwork {
 		// Unreadable is not absent: a port with no state, which the controller
 		// will not take for healthy, and neither a bond nor nothing.
 		case errors.Join(berr, verr, derr) != nil:
-			port(framev1beta1.NetworkInterface{Name: clipRunes(name, maxNameLen)})
+			port(hearthrackv1beta1.NetworkInterface{Name: clipRunes(name, maxNameLen)})
 		case bond:
 			if len(out.Bonds) == maxBonds {
 				out.BondsOmitted++
@@ -194,9 +194,9 @@ func firstField(s string) string {
 	return ""
 }
 
-func readInterface(dir, name string) framev1beta1.NetworkInterface {
+func readInterface(dir, name string) hearthrackv1beta1.NetworkInterface {
 	stat := func(counter string) int64 { return number(filepath.Join(dir, "statistics", counter)) }
-	iface := framev1beta1.NetworkInterface{
+	iface := hearthrackv1beta1.NetworkInterface{
 		Name:      clipRunes(name, maxNameLen),
 		OperState: clipRunes(text(filepath.Join(dir, "operstate")), 32),
 		Duplex:    clipRunes(text(filepath.Join(dir, "duplex")), 16),
@@ -217,10 +217,10 @@ func readInterface(dir, name string) framev1beta1.NetworkInterface {
 	return iface
 }
 
-func readBond(base, name string) framev1beta1.NetworkBond {
+func readBond(base, name string) hearthrackv1beta1.NetworkBond {
 	dir := filepath.Join(base, name)
 	attr := func(a string) string { return filepath.Join(dir, "bonding", a) }
-	bond := framev1beta1.NetworkBond{
+	bond := hearthrackv1beta1.NetworkBond{
 		Name:              clipRunes(name, maxNameLen),
 		Mode:              clipRunes(firstField(text(attr("mode"))), 32),
 		MIIStatus:         clipRunes(text(attr("mii_status")), 16),
@@ -245,7 +245,7 @@ func readBond(base, name string) framev1beta1.NetworkBond {
 			continue
 		}
 		slave := filepath.Join(base, member, "bonding_slave")
-		bond.Members = append(bond.Members, framev1beta1.BondMember{
+		bond.Members = append(bond.Members, hearthrackv1beta1.BondMember{
 			Name:         clipRunes(member, maxNameLen),
 			MIIStatus:    clipRunes(text(filepath.Join(slave, "mii_status")), 16),
 			State:        clipRunes(text(filepath.Join(slave, "state")), 16),

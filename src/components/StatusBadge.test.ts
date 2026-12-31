@@ -2,11 +2,11 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { StatusBadge, type StatusDomain } from './StatusBadge'
-import cephAction from '../../api/frame/v1beta1/framecephaction_types.go?raw'
-import osdReplacement from '../../api/frame/v1beta1/frameosdreplacement_types.go?raw'
-import install from '../../api/frame/v1beta1/frameinstall_types.go?raw'
-import update from '../../api/frame/v1beta1/frameupdate_types.go?raw'
-import task from '../../api/frame/v1beta1/frametask_types.go?raw'
+import cephAction from '../../api/hearthrack/v1beta1/hearthcephaction_types.go?raw'
+import osdReplacement from '../../api/hearthrack/v1beta1/hearthosdreplacement_types.go?raw'
+import install from '../../api/hearthrack/v1beta1/hearthinstall_types.go?raw'
+import update from '../../api/hearthrack/v1beta1/hearthupdate_types.go?raw'
+import task from '../../api/hearthrack/v1beta1/hearthtask_types.go?raw'
 
 const badge = (domain: StatusDomain, phase: string) => renderToStaticMarkup(createElement(StatusBadge, { domain, phase }))
 

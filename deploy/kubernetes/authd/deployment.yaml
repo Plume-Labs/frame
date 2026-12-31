@@ -46,7 +46,7 @@ spec:
             # rejects every login. OIDC_ISSUER_URL/OIDC_CLIENT_ID stay as-is
             # here: they match what the uiproxy sidecar validates
             # (deploy/kubernetes/base/deployment.yaml), the in-cluster
-            # Service DNS name and the `frame-ui` client id, both unchanged
+            # Service DNS name and the `hearthrack-ui` client id, both unchanged
             # since Stage 1.
             #
             # RP_ID/RP_ORIGIN are REPLACE_HOSTNAME, the same placeholder
@@ -65,7 +65,7 @@ spec:
             - name: OIDC_ISSUER_URL
               value: https://cluster-control-auth.cluster-control.svc
             - name: OIDC_CLIENT_ID
-              value: frame-ui
+              value: hearthrack-ui
             - name: RP_ID
               value: REPLACE_HOSTNAME
             - name: RP_ORIGIN
@@ -77,13 +77,13 @@ spec:
             - name: TOKEN_TTL
               value: 15m
             - name: KEYS_DIR
-              value: /etc/frame-auth-keys
+              value: /etc/hearthrack-auth-keys
             - name: TLS_CERT_FILE
-              value: /etc/frame-auth-tls/tls.crt
+              value: /etc/hearthrack-auth-tls/tls.crt
             - name: TLS_KEY_FILE
-              value: /etc/frame-auth-tls/tls.key
+              value: /etc/hearthrack-auth-tls/tls.key
             - name: BOOTSTRAP_SECRET_NAME
-              value: frame-auth-bootstrap
+              value: hearthrack-auth-bootstrap
             # WebAuthn user verification (a PIN or biometric checked by the
             # key itself). "log" accepts a key without one, as authd always
             # has, and logs "Signed in with passkey" with userVerified=… on
@@ -144,19 +144,19 @@ spec:
                 - ALL
           volumeMounts:
             - name: tls
-              mountPath: /etc/frame-auth-tls
+              mountPath: /etc/hearthrack-auth-tls
               readOnly: true
             - name: keys
-              mountPath: /etc/frame-auth-keys
+              mountPath: /etc/hearthrack-auth-keys
               readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
         - name: tls
           secret:
-            secretName: frame-auth-tls
+            secretName: hearthrack-auth-tls
         - name: keys
           secret:
-            secretName: frame-auth-keys
+            secretName: hearthrack-auth-keys
         - name: tmp
           emptyDir: {}

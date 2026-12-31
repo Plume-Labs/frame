@@ -18,10 +18,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-// sessionCookieFrom extracts the frame_session cookie a response set, failing
+// sessionCookieFrom extracts the hearthrack_session cookie a response set, failing
 // the test if there isn't one. Shared by every test below that needs to
 // carry a session from one request into the next.
 func sessionCookieFrom(t *testing.T, rec *httptest.ResponseRecorder) *http.Cookie {
@@ -49,7 +49,7 @@ func doWithCookie(t *testing.T, srv *Server, path, body string, cookie *http.Coo
 	return rec
 }
 
-func testServer(t *testing.T, users ...*framev1beta1.FrameUser) *Server {
+func testServer(t *testing.T, users ...*hearthrackv1beta1.HearthUser) *Server {
 	t.Helper()
 	store := storeWith(t, users...)
 	auth, err := NewAuthenticator("example.com", "https://example.com", store, testCodec())
@@ -85,25 +85,25 @@ func do(t *testing.T, srv *Server, method, path, body string) *httptest.Response
 // rather than threaded through as parameters that never vary.
 const (
 	bootstrapServerToken      = "s3cret-bootstrap"
-	bootstrapServerSecretName = "frame-auth-bootstrap"
+	bootstrapServerSecretName = "hearthrack-auth-bootstrap"
 	// testConsoleOrigin is what an invitation link is built on. Fixed here
 	// rather than threaded through as a parameter that never varies.
-	testConsoleOrigin = "https://frame.example"
+	testConsoleOrigin = "https://hearthrack.example"
 )
 
 // bootstrapServer builds a Server whose Store and ServerConfig.Client share the
 // same fake client, so a test can both drive /auth/bootstrap and read back
-// what it did to the FrameUser and the bootstrap Secret. testServer (above)
+// what it did to the HearthUser and the bootstrap Secret. testServer (above)
 // cannot be reused for this: it doesn't expose the client underneath its
 // Store, and the bootstrap-completion tests need to inspect that same client
 // directly (via NewStore, and via a raw Get on the Secret).
-func bootstrapServer(t *testing.T, seedSecret bool, users ...*framev1beta1.FrameUser) (*Server, client.Client) {
+func bootstrapServer(t *testing.T, seedSecret bool, users ...*hearthrackv1beta1.HearthUser) (*Server, client.Client) {
 	t.Helper()
 	s := scheme.Scheme
-	if err := framev1beta1.AddToScheme(s); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(s); err != nil {
 		t.Fatalf("scheme: %v", err)
 	}
-	b := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&framev1beta1.FrameUser{})
+	b := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&hearthrackv1beta1.HearthUser{})
 	for _, u := range users {
 		b = b.WithObjects(u)
 	}
@@ -148,7 +148,7 @@ func TestDiscoveryAndKeysArePublic(t *testing.T) {
 }
 
 func TestBootstrapClosesOnceAUserExists(t *testing.T) {
-	srv := testServer(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	srv := testServer(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	rec := do(t, srv, http.MethodPost, "/auth/bootstrap", `{"token":"s3cret-bootstrap","email":"eve@example.com"}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("bootstrap with an existing user = %d, want 404", rec.Code)
@@ -199,7 +199,7 @@ func TestBootstrapRefusesWhenNoTokenIsConfigured(t *testing.T) {
 }
 
 // TestBootstrapCreatesTheFirstAdminAndDeletesTheSecret is the test the brief's
-// stub could never fail: it reads the FrameUser back and asserts on its role
+// stub could never fail: it reads the HearthUser back and asserts on its role
 // and password mode, and confirms the bootstrap Secret is actually gone
 // afterwards, not just that the HTTP call returned 204.
 func TestBootstrapCreatesTheFirstAdminAndDeletesTheSecret(t *testing.T) {
@@ -215,15 +215,15 @@ func TestBootstrapCreatesTheFirstAdminAndDeletesTheSecret(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ByEmail after bootstrap: %v", err)
 	}
-	if u.Spec.Role != framev1beta1.RoleAdmin {
-		t.Fatalf("role = %q, want %q", u.Spec.Role, framev1beta1.RoleAdmin)
+	if u.Spec.Role != hearthrackv1beta1.RoleAdmin {
+		t.Fatalf("role = %q, want %q", u.Spec.Role, hearthrackv1beta1.RoleAdmin)
 	}
-	if u.Spec.PasswordAuth == framev1beta1.PasswordEnabled {
+	if u.Spec.PasswordAuth == hearthrackv1beta1.PasswordEnabled {
 		t.Fatal("bootstrap admin was created with password auth enabled; it must enrol a passkey first")
 	}
 
 	var secret corev1.Secret
-	err = c.Get(context.Background(), client.ObjectKey{Name: "frame-auth-bootstrap", Namespace: "cluster-control"}, &secret)
+	err = c.Get(context.Background(), client.ObjectKey{Name: "hearthrack-auth-bootstrap", Namespace: "cluster-control"}, &secret)
 	if !apierrors.IsNotFound(err) {
 		t.Fatalf("bootstrap secret still readable after use (err=%v) — the token could be replayed", err)
 	}
@@ -287,8 +287,8 @@ func TestBootstrapRejectsAnOverLongEmail(t *testing.T) {
 // path that never existed, so the route cannot be told apart from absence; no
 // session cookie may come back.
 func TestPasswordLoginIsNotServed(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
-	u.Spec.PasswordAuth = framev1beta1.PasswordEnabled
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
+	u.Spec.PasswordAuth = hearthrackv1beta1.PasswordEnabled
 	u.Status.PasswordHash = "$argon2id$v=19$m=65536,t=3,p=2$c2FsdA$aGFzaA"
 	srv := testServer(t, u)
 
@@ -309,7 +309,7 @@ func TestPasswordLoginIsNotServed(t *testing.T) {
 }
 
 // assertSessionCookie checks every attribute setSessionFor puts on the
-// frame_session cookie, on a real response. HttpOnly keeps it out of reach of
+// hearthrack_session cookie, on a real response. HttpOnly keeps it out of reach of
 // script (an XSS cannot lift the session), Secure keeps it off plain HTTP,
 // SameSite=Strict keeps cross-site requests from carrying it, Path "/" scopes
 // it to the console, and MaxAge bounds it to the session lifetime.
@@ -340,7 +340,7 @@ func assertSessionCookie(t *testing.T, rec *httptest.ResponseRecorder, wantMaxAg
 // (The invitation's enrolment cookie goes through the same setSessionFor; its
 // purpose and TTL are covered in server_invite_test.go.)
 func TestPasskeySignInSetsAHardenedSessionCookie(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	srv := testServer(t, u)
 	stubFinishLogin(t, u)
 	rec := postLoginFinish(t, srv)
@@ -360,7 +360,7 @@ func TestBootstrapSetsAHardenedSessionCookie(t *testing.T) {
 }
 
 func TestTokenRequiresASession(t *testing.T) {
-	srv := testServer(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	srv := testServer(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	rec := do(t, srv, http.MethodPost, "/auth/token", "")
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("token without session = %d, want 401", rec.Code)
@@ -399,7 +399,7 @@ func TestBootstrapSessionAllowsImmediateRegisterBegin(t *testing.T) {
 // set it (or anything derived from it) as a cookie, which would give an XSS
 // a way to read it that surviving only in memory is meant to prevent.
 func TestTokenIsBodyOnlyNeverCookie(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	srv := testServer(t, u)
 	session := sessionFor(t, srv, u)
 
@@ -438,7 +438,7 @@ func TestTokenIsBodyOnlyNeverCookie(t *testing.T) {
 // (made by the SPA while the user is active) re-seals the session cookie for
 // a full SessionTTL, and the renewed cookie is still a valid session.
 func TestTokenRenewsSession(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	srv := testServer(t, u)
 	session := sessionFor(t, srv, u)
 
@@ -458,7 +458,7 @@ func TestTokenRenewsSession(t *testing.T) {
 // TestTokenReflectsRoleChangedAfterSessionIssued guards role freshness: the
 // design document says minting "fresh from the current role" means a
 // demotion (or promotion) takes effect within one token lifetime instead of
-// lasting as long as the session. This creates a FrameUser, mints a session
+// lasting as long as the session. This creates a HearthUser, mints a session
 // for it directly (bypassing login, since only the role-after-session-issued
 // ordering matters here), promotes the account, and asserts the next
 // /auth/token call reflects the new role rather than a stale one captured
@@ -466,7 +466,7 @@ func TestTokenRenewsSession(t *testing.T) {
 // (see setSession), so this also incidentally proves the role is read fresh
 // from the store on every call to handleToken, not cached in the cookie.
 func TestTokenReflectsRoleChangedAfterSessionIssued(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleViewer)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer)
 	srv, c := bootstrapServer(t, false, u)
 
 	sessRec := httptest.NewRecorder()
@@ -475,11 +475,11 @@ func TestTokenReflectsRoleChangedAfterSessionIssued(t *testing.T) {
 	}
 	session := sessionCookieFrom(t, sessRec)
 
-	var fresh framev1beta1.FrameUser
+	var fresh hearthrackv1beta1.HearthUser
 	if err := c.Get(context.Background(), client.ObjectKey{Name: "alice", Namespace: "cluster-control"}, &fresh); err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	fresh.Spec.Role = framev1beta1.RoleAdmin
+	fresh.Spec.Role = hearthrackv1beta1.RoleAdmin
 	if err := c.Update(context.Background(), &fresh); err != nil {
 		t.Fatalf("promote alice to admin: %v", err)
 	}
@@ -517,8 +517,8 @@ func TestTokenReflectsRoleChangedAfterSessionIssued(t *testing.T) {
 // publicKey.user.name back out of the registration options and checking it
 // names the session owner, not the body's account.
 func TestRegisterBeginIgnoresRequestBodyAccount(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
-	bob := fixture("bob", "bob@example.com", framev1beta1.RoleViewer)
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
+	bob := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer)
 	srv := testServer(t, alice, bob)
 
 	sessRec := httptest.NewRecorder()

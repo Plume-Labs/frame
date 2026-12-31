@@ -1,12 +1,12 @@
 ---
-# Speculative Decoding — Draft Model + Frame Routing
+# Speculative Decoding — Draft Model + Hearthrack Routing
 # Apply with: kubectl apply -f deploy/jobs/speculative-decoding.yaml
 #
 # Architecture:
 #   A small draft model (1B params, 1 GPU, low latency) proposes N token
 #   continuations.  The target model (70B params) verifies them in a single
 #   forward pass, accepting on average ~72 % of draft tokens (EAGLE strategy).
-#   The Frame routing annotation directs eligible inference requests to the
+#   The Hearthrack routing annotation directs eligible inference requests to the
 #   speculative path automatically.
 #
 # Requirements:
@@ -20,7 +20,7 @@ kind: Namespace
 metadata:
   name: acme-inference
   labels:
-    frame.plume-labs.io/managed: "true"
+    hearthrack.com/managed: "true"
 ---
 # ── ConfigMap — shared vLLM speculative decoding args ────────────────────────
 apiVersion: v1
@@ -29,7 +29,7 @@ metadata:
   name: vllm-speculative-config
   namespace: acme-inference
   labels:
-    frame.plume-labs.io/optimization: speculative-decoding
+    hearthrack.com/optimization: speculative-decoding
 data:
   TARGET_MODEL: "meta-llama/Llama-3.1-70B-Instruct"
   DRAFT_MODEL:  "meta-llama/Llama-3.2-1B"
@@ -46,12 +46,12 @@ metadata:
   namespace: acme-inference
   labels:
     app: vllm-speculative
-    frame.plume-labs.io/optimization: speculative-decoding
+    hearthrack.com/optimization: speculative-decoding
   annotations:
-    frame.plume-labs.io/speculative-decoding: "enabled"
-    frame.plume-labs.io/speculative-strategy: "eagle"
-    # Comma-separated paths that Frame routes to this speculative engine
-    frame.plume-labs.io/speculative-routes: "/v1/chat/completions,/v1/completions"
+    hearthrack.com/speculative-decoding: "enabled"
+    hearthrack.com/speculative-strategy: "eagle"
+    # Comma-separated paths that Hearthrack routes to this speculative engine
+    hearthrack.com/speculative-routes: "/v1/chat/completions,/v1/completions"
 spec:
   replicas: 2
   selector:
@@ -147,7 +147,7 @@ metadata:
   namespace: acme-inference
   labels:
     app: vllm-speculative
-    frame.plume-labs.io/optimization: speculative-decoding
+    hearthrack.com/optimization: speculative-decoding
 spec:
   selector:
     app: vllm-speculative
@@ -157,10 +157,10 @@ spec:
       targetPort: http
   type: ClusterIP
 # ── Routing ───────────────────────────────────────────────────────────────
-# There is deliberately no Frame routing resource here.
+# There is deliberately no Hearthrack routing resource here.
 #
 # This file used to declare an `InferenceRoute` in
-# frame.plume-labs.io/v1alpha1. That kind has never existed: no Go type, no
+# hearthrack.com/v1alpha1. That kind has never existed: no Go type, no
 # CRD, no controller, no PROJECT entry — applying this file failed with
 # "no matches for kind". It was not added to satisfy the manifest, because
 # adding a kind to a group being frozen in order to make a stale manifest

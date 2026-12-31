@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { FrameAPIError } from '@/lib/frame-sdk'
+import { HearthrackAPIError } from '@/lib/hearthrack-sdk'
 import { PROBES, anyUsed, usageOf } from './useMenuUsage'
 
 describe('usageOf', () => {
@@ -9,9 +9,9 @@ describe('usageOf', () => {
   })
 
   it('counts an absent integration as unused, and any other failure as unknown', async () => {
-    expect(await usageOf(async () => Promise.reject(new FrameAPIError(404, 'not deployed')))).toBe('unused')
-    expect(await usageOf(async () => Promise.reject(new FrameAPIError(403, 'forbidden')))).toBe('unknown')
-    expect(await usageOf(async () => Promise.reject(new FrameAPIError(500, 'boom')))).toBe('unknown')
+    expect(await usageOf(async () => Promise.reject(new HearthrackAPIError(404, 'not deployed')))).toBe('unused')
+    expect(await usageOf(async () => Promise.reject(new HearthrackAPIError(403, 'forbidden')))).toBe('unknown')
+    expect(await usageOf(async () => Promise.reject(new HearthrackAPIError(500, 'boom')))).toBe('unknown')
     expect(await usageOf(async () => Promise.reject(new TypeError('network')))).toBe('unknown')
   })
 })

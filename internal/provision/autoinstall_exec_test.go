@@ -113,7 +113,7 @@ func TestDiskResolutionRefusesOneDiskUnderTwoNamesWhenRun(t *testing.T) {
 	}{
 		{"two different disks", devs[0], devs[1], 0},
 		{"the same disk under both names", devs[0], devs[0], 1},
-		{"second name resolves to nothing", devs[0], "/nonexistent/frame-test", 1},
+		{"second name resolves to nothing", devs[0], "/nonexistent/hearthrack-test", 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			bin := t.TempDir()
@@ -145,9 +145,9 @@ esac`)
 }
 
 // subiquity writes `lock_passwd: false` for the identity user into
-// 99-installer.cfg, and cloud-init's users_groups runs `passwd -u frame` on
+// 99-installer.cfg, and cloud-init's users_groups runs `passwd -u hearthrack` on
 // first boot -- undoing the late-command's lock (seen in the QEMU rehearsal:
-// `passwd -S frame` read P). runcmd runs after users_groups, so a runcmd
+// `passwd -S hearthrack` read P). runcmd runs after users_groups, so a runcmd
 // that locks again is the last word.
 func TestFirstBootRelocksTheAccountWhenRun(t *testing.T) {
 	late := commands(t, parsed(t, goodSpec(), ""), "late-commands")
@@ -165,7 +165,7 @@ func TestFirstBootRelocksTheAccountWhenRun(t *testing.T) {
 	if code, out := runSh(t, relockCommand(target), t.TempDir()); code != 0 {
 		t.Fatalf("relock command exited %d:\n%s", code, out)
 	}
-	path := filepath.Join(target, "etc/cloud/cloud.cfg.d/99-zz-frame-lock.cfg")
+	path := filepath.Join(target, "etc/cloud/cloud.cfg.d/99-zz-hearthrack-lock.cfg")
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -191,7 +191,7 @@ func pinTarget(t *testing.T) string {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(target, f)), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(target, f), []byte("network: {version: 2, ethernets: {frame0: {match: {name: 'en*'}}}}\n"), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(target, f), []byte("network: {version: 2, ethernets: {hearthrack0: {match: {name: 'en*'}}}}\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -230,7 +230,7 @@ echo "`+s.Network.Gateway+` dev enp3s0f1 src 192.0.2.210 uid 0 \    cache "`)
 		t.Fatalf("pin exited %d:\n%s", code, out)
 	}
 
-	path := filepath.Join(target, "etc/netplan/60-frame.yaml")
+	path := filepath.Join(target, "etc/netplan/60-hearthrack.yaml")
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -275,7 +275,7 @@ echo "`+s.Network.Gateway+` dev enp3s0f1 src 192.0.2.210 uid 0 \    cache "`)
 	}
 	// Without this, cloud-init's first boot finds no network config and
 	// falls back to DHCP on the first port it sees, writing 50-cloud-init.yaml.
-	cb, err := os.ReadFile(filepath.Join(target, "etc/cloud/cloud.cfg.d/99-zz-frame-network.cfg"))
+	cb, err := os.ReadFile(filepath.Join(target, "etc/cloud/cloud.cfg.d/99-zz-hearthrack-network.cfg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestNetplanPinRefusesWhenItCannotNameThePortWhenRun(t *testing.T) {
 			if code, out := runSh(t, netplanPin(v, s, target, sys), bin); code != 1 {
 				t.Errorf("pin exited %d, want 1:\n%s", code, out)
 			}
-			if _, err := os.Stat(filepath.Join(target, "etc/netplan/60-frame.yaml")); !os.IsNotExist(err) {
+			if _, err := os.Stat(filepath.Join(target, "etc/netplan/60-hearthrack.yaml")); !os.IsNotExist(err) {
 				t.Error("refused, but wrote a netplan anyway")
 			}
 			if _, err := os.Stat(filepath.Join(target, "etc/netplan/50-cloud-init.yaml")); err != nil {

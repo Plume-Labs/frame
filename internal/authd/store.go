@@ -8,7 +8,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // ErrUserNotFound is returned for both an unknown email and an unknown
@@ -23,7 +23,7 @@ var ErrLastCredential = errors.New("refusing to remove an account's last credent
 // errNoChange is returned by a mutateStatus callback that has nothing to write.
 var errNoChange = errors.New("no change")
 
-// Store is authd's view of the FrameUser resources.
+// Store is authd's view of the HearthUser resources.
 type Store struct {
 	client    client.Client
 	namespace string
@@ -33,8 +33,8 @@ func NewStore(c client.Client, namespace string) *Store {
 	return &Store{client: c, namespace: namespace}
 }
 
-func (s *Store) list(ctx context.Context) ([]framev1beta1.FrameUser, error) {
-	var users framev1beta1.FrameUserList
+func (s *Store) list(ctx context.Context) ([]hearthrackv1beta1.HearthUser, error) {
+	var users hearthrackv1beta1.HearthUserList
 	if err := s.client.List(ctx, &users, client.InNamespace(s.namespace)); err != nil {
 		return nil, fmt.Errorf("listing users: %w", err)
 	}
@@ -53,7 +53,7 @@ func (s *Store) list(ctx context.Context) ([]framev1beta1.FrameUser, error) {
 // which one the caller's credential actually belongs to. A duplicate-address
 // check is a different question, answered separately where it's asked (see
 // the invite route's own case-insensitive lookup).
-func (s *Store) ByEmail(ctx context.Context, email string) (*framev1beta1.FrameUser, error) {
+func (s *Store) ByEmail(ctx context.Context, email string) (*hearthrackv1beta1.HearthUser, error) {
 	items, err := s.list(ctx)
 	if err != nil {
 		return nil, err
@@ -66,12 +66,12 @@ func (s *Store) ByEmail(ctx context.Context, email string) (*framev1beta1.FrameU
 	return nil, ErrUserNotFound
 }
 
-// Create writes a brand-new FrameUser. Two callers reach it: /auth/bootstrap
+// Create writes a brand-new HearthUser. Two callers reach it: /auth/bootstrap
 // for the first admin, and /auth/invite for everyone after. Every other write
 // in this package goes through Status().Update via
 // AddCredential/UpdateSignCount/RemoveCredential, because every other write
 // is authd editing an account that already exists.
-func (s *Store) Create(ctx context.Context, u *framev1beta1.FrameUser) error {
+func (s *Store) Create(ctx context.Context, u *hearthrackv1beta1.HearthUser) error {
 	if u.Namespace == "" {
 		u.Namespace = s.namespace
 	}
@@ -83,7 +83,7 @@ func (s *Store) Create(ctx context.Context, u *framev1beta1.FrameUser) error {
 
 // ByCredentialID resolves the account owning a credential, which is how the
 // usernameless sign-in flow identifies who is at the keyboard.
-func (s *Store) ByCredentialID(ctx context.Context, credID string) (*framev1beta1.FrameUser, error) {
+func (s *Store) ByCredentialID(ctx context.Context, credID string) (*hearthrackv1beta1.HearthUser, error) {
 	items, err := s.list(ctx)
 	if err != nil {
 		return nil, err
@@ -105,7 +105,7 @@ func (s *Store) AdminCount(ctx context.Context) (int, error) {
 	}
 	n := 0
 	for _, u := range items {
-		if u.Spec.Role == framev1beta1.RoleAdmin {
+		if u.Spec.Role == hearthrackv1beta1.RoleAdmin {
 			n++
 		}
 	}
@@ -124,10 +124,10 @@ func (s *Store) AdminCount(ctx context.Context) (int, error) {
 // credential) judge the state that is actually stored, not the one this
 // request read earlier. On success u is replaced by what was written.
 func (s *Store) mutateStatus(
-	ctx context.Context, u *framev1beta1.FrameUser, fn func(*framev1beta1.FrameUser) error,
+	ctx context.Context, u *hearthrackv1beta1.HearthUser, fn func(*hearthrackv1beta1.HearthUser) error,
 ) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		var fresh framev1beta1.FrameUser
+		var fresh hearthrackv1beta1.HearthUser
 		if err := s.client.Get(ctx, client.ObjectKeyFromObject(u), &fresh); err != nil {
 			return err
 		}
@@ -151,7 +151,7 @@ func (s *Store) mutateStatus(
 // write behind an enrolment-link cookie, which is bound to one version of the
 // account: two ceremonies finishing at once on the same cookie both passed
 // sessionUserFor's check, and with AddCredential's retry both would land.
-func (s *Store) AddCredentialAt(ctx context.Context, u *framev1beta1.FrameUser, cred framev1beta1.WebAuthnCredential) error {
+func (s *Store) AddCredentialAt(ctx context.Context, u *hearthrackv1beta1.HearthUser, cred hearthrackv1beta1.WebAuthnCredential) error {
 	f := u.DeepCopy()
 	for _, existing := range f.Status.Credentials {
 		if existing.ID == cred.ID {
@@ -166,8 +166,8 @@ func (s *Store) AddCredentialAt(ctx context.Context, u *framev1beta1.FrameUser, 
 	return nil
 }
 
-func (s *Store) AddCredential(ctx context.Context, u *framev1beta1.FrameUser, cred framev1beta1.WebAuthnCredential) error {
-	return s.mutateStatus(ctx, u, func(f *framev1beta1.FrameUser) error {
+func (s *Store) AddCredential(ctx context.Context, u *hearthrackv1beta1.HearthUser, cred hearthrackv1beta1.WebAuthnCredential) error {
+	return s.mutateStatus(ctx, u, func(f *hearthrackv1beta1.HearthUser) error {
 		for _, existing := range f.Status.Credentials {
 			if existing.ID == cred.ID {
 				return fmt.Errorf("credential %s is already enrolled", cred.ID)
@@ -181,8 +181,8 @@ func (s *Store) AddCredential(ctx context.Context, u *framev1beta1.FrameUser, cr
 // UpdateSignCount records the authenticator's counter. It never lowers a stored
 // counter: a concurrent login may already have stored a higher one, and
 // lowering it would blunt cloned-authenticator detection.
-func (s *Store) UpdateSignCount(ctx context.Context, u *framev1beta1.FrameUser, credID string, count uint32) error {
-	return s.mutateStatus(ctx, u, func(f *framev1beta1.FrameUser) error {
+func (s *Store) UpdateSignCount(ctx context.Context, u *hearthrackv1beta1.HearthUser, credID string, count uint32) error {
+	return s.mutateStatus(ctx, u, func(f *hearthrackv1beta1.HearthUser) error {
 		for i := range f.Status.Credentials {
 			if f.Status.Credentials[i].ID == credID {
 				if count <= f.Status.Credentials[i].SignCount {
@@ -210,9 +210,9 @@ func (s *Store) UpdateSignCount(ctx context.Context, u *framev1beta1.FrameUser, 
 // did while POST /auth/login/password existed; keeping that exemption after
 // closing the route would let an account with passwordAuth: enabled revoke
 // its only key and strand itself.
-func (s *Store) RemoveCredential(ctx context.Context, u *framev1beta1.FrameUser, credID string) error {
-	return s.mutateStatus(ctx, u, func(f *framev1beta1.FrameUser) error {
-		kept := make([]framev1beta1.WebAuthnCredential, 0, len(f.Status.Credentials))
+func (s *Store) RemoveCredential(ctx context.Context, u *hearthrackv1beta1.HearthUser, credID string) error {
+	return s.mutateStatus(ctx, u, func(f *hearthrackv1beta1.HearthUser) error {
+		kept := make([]hearthrackv1beta1.WebAuthnCredential, 0, len(f.Status.Credentials))
 		found := false
 		for _, c := range f.Status.Credentials {
 			if c.ID == credID {

@@ -46,7 +46,7 @@ func DefaultBase() BaseSource {
 // baseHTTPClient is http.DefaultClient's behaviour plus one refusal: a
 // download that starts on https is not followed onto http. The checksum
 // would still catch different bytes, but the https a caller asked for
-// (cmd/bootstrap's FRAME_BASE_ISO_URL requires it) should hold for the
+// (cmd/bootstrap's HEARTHRACK_BASE_ISO_URL requires it) should hold for the
 // whole transfer, not only its first request. A var so a test can give it
 // a transport that trusts an httptest TLS server.
 var baseHTTPClient = &http.Client{

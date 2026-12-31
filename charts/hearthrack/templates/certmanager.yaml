@@ -2,10 +2,10 @@
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: {{ include "frame.name" . }}-selfsigned-issuer
+  name: {{ include "hearthrack.name" . }}-selfsigned-issuer
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 spec:
   selfSigned: {}
 {{- if .Values.webhooks.enabled }}
@@ -13,17 +13,17 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "frame.name" . }}-serving-cert
+  name: {{ include "hearthrack.name" . }}-serving-cert
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 spec:
   dnsNames:
-  - {{ include "frame.name" . }}-webhook-service.{{ .Release.Namespace }}.svc
-  - {{ include "frame.name" . }}-webhook-service.{{ .Release.Namespace }}.svc.cluster.local
+  - {{ include "hearthrack.name" . }}-webhook-service.{{ .Release.Namespace }}.svc
+  - {{ include "hearthrack.name" . }}-webhook-service.{{ .Release.Namespace }}.svc.cluster.local
   issuerRef:
     kind: Issuer
-    name: {{ include "frame.name" . }}-selfsigned-issuer
+    name: {{ include "hearthrack.name" . }}-selfsigned-issuer
   secretName: {{ .Values.webhooks.certSecretName }}
 {{- end }}
 {{- if .Values.metrics.enabled }}
@@ -37,17 +37,17 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "frame.name" . }}-metrics-certs
+  name: {{ include "hearthrack.name" . }}-metrics-certs
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 spec:
   dnsNames:
-  - {{ include "frame.name" . }}-controller-manager-metrics-service.{{ .Release.Namespace }}.svc
-  - {{ include "frame.name" . }}-controller-manager-metrics-service.{{ .Release.Namespace }}.svc.cluster.local
+  - {{ include "hearthrack.name" . }}-controller-manager-metrics-service.{{ .Release.Namespace }}.svc
+  - {{ include "hearthrack.name" . }}-controller-manager-metrics-service.{{ .Release.Namespace }}.svc.cluster.local
   issuerRef:
     kind: Issuer
-    name: {{ include "frame.name" . }}-selfsigned-issuer
+    name: {{ include "hearthrack.name" . }}-selfsigned-issuer
   secretName: metrics-server-cert
 {{- end }}
 {{- end }}

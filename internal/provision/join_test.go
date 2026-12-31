@@ -41,8 +41,8 @@ func (r *recordingSession) RunWithInput(ctx context.Context, cmd string, input [
 
 // needsRoot is the one file-permission fact about the installed machine
 // that this package got wrong. k3s writes its kubeconfig root-owned 0600
-// and Join sets no --write-kubeconfig-mode, so the frame user cannot `cat`
-// it. Everything else Frame reads over SSH -- the install marker -- the
+// and Join sets no --write-kubeconfig-mode, so the hearthrack user cannot `cat`
+// it. Everything else Hearthrack reads over SSH -- the install marker -- the
 // installer chmods 444 on purpose.
 //
 // A fake that served every file to a bare `cat` is what let `cluster: init`

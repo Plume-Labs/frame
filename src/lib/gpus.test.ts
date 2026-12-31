@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createFrameClient, type GpuInfo } from './frame-sdk'
+import { createHearthrackClient, type GpuInfo } from './hearthrack-sdk'
 import { cardsOf, gpusFromSamples, groupGpus, memoryOf, sum } from './gpus'
 import { summarizeTops } from './tops'
 
@@ -100,14 +100,14 @@ describe('cluster.gpus()', () => {
 
   it('reads every node from Prometheus', async () => {
     stub(true)
-    const gpus = await createFrameClient().cluster.gpus()
+    const gpus = await createHearthrackClient().cluster.gpus()
     expect(gpus.map((g) => g.node)).toEqual(['a', 'b'])
     expect(gpus.some((g) => g.oneNode)).toBe(false)
   })
 
   it('falls back to one exporter and says so when Prometheus is absent', async () => {
     stub(false)
-    const gpus = await createFrameClient().cluster.gpus()
+    const gpus = await createHearthrackClient().cluster.gpus()
     expect(gpus.map((g) => [g.node, g.utilPct, g.oneNode])).toEqual([['a', 5, true]])
   })
 })

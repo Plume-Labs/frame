@@ -1,36 +1,36 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  # Bare name, not "frame-provisiond": this manifest is wired into
-  # config/default/kustomization.yaml, whose namePrefix ("frame-") adds that
+  # Bare name, not "hearthrack-provisiond": this manifest is wired into
+  # config/default/kustomization.yaml, whose namePrefix ("hearthrack-") adds that
   # prefix at build time -- the same reason config/manager/manager.yaml's
   # Deployment is named "controller-manager" rather than
-  # "frame-controller-manager". Baking the prefix in here too would render
-  # as "frame-frame-provisiond".
+  # "hearthrack-controller-manager". Baking the prefix in here too would render
+  # as "hearthrack-hearthrack-provisiond".
   name: provisiond
-  # Placeholder, not the literal "frame-system": config/default's top-level
+  # Placeholder, not the literal "hearthrack-system": config/default's top-level
   # `namespace:` transformer rewrites every namespace reference (including
   # this one) at build time, the same as config/manager/manager.yaml's
   # Deployment, which uses this exact placeholder rather than the real
   # value.
   namespace: system
   labels:
-    app.kubernetes.io/name: frame-provisiond
-    app.kubernetes.io/part-of: frame
+    app.kubernetes.io/name: hearthrack-provisiond
+    app.kubernetes.io/part-of: hearthrack
 spec:
-  # Must stay 1. frame-provisiond keeps installer beacons in memory: the
+  # Must stay 1. hearthrack-provisiond keeps installer beacons in memory: the
   # media listener writes them and the build listener serves them back to
   # the manager, and a second replica would answer the manager's reads from
   # a process the machine never wrote to.
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: frame-provisiond
+      app.kubernetes.io/name: hearthrack-provisiond
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: frame-provisiond
-        app.kubernetes.io/part-of: frame
+        app.kubernetes.io/name: hearthrack-provisiond
+        app.kubernetes.io/part-of: hearthrack
     spec:
       # This component never talks to the Kubernetes apiserver -- see the
       # package comment on internal/provision (imports_test.go enforces it
@@ -47,14 +47,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: provisiond
-          image: frame-provisiond:latest
+          image: hearthrack-provisiond:latest
           imagePullPolicy: IfNotPresent
           env:
             # Matches the volume mount below: the directory both the build
             # API writes ~4 GB images into and the media listener reads
             # them back out of.
             - name: IMAGES_DIR
-              value: /var/lib/frame/images
+              value: /var/lib/hearthrack/images
             # A placeholder, exactly like config/manager/manager.yaml's
             # --provisiond-media-url, and deliberately the same string: this
             # is the same address seen from the other side (the manager
@@ -66,7 +66,7 @@ spec:
             # management network it knows nothing about, and provisiond
             # refuses to start without a valid one (cmd/provisiond/main.go's
             # validateMediaURL). Override with the base URL a machine's BMC
-            # can actually reach frame-provisiond's media listener at --
+            # can actually reach hearthrack-provisiond's media listener at --
             # the same value as manager.yaml's --provisiond-media-url --
             # before applying this outside hack/helm-parity.sh.
             - name: MEDIA_URL
@@ -115,7 +115,7 @@ spec:
             # that filled it, not a neighboring pod -- it is this
             # Deployment's own volume, not a shared one.
             - name: images
-              mountPath: /var/lib/frame/images
+              mountPath: /var/lib/hearthrack/images
             # Remaster extracts only the two GRUB files (a few KB) under
             # os.MkdirTemp's default directory (os.TempDir(), /tmp); with
             # readOnlyRootFilesystem set, that write needs its own volume.

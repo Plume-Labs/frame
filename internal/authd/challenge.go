@@ -45,9 +45,9 @@ var errSealTooLarge = errors.New("sealed data exceeds the size limit")
 type Purpose string
 
 const (
-	// PurposeSession seals/opens the "frame_session" cookie value.
+	// PurposeSession seals/opens the "hearthrack_session" cookie value.
 	PurposeSession Purpose = "session"
-	// PurposeChallenge seals/opens the "frame_challenge" cookie value used by
+	// PurposeChallenge seals/opens the "hearthrack_challenge" cookie value used by
 	// the WebAuthn registration and login ceremonies.
 	PurposeChallenge Purpose = "challenge"
 	// PurposeInvite seals/opens the token in an invitation link. It is the

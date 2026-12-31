@@ -35,7 +35,7 @@ const (
 // in status.metrics. It never fails the reconcile: a read that failed leaves the last
 // figures to go stale and says why in the MetricsAvailable condition. It returns when to
 // read again, zero for an instance with nothing to read.
-func (r *FrameServiceReconciler) observe(ctx context.Context, svc *servicesv1beta1.FrameService, prov provider.Provisioner) time.Duration {
+func (r *HearthServiceReconciler) observe(ctx context.Context, svc *servicesv1beta1.HearthService, prov provider.Provisioner) time.Duration {
 	observer, ok := prov.(provider.Observer)
 	if !ok {
 		return 0
@@ -73,7 +73,7 @@ func (r *FrameServiceReconciler) observe(ctx context.Context, svc *servicesv1bet
 		return requeueFor(err, got)
 	}
 
-	var fresh servicesv1beta1.FrameService
+	var fresh servicesv1beta1.HearthService
 	if gerr := r.Get(ctx, client.ObjectKeyFromObject(svc), &fresh); gerr != nil {
 		return requeueFor(err, got)
 	}
@@ -84,7 +84,7 @@ func (r *FrameServiceReconciler) observe(ctx context.Context, svc *servicesv1bet
 		meta.SetStatusCondition(&fresh.Status.Conditions, cond)
 	}
 	if uerr := r.Status().Update(ctx, &fresh); uerr != nil {
-		logf.FromContext(ctx).Error(uerr, "Could not write FrameService metrics", "name", svc.Name)
+		logf.FromContext(ctx).Error(uerr, "Could not write HearthService metrics", "name", svc.Name)
 		return metricsRequeue
 	}
 	svc.Status.Metrics, svc.Status.Conditions = fresh.Status.Metrics, fresh.Status.Conditions

@@ -74,9 +74,9 @@ func (f *signerFixture) mint(t *testing.T, sub, iss, aud string, groups []string
 
 func TestVerifyAcceptsAGoodToken(t *testing.T) {
 	f := newSignerFixture(t)
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", f.server.Client())
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", f.server.Client())
 
-	tok := f.mint(t, "alice@example.com", "https://authd", "frame-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
+	tok := f.mint(t, "alice@example.com", "https://authd", "hearthrack-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
 	id, err := v.Verify(context.Background(), tok)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
@@ -92,13 +92,13 @@ func TestVerifyAcceptsAGoodToken(t *testing.T) {
 func TestVerifyRejects(t *testing.T) {
 	f := newSignerFixture(t)
 	other := newSignerFixture(t)
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", f.server.Client())
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", f.server.Client())
 
 	cases := map[string]string{
-		"expired":      f.mint(t, "a@b.c", "https://authd", "frame-ui", []string{"viewers"}, time.Now().Add(-time.Minute)),
-		"wrong issuer": f.mint(t, "a@b.c", "https://evil", "frame-ui", []string{"viewers"}, time.Now().Add(time.Hour)),
+		"expired":      f.mint(t, "a@b.c", "https://authd", "hearthrack-ui", []string{"viewers"}, time.Now().Add(-time.Minute)),
+		"wrong issuer": f.mint(t, "a@b.c", "https://evil", "hearthrack-ui", []string{"viewers"}, time.Now().Add(time.Hour)),
 		"wrong aud":    f.mint(t, "a@b.c", "https://authd", "someone-else", []string{"viewers"}, time.Now().Add(time.Hour)),
-		"foreign key":  other.mint(t, "a@b.c", "https://authd", "frame-ui", []string{"admins"}, time.Now().Add(time.Hour)),
+		"foreign key":  other.mint(t, "a@b.c", "https://authd", "hearthrack-ui", []string{"admins"}, time.Now().Add(time.Hour)),
 		"not a jwt":    "hello",
 	}
 	for name, tok := range cases {
@@ -119,8 +119,8 @@ func TestVerifyCachesTheKeySet(t *testing.T) {
 	}))
 	defer counting.Close()
 
-	v := NewJWKSVerifier(counting.URL, "https://authd", "frame-ui", counting.Client())
-	tok := f.mint(t, "a@b.c", "https://authd", "frame-ui", []string{"viewers"}, time.Now().Add(time.Hour))
+	v := NewJWKSVerifier(counting.URL, "https://authd", "hearthrack-ui", counting.Client())
+	tok := f.mint(t, "a@b.c", "https://authd", "hearthrack-ui", []string{"viewers"}, time.Now().Add(time.Hour))
 	for range 3 {
 		if _, err := v.Verify(context.Background(), tok); err != nil {
 			t.Fatal(err)
@@ -203,10 +203,10 @@ func TestVerifyRefetchesOnceWhenAKeyRotates(t *testing.T) {
 	}))
 	defer server.Close()
 
-	v := NewJWKSVerifier(server.URL, "https://authd", "frame-ui", server.Client())
+	v := NewJWKSVerifier(server.URL, "https://authd", "hearthrack-ui", server.Client())
 
 	// Warm the cache against the original key.
-	tok1 := mintWithKey(t, key1, "k1", "a@b.c", "https://authd", "frame-ui", []string{"viewers"}, time.Now().Add(time.Hour))
+	tok1 := mintWithKey(t, key1, "k1", "a@b.c", "https://authd", "hearthrack-ui", []string{"viewers"}, time.Now().Add(time.Hour))
 	if _, err := v.Verify(context.Background(), tok1); err != nil {
 		t.Fatalf("warm-up Verify: %v", err)
 	}
@@ -217,7 +217,7 @@ func TestVerifyRefetchesOnceWhenAKeyRotates(t *testing.T) {
 	// authd rotates in a second key, then mints a token under it. The
 	// cached set (still key1-only) does not have "k2".
 	rotated.Store(true)
-	tok2 := mintWithKey(t, key2, "k2", "rotated@example.com", "https://authd", "frame-ui", []string{"admins"}, time.Now().Add(time.Hour))
+	tok2 := mintWithKey(t, key2, "k2", "rotated@example.com", "https://authd", "hearthrack-ui", []string{"admins"}, time.Now().Add(time.Hour))
 
 	id, err := v.Verify(context.Background(), tok2)
 	if err != nil {
@@ -234,7 +234,7 @@ func TestVerifyRefetchesOnceWhenAKeyRotates(t *testing.T) {
 // --- the JWKS endpoint's own TLS ------------------------------------------
 //
 // C2 of the whole-branch review. authd serves /keys over TLS with a
-// certificate issued by the in-cluster `frame-auth-ca` Issuer, and the
+// certificate issued by the in-cluster `hearthrack-auth-ca` Issuer, and the
 // uiproxy image is distroless/static — public roots only. With the default
 // client every JWKS fetch fails `x509: certificate signed by unknown
 // authority`, so Verify errors and the proxy 401s every single request.
@@ -272,8 +272,8 @@ func newTLSSignerFixture(t *testing.T) *tlsSignerFixture {
 func TestVerifyFailsAgainstAPrivateCAWithoutIt(t *testing.T) {
 	f := newTLSSignerFixture(t)
 	// nil client: exactly what cmd/uiproxy passed before this fix.
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", nil)
-	tok := f.mint(t, "alice@example.com", "https://authd", "frame-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", nil)
+	tok := f.mint(t, "alice@example.com", "https://authd", "hearthrack-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
 	if _, err := v.Verify(context.Background(), tok); err == nil {
 		t.Fatal("verified a token whose JWKS was served by an untrusted CA — the fixture is not testing what it claims")
 	} else if !strings.Contains(err.Error(), "x509") {
@@ -287,8 +287,8 @@ func TestVerifyTrustsTheConfiguredCA(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HTTPClientWithCA: %v", err)
 	}
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", hc)
-	tok := f.mint(t, "alice@example.com", "https://authd", "frame-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", hc)
+	tok := f.mint(t, "alice@example.com", "https://authd", "hearthrack-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
 	id, err := v.Verify(context.Background(), tok)
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
@@ -316,8 +316,8 @@ func TestHTTPClientWithCARejectsAnUnusableFile(t *testing.T) {
 // the wrong thing entirely.
 func TestRateLimitedFetchStillReportsTheOriginalFailure(t *testing.T) {
 	f := newTLSSignerFixture(t)
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", nil)
-	tok := f.mint(t, "alice@example.com", "https://authd", "frame-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", nil)
+	tok := f.mint(t, "alice@example.com", "https://authd", "hearthrack-ui", []string{"operators"}, time.Now().Add(10*time.Minute))
 	if _, err := v.Verify(context.Background(), tok); err == nil {
 		t.Fatal("expected the first fetch to fail")
 	}
@@ -334,7 +334,7 @@ func TestRateLimitedFetchStillReportsTheOriginalFailure(t *testing.T) {
 // with no `resourceNames` — email addresses are not an enumerable set, so
 // there is nothing to bind it to — and Verify passed `claims.Subject`
 // straight into `Impersonate-User`. The only thing keeping a subject like
-// `system:kube-controller-manager` out was `FrameUserSpec.Email`'s pattern,
+// `system:kube-controller-manager` out was `HearthUserSpec.Email`'s pattern,
 // in another kind's CRD, enforced by a component that is not this one.
 //
 // Not exploitable today: the subject comes from a token this verifier just
@@ -342,7 +342,7 @@ func TestRateLimitedFetchStillReportsTheOriginalFailure(t *testing.T) {
 // invariant local rather than borrowed, so it survives authd changing.
 func TestVerifyRejectsASubjectThatIsNotAnEmail(t *testing.T) {
 	f := newSignerFixture(t)
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", f.server.Client())
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", f.server.Client())
 
 	for _, sub := range []string{
 		"system:kube-controller-manager",
@@ -352,7 +352,7 @@ func TestVerifyRejectsASubjectThatIsNotAnEmail(t *testing.T) {
 		// An `@` alone is not enough: `system:` first is the dangerous shape.
 		"system:anything@example.com",
 	} {
-		tok := f.mint(t, sub, "https://authd", "frame-ui", []string{"admins"}, time.Now().Add(10*time.Minute))
+		tok := f.mint(t, sub, "https://authd", "hearthrack-ui", []string{"admins"}, time.Now().Add(10*time.Minute))
 		if _, err := v.Verify(context.Background(), tok); err == nil {
 			t.Errorf("accepted subject %q — that string goes verbatim into Impersonate-User", sub)
 		}
@@ -361,8 +361,8 @@ func TestVerifyRejectsASubjectThatIsNotAnEmail(t *testing.T) {
 
 func TestVerifyAcceptsAnOrdinaryEmail(t *testing.T) {
 	f := newSignerFixture(t)
-	v := NewJWKSVerifier(f.server.URL, "https://authd", "frame-ui", f.server.Client())
-	tok := f.mint(t, "alice@example.com", "https://authd", "frame-ui", []string{"admins"}, time.Now().Add(10*time.Minute))
+	v := NewJWKSVerifier(f.server.URL, "https://authd", "hearthrack-ui", f.server.Client())
+	tok := f.mint(t, "alice@example.com", "https://authd", "hearthrack-ui", []string{"admins"}, time.Now().Add(10*time.Minute))
 	if _, err := v.Verify(context.Background(), tok); err != nil {
 		t.Fatalf("rejected an ordinary email: %v", err)
 	}

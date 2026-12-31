@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useSession } from '@/hooks/useSession'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import {
   activeFlags,
   DEFAULT_FLAG_MINUTES,
@@ -28,7 +28,7 @@ import { Flag } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const ACTIONS: { value: CephActionKind; label: MessageKey }[] = [
   { value: 'OSDOut', label: 'cax.act.out' },
@@ -97,7 +97,7 @@ export function ActiveFlagsBanner({ items, admin, stale }: { items: CephAction[]
               disabled={stale}
               onClick={async () => {
                 try {
-                  await frame.cephActions.release(a)
+                  await hearthrack.cephActions.release(a)
                   toast.success(t('cax.releaseSent', { flag: a.flag }))
                 } catch (e) {
                   toast.error(t('cax.notReleased', { error: errText(e) }))
@@ -117,9 +117,9 @@ export function ActiveFlagsBanner({ items, admin, stale }: { items: CephAction[]
 export function LiveActiveFlags() {
   const { admin } = useSession()
   const { state } = useLiveResource<CephAction[]>(
-    () => frame.cephActions.list(),
+    () => hearthrack.cephActions.list(),
     [],
-    [frame.cephActions.watchPath()],
+    [hearthrack.cephActions.watchPath()],
     60_000,
   )
   return (
@@ -215,7 +215,7 @@ function NewAction({ stale }: { stale: boolean }) {
           ready={!stale}
           onConfirm={async () => {
             try {
-              await frame.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
+              await hearthrack.cephActions.create(action, osdNum, isFlag ? flag : '', Number(minutes))
               setOsd('')
               toast.success(t('cax.sent'))
             } catch (e) {
@@ -248,9 +248,9 @@ function ActionRow({ a }: { a: CephAction }) {
 export function CephActionsView() {
   const { t, tn } = useI18n()
   const { state } = useLiveResource<CephAction[]>(
-    () => frame.cephActions.list(),
+    () => hearthrack.cephActions.list(),
     [],
-    [frame.cephActions.watchPath()],
+    [hearthrack.cephActions.watchPath()],
     30_000,
   )
   const { admin } = useSession()

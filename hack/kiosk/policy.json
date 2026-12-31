@@ -1,6 +1,6 @@
 {
   "URLBlocklist": ["*"],
-  "URLAllowlist": ["http://127.0.0.1:8099", "file:///run/frame-kiosk/start.html"],
+  "URLAllowlist": ["http://127.0.0.1:8099", "file:///run/hearthrack-kiosk/start.html"],
   "DeveloperToolsAvailability": 2,
   "DownloadRestrictions": 3,
   "AllowFileSelectionDialogs": false,

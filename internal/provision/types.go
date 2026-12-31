@@ -22,7 +22,7 @@ type Spec struct {
 	// no console login at all (the account has no password). SSH is unaffected.
 	U2FKeys []string
 	// Role is what the node is for: one of the Role* constants, recorded in
-	// /etc/frame-node-role on the installed system so the join that follows
+	// /etc/hearthrack-node-role on the installed system so the join that follows
 	// (by hand, or by the controller) knows which taints and labels to apply.
 	// Empty: not recorded. It changes nothing about the installation itself.
 	Role string
@@ -32,7 +32,7 @@ type Spec struct {
 	Keyboard string
 	// NodeZero makes the installed system start a new cluster on its first
 	// boot and serve the console: the node-zero bundle the guided-installer
-	// medium carries (hack/build-node-zero-bundle.sh, at /frame/node-zero) is
+	// medium carries (hack/build-node-zero-bundle.sh, at /hearthrack/node-zero) is
 	// copied to the target and its first-boot unit enabled. Control-plane
 	// roles only. Set by the guided installer, never from JSON: provisiond's
 	// images carry no bundle, and a second node starting its own cluster
@@ -102,7 +102,7 @@ const (
 )
 
 // Layout has no raw escape hatch -- see InstallLayout's comment in
-// api/frame/v1beta1/frameinstall_types.go for why it was removed rather
+// api/hearthrack/v1beta1/hearthinstall_types.go for why it was removed rather
 // than kept as a way out that could not express what it existed for.
 type Layout struct {
 	Kind  LayoutKind `yaml:"kind"`
@@ -164,10 +164,10 @@ type ImageStore interface {
 }
 
 // NodeChecker answers whether the named node is Ready in the target cluster
-// -- which, when Spec.Cluster.Mode is ClusterInit, is not the cluster Frame
+// -- which, when Spec.Cluster.Mode is ClusterInit, is not the cluster Hearthrack
 // itself runs in.
 //
-// A nil kubeconfig means: check the cluster Frame itself is running in,
+// A nil kubeconfig means: check the cluster Hearthrack itself is running in,
 // rather than the one this installation just started. That is the case for
 // Spec.Cluster.Mode == ClusterJoin, where the joined node becomes part of an
 // existing cluster and Join produces no kubeconfig of its own for it.

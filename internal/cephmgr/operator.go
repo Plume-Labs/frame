@@ -29,7 +29,7 @@ import (
 )
 
 // The operator account: the second dashboard account, held by the manager
-// only, that the OSD replacement (FrameOSDReplacement) uses to change Ceph.
+// only, that the OSD replacement (HearthOSDReplacement) uses to change Ceph.
 // The console's own account (SecretName) stays read-only and is never used
 // here, and this one is never used for the Storage screen.
 //
@@ -56,7 +56,7 @@ import (
 // OperatorSecretName is the Secret holding the operator account, in the
 // manager's namespace, with the same keys as SecretName. No console tier
 // may read it (test/manifests pins this).
-const OperatorSecretName = "frame-ceph-operator"
+const OperatorSecretName = "hearthrack-ceph-operator"
 
 // MaxOSDID bounds an OSD id the operator client will put in a path.
 const MaxOSDID = 65535
@@ -354,7 +354,7 @@ func (o *Operator) Scrub(ctx context.Context, id int32, deep bool) error {
 }
 
 // SettableFlags are the cluster flags the console sets and unsets, each
-// for a while (FrameCephAction). pause, noup, nodown, noin and the others
+// for a while (HearthCephAction). pause, noup, nodown, noin and the others
 // are left to the command line.
 var SettableFlags = []string{"noout", "norebalance", "nobackfill", "norecover", "noscrub", "nodeep-scrub"}
 

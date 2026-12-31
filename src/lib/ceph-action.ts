@@ -1,8 +1,8 @@
 /**
- * FrameCephAction, projected for the "Ceph actions" screen: one everyday,
+ * HearthCephAction, projected for the "Ceph actions" screen: one everyday,
  * reversible Ceph gesture per object (in, out, restart, scrub, deep-scrub, a
  * flag for a while). The controller
- * (internal/controller/frame/framecephaction_controller.go) does every check
+ * (internal/controller/hearthrack/hearthcephaction_controller.go) does every check
  * and sends the gesture once; this file only builds the object and says what
  * the screen shows.
  */
@@ -35,13 +35,13 @@ export interface CephAction {
 }
 
 /** The CR as the apiserver returns it. */
-export interface FrameCephActionCR {
+export interface HearthCephActionCR {
   metadata: { name: string; namespace: string; creationTimestamp?: string }
   spec?: { action?: string; osdID?: number; flag?: string; durationMinutes?: number; release?: boolean }
   status?: { phase?: string; message?: string; expiresAt?: string; flagWasSet?: boolean; sentAt?: string }
 }
 
-export function crToCephAction(cr: FrameCephActionCR): CephAction {
+export function crToCephAction(cr: HearthCephActionCR): CephAction {
   const s = cr.status ?? {}
   return {
     name: cr.metadata.name,
@@ -152,8 +152,8 @@ export function newActionBody(
   const spec: Record<string, unknown> =
     action === 'SetFlag' ? { action, flag, durationMinutes: minutes } : { action, osdID: osd }
   return {
-    apiVersion: 'frame.plume-labs.io/v1beta1',
-    kind: 'FrameCephAction',
+    apiVersion: 'hearthrack.com/v1beta1',
+    kind: 'HearthCephAction',
     metadata: { name: `${action.toLowerCase()}-${what}-${stamp}`, namespace },
     spec,
   }

@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
@@ -161,15 +161,15 @@ func TestReadStrataWithoutAnEngine(t *testing.T) {
 
 // observeFixture is a Strata instance with its key Secret and a ready pod, with every
 // Secret call the provider makes recorded.
-func observeFixture(t *testing.T) (*Provider, *servicesv1beta1.FrameService, *[]string) {
+func observeFixture(t *testing.T) (*Provider, *servicesv1beta1.HearthService, *[]string) {
 	t.Helper()
 	sch := runtime.NewScheme()
 	_ = corev1.AddToScheme(sch)
 	_ = appsv1.AddToScheme(sch)
 	_ = servicesv1beta1.AddToScheme(sch)
-	svc := &servicesv1beta1.FrameService{
+	svc := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "apps"},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "inference", Parameters: map[string]framev1beta1.ParameterValue{"model": "big"}},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "inference", Parameters: map[string]hearthrackv1beta1.ParameterValue{"model": "big"}},
 	}
 	secretCalls := &[]string{}
 	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(strataModel(),

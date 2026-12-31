@@ -1,50 +1,50 @@
 # CRD Reference
 
-21 CRDs across two API groups: 17 in `frame.plume-labs.io` and
-`FrameService` plus `InferenceModel` in `services.plume-labs.io` — a separate
-group so the service catalog can move without blocking the `frame.plume-labs.io`
+21 CRDs across two API groups: 17 in `hearthrack.com` and
+`HearthService` plus `InferenceModel` in `services.hearthrack.com` — a separate
+group so the service catalog can move without blocking the `hearthrack.com`
 freeze (see [roadmap.md](roadmap.md)). Generated CRDs live in
 `config/crd/bases/`; sample CRs in `config/samples/`. Most kinds have a
-controller (`internal/controller/<group>/`, plus `internal/alerting/`); FrameUser
-and FrameTask have none. Webhooks live in `internal/webhook/<group>/v1beta1/`.
+controller (`internal/controller/<group>/`, plus `internal/alerting/`); HearthUser
+and HearthTask have none. Webhooks live in `internal/webhook/<group>/v1beta1/`.
 
 Every kind has one version, `v1beta1`. What it does and does not promise is in
 [upgrading.md](upgrading.md), "API versions and the migration path".
 
-NodeTuning and FrameTask report status as a `phase` rather than a `Ready`
-condition, and FrameMachine through `Reachable`: see each one's section. Read
+NodeTuning and HearthTask report status as a `phase` rather than a `Ready`
+condition, and HearthMachine through `Reachable`: see each one's section. Read
 them as documented divergences, not a licence to add more.
 
 ---
 
 ### `status.observedGeneration`
 
-Every long-lived kind except `FrameTask` carries a top-level
-`status.observedGeneration` (the one-shot acts FrameDiskClaim,
-FrameOSDReplacement and FrameCephAction do not, and neither does the
-receiver-written FrameAlert):
+Every long-lived kind except `HearthTask` carries a top-level
+`status.observedGeneration` (the one-shot acts HearthDiskClaim,
+HearthOSDReplacement and HearthCephAction do not, and neither does the
+receiver-written HearthAlert):
 the `metadata.generation` its status was computed from. Compare it to
 `metadata.generation` to tell whether the controller has seen the current
 spec. Conditions carry their own per-condition `observedGeneration` as well;
 the top-level field is the one a client can read without knowing which
-condition types this kind writes. `FrameTask` has neither: nothing ever
+condition types this kind writes. `HearthTask` has neither: nothing ever
 reconciles its `spec` against a later `spec`, so there is no "has the
 controller seen the current generation" question to answer — `spec` is
 written once and never patched, and `status` is the outcome of that one
-call, not a convergence against it. `FrameUser` has the field and no writer —
+call, not a convergence against it. `HearthUser` has the field and no writer —
 it has no controller.
 
 ### No top-level `status.phase`
 
-> **Exceptions added since the rule below was written.** FrameInstall,
-> FrameDiskClaim, FrameOSDReplacement and FrameCephAction are **one-shot acts**,
+> **Exceptions added since the rule below was written.** HearthInstall,
+> HearthDiskClaim, HearthOSDReplacement and HearthCephAction are **one-shot acts**,
 > not states to converge to: each runs once through a linear lifecycle and stops
 > (`Ready`/`Failed`, `Ready`/`Failed`, `Succeeded`/`Cancelled`/`Failed`,
-> `Done`/`Refused`/`Failed` respectively). Like FrameTask they report a `phase`;
-> unlike it, a controller drives them. FrameStorage carries a `phase`
+> `Done`/`Refused`/`Failed` respectively). Like HearthTask they report a `phase`;
+> unlike it, a controller drives them. HearthStorage carries a `phase`
 > (`Ready`/`Degraded`/`Unknown`) as a health summary the console reads.
-> NodeTuning, below, reports one per node. FrameAlert reports a `state`
-> (`Firing`/`Resolved`) and FrameAlertSubscription no phase at all. These are
+> NodeTuning, below, reports one per node. HearthAlert reports a `state`
+> (`Firing`/`Resolved`) and HearthAlertSubscription no phase at all. These are
 > documented divergences, not a licence: the rule still stands for any new kind
 > that describes a state rather than a one-shot act.
 
@@ -71,7 +71,7 @@ would have been the conventional answer; a per-node enum is what shipped.
 Clients reading NodeTuning must branch on `status.nodes[].phase` and
 `status.nodes[].realization`, not on conditions.
 
-**FrameTask is the other exception, and for a different reason: it is not
+**HearthTask is the other exception, and for a different reason: it is not
 reconciled at all.** It has no controller, so "add a second condition type"
 above does not apply to it the way it would to a reconciled kind — there is
 no desired state in `spec` for anything to converge toward, only a record of
@@ -80,12 +80,12 @@ one HTTP call the proxy already made and is now reporting the outcome of.
 `internal/uiproxy/recorder.go` as the call starts and finishes) is exactly
 the right shape for that: a finished HTTP call has exactly one dimension of
 health, not several that could disagree, which is the situation `Ready`
-conditions exist to express and a `FrameTask` never has. Reusing `Ready`
+conditions exist to express and a `HearthTask` never has. Reusing `Ready`
 here would invent a distinction — "ready" as opposed to what? — that the
 object has no second axis to hold.
 
-The `PHASE` column in `kubectl get framejobs` and
-`kubectl get framenodes` reads the `Ready`
+The `PHASE` column in `kubectl get hearthjobs` and
+`kubectl get hearthnodes` reads the `Ready`
 condition's `reason` directly.
 
 `Ready.reason` is therefore part of the frozen contract, because clients
@@ -93,15 +93,15 @@ branch on it:
 
 | Kind | `Ready.reason` vocabulary |
 |---|---|
-| FrameJob | `Submitted`, `Running`, `Suspended`, `Completed`, `Failed`. `status` is `True` only on `Completed`. |
-| FrameNode | `Online`, `Degraded`, `Offline` once the node is in the cluster; `AwaitingNode` while no Kubernetes Node carries its name; `Unclassified` when it may not write labels (see below). `Discovered` and `Provisioning` were written by the retired Talos path and may linger on an object until its next reconcile. `status` is `True` only on `Online`. |
-| FrameResourceQuota | `Reconciled` on success. A reconcile that fails returns an error and requeues rather than writing a failure reason. |
+| HearthJob | `Submitted`, `Running`, `Suspended`, `Completed`, `Failed`. `status` is `True` only on `Completed`. |
+| HearthNode | `Online`, `Degraded`, `Offline` once the node is in the cluster; `AwaitingNode` while no Kubernetes Node carries its name; `Unclassified` when it may not write labels (see below). `Discovered` and `Provisioning` were written by the retired Talos path and may linger on an object until its next reconcile. `status` is `True` only on `Online`. |
+| HearthResourceQuota | `Reconciled` on success. A reconcile that fails returns an error and requeues rather than writing a failure reason. |
 | SchedulingPolicy | `Applied` on success, `ReconcileError` otherwise (a missing scheduler Queue CRD degrades here rather than hard-failing, and also emits a `QueueCRDMissing` Event). |
-| FrameService | diagnostic, not a lifecycle: `Reconciled`, `UnknownType`, `NotProvisionable`, `SizeRefused`, `ModelCacheMissing`, and whatever else the provider returns. Read `status`, not `reason`. |
-| FrameUser | none — it has no controller. |
-| FrameTask | not applicable — it has no `Ready` condition at all; read `status.phase` (`Running`, `Succeeded`, `Failed`) instead, see below. |
+| HearthService | diagnostic, not a lifecycle: `Reconciled`, `UnknownType`, `NotProvisionable`, `SizeRefused`, `ModelCacheMissing`, and whatever else the provider returns. Read `status`, not `reason`. |
+| HearthUser | none — it has no controller. |
+| HearthTask | not applicable — it has no `Ready` condition at all; read `status.phase` (`Running`, `Succeeded`, `Failed`) instead, see below. |
 
-> **FrameMachine also writes four storage conditions:** `StorageDegraded`,
+> **HearthMachine also writes four storage conditions:** `StorageDegraded`,
 > `ScrubErrors`, `StorageCapacityHigh` and `DiskWearHigh`. Reason `Detected`
 > or `LastReadHeld` when `True`, `Healthy` when `False`, `ReadUnavailable` or
 > `WearNotReported` when `Unknown`. `Unknown` means not read, never healthy.
@@ -109,24 +109,24 @@ branch on it:
 > `LinkSpeedLow`, `LinkSaturated` and `LinkErrorsRising` follow the same vocabulary,
 > see [network.md](network.md).
 
-> **FrameMachine writes a condition, but not this one.** Its controller
+> **HearthMachine writes a condition, but not this one.** Its controller
 > writes `Reachable`, not `Ready` — a deliberate choice (`conditionReachable`
-> in `internal/controller/frame/framemachine_controller.go`): a chassis can
+> in `internal/controller/hearthrack/hearthmachine_controller.go`): a chassis can
 > answer its BMC while powered off, which is not a state any other
 > controller in this table would call `Ready`. `Reachable.reason` is
 > `Probed` on success; `TLSError`, `AuthFailed`, `Timeout`,
 > `ConnectionRefused`, `Unsupported`, `CredentialsUnavailable` or
-> `ProbeFailed` otherwise — see FrameMachine's
+> `ProbeFailed` otherwise — see HearthMachine's
 > own section below and [runbook.md](runbook.md) for what each means.
 
 ---
 
-## FrameNode
+## HearthNode
 
 How Hearthrack classifies one Kubernetes `v1.Node`: role, rack, zone, service
 class and RDMA, projected onto the node as labels. It does not install
-anything — installing a machine is `FrameInstall`'s job, and the hardware
-itself is a `FrameMachine`. (Until 2026-09-27 FrameNode also carried a Talos
+anything — installing a machine is `HearthInstall`'s job, and the hardware
+itself is a `HearthMachine`. (Until 2026-09-27 HearthNode also carried a Talos
 provisioning half — `spec.disk`, `status.discovered*`, a maintenance-API
 client. None of the stored objects ever used it; it is removed.)
 
@@ -156,42 +156,42 @@ this cleanup, and is removed with the same evidence).
 `Role`, `ServiceClass`, `Zone`, `Age`.
 
 **Controller:** finalizer-guarded; secondary-watches core `v1.Node` and maps
-it back to its FrameNode (`nodeToFrameNode`) to keep the `Ready` condition and
+it back to its HearthNode (`nodeToHearthNode`) to keep the `Ready` condition and
 versions in sync. It branches on the `Ready` condition's `reason`.
 
 ### Node labels Hearthrack writes
 
-The FrameNode controller projects five labels onto the corresponding
-`corev1.Node`, and strips them when the FrameNode is deleted. **These are
+The HearthNode controller projects five labels onto the corresponding
+`corev1.Node`, and strips them when the HearthNode is deleted. **These are
 API.** Two other components select on them, so renaming one unschedules
 running workloads at runtime with no admission-time error to warn anyone.
 
 | Key | Source | Read by |
 |---|---|---|
-| `frame.plume-labs.io/rack` | `spec.rack` | operators; topology-aware placement |
+| `hearthrack.com/rack` | `spec.rack` | operators; topology-aware placement |
 | `topology.kubernetes.io/zone` | `spec.zone` | Kubernetes' own well-known zone key |
-| `frame.plume-labs.io/service-class` | `spec.serviceClass` | the inference provider's `NodeSelector`; the FrameJob controller's Workflow labels |
-| `frame.plume-labs.io/role` | `spec.role` | operators |
-| `frame.plume-labs.io/rdma` | `"true"` when `spec.rdmaInterface` is set | operators |
+| `hearthrack.com/service-class` | `spec.serviceClass` | the inference provider's `NodeSelector`; the HearthJob controller's Workflow labels |
+| `hearthrack.com/role` | `spec.role` | operators |
+| `hearthrack.com/rdma` | `"true"` when `spec.rdmaInterface` is set | operators |
 
 Empty values are not written: a label that is absent means "unclassified",
 and there is no separate "explicitly empty" state.
 
-`rack` lives under `frame.plume-labs.io/`, not `topology.kubernetes.io/`.
+`rack` lives under `hearthrack.com/`, not `topology.kubernetes.io/`.
 The well-known keys in the `kubernetes.io` namespace are `zone` and `region`;
 `rack` is not one of them and that prefix is reserved for upstream use. Hearthrack
 wrote `topology.kubernetes.io/rack` before `v1beta1`; the controller removes
 that key on every reconcile so an existing node relabels itself.
 
-**One key, two meanings.** `frame.plume-labs.io/service-class` on a **Node**
-is the tier of hardware the FrameNode controller classified. The same key on
-a **Namespace** selects which namespaces a `FrameResourceQuota` projects
+**One key, two meanings.** `hearthrack.com/service-class` on a **Node**
+is the tier of hardware the HearthNode controller classified. The same key on
+a **Namespace** selects which namespaces a `HearthResourceQuota` projects
 into. They are unrelated; the shared key is historical and is frozen as-is
 because renaming either breaks the other's readers silently.
 
 ---
 
-## FrameJob
+## HearthJob
 
 A workload submitted to the cluster, realized as an Argo `Workflow`.
 
@@ -206,7 +206,7 @@ default in the schema as well as in the defaulting webhook, which means the
 default is applied *before* CEL evaluates rather than after.
 
 `spec.namespace` was removed in `v1beta1` (F5). The Argo Workflow is created
-in the FrameJob's own namespace. Removal, rather than a
+in the HearthJob's own namespace. Removal, rather than a
 `SubjectAccessReview` on the caller, is what closed the cross-namespace
 reach: the SAR is the correct multi-tenant answer and needs
 `AdmissionRequest.UserInfo` plumbed into a raw `admission.Handler`, a
@@ -217,13 +217,13 @@ there first and is strictly safer.
 was `Required` and pattern-validated, but no controller ever read it
 (`metadata.name` is used throughout) and the SDK's submit path never sent
 it. There is no rule coupling `gpuCount` to `serviceClass`. One used to be
-enforced by the webhook (`framejob_webhook.go`'s `validateFrameJob`) for
+enforced by the webhook (`hearthjob_webhook.go`'s `validateHearthJob`) for
 `gpuCount > 0` jobs at `serviceClass: LOW`, but it only ever ran for the
 three pipelines in `knownPipelines` — it silently didn't apply to
 `training` or most other real pipelines — and it was deleted outright in
 the v1beta1 freeze (F8) rather than repaired, because it coupled two
 orthogonal properties: how much hardware a job wants and how preemptible
-it is. `validateFrameJob` today only warns, never rejects: it returns a
+it is. `validateHearthJob` today only warns, never rejects: it returns a
 warning when `pipeline` is outside `knownPipelines`, on the grounds that
 `pipeline` names an Argo `WorkflowTemplate` Hearthrack does not own, so
 enumerating other people's templates isn't Hearthrack's business. See
@@ -238,9 +238,9 @@ all optional and additive under the freeze:
 - `activeDeadlineSeconds` (at least 1): set on the pod, for a batch/v1 Job and
   a Volcano Job alike. The clock starts when the pod starts, not while it is
   pending; past it the pod is killed. A batch/v1 Job then fails (no retry),
-  so the FrameJob ends `Failed`; the Volcano path relies on Volcano reporting
+  so the HearthJob ends `Failed`; the Volcano path relies on Volcano reporting
   the failed task, which no test here exercises.
-- `nodeSelector` (at most 32 labels). A FrameJob sets no toleration, so it
+- `nodeSelector` (at most 32 labels). A HearthJob sets no toleration, so it
   cannot land on a tainted node.
 - `volumes` (at most 16): each item is a `name`, an absolute `mountPath`, an
   optional `readOnly`, and exactly one of `persistentVolumeClaim.claimName`
@@ -264,17 +264,17 @@ created before this change keep their pod: the controller only builds a
 workload when none exists.
 
 **PVC volumes need a namespace opt-in.** The workload is always created in
-the FrameJob's namespace, and Kubernetes resolves `claimName` in the pod's
-namespace, so a FrameJob cannot reach a claim in another namespace. Inside
+the HearthJob's namespace, and Kubernetes resolves `claimName` in the pod's
+namespace, so a HearthJob cannot reach a claim in another namespace. Inside
 its own namespace it reaches every claim, through the controller, even for
-someone without the right to create pods; and `frame:operators` may create
-FrameJobs in every namespace. So a PVC volume fails closed: it is allowed only
-in a namespace labelled `frame.plume-labs.io/job-volumes=allowed`. The shipped
-RBAC gives `frame:operators` no `update` or `patch` on namespaces
+someone without the right to create pods; and `hearthrack:operators` may create
+HearthJobs in every namespace. So a PVC volume fails closed: it is allowed only
+in a namespace labelled `hearthrack.com/job-volumes=allowed`. The shipped
+RBAC gives `hearthrack:operators` no `update` or `patch` on namespaces
 (`test/manifests/operators_cannot_label_namespaces_test.go`), so only a cluster
 administrator can set it:
 
-    kubectl label namespace <namespace> frame.plume-labs.io/job-volumes=allowed
+    kubectl label namespace <namespace> hearthrack.com/job-volumes=allowed
 
 Label only a dedicated namespace that holds the job's own claims, never one
 holding data other people should not read. The validating webhook refuses
@@ -291,9 +291,9 @@ CephFS shared volumes are not used.
 Secret through `env[].valueFrom.secretKeyRef` or `envFrom[].secretRef`, always
 in its own namespace. Through the controller that reaches every Secret of the
 namespace, so such a job is allowed only in a namespace labelled
-`frame.plume-labs.io/job-secrets=allowed`, set by a cluster administrator:
+`hearthrack.com/job-secrets=allowed`, set by a cluster administrator:
 
-    kubectl label namespace <namespace> frame.plume-labs.io/job-secrets=allowed
+    kubectl label namespace <namespace> hearthrack.com/job-secrets=allowed
 
 It is a separate label from `job-volumes`: opening a namespace's claims does
 not open its Secrets. The webhook refuses such a job at creation, and on update
@@ -304,7 +304,7 @@ once. ConfigMap references (`configMapRef`, `configMapKeyRef`), `fieldRef`,
 `resourceFieldRef` and `fileKeyRef` need no opt-in. A container job has no
 field for `imagePullSecrets`, `serviceAccountName`, or a Secret or projected
 volume. A pipeline job names only a WorkflowTemplate and string parameters;
-what that template reads is decided by whoever wrote it, not by the FrameJob.
+what that template reads is decided by whoever wrote it, not by the HearthJob.
 
 **Status:** `conditions[]`, `argoWorkflowName`, `startTime`,
 `completionTime`, `message`, `observedGeneration`. There is no
@@ -319,16 +319,16 @@ to write once and never update is gone (F3).
 `Pipeline`, `ServiceClass`, `GPUs`, `Age`.
 
 **Controller:**
-- On create: builds an Argo `Workflow` in the FrameJob's own namespace, with
+- On create: builds an Argo `Workflow` in the HearthJob's own namespace, with
   `spec.suspend`, `priorityClassName` (mapped from `priority` →
-  `frame-{priority}`), and arguments `gpu-count` + `service-class`; sets
+  `hearthrack-{priority}`), and arguments `gpu-count` + `service-class`; sets
   `Ready` to `Submitted`.
 - On update: syncs `spec.suspended` → `Workflow.spec.suspend` via patch;
   derives the `Ready` reason from workflow status (Argo `Succeeded` →
   `Completed`, etc.); surfaces `Suspended` when `spec.suspended=true` and the
   workflow isn't terminal.
-- Secondary watch on Argo `Workflow` objects (label `frame.plume-labs.io/job` +
-  `frame.plume-labs.io/job-namespace`) — reacts to Workflow changes instead of
+- Secondary watch on Argo `Workflow` objects (label `hearthrack.com/job` +
+  `hearthrack.com/job-namespace`) — reacts to Workflow changes instead of
   polling every 30 s.
 - On delete: removes the Workflow via finalizer.
 
@@ -350,7 +350,7 @@ set (CEL, mirroring the existing webhook check).
 created a Volcano/YuniKorn `PodGroup` or set a `minMember` — setting it had
 zero cluster-side effect beyond the validation rule. Gang scheduling is
 unimplemented; see `docs/roadmap.md`'s V1 path, which records that it
-belongs on `FrameJob` (a property of the job being scheduled, not the
+belongs on `HearthJob` (a property of the job being scheduled, not the
 policy) if someone builds it.
 
 **Status:** `conditions[]`, `observedGeneration`.
@@ -362,8 +362,8 @@ schedulingpolicy` showed only `NAME`/`AGE`.
 **Controller:**
 - Reconciles a cluster-scoped `PriorityClass` named by `spec.priorityClass`
   with `value=spec.priorityValue` and `preemptionPolicy` derived from
-  `spec.preemption`. Uses two labels (`frame.plume-labs.io/policy-namespace` +
-  `frame.plume-labs.io/policy-name`) to track ownership across scope boundaries.
+  `spec.preemption`. Uses two labels (`hearthrack.com/policy-namespace` +
+  `hearthrack.com/policy-name`) to track ownership across scope boundaries.
 - When `scheduler=volcano`: reconciles a `scheduling.volcano.sh/v1beta1/Queue`
   with `weight` and `reclaimable`.
 - When `scheduler=yunikorn`: reconciles a `yunikorn.apache.org/v1alpha1/Queue`
@@ -375,11 +375,11 @@ schedulingpolicy` showed only `NAME`/`AGE`.
 
 ---
 
-## FrameResourceQuota
+## HearthResourceQuota
 
 Per-service-class resource ceiling. The controller projects it as a
-`ResourceQuota` named `frame-<serviceclass>` into every namespace labelled
-`frame.plume-labs.io/service-class` with the matching value.
+`ResourceQuota` named `hearthrack-<serviceclass>` into every namespace labelled
+`hearthrack.com/service-class` with the matching value.
 
 **Spec:** `serviceClass`, optional `maxGPUs` (0–1024), `maxCPU` (Quantity),
 `maxMemory` (Quantity), `maxJobs`. At least one of the four limits must be
@@ -389,7 +389,7 @@ set (CEL, mirroring the existing webhook check).
 namespaces this quota projects into) and `used` — the sum of `status.used`
 across every projected `corev1.ResourceQuota`, keyed exactly as
 `buildResourceList` writes them (`limits.cpu`, `limits.memory`,
-`requests.nvidia.com/gpu`, `count/framejobs.frame.plume-labs.io`). A key no
+`requests.nvidia.com/gpu`, `count/hearthjobs.hearthrack.com`). A key no
 namespace reported is absent rather than zero: "not measured" and "measured
 as nothing" are different answers.
 
@@ -398,8 +398,8 @@ as nothing" are different answers.
 
 **Quota mapping:** `maxGPUs` → `requests.nvidia.com/gpu`, `maxCPU` →
 `limits.cpu`, `maxMemory` → `limits.memory`, `maxJobs` →
-`count/framejobs.frame.plume-labs.io`. `maxJobs` counts FrameJob objects, not
-the pods their workflows fan out to, and completed FrameJobs keep counting
+`count/hearthjobs.hearthrack.com`. `maxJobs` counts HearthJob objects, not
+the pods their workflows fan out to, and completed HearthJobs keep counting
 until deleted.
 
 **Not in scope:** scheduler queue limits. `SchedulingPolicy` already reconciles
@@ -442,13 +442,13 @@ restart-gated ones did too.
 
 **Printer columns:** `TunedProfile`, `KSM`, `Age`.
 
-**Controller** (`internal/controller/frame/nodetuning_controller.go` +
+**Controller** (`internal/controller/hearthrack/nodetuning_controller.go` +
 `nodetuning_rollout.go`): diffs desired against **observed** and reports. It
 never disrupts a node on its own. When a change needs a unit restart, the node
 is held at `RebootPending` until it carries an explicit approval:
 
 ```bash
-kubectl annotate node <node> frame.plume-labs.io/tuning-approved=<generation> --overwrite
+kubectl annotate node <node> hearthrack.com/tuning-approved=<generation> --overwrite
 ```
 
 The value is the `metadata.generation` being approved. Approving generation 4
@@ -481,7 +481,7 @@ tainted ones and the control-plane server, `priorityClassName:
 system-node-critical`, privileged with `hostPID` so its host calls are
 `nsenter`ed into PID 1's namespaces, `smartctl` aside. It observes every 30 s, applies what
 matches, and publishes node state through annotations
-(`frame.plume-labs.io/tuning-*`) that the controller reads.
+(`hearthrack.com/tuning-*`) that the controller reads.
 
 Because privileged + `hostPID` is host-root-equivalent, **the set of units the
 agent may restart is a compile-time allowlist**, not anything reachable from a
@@ -499,7 +499,7 @@ and the two other things `kubectl apply` cannot do — see
 
 ---
 
-## FrameMachine
+## HearthMachine
 
 *Has a controller, **no** webhook.* **Namespaced**. Short name `fm`. Design in
 [`docs/superpowers/specs/2026-09-10-lot1-hardware-redfish-design.md`](superpowers/specs/2026-09-10-lot1-hardware-redfish-design.md),
@@ -507,11 +507,11 @@ including "What a real iLO4 turned out to do" — the section every claim below
 traces back to.
 
 A physical server's baseboard management controller (BMC), polled over
-Redfish. This is deliberately a new kind rather than fields on `FrameNode`:
+Redfish. This is deliberately a new kind rather than fields on `HearthNode`:
 a machine exists before, and without, a node.
 
 **Spec:** `bmc.address` (the management port's IP; CEL `isIP(self)`, capped
-at 45 characters to bound that rule's cost like `FrameNodeSpec.IP`, and
+at 45 characters to bound that rule's cost like `HearthNodeSpec.IP`, and
 loopback/link-local are refused — the field is a server-side-request-forgery
 primitive, since the controller connects to it carrying credentials, and
 requiring a literal IP takes name resolution out of that path), `bmc.credentialsRef`
@@ -528,7 +528,7 @@ strictly later than `status.lastPowerActionAt`, the same restartedAt-style
 timestamp pattern lot 2 uses to restart a Deployment, chosen because a
 converged "desired: On" would fight someone who pressed the physical power
 button and could not express a restart at all), `nodeRef` (optional, names a
-Kubernetes node, not a `FrameNode` — a Kubernetes node name is true
+Kubernetes node, not a `HearthNode` — a Kubernetes node name is true
 regardless of how the machine was installed or classified).
 
 **Status:** `powerState`, `postState` (the BMC's own POST-state string),
@@ -567,7 +567,7 @@ six states the console's `sensorAvailability` distinguishes and why a
 
 **Printer columns:** `Address`, `Power`, `Reachable`, `Model`, `Node`, `Age`.
 
-**Controller** (`internal/controller/frame/framemachine_controller.go`):
+**Controller** (`internal/controller/hearthrack/hearthmachine_controller.go`):
 polls `RequeueAfter: 60s` on success, `5m` after a failed probe or a Redfish
 client it could not even build; a failed probe deliberately does not clear
 previously stored inventory, sensors or the event log — the console shows
@@ -624,9 +624,9 @@ prerequisites and the unexecuted verification sequence.
 
 ## StorageHealthPolicy
 
-`frame.plume-labs.io/v1beta1`, cluster-scoped. The thresholds behind
-FrameMachine's storage conditions and alerts. A singleton: the apiserver
-refuses any name but `default`. It has no status. The FrameMachine controller reads its thresholds on each pass, and the
+`hearthrack.com/v1beta1`, cluster-scoped. The thresholds behind
+HearthMachine's storage conditions and alerts. A singleton: the apiserver
+refuses any name but `default`. It has no status. The HearthMachine controller reads its thresholds on each pass, and the
 `zfsscrub` controller its `spec.scrub`, and the absence of the
 object means the defaults below.
 
@@ -650,7 +650,7 @@ threshold, a viewer only reads it. See [storage.md](storage.md#storage-health-al
 
 ## NetworkHealthPolicy
 
-`frame.plume-labs.io/v1beta1`, cluster-scoped singleton named `default`, like
+`hearthrack.com/v1beta1`, cluster-scoped singleton named `default`, like
 StorageHealthPolicy, with the same three RBAC tiers. Its absence means the
 defaults below and no named link.
 
@@ -666,10 +666,10 @@ defaults below and no named link.
 
 See [network.md](network.md).
 
-## FrameUser
+## HearthUser
 
 A person who can sign in to the Cluster Control UI. Written by admins and by
-`authd`; it has **no controller** — nothing reconciles a FrameUser into cluster
+`authd`; it has **no controller** — nothing reconciles a HearthUser into cluster
 state. It is a record that `authd` reads at sign-in, which is why it is the one
 CRD with no entry in the controller table.
 
@@ -705,17 +705,17 @@ the password hash sat in a widely-readable spec field.
 
 **What the move to status protects, precisely.** Writes, not reads — measured
 against a real apiserver while writing the RBAC tiers, not assumed. A
-principal with `patch frameusers` but no `frameusers/status` cannot alter the
+principal with `patch hearthusers` but no `hearthusers/status` cannot alter the
 hash: a merge patch carrying both a spec change and a status change applies
 the spec half and the apiserver drops the status half silently.
 
 The validating webhook refuses such a write as well.
 
 But a plain
-`GET frameusers` returns the whole object, status included, so **anyone who
-can read a FrameUser at all can read its password hash** — the status
-subresource splits writes, not reads. `frameuser-viewer-role` and
-`frameuser-editor-role` are still written with no `/status` rule (see
+`GET hearthusers` returns the whole object, status included, so **anyone who
+can read a HearthUser at all can read its password hash** — the status
+subresource splits writes, not reads. `hearthuser-viewer-role` and
+`hearthuser-editor-role` are still written with no `/status` rule (see
 [deployment.md](deployment.md), "RBAC"), but binding either of them is still
 handing over the hashes. The destination is a `Secret` — at-rest encryption
 and audit treatment a CR field does not have — and that is the only change
@@ -737,50 +737,50 @@ demoted, deleted or switched off behind an account nobody can sign in to.
 
 **This field was added after the freeze**, on 2026-09-09, and it is a field
 on an existing kind rather than a new kind — a stronger break than
-NodeTuning's or FrameTask's. It ships with the four debts those raised
-already paid: the RBAC tiers for `frameusers` already exist, no controller
+NodeTuning's or HearthTask's. It ships with the four debts those raised
+already paid: the RBAC tiers for `hearthusers` already exist, no controller
 was added, this reference moved with it, and it arrives with a test that
 proves the *effect* (a disabled account is refused an identity on all four
 paths) rather than the field's presence.
 
-**Deployment status:** `authd` is consumed now — the `frame-uiproxy` sidecar
-verifies its tokens and impersonates the `FrameUser` it names (see
+**Deployment status:** `authd` is consumed now — the `hearthrack-uiproxy` sidecar
+verifies its tokens and impersonates the `HearthUser` it names (see
 [deployment.md](deployment.md), "RBAC"). That wiring is merged but **not yet
 rolled out**: the live test cluster still runs the pre-lot operator, and the
-`frameusers.frame.plume-labs.io` CRD installed there holds **zero objects**,
+`hearthusers.hearthrack.com` CRD installed there holds **zero objects**,
 so the `spec` → `status` move had nothing to migrate yet. See
 [deployment.md](deployment.md)'s "Rollout order" for the sequence that
 changes that.
 
 ---
 
-## FrameTask
+## HearthTask
 
 *No controller, no webhook.* **Namespaced**, in the
-`uiproxy` sidecar's own `TASK_NAMESPACE` (`frame-system` by default). The
-trace of one mutating request the `frame-uiproxy` sidecar made to the
+`uiproxy` sidecar's own `TASK_NAMESPACE` (`hearthrack-system` by default). The
+trace of one mutating request the `hearthrack-uiproxy` sidecar made to the
 apiserver on a person's behalf: who, what verb, against which object, and
 how it ended. See [deployment.md](deployment.md), "RBAC", for how the
 identity in `spec.user` gets there, and `internal/uiproxy/recorder.go` for
 the code that writes this kind — there is nothing else that does.
 
-**Spec:** `user` (the impersonated Kubernetes username — the `FrameUser`'s
+**Spec:** `user` (the impersonated Kubernetes username — the `HearthUser`'s
 email; required, 1–254 characters), `verb` (`create` | `update` | `patch` |
 `delete` — reads are never recorded), `target` (an `ObjectRef`: `group`,
 `resource`, `namespace`, `name`, `subresource` — `resource` is the plural path
 segment the proxy parsed the request URL into, not a `Kind`, since deriving a
 `Kind` from it would need a RESTMapper for nothing the Operations screen renders),
-and `action` (an optional human label from the UI's `X-Frame-Action` header
+and `action` (an optional human label from the UI's `X-Hearthrack-Action` header
 — "cordon node w2" — absent when the request did not come from the console,
 in which case the Operations screen falls back to `<verb> <target>`).
 
-> `target.subresource` is the trailing segment of the request path when there is one — `exec`, `log`, `scale`, `eviction` — and empty for a request on the object itself. It exists because without it a shell opened in a pod records as `create pods/<name>`, the same string a pod create produces, so the product's decision to record exec sessions would have had no visible effect. **Added post-freeze, on 2026-09-09 (lot 2), and it is a field on an existing kind** — the same class of break as `FrameUser.spec.state`, and cheaper: `FrameTask` is `v1beta1`-only with no conversion webhook, so there is no second version to keep lossless and no conversion function to write.
+> `target.subresource` is the trailing segment of the request path when there is one — `exec`, `log`, `scale`, `eviction` — and empty for a request on the object itself. It exists because without it a shell opened in a pod records as `create pods/<name>`, the same string a pod create produces, so the product's decision to record exec sessions would have had no visible effect. **Added post-freeze, on 2026-09-09 (lot 2), and it is a field on an existing kind** — the same class of break as `HearthUser.spec.state`, and cheaper: `HearthTask` is `v1beta1`-only with no conversion webhook, so there is no second version to keep lossless and no conversion function to write.
 >
 > One consequence worth stating: `verb` for an exec is `create`, not `get`, even though the request arrives as an HTTP GET. A browser opens an exec as a WebSocket upgrade and `new WebSocket()` can issue nothing else; the apiserver authorizes it as `create pods/exec` regardless, and the record uses the word the RBAC rule uses so the two can be read together.
 
-**A `FrameTask` for an exec is a session, not a request.** It opens when the WebSocket is established and closes when the socket closes, so `status.startedAt` and `status.finishedAt` bracket the whole shell and a three-hour session is visible as three hours. `status.httpCode` is **101** for a session that opened — `Succeeded`, not `Failed`, despite being below 200. `spec.action` is built by the recorder rather than supplied by the console (`open a shell in <ns>/<pod> (<container>)`), because a WebSocket carries no `X-Frame-Action` header.
+**A `HearthTask` for an exec is a session, not a request.** It opens when the WebSocket is established and closes when the socket closes, so `status.startedAt` and `status.finishedAt` bracket the whole shell and a three-hour session is visible as three hours. `status.httpCode` is **101** for a session that opened — `Succeeded`, not `Failed`, despite being below 200. `spec.action` is built by the recorder rather than supplied by the console (`open a shell in <ns>/<pod> (<container>)`), because a WebSocket carries no `X-Hearthrack-Action` header.
 
-**A dry run leaves no `FrameTask` at all.** The manifest editor validates every edit with a `PUT ?dryRun=All` before it writes, which is also how it learns which fields changed; a dry run stores nothing, so recording it would put two rows in the trail for one edit.
+**A dry run leaves no `HearthTask` at all.** The manifest editor validates every edit with a `PUT ?dryRun=All` before it writes, which is also how it learns which fields changed; a dry run stores nothing, so recording it would put two rows in the trail for one edit.
 
 There was a `ref` field here, pointing at an object carrying the action's own
 progress. It is gone, and the reason is worth stating so it is not re-added
@@ -796,7 +796,7 @@ apiserver's status code, `0` while running), `message`, `startedAt`,
 `finishedAt`. There is no `Ready` condition — see "No `status.phase`" above
 for why this kind and `NodeTuning` are both exceptions to that rule, and for
 different reasons: `NodeTuning` describes several nodes and needs a
-dimension conditions do not give it, while `FrameTask` describes one
+dimension conditions do not give it, while `HearthTask` describes one
 finished (or in-flight) HTTP call and never has more than one dimension of
 health to report in the first place.
 
@@ -804,7 +804,7 @@ health to report in the first place.
 
 **Written by:** `TaskRecorder` (`internal/uiproxy/recorder.go`), not
 impersonation — it authenticates as the pod ServiceAccount so that a viewer,
-who cannot create a `FrameTask` under their own impersonated identity, can
+who cannot create a `HearthTask` under their own impersonated identity, can
 still leave the trace of their own refused request. `Start` creates the
 object and sets `Running` before the request is forwarded; `Finish` closes
 it under a `defer`, so a panic mid-request still closes the record rather
@@ -818,22 +818,22 @@ hourly sweep (`TaskRecorder.Purge`, `cmd/uiproxy/main.go`). A task still
 seeing, not a cleanup target.
 
 **RBAC:** two separate grants, easy to conflate. The pod ServiceAccount
-itself holds `create`, `get`, `list`, `delete` on `frametasks` and
-`update`/`patch` on `frametasks/status` (`cluster-control-impersonator` in
+itself holds `create`, `get`, `list`, `delete` on `hearthtasks` and
+`update`/`patch` on `hearthtasks/status` (`cluster-control-impersonator` in
 `deploy/kubernetes/base/rbac.yaml`) — distinct from its `impersonate`
 grants, and what `TaskRecorder` actually uses, since it always writes as the
-SA rather than as an impersonated user. Separately, `frametask-viewer-role` /
+SA rather than as an impersonated user. Separately, `hearthtask-viewer-role` /
 `-editor-role` / `-admin-role` exist like every other kind's tier roles and
-are aggregated the same way into `frame-viewer`/`frame-editor`/`frame-admin`
+are aggregated the same way into `hearthrack-viewer`/`hearthrack-editor`/`hearthrack-admin`
 — so an impersonated human editor or admin *can* create, patch or delete a
-`FrameTask` directly, through `kubectl` or the SDK, under their own RBAC.
+`HearthTask` directly, through `kubectl` or the SDK, under their own RBAC.
 Nothing in the console does that today; the console only ever reads them.
 
 ---
 
-## FrameService
+## HearthService
 
-*Group `services.plume-labs.io`, not `frame.plume-labs.io`.* A declared
+*Group `services.hearthrack.com`, not `hearthrack.com`.* A declared
 instance of a service — inference today; database, queue and VM are future
 provider types on the same envelope. Designed in
 `docs/superpowers/specs/2026-08-08-frame-service-catalog-design.md`.
@@ -855,27 +855,27 @@ names like `vector_db` or `openWebUI`, and is only ever relaxable, never
 re-tightenable), `parameters` (map, provider-owned; at most 64 keys,
 each value at most 1024 characters), `serviceClass` (`HIGH`/`MEDIUM`/`LOW`,
 default `MEDIUM` — decides scheduling
-tier, never a node), `binding.secretName` (defaults to the FrameService's own
+tier, never a node), `binding.secretName` (defaults to the HearthService's own
 name), `binding.projectTo` (namespaces to copy the credentials Secret into,
 default none), `deletionPolicy` (`Retain` default | `Delete`).
 
 `serviceClass` carries two meanings, deliberately. It selects the node pool
-and the `FrameResourceQuota` the instance's workloads belong to, **and** it
+and the `HearthResourceQuota` the instance's workloads belong to, **and** it
 determines the instance's scheduling priority: `HIGH`/`MEDIUM`/`LOW` map onto
-the `frame-high`/`frame-medium`/`frame-low` PriorityClasses that
+the `hearthrack-high`/`hearthrack-medium`/`hearthrack-low` PriorityClasses that
 `SchedulingPolicy`'s controller creates. There is no `spec.priority` on a
-FrameService and no `spec.priorityClassName`: a long-lived instance's tier is
+HearthService and no `spec.priorityClassName`: a long-lived instance's tier is
 its urgency, and letting a user name an arbitrary PriorityClass would break
 the invariant that Hearthrack owns placement. If a HIGH-tier instance ever needs
 to be evicted before a MEDIUM one, that is a `v1beta2` problem (F10).
 
 This mapping only *names* a PriorityClass — it does not create one. Unless a
 `SchedulingPolicy` object exists with `spec.priorityClass` set to exactly
-`frame-high`, `frame-medium` or `frame-low` (see
-`config/samples/frame_v1beta1_schedulingpolicy.yaml`), the named
+`hearthrack-high`, `hearthrack-medium` or `hearthrack-low` (see
+`config/samples/hearthrack_v1beta1_schedulingpolicy.yaml`), the named
 PriorityClass does not exist on the cluster, and the apiserver rejects every
 pod naming a PriorityClass it cannot find — the instance becomes
-unschedulable outright, not merely unprioritised. `FrameJob.spec.priority`
+unschedulable outright, not merely unprioritised. `HearthJob.spec.priority`
 maps onto the same names through the same failure mode; provisioning
 `SchedulingPolicy` objects for all four tiers is an operational
 prerequisite this API does not enforce.
@@ -897,9 +897,9 @@ it (R7).
 
 **Controller:** dispatches to the registered provider for `spec.type`;
 generic reconcile drives create → status → delete through the `Provisioner`
-interface. Owns the Service and the credentials Secret in the FrameService's
+interface. Owns the Service and the credentials Secret in the HearthService's
 own namespace via owner references, so those are garbage collected with the
-FrameService regardless of `deletionPolicy`. A projected copy of the
+HearthService regardless of `deletionPolicy`. A projected copy of the
 credentials Secret, in another namespace, cannot carry that owner reference —
 owner references do not cross namespaces — so its removal is handled
 explicitly by the controller's delete path instead, driven by
@@ -931,7 +931,7 @@ Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI nee
 | `contextLength` | string | no | Pattern `^[0-9]+$`; defaults to the model's `contextLength`, then 4096. Sized against the GPU — too large is refused here, not left to crash-loop |
 | `parallel`, `threads`, `reasoningBudget` | string | no | What this instance says differently from its model |
 | `images` | string | no | `false` leaves the vision projector out |
-| `cpuRequest` | string | no | CPU the pod asks the scheduler for: cores (`2`, `1.5`) or millicores (`500m`), above 0 and at most the CPU limit, which `threads` sets. Defaults to the limit, or to `100m` for `placement: cpu`. Only the request moves: the limit, threads, memory and the card stay, and so does what Hearthrack counts: a FrameResourceQuota caps `limits.cpu`, and the placement admission takes the limit of a pod on the card or in the asking instance's namespace (a CPU-placed pod of another models namespace counts by its request, as any other pod). Below the limit, the pod is Burstable, no longer Guaranteed. Setting, changing or removing it restarts the server once, on trial like any new settings. If a catalog edit later lowers `threads` under it, the pod asks for its limit and the status says so. Refused on an adopted instance |
+| `cpuRequest` | string | no | CPU the pod asks the scheduler for: cores (`2`, `1.5`) or millicores (`500m`), above 0 and at most the CPU limit, which `threads` sets. Defaults to the limit, or to `100m` for `placement: cpu`. Only the request moves: the limit, threads, memory and the card stay, and so does what Hearthrack counts: a HearthResourceQuota caps `limits.cpu`, and the placement admission takes the limit of a pod on the card or in the asking instance's namespace (a CPU-placed pod of another models namespace counts by its request, as any other pod). Below the limit, the pod is Burstable, no longer Guaranteed. Setting, changing or removing it restarts the server once, on trial like any new settings. If a catalog edit later lowers `threads` under it, the pod asks for its limit and the status says so. Refused on an adopted instance |
 | `modelCache` | string | no | Name of a PersistentVolumeClaim, already present in the namespace, holding cached GGUF weights. Defaults to `model-cache-pvc`. Required on Strata |
 | `adopt` | string | no | `true` manages the Deployment that already bears this name, `paused` hands it back. See below |
 | `acceptChanges` | string | no | Approves one change to an adopted server: the code its status gives. Good once |
@@ -939,7 +939,7 @@ Pascal cards (compute capability 6.1, e.g. the Tesla P4) — vLLM and KubeAI nee
 | `downloadMiBps` | string | no | MiB per second an added model (`placement`) downloads a [pinned](#pinning-a-models-files) model's files at. Defaults to 15. A change applies to the next download, not one that runs, and restarts nothing |
 | `endpoint` | string | no | URL an adopted instance is published at, such as its gateway's. Defaults to its Service |
 
-Creating an inference FrameService, or changing its spec, takes the right to `update
+Creating an inference HearthService, or changing its spec, takes the right to `update
 inferencemodels`, which the webhook asks the API server about: administrators hold it,
 operators do not.
 
@@ -957,7 +957,7 @@ manager's default GPU budget of 7680Mi (an 8 GB-class card; the
 `--inference-gpu-memory-mib` flag sets it to your GPUs' usable memory). The same model at `contextLength: "32768"` would need 8792Mi and is
 refused at admission.
 
-The same arithmetic answers a dry run, of a FrameService or of an InferenceModel, with a
+The same arithmetic answers a dry run, of a HearthService or of an InferenceModel, with a
 warning (`inference estimate: gpu 5720Mi of 7680Mi, memory 9392Mi, cpu 4`), which is where
 the console's verdict comes from. It counts neither llama.cpp's compute buffers, nor the
 CUDA context, nor a vision projector `weightsMiB` leaves out: the gap between the card and
@@ -968,7 +968,7 @@ mounts the PVC named by `parameters.modelCache` (or `model-cache-pvc` by
 default) read-only at `/models` — it does not create or populate it. If that
 PVC does not exist, the instance degrades with reason `ModelCacheMissing`
 rather than crash-looping; create the PVC (or point `modelCache` at an
-existing one) before the FrameService can become Ready.
+existing one) before the HearthService can become Ready.
 
 **Binding.** The provider generates a 32-byte API token and passes it to
 llama.cpp as the `LLAMA_API_KEY` environment variable, keeping it out of the
@@ -976,7 +976,7 @@ pod spec (`kubectl describe pod` / Events are a much wider audience than
 Secret readers). The token is persisted in a Secret the provider owns,
 `<service>-inference-key`, separate from the controller's own binding
 Secret, and reused across reconciles rather than regenerated. The binding
-Secret the controller writes (`spec.binding.secretName` or the FrameService's
+Secret the controller writes (`spec.binding.secretName` or the HearthService's
 name) carries that same token plus the endpoint — an endpoint alone would
 protect nothing while looking like a credential. Rotation is out of scope for
 this part: the token is written once at provisioning and stays valid until
@@ -985,25 +985,25 @@ the instance is recreated.
 **What it creates:** a Deployment running llama.cpp with the sized resource
 requests (including `nvidia.com/gpu`) and a node selector derived from
 `serviceClass`, a Service in front of it, and the two Secrets above. One that already
-exists and is not this FrameService's is refused, before any is written: `ForeignObject`.
+exists and is not this HearthService's is refused, before any is written: `ForeignObject`.
 
 **Adopting a server that already runs.** With `adopt: "true"`, the Deployment and the
-Service of the FrameService's own name, and the claim `modelCache` names, are taken
-as they are (`config/samples/services_v1beta1_frameservice_adopted.yaml`). The
-Deployment must consent, with the annotation `services.plume-labs.io/allow-adoption:
-"true"`, so that creating a FrameService is no way to edit a Deployment; removing it
+Service of the HearthService's own name, and the claim `modelCache` names, are taken
+as they are (`config/samples/services_v1beta1_hearthservice_adopted.yaml`). The
+Deployment must consent, with the annotation `services.hearthrack.com/allow-adoption:
+"true"`, so that creating a HearthService is no way to edit a Deployment; removing it
 hands the server back. All Hearthrack ever writes is the image and arguments of its
 one container; resources, labels, probes, placement and replicas stay yours, the Service
 and the claim are only read, and no object gets an owner reference.
 
 If the model describes what runs, adopting writes nothing and restarts nothing. Whenever
-it does not, at first or after an edit to the model, to the FrameService or by hand to the
+it does not, at first or after an edit to the model, to the HearthService or by hand to the
 Deployment, the instance reports `TemplateDiffers` and the server is left as it is. To
 apply a change, copy the code the status gives into `acceptChanges`:
 
 ```bash
-kubectl -n models get frameservice chat -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
-kubectl -n models patch frameservice chat --type merge -p '{"spec":{"parameters":{"acceptChanges":"<code>"}}}'
+kubectl -n models get hearthservice chat -o jsonpath='{.status.conditions[?(@.type=="Ready")].message}'
+kubectl -n models patch hearthservice chat --type merge -p '{"spec":{"parameters":{"acceptChanges":"<code>"}}}'
 ```
 
 A code approves those changes to the Deployment as it stands; after any edit to either,
@@ -1023,7 +1023,7 @@ loses nothing. On an adopted server only a change Hearthrack applied is undone, 
 made by hand. A first launch, or an instance whose pods the manager cannot reach on port
 8080, has nothing to return to.
 
-Deleting the FrameService, whatever its `deletionPolicy`, or setting `adopt: paused`
+Deleting the HearthService, whatever its `deletionPolicy`, or setting `adopt: paused`
 leaves the server running.
 **An adopted server keeps the authentication it had, usually none**: Hearthrack
 generates no API key for it and writes no binding Secret.
@@ -1066,13 +1066,13 @@ failure is kept in `status.rollout.failedDownload`, so deleting the Job does not
 download writes the volume: a newer one waits for the Job it replaces to be deleted, pod included.
 The volume is made for two commits, with 1 GiB free beside each and a tenth for the filesystem; an
 existing one is grown, which needs a StorageClass that allows it, and never shrunk. A server that
-runs is left as it is meanwhile, and the FrameService reports `Downloading`, not ready. There is no
+runs is left as it is meanwhile, and the HearthService reports `Downloading`, not ready. There is no
 second approval: the server is then on trial like any other. The check of the files' SHA-256 reads
 them at full speed. Without `hfRevision`, llama.cpp downloads by itself, as fast as it can.
 
 #### Strata
 
-A model with a `strata` block runs on Strata (`config/samples/services_v1beta1_frameservice_strata.yaml`).
+A model with a `strata` block runs on Strata (`config/samples/services_v1beta1_hearthservice_strata.yaml`).
 The image is third-party, has no release default, and runs as root, without capabilities.
 
 - **The model** states `image` by digest, `hostMemoryMiB` (the pod's memory, request and
@@ -1081,8 +1081,8 @@ The image is third-party, has no release default, and runs as root, without capa
   It answers one request at a time, unless [told otherwise](#several-requests-at-once-and-mtp).
 - **The instance** names a writable claim of its own in `modelCache`, mounted at `/data`: weights, their converted
   form and the API key, about 60 GiB for a 35B model. Strata overwrites it as root, so the claim must
-  carry the annotation `services.plume-labs.io/strata-volume-of: <FrameService>`, and no other pod or inference
-  FrameService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt` and
+  carry the annotation `services.hearthrack.com/strata-volume-of: <HearthService>`, and no other pod or inference
+  HearthService may use it: `VolumeNotDedicated` otherwise, before anything is written. `adopt` and
   `placement` are refused. It has no PriorityClass, so it evicts nothing.
 - **It is refused while another pod holds the card**, or waits for it, naming that pod.
 - **It is ready** once the model is loaded, half an hour or more the first time. Its trial
@@ -1097,11 +1097,11 @@ To switch from an adopted llama.cpp server, whose `replicas` are yours, once the
 (100 GiB, on a StorageClass that retains):
 
 ```bash
-kubectl -n models annotate pvc chat-strata-data services.plume-labs.io/strata-volume-of=chat-strata
+kubectl -n models annotate pvc chat-strata-data services.hearthrack.com/strata-volume-of=chat-strata
 kubectl -n models scale deployment chat --replicas=0
 kubectl -n models wait --for=delete pod -l app=chat --timeout=180s
-kubectl apply -f config/samples/services_v1beta1_frameservice_strata.yaml
-kubectl -n models wait --for=condition=Ready frameservice/chat-strata --timeout=90m
+kubectl apply -f config/samples/services_v1beta1_hearthservice_strata.yaml
+kubectl -n models wait --for=condition=Ready hearthservice/chat-strata --timeout=90m
 ```
 
 then send clients to its Service, with its key. A gateway can add the key, and have it before the
@@ -1109,7 +1109,7 @@ switch if [you make it](#an-api-key-of-your-own); an InferencePool
 made for llama.cpp neither selects it nor reads its metrics. To return, send clients back, and:
 
 ```bash
-kubectl -n models delete frameservice chat-strata
+kubectl -n models delete hearthservice chat-strata
 kubectl -n models wait --for=delete pod -l app=chat-strata --timeout=180s
 kubectl -n models scale deployment chat --replicas=1
 ```
@@ -1154,7 +1154,7 @@ Any one of `parallel`, `mtp`, `prefill`, `conversationCacheMiB` and `reasoningBu
 
 Strata has no Prometheus: its `GET /metrics` is JSON behind the instance's API key. Once the instance is Ready,
 the manager reads `/health`, then `/metrics` (at the pod's own address, with the key of
-`<FrameService>-inference-key`), every 30 seconds, and publishes a summary in `status.metrics`:
+`<HearthService>-inference-key`), every 30 seconds, and publishes a summary in `status.metrics`:
 `observedAt`, `gpuName`, `gpuUtilPercent`, `gpuMemoryUsedMiB`, `gpuMemoryTotalMiB`, `queued`, `running`, `parallel`
 and `tokensPerSecond` (whole numbers; one the engine does not give is absent, not zero). The key goes nowhere else:
 not into status, events, logs or the browser. The status is rewritten only when a figure moves by a visible step,
@@ -1166,16 +1166,16 @@ says `False`, with the reason (`reading Strata /metrics: answered 401`). The man
 
 #### An API key of your own
 
-Hearthrack makes the key of an instance it creates, in the Secret `<FrameService>-inference-key`. To choose it,
+Hearthrack makes the key of an instance it creates, in the Secret `<HearthService>-inference-key`. To choose it,
 create that Secret first, with the key under `apiKey` and the annotation
-`services.plume-labs.io/api-key-of: <FrameService>`. It is read, and never written or deleted; there is no binding
+`services.hearthrack.com/api-key-of: <HearthService>`. It is read, and never written or deleted; there is no binding
 Secret, and `spec.binding` is not read: whoever has the key has it from you. The manager needs `get` on that
-one name, and not `frame-manager-secret-writer`:
+one name, and not `hearthrack-manager-secret-writer`:
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: frame-manager-chat-key, namespace: apps}
+metadata: {name: hearthrack-manager-chat-key, namespace: apps}
 rules:
   - apiGroups: [""]
     resources: [secrets]
@@ -1183,14 +1183,14 @@ rules:
     verbs: [get]
 ```
 
-bound to the ServiceAccount `frame-controller-manager` of `frame-system`. Without the annotation, the Secret is
+bound to the ServiceAccount `hearthrack-controller-manager` of `hearthrack-system`. Without the annotation, the Secret is
 refused with `ForeignObject`.
 
 ---
 
 ### InferenceModel
 
-Cluster-scoped: `services.plume-labs.io/v1beta1`, plural `inferencemodels`. One
+Cluster-scoped: `services.hearthrack.com/v1beta1`, plural `inferencemodels`. One
 entry of the catalog, with no status: nothing reconciles it, the `inference`
 provider reads it on each pass. The name is the file: `/models/<name>.gguf` on the
 instance's model cache, unless `hfRepo` is set.
@@ -1234,7 +1234,7 @@ the exit code in its status and the reason in the pod's log, and resources no no
 has leave it `Unschedulable`. If an instance no longer
 fits, it degrades with `SizeRefused` and its Deployment is left as it was.
 Deleting a model an instance serves is refused at admission; with webhooks off,
-that instance degrades the same way. A FrameService update that leaves
+that instance degrades the same way. A HearthService update that leaves
 `spec.parameters` alone is not sized again, so a model edited under it does not
 hold up its labels, or its deletion.
 
@@ -1266,25 +1266,25 @@ or going above one instance, changes the pod template, so the operator restarts
 the pods.
 
 **A cluster is never recreated.** One is created only with `create: "true"`, by a
-FrameService that never served, on a name with no `pgdata-<name>-0` volume left.
+HearthService that never served, on a name with no `pgdata-<name>-0` volume left.
 Otherwise a missing cluster degrades with `AdoptionTargetMissing`,
 `ClusterMissing` or `InstanceLost` and waits for a restore: a new CR under the
 same name would come up without its users or settings, or empty.
 
 **A cluster is adopted only by UID, and that UID is checked on every pass.** An
-existing cluster this FrameService does not claim degrades with
+existing cluster this HearthService does not claim degrades with
 `ClusterNotOwned`, the message giving its UID. The label alone is not enough: the
-claim records the UID it was made on (`services.plume-labs.io/claimed-uid`), so a
+claim records the UID it was made on (`services.hearthrack.com/claimed-uid`), so a
 CR restored from a backup, which keeps both under a new UID, counts as unclaimed.
 Hearthrack leaves it alone until `adoptUID` names it, and that pass compares
 `instances`, `volumeSize` and `nodes` too, whichever way the cluster came.
 
 With `adoptUID` matching and no drift, including on `instances`, `volumeSize` and
-`nodes`, the provider writes the label `services.plume-labs.io/frameservice` and
+`nodes`, the provider writes the label `services.hearthrack.com/hearthservice` and
 the annotations `helm.sh/resource-policy: keep` and `claimed-uid` on the CR, label
 and `keep` on the bucket claim, and nothing else: the spec and `metadata.generation` do not move. It leaves a chart's
 own labels in place; retiring the chart is a separate step, and the CR survives
-it only through that annotation. A bucket claim labelled for another FrameService
+it only through that annotation. A bucket claim labelled for another HearthService
 is refused.
 
 **`deletionPolicy` never reaches the data.** The CR and the bucket claim carry
@@ -1294,7 +1294,7 @@ database is a deliberate `kubectl delete` with the operator's delete annotations
 
 The binding Secret carries `host`, `port`, `database`, `username` and
 `password`, copied from the operator's credentials Secret: the manager needs
-`frame-manager-secret-writer` in the namespace. With `binding: none` there is no
+`hearthrack-manager-secret-writer` in the namespace. With `binding: none` there is no
 Secret and the manager needs no access to Secrets there, for consumers that read
 the operator's Secret themselves. Other Ready reasons: `Provisioning`,
 `ClusterNotRunning`, `OperatorMissing`, `InvalidName`.
@@ -1304,7 +1304,7 @@ the operator's Secret themselves. Other Ready reasons: `Provisioning`,
 ### The `objects` provider (`internal/services/provider/objects/`)
 
 One S3 bucket, asked for through a Rook `ObjectBucketClaim` on the `ceph-bucket`
-StorageClass, named `claimName` (default: the FrameService name). The object store itself stays outside
+StorageClass, named `claimName` (default: the HearthService name). The object store itself stays outside
 Hearthrack. The rules are the `postgres` provider's: the claim is data, so it
 carries no owner reference, is not in `status.provisioned`, and the manager has
 no `delete` verb on it. Its label and `helm.sh/resource-policy: keep` are the
@@ -1313,13 +1313,13 @@ only things written to an existing claim; its spec is never touched.
 | Parameter | Required | After creation | Meaning |
 |---|---|---|---|
 | `adoptUID` | no | stays | UID of an existing claim to take over, compared on every pass (a restore changes it). Excludes `create`. |
-| `create` | no | stays | `true` creates the claim, for a FrameService that never served. Excludes `adoptUID`. |
-| `claimName` | no | fixed once served | Name of the claim, and of its ConfigMap and Secret. Default: the FrameService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
-| `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the FrameService name. |
+| `create` | no | stays | `true` creates the claim, for a HearthService that never served. Excludes `adoptUID`. |
+| `claimName` | no | fixed once served | Name of the claim, and of its ConfigMap and Secret. Default: the HearthService name. The binding Secret defaults to that name too, and the controller would overwrite the claim's Secret with it: with both defaults the instance degrades with `BindingNameClash` and writes nothing. Set `claimName` to the existing claim's name and/or `spec.binding.secretName` to another. With `binding: none` there is no clash. |
+| `bucketName` | no | ignored | `generateBucketName` of a claim being created. Default: the HearthService name. |
 | `binding` | no | fixed | `none` publishes no credentials Secret: the manager then reads no Secret in the namespace. |
 
 An existing claim nobody adopts degrades with `ClaimNotOwned`; a missing one with
-`ClaimMissing`, `AdoptionTargetMissing`, or `InstanceLost` if the FrameService
+`ClaimMissing`, `AdoptionTargetMissing`, or `InstanceLost` if the HearthService
 served before (never recreated: a new bucket would be empty). A `storageClassName`
 other than `ceph-bucket` is reported as `SpecDrift`, writing nothing. A claim not
 yet `Bound` is `ClaimNotBound`.
@@ -1332,7 +1332,7 @@ and a Bound claim whose ConfigMap or Secret lacks a key is `ClaimDataIncomplete`
 If the manager stops between creating the claim and labelling it, the next pass finds an
 unclaimed claim and degrades with `ClaimNotOwned`: set `adoptUID` to its UID.
 
-A claim labelled for another FrameService is never adopted (`ClaimNotOwned`). The
+A claim labelled for another HearthService is never adopted (`ClaimNotOwned`). The
 binding is refused, and nothing published, when the claim's ConfigMap or Secret lacks
 `BUCKET_HOST`, `BUCKET_NAME`, `AWS_ACCESS_KEY_ID` or `AWS_SECRET_ACCESS_KEY`; an empty
 `BUCKET_PORT` is left out.
@@ -1367,8 +1367,8 @@ DNS-1035 label, starting with a letter, of at most 52 characters, or the instanc
 degrades with `InvalidName`.
 
 **Nothing is taken over.** A StatefulSet, Service or `<name>-valkey-auth` Secret
-this FrameService does not control, or a `data-<name>-0` volume without the label
-`services.plume-labs.io/frameservice: <name>`, degrades with `NotOwned` before
+this HearthService does not control, or a `data-<name>-0` volume without the label
+`services.hearthrack.com/hearthservice: <name>`, degrades with `NotOwned` before
 any write. This provider adopts nothing.
 
 **A queue that lost its volume says so.** One that has served and has no volume
@@ -1376,7 +1376,7 @@ degrades with `InstanceLost` and starts nothing. Hearthrack detects more than it
 prevent: with the StatefulSet still there and its pod gone, the StatefulSet
 controller makes a new empty claim under the same name and label on its own, and
 the server starts on it. So the volume's UID is recorded on the StatefulSet
-(`services.plume-labs.io/volume-uid`), and a different UID degrades with
+(`services.hearthrack.com/volume-uid`), and a different UID degrades with
 `InstanceLost` and stays there, the message naming both. Consumers may reach the
 server meanwhile, and it takes their jobs. To go on, restore what is needed and set
 `restoredVolumeUID` to the volume's UID: a restored claim has a new one, so nothing
@@ -1386,14 +1386,14 @@ and a replaced volume is taken for the original.
 
 **`deletionPolicy` never reaches the volume.** It carries no owner reference and
 is not in `status.provisioned`, and the manager has no `delete` verb on volumes,
-so `Delete` behaves as `Retain`. A FrameService recreated under the same name
+so `Delete` behaves as `Retain`. A HearthService recreated under the same name
 mounts it again, in the `queue` profile; recreated as `cache`, it ignores it.
 Removing the data is a deliberate `kubectl delete pvc`.
 
 The password is generated into `<name>-valkey-auth`, and reaches the server in
 a config file from that Secret: it is in no argument and no pod spec. The binding Secret
 carries `host`, `port`, `password` and `url` (`redis://:<password>@<host>:6379`).
-Both need `frame-manager-secret-writer` in the namespace; without it the instance
+Both need `hearthrack-manager-secret-writer` in the namespace; without it the instance
 degrades with `SecretAccessForbidden`. To rotate, delete that Secret or edit its
 `password`: Hearthrack rewrites the config and restarts the server, within ten minutes
 since it does not watch Secrets. A pod that restarts in between fails its probe
@@ -1409,9 +1409,9 @@ volume does not hold `Ready` back. Other Ready reasons: `Provisioning`, `Running
 The image is fixed per Hearthrack release (`valkey/valkey:9.1.3-alpine`): upgrading
 Hearthrack across an image change restarts every instance.
 
-## FrameInstall
+## HearthInstall
 
-`frame.plume-labs.io/v1beta1`, namespaced, short name `fi`. One operating-system
+`hearthrack.com/v1beta1`, namespaced, short name `fi`. One operating-system
 installation on a registered machine, driven through its BMC: attach installer
 media, install, reboot, join or create a k3s cluster. A **one-shot, destructive**
 act with a terminal phase, not a declaration that is reconciled back into place;
@@ -1422,7 +1422,7 @@ Every destructive input is named explicitly; no field means "figure it out".
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.machineRef` | string | The `FrameMachine` whose BMC drives the install. |
+| `spec.machineRef` | string | The `HearthMachine` whose BMC drives the install. |
 | `spec.confirmSerial` | string | The machine's serial, **retyped by hand**. The controller refuses unless it equals what Redfish reports. A typo is a refusal, not an install somewhere else. |
 | `spec.hostname` | DNS label | Hostname of the installed system. |
 | `spec.network.address` / `.gateway` | CIDR / IP | Static configuration the installer writes. |
@@ -1444,17 +1444,17 @@ reconciled kinds. Printed columns: Machine, Phase, Node, Age.
 
 No webhook: the bounds are schema markers and CEL rules alone.
 
-## FrameDiskClaim
+## HearthDiskClaim
 
-`frame.plume-labs.io/v1beta1`, namespaced, short name `fdc`. Claims **one
+`hearthrack.com/v1beta1`, namespaced, short name `fdc`. Claims **one
 physical disk** for one purpose, **destroying whatever is on it**. Modelled on
-FrameInstall: a one-shot act with a terminal phase, not a long-lived
-declaration. Disk inventory itself lives on `FrameMachine`; see
+HearthInstall: a one-shot act with a terminal phase, not a long-lived
+declaration. Disk inventory itself lives on `HearthMachine`; see
 [storage.md](storage.md).
 
 | Field | Type | Meaning |
 |---|---|---|
-| `spec.machineRef.name` | string | The `FrameMachine` whose disk this is. |
+| `spec.machineRef.name` | string | The `HearthMachine` whose disk this is. |
 | `spec.byIDPath` | string | A `/dev/disk/by-id/…` path, never `sdX`: on the machine this was designed against, `sdX` order changed on every boot. |
 | `spec.serial` | string | The disk's serial, retyped by hand and matched against what the node's agent reported. A path can be stale; a serial read off the object you mean to destroy cannot. |
 | `spec.destination` | `wipe` or `ceph-osd` | What the disk becomes. LVM and manual partitioning are deliberately absent: each is a different destructive operation with its own failure modes. |
@@ -1475,9 +1475,9 @@ rollout. Only a refused claim reaches a phase, `Failed`. See
 Printed columns: Machine, Serial, Destination, Phase, Age. No webhook; schema
 markers only.
 
-## FrameOSDReplacement
+## HearthOSDReplacement
 
-`frame.plume-labs.io/v1beta1`, namespaced, short name `fosdr`. Replaces one Ceph
+`hearthrack.com/v1beta1`, namespaced, short name `fosdr`. Replaces one Ceph
 OSD's disk end to end: drain, purge, physical swap, wipe of the new disk,
 declaration to Rook, backfill. A one-shot act with terminal phases. The full
 procedure, the operator account and the failure modes are in
@@ -1514,15 +1514,15 @@ replacement's own journal (last 64 kept). A run of `*At` timestamps
 names, so a restart can tell "never sent" from "sent, outcome unknown".
 
 The disk wipe is handed to the node's agent through Node annotations
-(`frame.plume-labs.io/disk-wipe-request` and `…-result`). The agent wipes only a
+(`hearthrack.com/disk-wipe-request` and `…-result`). The agent wipes only a
 disk that its own `lsblk` of the same tick reports at that by-id path with that
 serial, whole and free, and only once per request id.
 
 The `rook-ceph-operator` is scaled to 0 for the purge, so Rook does not bring the purged OSD back ([osd-replacement.md](osd-replacement.md)). Printed columns: OSD, Host, Phase, PGs, Age. No webhook; the immutability and approval rules above are CEL on the schema.
 
-## FrameCephAction
+## HearthCephAction
 
-`frame.plume-labs.io/v1beta1`, namespaced, short name `fca`. One everyday,
+`hearthrack.com/v1beta1`, namespaced, short name `fca`. One everyday,
 **reversible** Ceph gesture from the console; none destroys data. A one-shot
 object: doing it again means a new one. See [ceph-actions.md](ceph-actions.md).
 
@@ -1551,9 +1551,9 @@ Flag, Phase, Expires, Age.
 
 No webhook; schema and CEL only.
 
-## FrameStorage
+## HearthStorage
 
-`frame.plume-labs.io/v1beta1`, **cluster-scoped**, short name `fstor`. One storage
+`hearthrack.com/v1beta1`, **cluster-scoped**, short name `fstor`. One storage
 entry in the sense Proxmox VE gives the word: a typed, named place where volumes
 of declared content types can live, available on some set of nodes. Background
 and the console screen: [storage.md](storage.md).
@@ -1572,7 +1572,7 @@ because a user who could write it could declare a local disk shared and have
 Hearthrack believe it. `capacity` reports `usable` first, with `used` and an
 optional `raw` that never stands alone: the park's capacity incident came from
 reading raw numbers on a pool whose replication divides them by three. `claims`
-counts PVCs using the class and how many carry the `frame.plume-labs.io/usage`
+counts PVCs using the class and how many carry the `hearthrack.com/usage`
 label the content-type webhook selects on; a large total with zero labelled is the
 normal state on the day the webhook lands. That webhook (a PVC content-type
 admission webhook, `internal/webhook/core/v1`) is described in
@@ -1597,9 +1597,9 @@ without `adoptExisting`, and re-runs that check on update only when
 `storageClassName` changes, since a Hearthrack-owned entry's class legitimately exists
 once the controller has created it.
 
-## FrameAlert
+## HearthAlert
 
-`frame.plume-labs.io/v1beta1`, namespaced. One cluster alert as Hearthrack
+`hearthrack.com/v1beta1`, namespaced. One cluster alert as Hearthrack
 received it from Alertmanager, with the relay's delivery record. Named
 `fa-<fingerprint>`: Alertmanager's fingerprint is a stable hash of the labels, so
 one object follows an alert from firing to resolution without an index. Two
@@ -1607,7 +1607,7 @@ roles, each with its own fields: the **receiver** writes `spec` and
 `status.state`/`lastReceivedAt`, the **relay** writes `status.deliveries`, each
 with a merge patch holding only its own fields. The receiver records whatever it
 is handed: Alertmanager's webhook, or a controller with something of its own to
-say (the FrameMachine controller raises storage alerts this way, see
+say (the HearthMachine controller raises storage alerts this way, see
 [storage.md](storage.md)), in which case `spec.fingerprint` is not Alertmanager's.
 Code: `internal/alerting/`.
 
@@ -1632,15 +1632,15 @@ because the subscription's filter did not match when the alert resolved: a filte
 that widens afterwards must not replay the incident to a tenant who never had it
 open. Printed columns: Alert, Severity, State, Age.
 
-## FrameAlertSubscription
+## HearthAlertSubscription
 
-`frame.plume-labs.io/v1beta1`, namespaced. A tenant endpoint that receives cluster
-alerts: the relay POSTs matching `FrameAlert`s to `spec.url` with a bearer token.
+`hearthrack.com/v1beta1`, namespaced. A tenant endpoint that receives cluster
+alerts: the relay POSTs matching `HearthAlert`s to `spec.url` with a bearer token.
 
 | Field | Type | Meaning |
 |---|---|---|
 | `spec.url` | `http(s)://…`, ≤2048 | Where alerts are sent. |
-| `spec.tokenSecretRef` | `name`, `key` | A Secret in the subscription's own namespace holding the bearer token. **The Secret must carry the label `frame.plume-labs.io/alert-token: "true"`**, otherwise the relay treats it as a permanent misconfiguration and never sends. This stops a subscription, writable by a frame-admin who has no Secret access, from pointing at an arbitrary Secret and exfiltrating its value to the URL. |
+| `spec.tokenSecretRef` | `name`, `key` | A Secret in the subscription's own namespace holding the bearer token. **The Secret must carry the label `hearthrack.com/alert-token: "true"`**, otherwise the relay treats it as a permanent misconfiguration and never sends. This stops a subscription, writable by a hearthrack-admin who has no Secret access, from pointing at an arbitrary Secret and exfiltrating its value to the URL. |
 | `spec.filter.excludeAlertNames` | list | Defaults to `Watchdog` and `InfoInhibitor`, the two meta alerts that never resolve. |
 | `spec.filter.severities`, `.namespaces` | lists | Empty means no restriction. |
 | `spec.paused` | bool | Stops deliveries. |
@@ -1652,23 +1652,23 @@ Printed columns: URL, Pending, LastSuccess.
 
 ## Webhooks
 
-FrameNode and FrameJob have **defaulting + validation**; the other five —
-SchedulingPolicy, FrameResourceQuota, FrameUser, FrameService and
-FrameStorage — have **validation** only. **NodeTuning,
-FrameTask, FrameMachine, FrameInstall, FrameDiskClaim, FrameOSDReplacement,
-FrameCephAction, FrameAlert and FrameAlertSubscription have neither**: their bounds are CRD schema
+HearthNode and HearthJob have **defaulting + validation**; the other five —
+SchedulingPolicy, HearthResourceQuota, HearthUser, HearthService and
+HearthStorage — have **validation** only. **NodeTuning,
+HearthTask, HearthMachine, HearthInstall, HearthDiskClaim, HearthOSDReplacement,
+HearthCephAction, HearthAlert and HearthAlertSubscription have neither**: their bounds are CRD schema
 markers alone, CEL included. For NodeTuning that means nothing rejects a
 selector that overlaps another's — the agent detects that at apply time and
-refuses the node instead. For FrameTask it means the schema's
+refuses the node instead. For HearthTask it means the schema's
 `MinLength`/`Required`/`Enum` markers (e.g. `spec.user` must be non-empty)
 are the only admission-time check there ever is — consistent with having no
-controller to defer anything to either. FrameMachine's bounds (the CEL rules
+controller to defer anything to either. HearthMachine's bounds (the CEL rules
 on `bmc.address` and `bmc.tls`) are likewise schema-only, and a controller
 that clears untrustworthy sensors rather than a webhook is what stands
 between a stale reading and the screen. Validators enforce required fields
-and value ranges (or, for FrameService, dispatch to the provider's own
+and value ranges (or, for HearthService, dispatch to the provider's own
 parameter schema) before a CR is admitted.
 Tests:
-`internal/webhook/frame/v1beta1/*_test.go` and
+`internal/webhook/hearthrack/v1beta1/*_test.go` and
 `internal/webhook/services/v1beta1/*_test.go`.
 

@@ -13,12 +13,10 @@ or response-time guarantee. Here is where to go.
 ## Before you open an issue
 
 - Check [known limitations](docs/known-limitations.md): some things are unproven
-  on a real cluster (the console terminal, the storage-version migration) or
+  on a real cluster (the console terminal, for one) or
   out of scope on purpose.
-- Say which version you run (`kubectl -n frame-system get deploy frame-controller-manager -o jsonpath='{.spec.template.spec.containers[0].image}'`),
+- Say which version you run (`kubectl -n hearthrack-system get deploy hearthrack-controller-manager -o jsonpath='{.spec.template.spec.containers[0].image}'`),
   your Kubernetes version, and what you expected versus what happened.
-- Redact anything secret from logs and manifests. Hearthrack was called Frame
-  until 2026-11, so you will still see `frame` in names, namespaces and API
-  groups: see [naming](docs/naming.md).
+- Redact anything secret from logs and manifests.
 
 Want to fix it yourself? See [CONTRIBUTING.md](CONTRIBUTING.md).

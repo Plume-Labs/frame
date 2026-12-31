@@ -47,7 +47,7 @@ function controller(over: Partial<WorkloadController> = {}): WorkloadController 
 
 describe('isInfrastructureNamespace', () => {
   it('folds the namespaces this cluster runs its own plumbing in', () => {
-    for (const ns of ['kube-system', 'rook-ceph', 'monitoring', 'cluster-control', 'frame-system']) {
+    for (const ns of ['kube-system', 'rook-ceph', 'monitoring', 'cluster-control', 'hearthrack-system']) {
       expect(isInfrastructureNamespace(ns)).toBe(true)
     }
   })
@@ -276,7 +276,7 @@ describe('canEditManifest', () => {
   // Whole-branch review Important 3: YamlTab.tsx used to gate its Apply
   // button on `canOperateWorkloads(namespace)` alone — the operator grant's
   // predicate — while the manifest editor's actual grant,
-  // cluster-control-workload-admin, is bound to frame:admins only. This case
+  // cluster-control-workload-admin, is bound to hearthrack:admins only. This case
   // is the bug: an operator (admin: false) standing in an operable namespace
   // would have seen Apply enabled and 403 after typing an edit. A version
   // that reverted to `namespace-only` would pass every other case here and

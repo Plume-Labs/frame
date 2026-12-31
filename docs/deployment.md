@@ -18,21 +18,21 @@ the controller, not the UI** — it uses `Dockerfile.controller`. The UI is the
 unsuffixed `Dockerfile` (React + Vite, served by nginx) and has its own target.
 
 ```bash
-make docker-build       docker-push        IMG=ghcr.io/<org>/frame-controller:1.0.0
-make docker-build-ui    docker-push-ui     IMG_UI=ghcr.io/<org>/frame-ui:1.0.0
-make docker-build-authd docker-push-authd  IMG_AUTHD=ghcr.io/<org>/frame-authd:1.0.0
-make docker-build-uiproxy    docker-push-uiproxy    IMG_UIPROXY=ghcr.io/<org>/frame-uiproxy:1.0.0
-make docker-build-provisiond docker-push-provisiond IMG_PROVISIOND=ghcr.io/<org>/frame-provisiond:1.0.0
-make docker-build-agent docker-push-agent  IMG_AGENT=ghcr.io/<org>/frame-agent:1.0.0
-make docker-build-node-updates docker-push-node-updates IMG_NODE_UPDATES=ghcr.io/<org>/frame-node-updates:1.0.0
+make docker-build       docker-push        IMG=ghcr.io/<org>/hearthrack-controller:1.0.0
+make docker-build-ui    docker-push-ui     IMG_UI=ghcr.io/<org>/hearthrack-ui:1.0.0
+make docker-build-authd docker-push-authd  IMG_AUTHD=ghcr.io/<org>/hearthrack-authd:1.0.0
+make docker-build-uiproxy    docker-push-uiproxy    IMG_UIPROXY=ghcr.io/<org>/hearthrack-uiproxy:1.0.0
+make docker-build-provisiond docker-push-provisiond IMG_PROVISIOND=ghcr.io/<org>/hearthrack-provisiond:1.0.0
+make docker-build-agent docker-push-agent  IMG_AGENT=ghcr.io/<org>/hearthrack-agent:1.0.0
+make docker-build-node-updates docker-push-node-updates IMG_NODE_UPDATES=ghcr.io/<org>/hearthrack-node-updates:1.0.0
 ```
 
 Or directly:
 
 ```bash
-docker build -t ghcr.io/<org>/frame-ui:dev .                          # UI
-docker build -f Dockerfile.controller -t ghcr.io/<org>/frame-controller:dev .
-docker build -f Dockerfile.agent      -t ghcr.io/<org>/frame-agent:dev .
+docker build -t ghcr.io/<org>/hearthrack-ui:dev .                          # UI
+docker build -f Dockerfile.controller -t ghcr.io/<org>/hearthrack-controller:dev .
+docker build -f Dockerfile.agent      -t ghcr.io/<org>/hearthrack-agent:dev .
 ```
 
 For the agent, `deploy/scripts/node-tuning-install.sh` builds and pushes it for
@@ -56,8 +56,8 @@ cosign verify "$IMAGE" \
   --certificate-identity-regexp '^https://github\.com/hearthrack/hearthrack/\.github/workflows/build\.yml@refs/(heads/main|tags/v.+)$'
 ```
 
-The eight images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`,
-and the former `frame-*` names carry the same signature. Verify the digest you
+The eight images are `hearthrack-{controller,ui,authd,uiproxy,provisiond,agent,updater,node-updates}`.
+Verify the digest you
 actually deploy, not a tag: a tag can be moved after signing. The build also
 attaches an SBOM and SLSA provenance to each image as BuildKit attestations
 (`docker buildx imagetools inspect "$IMAGE" --format '{{json .SBOM}}'`). The identity string follows the repository
@@ -69,35 +69,35 @@ name, so it changes if the repository is renamed.
 
 ```bash
 # Full install: CRDs, RBAC, controller deployment, webhooks, cert-manager integration,
-# frame-provisiond, plus the manager's Secret access (see "Manager access to Secrets")
-make diff-production IMG=<registry>/frame-controller:<tag> \
-  IMG_PROVISIOND=<registry>/frame-provisiond:<tag>             # read only: what would change
-make deploy-production IMG=<registry>/frame-controller:<tag> \
-  IMG_PROVISIOND=<registry>/frame-provisiond:<tag>
+# hearthrack-provisiond, plus the manager's Secret access (see "Manager access to Secrets")
+make diff-production IMG=<registry>/hearthrack-controller:<tag> \
+  IMG_PROVISIOND=<registry>/hearthrack-provisiond:<tag>             # read only: what would change
+make deploy-production IMG=<registry>/hearthrack-controller:<tag> \
+  IMG_PROVISIOND=<registry>/hearthrack-provisiond:<tag>
 ```
 
-`config/overlays/production` is `config/default` (frame-provisiond
+`config/overlays/production` is `config/default` (hearthrack-provisiond
 included) plus one RoleBinding per namespace where the manager must use
 Secrets. **Deploy it with `make deploy-production`, never `kubectl apply
 -k`**: the overlay carries no image — no registry address is written into
 this repository — so `hack/render-overlay.sh` sets `IMG` and
 `IMG_PROVISIOND` in a mktemp copy and renders that; a bare `apply -k`
-would put the controller on the placeholder `example.com/frame:v0.0.1`,
+would put the controller on the placeholder `example.com/hearthrack:v0.0.1`,
 which never pulls. The target refuses an empty, placeholder or `:latest`
 image.
 
-**frame-provisiond is optional.** It serves installer images to BMCs from
-its media listener and is only used by `FrameInstall`. That listener's
-Service, `frame-provisiond-media`, is `ClusterIP`: **closed to the machine
+**hearthrack-provisiond is optional.** It serves installer images to BMCs from
+its media listener and is only used by `HearthInstall`. That listener's
+Service, `hearthrack-provisiond-media`, is `ClusterIP`: **closed to the machine
 network by default**, no port opened on any node. A cluster that will never
-provision a machine can leave it closed, or leave frame-provisiond out
+provision a machine can leave it closed, or leave hearthrack-provisiond out
 entirely: the overlay's `kustomization.yaml` carries the three delete
 patches, commented out — uncomment them (any `IMG_PROVISIOND` then
 satisfies the target, since nothing renders it). To provision, expose the
-media listener and set the media URL before the first `FrameInstall` (see
+media listener and set the media URL before the first `HearthInstall` (see
 "Exposing the media listener" below).
 
-**GPU memory for inference sizing.** The manager sizes every `FrameService`
+**GPU memory for inference sizing.** The manager sizes every `HearthService`
 inference instance (weights + KV cache) against
 `--inference-gpu-memory-mib`, the usable memory of one GPU, in MiB. It
 defaults to `7680` (an 8 GB-class card); set it to your GPUs' usable
@@ -113,13 +113,13 @@ up by itself. Create it once, and let the manager write its Secrets and volumes 
 
 ```bash
 kubectl create namespace models
-kubectl label namespace models services.plume-labs.io/added-models=true
-kubectl -n models create rolebinding frame-manager-secret-writer \
-  --clusterrole=frame-manager-secret-writer \
-  --serviceaccount=frame-system:frame-controller-manager
-kubectl -n models create rolebinding frame-manager-models \
-  --clusterrole=frame-manager-models \
-  --serviceaccount=frame-system:frame-controller-manager
+kubectl label namespace models services.hearthrack.com/added-models=true
+kubectl -n models create rolebinding hearthrack-manager-secret-writer \
+  --clusterrole=hearthrack-manager-secret-writer \
+  --serviceaccount=hearthrack-system:hearthrack-controller-manager
+kubectl -n models create rolebinding hearthrack-manager-models \
+  --clusterrole=hearthrack-manager-models \
+  --serviceaccount=hearthrack-system:hearthrack-controller-manager
 ```
 
 A model is added on the processor alone, if the node has room for it: what the node uses,
@@ -139,26 +139,26 @@ behind the volume and whatever else uses them. Give the InferenceModel `hfRevisi
 needs: the manager's ClusterRole already lets it make Jobs and list pods.
 
 Not `config/default` either: it grants the manager nothing on Secrets
-outside `frame-system`, so every FrameMachine, FrameInstall or FrameService
+outside `hearthrack-system`, so every HearthMachine, HearthInstall or HearthService
 elsewhere would fail with Forbidden. `make deploy` (config/default) now
 refuses unless `DEPLOY_DEFAULT=1` — for throwaway dev/e2e clusters only.
 Edit the overlay's `secret-access.yaml` for your cluster's namespaces (or
 copy the overlay).
 
-This applies the `frame-system` namespace, all 21 CRDs (across `frame.plume-labs.io` and `services.plume-labs.io`), RBAC (ClusterRoles + bindings), the controller manager deployment, webhook configuration, and cert-manager certificate resources.
+This applies the `hearthrack-system` namespace, all 21 CRDs (across `hearthrack.com` and `services.hearthrack.com`), RBAC (ClusterRoles + bindings), the controller manager deployment, webhook configuration, and cert-manager certificate resources.
 
 It does **not** install the node-tuning agent — that is a DaemonSet with node prerequisites, and it has its own step below.
 
 Verify:
 
 ```bash
-kubectl -n frame-system get pods
+kubectl -n hearthrack-system get pods
 # NAME                                         READY   STATUS    RESTARTS   AGE
-# frame-controller-manager-<hash>              2/2     Running   0          30s
+# hearthrack-controller-manager-<hash>              2/2     Running   0          30s
 
-kubectl get crds | grep frame
-# framejobs.frame.plume-labs.io
-# framenodes.frame.plume-labs.io
+kubectl get crds | grep hearthrack
+# hearthjobs.hearthrack.com
+# hearthnodes.hearthrack.com
 # ...
 ```
 
@@ -179,7 +179,7 @@ Update the image tag in `deploy/kubernetes/overlays/development/kustomization.ya
 ```yaml
 images:
   - name: cluster-control
-    newName: ghcr.io/<your-org>/frame-ui
+    newName: ghcr.io/<your-org>/hearthrack-ui
     newTag: dev
 ```
 
@@ -203,21 +203,21 @@ Mount a projected token into the nginx pod and serve it as a small config endpoi
 
 ### Option B — Static token in ConfigMap
 
-Create a long-lived token for a `frame-editor` or `frame-viewer` ServiceAccount and inject it via an init container or nginx config that sets `window.__FRAME_TOKEN__`.
+Create a long-lived token for a `hearthrack-editor` or `hearthrack-viewer` ServiceAccount and inject it via an init container or nginx config that sets `window.__HEARTHRACK_TOKEN__`.
 
 ```bash
 # Create a long-lived SA token (K8s 1.24+)
-kubectl create token frame-ui-sa -n cluster-control --duration=8760h
+kubectl create token hearthrack-ui-sa -n cluster-control --duration=8760h
 ```
 
-The UI reads `window.__FRAME_TOKEN__` on startup. Set it before the `<script>` that loads the app bundle.
+The UI reads `window.__HEARTHRACK_TOKEN__` on startup. Set it before the `<script>` that loads the app bundle.
 
 ### Where the console reads its own configuration
 
 The console reads a ConfigMap, `cluster-control-config` in `cluster-control`,
 at boot and merges it *over* its compiled defaults, so a fresh install works
 with no ConfigMap and a stored config that predates a new field still boots
-(`src/lib/frame-config.ts`). Every field is editable on the **Settings**
+(`src/lib/hearthrack-config.ts`). Every field is editable on the **Settings**
 screen.
 
 Two of its fields are namespaces that must match what is deployed, and they
@@ -225,11 +225,11 @@ are not the same namespace:
 
 | Field | Default | Must match |
 |---|---|---|
-| `frameNamespace` | `default` | Wherever the Hearthrack objects (`FrameJob`, `FrameNode`, `SchedulingPolicy`, `FrameResourceQuota`) are created. |
-| `taskNamespace` | `frame-system` | `frame-uiproxy`'s `TASK_NAMESPACE` (`deploy/kubernetes/base/deployment.yaml`), which is where every `FrameTask` is written. |
+| `hearthrackNamespace` | `default` | Wherever the Hearthrack objects (`HearthJob`, `HearthNode`, `SchedulingPolicy`, `HearthResourceQuota`) are created. |
+| `taskNamespace` | `hearthrack-system` | `hearthrack-uiproxy`'s `TASK_NAMESPACE` (`deploy/kubernetes/base/deployment.yaml`), which is where every `HearthTask` is written. |
 
 `taskNamespace` exists because those two were one value until 2026-09-09 and
-were never the same on the cluster: the proxy wrote to `frame-system` and the
+were never the same on the cluster: the proxy wrote to `hearthrack-system` and the
 Tasks screen listed `default`, so it showed an empty table with no error from
 the day it shipped. If you change `TASK_NAMESPACE`, change this field too —
 nothing reconciles one against the other, and the symptom of a mismatch is
@@ -244,7 +244,7 @@ The base kustomization includes an `Ingress` resource in `deploy/kubernetes/base
 ```yaml
 spec:
   rules:
-    - host: frame.your-cluster.example.com
+    - host: hearthrack.your-cluster.example.com
 ```
 
 Or use a port-forward for quick access:
@@ -319,7 +319,7 @@ defaults to **off**, and turning it on is a deliberate act. See
 ### Tuning a set of nodes
 
 ```yaml
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: NodeTuning
 metadata: { name: workers }
 spec:
@@ -333,7 +333,7 @@ per-node, per-generation approval:
 
 ```bash
 kubectl annotate node <NODE> --overwrite \
-  frame.plume-labs.io/tuning-approved=$(kubectl get nodetuning workers -o jsonpath='{.metadata.generation}')
+  hearthrack.com/tuning-approved=$(kubectl get nodetuning workers -o jsonpath='{.metadata.generation}')
 ```
 
 Then watch it converge, reading `realization` rather than `phase` alone:
@@ -351,12 +351,12 @@ benefit.
 
 ## Pending node updates
 
-`deploy/kubernetes/base/node-updates/` runs `frame-node-updates` on every node: it
+`deploy/kubernetes/base/node-updates/` runs `hearthrack-node-updates` on every node: it
 reads the node's dpkg and apt state from read-only mounts, simulates
 `apt-get dist-upgrade` once an hour and publishes what waits
-(`frame_node_update_pending`, `frame_node_update_held`, `frame_node_reboot_required`,
-`frame_node_apt_lists_age_seconds`, `frame_node_updates_read_success`, and
-`frame_node_package_watched` and, when installed, `frame_node_package_installed` for the watched packages). The Updates screen reads
+(`hearthrack_node_update_pending`, `hearthrack_node_update_held`, `hearthrack_node_reboot_required`,
+`hearthrack_node_apt_lists_age_seconds`, `hearthrack_node_updates_read_success`, and
+`hearthrack_node_package_watched` and, when installed, `hearthrack_node_package_installed` for the watched packages). The Updates screen reads
 them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 
 - **Nothing is downloaded.** The answer is only as fresh as the node's last
@@ -390,13 +390,13 @@ them from Prometheus. Spec: `docs/specs/2026-12-26-mises-a-jour-des-noeuds.md`.
 - **Scrape**: `prometheus.io/*` pod annotations, or a PodMonitor
   (`deploy/samples/test-cluster/servicemonitors.yaml`). Every series carries its own
   `node` label.
-- **Watched packages**: create the ConfigMap `frame-node-updates-watched` in
+- **Watched packages**: create the ConfigMap `hearthrack-node-updates-watched` in
   `kube-system` with one package name per line under the key `watched`. It is
   optional and not shipped.
 - The one-click updater does not move this image yet. Both overlays list
-  `frame-node-updates` with no tag, like `cluster-control` and `frame-uiproxy`:
+  `hearthrack-node-updates` with no tag, like `cluster-control` and `hearthrack-uiproxy`:
   set it before syncing,
-  `kustomize edit set image frame-node-updates=<registry>/frame-node-updates:<tag>`.
+  `kustomize edit set image hearthrack-node-updates=<registry>/hearthrack-node-updates:<tag>`.
 - A Prometheus outside the `monitoring` namespace: change the namespace in
   `node-updates/networkpolicy.yaml`.
 - `hack/node-updates-apt-check.sh` runs the real apt of the image's base against
@@ -411,9 +411,9 @@ following a list of Falco rules, namespaces and/or users, each with a reason (Se
 Security detections). What is set apart stays listed with its reason and its count.
 
 - The list, and Falcosidekick's namespace, selector and port, live in their own ConfigMap,
-  `cluster-control-security`, which only `frame:admins` may write. A Falcosidekick address saved
+  `cluster-control-security`, which only `hearthrack:admins` may write. A Falcosidekick address saved
   earlier in `cluster-control-config` is ignored: an admin enters it again if it is not the default. A site whose own GitOps tool applies the base adds it to its ignored differences, as
-  `deploy/gitops/argocd/applications/frame.yaml` does, or a sync empties it.
+  `deploy/gitops/argocd/applications/hearthrack.yaml` does, or a sync empties it.
 - The shipped list names no critical rule: a bench or CI namespace whose critical detections you
   expect needs an entry of your own. Once saved, your list replaces the shipped one for good.
 - Critical detections, privileged or host-access pods, and system or full-admin role changes need
@@ -442,60 +442,60 @@ ten minutes. The counters themselves start again when Falcosidekick restarts.
 ### The viewer / editor / admin tiers
 
 Thirty `ClusterRole`s, three per kind, across both API groups
-(`frame.plume-labs.io` and `services.plume-labs.io`) — ten kinds of eleven.
-`FrameTask` postdates the freeze the same as `NodeTuning`, but got the usual
-three (`config/rbac/frametask_*.yaml`, wired into `config/rbac/kustomization.yaml`)
-so a `FrameTask` — the record of who did what — is readable and manageable
+(`hearthrack.com` and `services.hearthrack.com`) — ten kinds of eleven.
+`HearthTask` postdates the freeze the same as `NodeTuning`, but got the usual
+three (`config/rbac/hearthtask_*.yaml`, wired into `config/rbac/kustomization.yaml`)
+so a `HearthTask` — the record of who did what — is readable and manageable
 through the same viewer/editor/admin split as everything else, rather than
-only by whoever holds the ServiceAccount that writes it. `FrameMachine`
+only by whoever holds the ServiceAccount that writes it. `HearthMachine`
 (lot 1, hardware/Redfish) got the same usual three
-(`config/rbac/framemachine_*.yaml`) for the same reason. **`NodeTuning`
+(`config/rbac/hearthmachine_*.yaml`) for the same reason. **`NodeTuning`
 remains the sole exception, with no tier roles at all.** It postdates the
 freeze, and access to it is currently whatever a cluster-admin holds. Anyone
 able to write a `NodeTuning` and annotate a node can cause a rolling restart
 of the cluster's kubelets; scope that accordingly until the tiers exist.
-Each of the twenty-seven carries a `rbac.frame.plume-labs.io/tier: viewer|editor|admin`
-label, and three aggregated `ClusterRole`s — `frame-viewer`, `frame-editor`,
-`frame-admin` — pick them up, each selecting its own tier and every tier
+Each of the twenty-seven carries a `rbac.hearthrack.com/tier: viewer|editor|admin`
+label, and three aggregated `ClusterRole`s — `hearthrack-viewer`, `hearthrack-editor`,
+`hearthrack-admin` — pick them up, each selecting its own tier and every tier
 below it (`deploy/kubernetes/base/rbac-tier-bindings.yaml`). Those three are
-bound to three groups, `frame:viewers` / `frame:operators` / `frame:admins`
+bound to three groups, `hearthrack:viewers` / `hearthrack:operators` / `hearthrack:admins`
 — never to a person directly.
 
 **This is now enforced per person, which is the thing this lot exists to
 close.** The `cluster-control-ui` ServiceAccount no longer authenticates the
-UI's requests itself: the `frame-uiproxy` sidecar (`deploy/kubernetes/base/deployment.yaml`)
+UI's requests itself: the `hearthrack-uiproxy` sidecar (`deploy/kubernetes/base/deployment.yaml`)
 validates the bearer token authd issued, strips whatever `Impersonate-*`
 headers the browser sent, and re-issues the request impersonating the
-FrameUser's own email plus one group derived from `FrameUser.spec.role` —
-`admin` → `frame:admins`, `operator` → `frame:operators`, `viewer` →
-`frame:viewers` (note the mismatch: FrameUser roles are admin/operator/
+HearthUser's own email plus one group derived from `HearthUser.spec.role` —
+`admin` → `hearthrack:admins`, `operator` → `hearthrack:operators`, `viewer` →
+`hearthrack:viewers` (note the mismatch: HearthUser roles are admin/operator/
 viewer, RBAC tiers are admin/editor/viewer, and `operator` maps to the
 *editor* tier — there is no "operator" tier and no "editor" role). The
 apiserver evaluates that impersonated identity's own RBAC, not the
 ServiceAccount's. Installing or upgrading the chart still grants nobody
-anything by itself — a `FrameUser` has to exist and carry a role before its
+anything by itself — a `HearthUser` has to exist and carry a role before its
 holder can do anything through the console — but from here the binding that
 matters is the one between that role and the impersonated group, not a token
 shared by every browser.
 
 **No RBAC binding may ever name an individual user.** The ServiceAccount
-behind `frame-uiproxy` holds `impersonate` on `users` with **no
+behind `hearthrack-uiproxy` holds `impersonate` on `users` with **no
 `resourceNames` restriction** — email addresses are not an enumerable set,
 so there is no fixed list to bind it to — and only its `impersonate` on
-`groups` is bounded, to exactly `frame:admins`, `frame:operators`,
-`frame:viewers` (`deploy/kubernetes/base/rbac.yaml`,
+`groups` is bounded, to exactly `hearthrack:admins`, `hearthrack:operators`,
+`hearthrack:viewers` (`deploy/kubernetes/base/rbac.yaml`,
 `cluster-control-impersonator`). That split means the group restriction is
 the *only* thing standing between a caller and whatever a bound
 `ClusterRole` grants: a binding that names a `User` subject directly, the
-way `kubectl create clusterrolebinding alice-frame-editor
---clusterrole=frame-framejob-editor-role --user=alice@example.com` used to
+way `kubectl create clusterrolebinding alice-hearthrack-editor
+--clusterrole=hearthrack-hearthjob-editor-role --user=alice@example.com` used to
 be shown here, would be reachable by anyone the proxy can be made to
 impersonate as that literal string, with no `resourceNames` guard anywhere
 in the path to stop it. Bind tiers to the three groups, never to a user:
 
 ```bash
-kubectl create clusterrolebinding frame-operators-extra \
-  --clusterrole=frame-framejob-editor-role --group=frame:operators
+kubectl create clusterrolebinding hearthrack-operators-extra \
+  --clusterrole=hearthrack-hearthjob-editor-role --group=hearthrack:operators
 ```
 
 (`rbac.tierRoles.install=false` on the chart if you manage them yourself.)
@@ -507,67 +507,67 @@ frozen tier. Admin is `create, delete, deletecollection, get, list, patch,
 update, watch`; editor is the same minus `deletecollection`; viewer is `get,
 list, watch`.
 
-**FrameUser is not in the aggregation at all.**
-`frameuser-viewer-role` and `frameuser-editor-role` carry no
-`rbac.frame.plume-labs.io/tier` label, so no `frame:` group holds them by
-installing the chart. Account management is `frameuser-admin-role`, admin tier
+**HearthUser is not in the aggregation at all.**
+`hearthuser-viewer-role` and `hearthuser-editor-role` carry no
+`rbac.hearthrack.com/tier` label, so no `hearthrack:` group holds them by
+installing the chart. Account management is `hearthuser-admin-role`, admin tier
 only. The reason is one sentence and it is the whole
-of it: `get frameusers` is every password hash (see below), and `patch
-frameusers` is a promotion to admin one token lifetime later.
+of it: `get hearthusers` is every password hash (see below), and `patch
+hearthusers` is a promotion to admin one token lifetime later.
 
-**`framemachine-editor-role` carries no tier label either, for a different
+**`hearthmachine-editor-role` carries no tier label either, for a different
 reason: power is admin-only, not editor.** Restarting a Deployment is bounded
 by an update strategy; powering off a chassis is bounded by nothing, and the
 chassis may be carrying the cluster that hosts the console making the
 request (see "Operating a workload" below for the same argument applied to
 exec). Labelling this role `tier: editor` would have silently reopened that
-through aggregation — `frame-editor` aggregates by label across every
+through aggregation — `hearthrack-editor` aggregates by label across every
 `ClusterRole` in the cluster, not by what `rbac.yaml` itself grants — so the
 role keeps the same `create`/`update`/`patch`/`delete` rules every other
 kind's editor role has (legitimate `kubectl` operations for someone who
-already holds them some other way) but no label to reach `frame:operators`
-with. `framemachine-admin-role` and `framemachine-viewer-role` are labelled
+already holds them some other way) but no label to reach `hearthrack:operators`
+with. `hearthmachine-admin-role` and `hearthmachine-viewer-role` are labelled
 normally and are in the aggregation; only the editor triplet's middle role
-is held back. See `config/rbac/framemachine_editor_role.yaml`'s own header
-and `test/manifests/framemachine_rbac_test.go`,
-`TestViewersCanReadFrameMachinesAndNothingElseTiersCanWrite`.
+is held back. See `config/rbac/hearthmachine_editor_role.yaml`'s own header
+and `test/manifests/hearthmachine_rbac_test.go`,
+`TestViewersCanReadHearthMachinesAndNothingElseTiersCanWrite`.
 
 That last one is closed twice over, deliberately. The label is RBAC — who may
-send the request. The FrameUser validating webhook is admission — what the
+send the request. The HearthUser validating webhook is admission — what the
 request may say: `requireAdminRequester` refuses, from anyone who is not
-already in `frame:admins` (or `system:masters`, the break-glass path the
+already in `hearthrack:admins` (or `system:masters`, the break-glass path the
 rollout depends on): any change to `spec.role`, a **create** carrying
 `spec.role: admin` (once any admin exists — the very first admin comes from
 bootstrap, which has no admin requester by definition), and a **delete** of
-an admin FrameUser. That last one matters on its own, not just as a
+an admin HearthUser. That last one matters on its own, not just as a
 recreate-then-promote guard: without it, a non-admin holding `delete` could
 remove an existing admin outright as long as a second one remained, with no
 `spec.role` write involved at all. Re-add the label by hand and the webhook
 still refuses — create, update and delete alike — disable webhooks and the
 label still refuses. Removing both is what reopens it.
 
-**`frameusers/status` is admin-only.** It carries an argon2id password hash.
-`frameuser-editor-role` and `frameuser-viewer-role` carry **no `/status` rule
+**`hearthusers/status` is admin-only.** It carries an argon2id password hash.
+`hearthuser-editor-role` and `hearthuser-viewer-role` carry **no `/status` rule
 at all** — the only two tier roles of the twenty-seven that do not — and
-`frameuser-admin-role` is the only admin tier with `patch`/`update` on a
+`hearthuser-admin-role` is the only admin tier with `patch`/`update` on a
 `/status`, because setting or resetting a password is now only reachable
 through the subresource.
 
 **Know exactly what that buys, because it is less than it looks.** Both
 halves below were measured against a real apiserver, not assumed:
 
-- **Write protection: real.** An editor's `patch frameusers` cannot alter
+- **Write protection: real.** An editor's `patch hearthusers` cannot alter
   `status.passwordHash`: a merge patch carrying a spec change *and* a status
   change applies the spec half, and the apiserver drops the status half silently.
-  The FrameUser validating webhook refuses such a write as well.
-- **Confidentiality: not real.** A plain `GET frameusers` returns the whole
+  The HearthUser validating webhook refuses such a write as well.
+- **Confidentiality: not real.** A plain `GET hearthusers` returns the whole
   object, status included. **A viewer or editor can still read the hash.** The
   Kubernetes status subresource splits *writes*, not reads; denying it removes
   the dedicated `/status` endpoint and nothing else.
 
-So **treat `get frameusers` as equivalent to holding every password hash.**
-Do not bind `frameuser-viewer-role` to anyone you would not hand the hashes
-to — which is why it is not in the aggregation and `frame:viewers` does not
+So **treat `get hearthusers` as equivalent to holding every password hash.**
+Do not bind `hearthuser-viewer-role` to anyone you would not hand the hashes
+to — which is why it is not in the aggregation and `hearthrack:viewers` does not
 hold it. Moving the hash into a `Secret` is the only change that fixes this; it is
 recorded as the destination in the CRD reference and is not part of the
 freeze. The tiers are written in the shape they will need when it happens.
@@ -607,7 +607,7 @@ real.** `baseline` Pod Security refuses `securityContext.privileged`,
 refuse a `volumes.secret` mount, `envFrom.secretRef`,
 `containers[].command`/`args`, `serviceAccountName` or `runAsUser`, and
 `restricted` bounds Secret mounts no more than `baseline` does. So an account
-in `frame:operators`, holding `patch` on Deployments in the seven enforced
+in `hearthrack:operators`, holding `patch` on Deployments in the seven enforced
 namespaces plus the cluster-wide `pods/log get` above, can patch a pod
 template to mount any Secret in that namespace, add
 `command: ["sh","-c","env; sleep 1d"]`, and read the result back out of the
@@ -623,10 +623,10 @@ daily operation the Applications → All workloads screen exists for — and a v
 refuses any patch touching more than the `restartedAt` annotation or the replica
 count, which is a project of its own. Neither was judged worth its price against
 a tier held only by people the cluster's administrator invited deliberately, and
-whose every write leaves a `FrameTask` naming who patched what. The mitigation is
+whose every write leaves a `HearthTask` naming who patched what. The mitigation is
 therefore the tier itself plus the audit trail, not admission control.
 
-Two things follow, and whoever grants `frame:operators` should know both. An
+Two things follow, and whoever grants `hearthrack:operators` should know both. An
 operator can read any Secret in `default`, `inference` and any application
 namespace your site adds to the grant, so grant that tier on the same footing you would grant read access to
 those Secrets directly. And if the day comes that the tier is handed to someone
@@ -642,7 +642,7 @@ outside the enforced namespaces, saying why.
 **Logs start at operator, not viewer.** A viewer sees state; a log is the most
 likely place in a cluster for a credential to appear in plain text. It is a
 judgement, not a constraint — one line in `cluster-control-operator` moves it —
-but note what makes it load-bearing: **reading logs leaves no `FrameTask`.** The
+but note what makes it load-bearing: **reading logs leaves no `HearthTask`.** The
 recorder ignores reads by design, so there will be no record that anyone read
 one. The mitigation is this tier boundary, not the audit trail.
 
@@ -677,7 +677,7 @@ door: an admin writes `privileged: true` and a `hostPath: /` volume into a pod
 template in an exempt namespace and holds node root. So its verbs live in a
 second unaggregated ClusterRole in the same file,
 `cluster-control-workload-admin`, bound by RoleBinding into the same seven
-namespaces and subjected to `frame:admins` alone. Two roles rather than one
+namespaces and subjected to `hearthrack:admins` alone. Two roles rather than one
 because a RoleBinding carries a single `roleRef` and a single subject list, and
 restart is an operator action while the editor is not.
 
@@ -859,10 +859,10 @@ the grant (see "Turning Pod Security on"); substitute your own, or `inference`.
    Then confirm the apiserver agrees:
 
    ```bash
-   kubectl auth can-i patch  deployments.apps -n acme     --as-group=frame:operators --as=alice@example.com
-   kubectl auth can-i patch  deployments.apps -n rook-ceph --as-group=frame:operators --as=alice@example.com
-   kubectl auth can-i update deployments.apps -n rook-ceph --as-group=frame:admins    --as=root@example.com
-   kubectl auth can-i get    deployments.apps -n rook-ceph --as-group=frame:viewers   --as=bob@example.com
+   kubectl auth can-i patch  deployments.apps -n acme     --as-group=hearthrack:operators --as=alice@example.com
+   kubectl auth can-i patch  deployments.apps -n rook-ceph --as-group=hearthrack:operators --as=alice@example.com
+   kubectl auth can-i update deployments.apps -n rook-ceph --as-group=hearthrack:admins    --as=root@example.com
+   kubectl auth can-i get    deployments.apps -n rook-ceph --as-group=hearthrack:viewers   --as=bob@example.com
    ```
 
    Expected: `yes`, `no`, `no`, `yes`. A `yes` on either middle line means a
@@ -912,7 +912,7 @@ pod in `ImagePullBackOff` and the ServiceAccount's direct RBAC already gone.
 
 The key fact that makes the new order work, and that the old one missed:
 **`/auth/bootstrap` does not go through the uiproxy.** The browser reaches it
-through nginx's `location /auth/`, and authd creates the `FrameUser` under
+through nginx's `location /auth/`, and authd creates the `HearthUser` under
 its own ServiceAccount. So bootstrapping *after* impersonation is live works
 fine — there is no chicken-and-egg.
 
@@ -920,14 +920,14 @@ fine — there is no chicken-and-egg.
    is applied yet.
 
    ```bash
-   make docker-build-ui docker-push-ui           IMG_UI=<registry>/frame-ui:<tag>
-   make docker-build-uiproxy docker-push-uiproxy IMG_UIPROXY=<registry>/frame-uiproxy:<tag>
+   make docker-build-ui docker-push-ui           IMG_UI=<registry>/hearthrack-ui:<tag>
+   make docker-build-uiproxy docker-push-uiproxy IMG_UIPROXY=<registry>/hearthrack-uiproxy:<tag>
    make set-image-ui set-image-uiproxy           IMG_UI=… IMG_UIPROXY=…   # or -prod
    ```
 
-   `frame-uiproxy` is a second image in the same pod, and it was missing from
+   `hearthrack-uiproxy` is a second image in the same pod, and it was missing from
    the base and both overlays' `images:` until this was written — so
-   `frame-uiproxy:latest` was never retagged and the kubelet went looking for
+   `hearthrack-uiproxy:latest` was never retagged and the kubelet went looking for
    it on Docker Hub. Render the overlay and check both images before
    applying: `kubectl kustomize deploy/kubernetes/overlays/production | grep
    'image:'`.
@@ -943,12 +943,12 @@ fine — there is no chicken-and-egg.
 
 3. **Apply the tier bindings** (`rbac-tier-bindings.yaml`) and the per-kind
    tier `ClusterRole`s. Before step 4 for the same reason as always: once
-   impersonation is live, a token carrying `frame:admins` buys nothing until
-   that group is actually bound to `frame-admin`.
+   impersonation is live, a token carrying `hearthrack:admins` buys nothing until
+   that group is actually bound to `hearthrack-admin`.
 
    Check what a tier grants before trusting it. `go test ./test/manifests/`
    asserts the invariants that matter — an operator can cordon, a viewer
-   cannot, and no tier below admin reaches `frameusers`.
+   cannot, and no tier below admin reaches `hearthusers`.
 
 4. **Apply the new `Deployment` (the `uiproxy` sidecar swap and the new UI
    image) and the ServiceAccount's RBAC change together.** These are one
@@ -956,7 +956,7 @@ fine — there is no chicken-and-egg.
    reach the apiserver at all, and the new `rbac.yaml` is what removes the
    ServiceAccount's direct `cluster-control-viewer`/`cluster-control-operator`
    binding and replaces it with `impersonate` on `users` and the three
-   `frame:` groups.
+   `hearthrack:` groups.
 
    **Two preconditions, or the console does not start at all — not just
    `/auth/`.** Both are verified against a real `nginx -t`, not assumed, and
@@ -969,19 +969,19 @@ fine — there is no chicken-and-egg.
      is missing (authd is Stage 1; something would have had to delete it),
      nginx's config test fails with `[emerg] host not found in upstream` and
      the pod never becomes ready, taking every route down, not only `/auth/`.
-   - **The `frame-auth-tls` Secret must exist and carry `ca.crt`.** It is what
+   - **The `hearthrack-auth-tls` Secret must exist and carry `ca.crt`.** It is what
      `deploy/kubernetes/base/deployment.yaml` projects into
-     `/etc/frame-auth-ca/ca.crt`, which `nginx.conf`'s
+     `/etc/hearthrack-auth-ca/ca.crt`, which `nginx.conf`'s
      `proxy_ssl_trusted_certificate` reads to verify authd's TLS certificate.
      cert-manager populates it from `deploy/kubernetes/authd/certificate.yaml`
      (Stage 1, applied first) — if it is missing, or present without
      `ca.crt`, nginx fails with `[emerg] cannot load certificate
-     "/etc/frame-auth-ca/ca.crt"`, same outcome: the whole console fails to
+     "/etc/hearthrack-auth-ca/ca.crt"`, same outcome: the whole console fails to
      start.
 
    **Between this step and the next, nobody can use the console.** Say it out
    loud rather than discovering it: every request now has to arrive as an
-   impersonated `FrameUser`, and none exists yet. That is expected, it is
+   impersonated `HearthUser`, and none exists yet. That is expected, it is
    minutes long, and step 5 ends it.
 
 5. **Bootstrap the first admin from the browser, then enrol a passkey
@@ -998,7 +998,7 @@ fine — there is no chicken-and-egg.
    await fetch('/auth/bootstrap', {
      method: 'POST',
      headers: { 'Content-Type': 'application/json' },
-     body: JSON.stringify({ token: '<the frame-auth-bootstrap Secret>', email: 'you@example.com' }),
+     body: JSON.stringify({ token: '<the hearthrack-auth-bootstrap Secret>', email: 'you@example.com' }),
    })   // 204 on success
    ```
 
@@ -1011,23 +1011,23 @@ fine — there is no chicken-and-egg.
    can ever acquire, and it can only be enrolled from inside that 12-hour
    window. Let the cookie lapse with none enrolled and there is no way back
    through the UI or through authd at all: recovery means hand-editing the
-   `FrameUser`'s status or deleting the `ValidatingWebhookConfiguration` that
+   `HearthUser`'s status or deleting the `ValidatingWebhookConfiguration` that
    guards the last admin, and both need the node's own kubeconfig.
 
-   If an admin `FrameUser` already exists, `/auth/bootstrap` answers 404 by
+   If an admin `HearthUser` already exists, `/auth/bootstrap` answers 404 by
    design (`AdminCount() > 0` closes it before the token is even checked) —
    sign in as that account instead.
 
 **Rollback** is re-applying the previous kustomization (the old
 `deployment.yaml` + `rbac.yaml`, before this lot). Accounts created in step 5
-survive it — `FrameUser` objects are ordinary CRs, untouched by which sidecar
+survive it — `HearthUser` objects are ordinary CRs, untouched by which sidecar
 or RBAC is currently applied — so a rollback and a later re-attempt does not
 need to bootstrap again.
 
 **If you are stranded**, the way back is the node's own kubeconfig:
 cluster-admin outside Hearthrack's RBAC entirely, used either to fix the missing
 piece by hand or to re-apply the previous kustomization. That identity is in
-`system:masters`, which is why the FrameUser webhook's role-change guard
+`system:masters`, which is why the HearthUser webhook's role-change guard
 admits it — see the RBAC section above.
 
 **Open question, not yet answered: what is the console's real hostname?**
@@ -1079,22 +1079,22 @@ is bound to the domain it was created for, not to the account.
    change the role in the table. An invitation cannot create an admin:
    `authd` acts under its own ServiceAccount, and admission refuses a
    `spec.role: admin` create from anyone who is not already an admin — the
-   guard that stops everything holding `create frameusers` from minting one.
+   guard that stops everything holding `create hearthusers` from minting one.
 5. To cut someone off, set their `spec.state` to `disabled` in the Accounts
    table. Their keys stay enrolled; re-enabling restores them without a new
    ceremony. An open session stops working within one token lifetime (15
    minutes by default), because every identity-issuing route in `authd`
    checks `spec.state` before it will mint or re-mint anything for that
-   account (see [crd-reference.md](crd-reference.md), "FrameUser").
+   account (see [crd-reference.md](crd-reference.md), "HearthUser").
 
 **None of the writes in steps 1-3 appear on the Operations screen (Activity → Operations).** Invitation,
 acceptance, enrolment, revocation and the original bootstrap all go to
 `authd` directly, by `fetch` from the browser to `/auth/*`. They never pass
-through `frame-uiproxy`, and it is the proxy — not the apiserver, and not
-`authd` — that records a `FrameTask` for each write it forwards
+through `hearthrack-uiproxy`, and it is the proxy — not the apiserver, and not
+`authd` — that records a `HearthTask` for each write it forwards
 (`internal/uiproxy/recorder.go`). So creating someone's account and removing
 their sign-in credential, the two most privilege-affecting things this
-console can do, leave no `FrameTask` at all.
+console can do, leave no `HearthTask` at all.
 
 They are not unrecorded: `authd` logs each of them, so
 `kubectl -n cluster-control logs deploy/cluster-control-auth` is where that
@@ -1105,9 +1105,9 @@ invitation never happened. Role and state changes from the Accounts table
 *do* appear there, because those go through the proxy to the apiserver; only
 the `authd` routes are missing.
 
-Making `authd` write `FrameTask`s would close the gap, and is deliberately
+Making `authd` write `HearthTask`s would close the gap, and is deliberately
 not done here: it would give the identity provider a second write path into
-the cluster API and a reason to hold `create frametasks`, which is a design
+the cluster API and a reason to hold `create hearthtasks`, which is a design
 change rather than a documentation fix.
 
 > **The check that has never once been run end to end.** Invite a viewer.
@@ -1122,7 +1122,7 @@ change rather than a documentation fix.
 > (`server_credentials.go:116-124`) — the confirmation dialog still opens
 > and stacks correctly, which is what is under test, and the refusal is
 > correct, not a bug to chase. Then, still signed in as the viewer, attempt
-> to cordon a node and confirm a **403** and a `FrameTask` recording the
+> to cordon a node and confirm a **403** and a `HearthTask` recording the
 > refusal. Finally, disable the account from the admin's Accounts screen and
 > confirm the viewer's console returns to the login gate within one token
 > lifetime without anyone clearing a cookie. **Until all of this has been
@@ -1133,14 +1133,14 @@ change rather than a documentation fix.
 
 The manager holds **nothing on Secrets cluster-wide**. It used to: one
 ClusterRole rule gave it get, create, update and delete on every Secret of
-the cluster, for FrameService's sake. Now:
+the cluster, for HearthService's sake. Now:
 
 | Where | Granted by | Verbs | Used for |
 |---|---|---|---|
-| the manager's namespace (`frame-system`) | Role `frame-manager-role` (generated from the `namespace=frame-system` markers) | get, create | alert token Secrets (`FrameAlertSubscription.spec.tokenSecretRef`, alert namespace = the manager's), the ceph-mgr dashboard account `frame-ceph-dashboard`, a FrameInstall's `<name>-kubeconfig` (created there when `POD_NAMESPACE` is set, which both install paths do) |
-| same | same Role, `resourceNames: [frame-ceph-dashboard-state]` | get, update | the ceph-mgr login gate's state |
-| each namespace you list | RoleBinding to ClusterRole `frame-manager-secret-reader` | get | FrameMachine `spec.bmc.credentialsRef`; FrameInstall `sshKeyRef`, `cluster.joinTokenRef` and its machine's BMC credentials |
-| each namespace you list | RoleBinding to ClusterRole `frame-manager-secret-writer` | get, create, update, delete | FrameService: its API key Secret and binding Secret in its own namespace, and one copy in every `spec.binding.projectTo` namespace; a FrameInstall's kubeconfig if the manager has no `POD_NAMESPACE` |
+| the manager's namespace (`hearthrack-system`) | Role `hearthrack-manager-role` (generated from the `namespace=hearthrack-system` markers) | get, create | alert token Secrets (`HearthAlertSubscription.spec.tokenSecretRef`, alert namespace = the manager's), the ceph-mgr dashboard account `hearthrack-ceph-dashboard`, a HearthInstall's `<name>-kubeconfig` (created there when `POD_NAMESPACE` is set, which both install paths do) |
+| same | same Role, `resourceNames: [hearthrack-ceph-dashboard-state]` | get, update | the ceph-mgr login gate's state |
+| each namespace you list | RoleBinding to ClusterRole `hearthrack-manager-secret-reader` | get | HearthMachine `spec.bmc.credentialsRef`; HearthInstall `sshKeyRef`, `cluster.joinTokenRef` and its machine's BMC credentials |
+| each namespace you list | RoleBinding to ClusterRole `hearthrack-manager-secret-writer` | get, create, update, delete | HearthService: its API key Secret and binding Secret in its own namespace, and one copy in every `spec.binding.projectTo` namespace; a HearthInstall's kubeconfig if the manager has no `POD_NAMESPACE` |
 
 Never granted anywhere: list, watch, patch. Every access is a by-name GET
 (the manager's cache is disabled for Secrets, `cmd/main.go`) or a
@@ -1151,57 +1151,57 @@ Grant a namespace — Helm:
 ```yaml
 rbac:
   managerSecretAccess:
-    read: [default]        # where FrameMachines / FrameInstalls live
-    write: [apps, team-a]  # FrameService namespaces and their projectTo targets
+    read: [default]        # where HearthMachines / HearthInstalls live
+    write: [apps, team-a]  # HearthService namespaces and their projectTo targets
 ```
 
 Kustomize: the recommended overlay, `config/overlays/production`, holds the
 bindings in `secret-access.yaml` — as shipped, one: `default` (reader: the
-namespace the samples and this guide put FrameMachines and FrameInstalls
-in). Nothing is bound to the writer: which namespaces hold FrameServices is
-yours to say. `frame-system` (alert tokens, ceph-mgr) is covered by the
+namespace the samples and this guide put HearthMachines and HearthInstalls
+in). Nothing is bound to the writer: which namespaces hold HearthServices is
+yours to say. `hearthrack-system` (alert tokens, ceph-mgr) is covered by the
 Role. To adapt it: list the namespaces holding each kind —
 
 ```bash
-kubectl get framemachines,frameinstalls -A        # → reader
-kubectl get frameservices.services.plume-labs.io -A \
+kubectl get hearthmachines,hearthinstalls -A        # → reader
+kubectl get hearthservices.services.hearthrack.com -A \
   -o custom-columns=NS:.metadata.namespace,PROJECT:.spec.binding.projectTo   # → writer, own ns + each projectTo
-kubectl get framealertsubscriptions -A            # must all be in frame-system
+kubectl get hearthalertsubscriptions -A            # must all be in hearthrack-system
 ```
 
 — and add one RoleBinding per namespace to `secret-access.yaml`, same
-shape as the one there (subject `frame-system:frame-controller-manager`).
+shape as the one there (subject `hearthrack-system:hearthrack-controller-manager`).
 `test/managerrbac` renders the overlay and pins its bindings: update its
 expected list along with the file. By hand, the same binding is:
 
 ```bash
-kubectl -n default create rolebinding frame-manager-secret-reader \
-  --clusterrole=frame-manager-secret-reader \
-  --serviceaccount=frame-system:frame-controller-manager
+kubectl -n default create rolebinding hearthrack-manager-secret-reader \
+  --clusterrole=hearthrack-manager-secret-reader \
+  --serviceaccount=hearthrack-system:hearthrack-controller-manager
 ```
 
-**When a FrameService is declared**, bind the writer in its namespace and
+**When a HearthService is declared**, bind the writer in its namespace and
 in each namespace of its `spec.binding.projectTo`, before or right after
 creating it (until then it stays degraded with `SecretAccessForbidden`,
 which names the namespace):
 
 ```bash
-kubectl -n <namespace> create rolebinding frame-manager-secret-writer \
-  --clusterrole=frame-manager-secret-writer \
-  --serviceaccount=frame-system:frame-controller-manager
+kubectl -n <namespace> create rolebinding hearthrack-manager-secret-writer \
+  --clusterrole=hearthrack-manager-secret-writer \
+  --serviceaccount=hearthrack-system:hearthrack-controller-manager
 ```
 
 (an inference instance whose [API key is yours](crd-reference.md#an-api-key-of-your-own) needs only `get` on it),
 and add the same RoleBinding to `secret-access.yaml`, or the next
 `make deploy-production` won't carry it on a fresh install. When the last
-FrameService of a namespace goes, remove its binding the same way.
+HearthService of a namespace goes, remove its binding the same way.
 
-A namespace left out fails closed and says so: a FrameMachine's BMC read
+A namespace left out fails closed and says so: a HearthMachine's BMC read
 returns Forbidden in its status (CredentialsUnavailable: no BMC polling,
-no power control); a FrameService degrades with reason
+no power control); a HearthService degrades with reason
 `SecretAccessForbidden`, naming the namespace and the ClusterRole —
 whether it's the API key Secret, the binding Secret or a projection. A
-FrameService being deleted whose projection namespace is no longer
+HearthService being deleted whose projection namespace is no longer
 granted keeps its finalizer, with the same reason and "deletion waits
 (finalizer kept)": removing the finalizer would orphan the projected
 Secrets.
@@ -1210,7 +1210,7 @@ Secrets.
 every Secret of that namespace. RBAC can't do better here: the names come
 from user specs (`credentialsRef`, `sshKeyRef`, `joinTokenRef`,
 `spec.binding.secretName`), a `create` can't be limited by `resourceNames`,
-and RBAC has no label selector. So keep FrameMachine/FrameService objects
+and RBAC has no label selector. So keep HearthMachine/HearthService objects
 out of namespaces holding unrelated secrets. The manager doesn't create
 these RoleBindings itself: to do so it would need `bind` on the ClusterRole
 and create on RoleBindings everywhere, which amounts to the cluster-wide
@@ -1222,7 +1222,7 @@ deployed overlay.
 
 ## Registering a machine's BMC
 
-Lot 1 (hardware over Redfish, 2026-09-10) added `FrameMachine`: a controller
+Lot 1 (hardware over Redfish, 2026-09-10) added `HearthMachine`: a controller
 polls a physical server's baseboard management controller (BMC) over Redfish
 and writes inventory, sensors and the recent event log into `.status`; the
 console reads it, and a `patch` on `spec.powerRequest` is how the console
@@ -1230,7 +1230,7 @@ powers the machine on, shuts it down or restarts it. Full design in
 [`docs/superpowers/specs/2026-09-10-lot1-hardware-redfish-design.md`](superpowers/specs/2026-09-10-lot1-hardware-redfish-design.md).
 
 **Registering a machine is a `kubectl` step, not a console form, and that is
-deliberate.** Creating a `FrameMachine` is useless without the Secret beside
+deliberate.** Creating a `HearthMachine` is useless without the Secret beside
 it holding the BMC's credentials, and — see "RBAC" above — **no console tier
 is granted `secrets`**. Giving the console a way to register one would need
 either a tier that can write Secrets directly (widening exactly the grant
@@ -1248,8 +1248,8 @@ below.**
    containment policy**, it restricts the `cluster-control` namespace (see
    "Containing the control-plane UI" in [runbook.md](runbook.md)) — but
    nothing today restricts *this* traffic: that policy scopes ingress to the
-   UI, not `frame-system`'s egress, and no `NetworkPolicy` names
-   `frame-system` or a BMC's address at all. So the operator's egress to a
+   UI, not `hearthrack-system`'s egress, and no `NetworkPolicy` names
+   `hearthrack-system` or a BMC's address at all. So the operator's egress to a
    BMC is unrestricted in practice, not because policies are off everywhere,
    but because none has ever been written for this path. If one ever is, a
    BMC's address is the first thing it needs an allow rule for.
@@ -1290,8 +1290,8 @@ kubectl create secret generic ml350-g9-ilo \
   --from-literal=password='<iLO password>'
 
 kubectl apply -f - <<'EOF'
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameMachine
+apiVersion: hearthrack.com/v1beta1
+kind: HearthMachine
 metadata:
   name: ml350-g9
   namespace: default
@@ -1303,28 +1303,28 @@ spec:
       insecureSkipVerify: true
 EOF
 
-kubectl get framemachine ml350-g9 -o wide
+kubectl get hearthmachine ml350-g9 -o wide
 ```
 
 `tls.insecureSkipVerify: true` is what an iLO4's factory self-signed
 certificate needs — there is no permissive default
-(`api/frame/v1beta1/framemachine_types.go`'s `BMCTLSSpec`); a machine
+(`api/hearthrack/v1beta1/hearthmachine_types.go`'s `BMCTLSSpec`); a machine
 registered without choosing this or `caBundleRef` is refused at admission by
 the CRD's own CEL rule. The manifest above, with placeholders in place of
-real values, is also `config/samples/frame_v1beta1_framemachine.yaml`.
+real values, is also `config/samples/hearthrack_v1beta1_hearthmachine.yaml`.
 
 **A note on `--dry-run=client` for this manifest.** Unlike a built-in kind
 (a `Pod`, a `Deployment`), `kubectl apply --dry-run=client` on a CRD instance
 still needs a reachable apiserver — it resolves the kind through API
-discovery, not through client-side scheme, so a `FrameMachine` cannot be
+discovery, not through client-side scheme, so a `HearthMachine` cannot be
 validated fully offline the way core kinds can. Run in this session with no
 cluster reachable, `kubectl apply --dry-run=client -f
-config/samples/frame_v1beta1_framemachine.yaml` failed with `dial tcp
+config/samples/hearthrack_v1beta1_hearthmachine.yaml` failed with `dial tcp
 [::1]:8080: connect: connection refused`, not a local validation result — so
 run it against a real (even disposable) cluster with the CRD installed, not
 offline.
 
-Once applied, `kubectl get framemachine ml350-g9 -o wide` shows a
+Once applied, `kubectl get hearthmachine ml350-g9 -o wide` shows a
 `Reachable` column, and `status.conditions[].reason` carries why. See
 [runbook.md](runbook.md) for the full reason vocabulary — `TLSError` is the
 one to expect immediately after this step, since that self-signed
@@ -1347,7 +1347,7 @@ be perfectly healthy").
 
 1. Register the machine, as above.
 2. Watch `Reachable` go `True` with reason `Probed`:
-   `kubectl get framemachine ml350-g9 -w`.
+   `kubectl get hearthmachine ml350-g9 -w`.
 3. Read the model and serial number on the Machines list's Inventory tab,
    and compare them against the sticker on the chassis.
 4. Compare a temperature reading on the Sensors tab against the same sensor
@@ -1364,7 +1364,7 @@ be perfectly healthy").
    honour that ACPI signal; the captured machine carries no OS, so whether a
    real one on this hardware powers off promptly or needs a forced cut is
    itself unverified.
-8. Confirm a `FrameTask` exists naming you (your `FrameUser` email) and the
+8. Confirm a `HearthTask` exists naming you (your `HearthUser` email) and the
    action, on the Operations screen.
 9. Power the machine back on from the console.
 10. Confirm the Event log tab gained an entry for the power-on.
@@ -1387,8 +1387,8 @@ Ubuntu 24.04 and none for Debian). `internal/provision` renders a subiquity
 autoinstall document per machine and serves it over cloud-init's NoCloud
 datasource, remasters the Ubuntu server ISO so it boots straight into that
 install, drives the install over the BMC, checks the result over SSH and
-joins k3s; the `FrameInstall` CRD plus its controller sequence all of that
-against a real BMC. `frame-provisiond` builds the images and serves them —
+joins k3s; the `HearthInstall` CRD plus its controller sequence all of that
+against a real BMC. `hearthrack-provisiond` builds the images and serves them —
 and their seeds — to the machine's BMC. Full design in
 [`docs/superpowers/specs/2026-09-29-provisioning-ubuntu-design.md`](superpowers/specs/2026-09-29-provisioning-ubuntu-design.md).
 
@@ -1397,43 +1397,43 @@ boots no `/casper/` kernel (a Debian netinst boots `/install.amd/vmlinuz`)
 is refused at build time: any other installer ignores autoinstall and would
 wait on its first question, on a machine reachable only by its BMC.
 
-This assumes the machine is already a registered, reachable `FrameMachine`
-(the "Registering a machine's BMC" section above) — `FrameInstall` drives
+This assumes the machine is already a registered, reachable `HearthMachine`
+(the "Registering a machine's BMC" section above) — `HearthInstall` drives
 the BMC the same way the console's power actions do, over the object
 already registered there.
 
 ### 1. Create the SSH key Secret
 
-`FrameInstallSpec.sshKeyRef` names a Secret holding `id` (private) and
+`HearthInstallSpec.sshKeyRef` names a Secret holding `id` (private) and
 `id.pub` (public) — only the public half ever reaches an installer image,
 written into the autoinstall document's `ssh.authorized-keys`. The
-FrameInstall's namespace must be granted to the manager for reading (see
+HearthInstall's namespace must be granted to the manager for reading (see
 "Manager access to Secrets").
 
 ```bash
-ssh-keygen -t ed25519 -f /tmp/frame-install-key -N "" -C "frame-install"
-kubectl create secret generic frame-install-ssh \
+ssh-keygen -t ed25519 -f /tmp/hearthrack-install-key -N "" -C "hearthrack-install"
+kubectl create secret generic hearthrack-install-ssh \
   --namespace default \
-  --from-file=id=/tmp/frame-install-key \
-  --from-file=id.pub=/tmp/frame-install-key.pub
-shred -u /tmp/frame-install-key /tmp/frame-install-key.pub
+  --from-file=id=/tmp/hearthrack-install-key \
+  --from-file=id.pub=/tmp/hearthrack-install-key.pub
+shred -u /tmp/hearthrack-install-key /tmp/hearthrack-install-key.pub
 ```
 
-### 2. Deploy frame-provisiond, expose its media listener, set its URL
+### 2. Deploy hearthrack-provisiond, expose its media listener, set its URL
 
 `kubectl apply -k config/default` (step 2 above) already applies
 `config/provisiond` — it is wired in unconditionally, with no toggle on the
 kustomize side. It creates two Services, both `ClusterIP`:
-`frame-provisiond` (the build API, which the manager calls) and
-`frame-provisiond-media` (the media listener, which the BMCs fetch from).
+`hearthrack-provisiond` (the build API, which the manager calls) and
+`hearthrack-provisiond-media` (the media listener, which the BMCs fetch from).
 Neither is reachable from the management network as installed. Two things
-are needed before a `FrameInstall` can do anything against a machine:
+are needed before a `HearthInstall` can do anything against a machine:
 expose the media listener, then name the address it is exposed at.
 
 #### Exposing the media listener
 
 A BMC fetches the installer image, and the live installer fetches its
-autoinstall seed and posts its progress, from `frame-provisiond-media`
+autoinstall seed and posts its progress, from `hearthrack-provisiond-media`
 (port 8081). Choose how the management network reaches it:
 
 - **NodePort** — a fixed port of your choosing, so the BMC's boot media
@@ -1448,11 +1448,11 @@ autoinstall seed and posts its progress, from `frame-provisiond-media`
 Whichever you pick, **restrict it to the BMCs' network**:
 
 - `externalTrafficPolicy: Local` is recommended. It keeps the client's
-  source address, so a `NetworkPolicy` on the `frame-provisiond` pods can
+  source address, so a `NetworkPolicy` on the `hearthrack-provisiond` pods can
   admit the BMC CIDR (and the installed machines' install-time addresses,
   which fetch the seed and post the beacon) and nothing else; with the
   default `Cluster`, traffic is SNATed and the source a policy sees is a
-  node. Its cost: only the node running frame-provisiond answers, so a
+  node. Its cost: only the node running hearthrack-provisiond answers, so a
   NodePort URL must name that node — or use a LoadBalancer, which routes
   to it for you.
 - Or filter on the nodes' firewall (the NodePort on every node, or the
@@ -1471,7 +1471,7 @@ patch, commented out — copy it into your overlay and set your port:
 
 ```yaml
 patches:
-- target: {kind: Service, name: frame-provisiond-media}
+- target: {kind: Service, name: hearthrack-provisiond-media}
   patch: |
     - op: replace
       path: /spec/type
@@ -1487,7 +1487,7 @@ patches:
 Helm: `provisiond.media.service.*` —
 
 ```bash
-helm upgrade frame charts/hearthrack --reuse-values \
+helm upgrade hearthrack charts/hearthrack --reuse-values \
   --set provisiond.media.service.type=NodePort \
   --set provisiond.media.service.nodePort=30581 \
   --set provisiond.media.service.externalTrafficPolicy=Local
@@ -1508,11 +1508,11 @@ outright on the removed `provisiond.media.nodePort` key (see
 waiting.** The shipped media URL is the placeholder
 `http://ci-placeholder.invalid:30581` (`.invalid` never resolves, RFC
 2606). The manager starts with it (or with none at all: the flag is
-checked for syntax only at start-up, and logs that FrameInstall will
-refuse), and every `FrameInstall` then fails at once — phase `Failed`,
+checked for syntax only at start-up, and logs that HearthInstall will
+refuse), and every `HearthInstall` then fails at once — phase `Failed`,
 `failedPhase: Pending`, before the BMC is touched or an image built — with
 a message naming the placeholder and telling you to expose
-`frame-provisiond-media` and set the URL. What Hearthrack cannot check is
+`hearthrack-provisiond-media` and set the URL. What Hearthrack cannot check is
 whether a real, well-formed URL actually reaches the Service: point it at
 an address the BMC cannot reach and the install fails later, at the
 `MediaAttached` deadline. Hence the `curl` from the management network
@@ -1526,12 +1526,12 @@ machine's BMC — on the management network, not the pod network — reaches
 the media listener you exposed above at, e.g. `http://192.0.2.10:30581`.
 The manager refuses to start on a malformed value (`cmd/main.go`'s
 `validateProvisiondMediaURL`); an unset value or the placeholder only make
-`FrameInstall` refuse, as described above. The Helm chart takes this as
+`HearthInstall` refuse, as described above. The Helm chart takes this as
 `provisiond.media.url`, required at render time while
 `provisiond.enabled` is true — see "Installing the operator via Helm"
 below.
 
-**`frame-provisiond`'s own `MEDIA_URL` environment variable** carries the
+**`hearthrack-provisiond`'s own `MEDIA_URL` environment variable** carries the
 same placeholder, from the same one value. Both manifests set it —
 `config/provisiond/deployment.yaml` and
 `charts/hearthrack/templates/provisiond-deployment.yaml` — to
@@ -1548,22 +1548,22 @@ being true in commit `ff407fd`, which wired it into both from one value. It
 also prescribed `kubectl set env` on a Helm-managed Deployment, which takes
 field ownership away from Helm and makes the next `helm upgrade` report a
 conflict — this estate has already lost a release to exactly that. And it
-named a Deployment called `provisiond`; the object is `frame-provisiond`
-(`config/default/kustomization.yaml` adds the `frame-` prefix).*
+named a Deployment called `provisiond`; the object is `hearthrack-provisiond`
+(`config/default/kustomization.yaml` adds the `hearthrack-` prefix).*
 
 Patch it the way you installed it, never with `kubectl set env`:
 
 ```bash
 # Helm — one value feeds the manager's flag and provisiond's env var:
-helm upgrade frame charts/hearthrack --reuse-values \
+helm upgrade hearthrack charts/hearthrack --reuse-values \
   --set provisiond.media.url=http://192.0.2.10:30581
 
 # kustomize — edit the two literals in the tree, then re-apply:
 #   config/manager/manager.yaml       --provisiond-media-url=...
 #   config/provisiond/deployment.yaml MEDIA_URL
 kubectl apply -k config/default
-kubectl rollout status deployment/frame-provisiond -n frame-system
-kubectl rollout status deployment/frame-controller-manager -n frame-system
+kubectl rollout status deployment/hearthrack-provisiond -n hearthrack-system
+kubectl rollout status deployment/hearthrack-controller-manager -n hearthrack-system
 ```
 
 > `--reuse-values` drops any value added to `values.yaml` since the last
@@ -1572,7 +1572,7 @@ kubectl rollout status deployment/frame-controller-manager -n frame-system
 
 A cluster that will never provision a machine does not need either value:
 install with `--set provisiond.enabled=false`, and the manager starts
-without the flag. It refuses `FrameInstall` reconciliation instead, naming
+without the flag. It refuses `HearthInstall` reconciliation instead, naming
 the missing setting on the object.
 
 Then confirm the media listener actually answers from where a BMC would
@@ -1589,7 +1589,7 @@ curl -sf http://192.0.2.10:30581/healthz && echo "media listener reachable"
 - **The install network must offer DHCP.** The autoinstall seed is fetched
   over HTTP before its own `network:` section applies, so the live
   environment takes an address with `ip=dhcp` first. The installed system
-  then comes up on the static address from the `FrameInstall`. The Debian
+  then comes up on the static address from the `HearthInstall`. The Debian
   path needed `interface=auto` on this four-NIC, one-cable machine; whether
   `ip=dhcp` finds the cabled port unaided is **not yet observed** (see
   "Not yet executed").
@@ -1598,15 +1598,15 @@ curl -sf http://192.0.2.10:30581/healthz && echo "media listener reachable"
   networkd configures only a link with carrier. Two cabled ports in a bond,
   or a VLAN, are declared by MAC instead (see "Bond and VLAN" below).
 - **A restart mid-install is a failed install, never a resumed one.** If the
-  manager restarts while a `FrameInstall` is between `Preparing` and
+  manager restarts while a `HearthInstall` is between `Preparing` and
   `Ready`, the controller marks it `Failed` on the next reconcile rather
   than replaying the destructive sequence against a machine whose real
-  state it no longer knows. Recreate the `FrameInstall` rather than waiting
+  state it no longer knows. Recreate the `HearthInstall` rather than waiting
   for it to continue.
 - **Nothing on the controller side confirms the named disks exist on the
   machine before wiping starts.** A guard against
-  `FrameMachine.status.inventory.drives` was specified, built, and then
-  removed (`frameinstall_controller.go`'s comment where it used to live):
+  `HearthMachine.status.inventory.drives` was specified, built, and then
+  removed (`hearthinstall_controller.go`'s comment where it used to live):
   lot 1's Redfish client leaves `Drives` nil by design (physical drives sit
   under HPE's OEM SmartStorage tree, which nothing in this codebase walks),
   and even populated, a Redfish drive name and a `/dev/disk/by-id` path are
@@ -1628,21 +1628,21 @@ curl -sf http://192.0.2.10:30581/healthz && echo "media listener reachable"
   extent of it is exactly the one disk. Run the check again on any other
   machine rather than assuming the same count.
 
-### 4. Create a `FrameInstall`
+### 4. Create a `HearthInstall`
 
 Mirror layout over the two 300 GB SAS disks, confirmed present by the check
 above:
 
 ```bash
 kubectl apply -f - <<'EOF'
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameInstall
+apiVersion: hearthrack.com/v1beta1
+kind: HearthInstall
 metadata:
   name: ml350-g9-install
   namespace: default
 spec:
   machineRef: ml350-g9
-  confirmSerial: "<the serial from `kubectl get framemachine ml350-g9 -o jsonpath='{.status.inventory.serialNumber}'`>"
+  confirmSerial: "<the serial from `kubectl get hearthmachine ml350-g9 -o jsonpath='{.status.inventory.serialNumber}'`>"
   hostname: w3
   network:
     address: 192.0.2.213/24
@@ -1662,21 +1662,21 @@ spec:
   cluster:
     mode: init
     k3sVersion: v1.33.4+k3s1
-  sshKeyRef: frame-install-ssh
+  sshKeyRef: hearthrack-install-ssh
 EOF
 
-kubectl get frameinstall ml350-g9-install -w
+kubectl get hearthinstall ml350-g9-install -w
 ```
 
 `confirmSerial` must equal Redfish's `Systems/1.SerialNumber` exactly — a
 typo refuses the create rather than installing on the wrong machine. The two
-`by-id` names are read off the machine itself, not off `FrameMachine`'s
+`by-id` names are read off the machine itself, not off `HearthMachine`'s
 inventory — see the disk-guard note above for why the console's own install
 dialog asks for them as free text rather than offering a picker.
 
 `dns` is not optional: the installer reaches the Ubuntu archive by name
 (`updates: security`), and the node needs a resolver afterwards. The
-apiserver refuses a `FrameInstall` without one, `provision.ValidateSpec`
+apiserver refuses a `HearthInstall` without one, `provision.ValidateSpec`
 refuses it again before the BMC is read, and the console's dialog asks for
 it.
 
@@ -1712,7 +1712,7 @@ none. An install whose machine lacks a declared MAC stops in an early-command,
 before any disk is touched. Without `bond` and `vlan`, nothing changes: the
 installer takes the address on the cabled `en*` port and the installed system
 pins it by MAC. After the first boot, Advanced → Network → Links (from
-`FrameMachine.status.network`) shows the bond, its LACP partner and the VLAN.
+`HearthMachine.status.network`) shows the bond, its LACP partner and the VLAN.
 Bond members are `optional`: one uncabled port does not hold boot on
 `systemd-networkd-wait-online`; the bond itself stays required.
 Unproven on hardware until the first R730 installation; the acceptance run
@@ -1728,8 +1728,8 @@ Partition on each disk for `UEFI`, a `bios_grub` partition on each disk for
 
 A `cluster-init` install writes its kubeconfig — with the `server:` address
 rewritten from k3s's own `127.0.0.1` to the node's real address, so it
-reaches from another machine — to a Secret named `<FrameInstall
-name>-kubeconfig`, in the `FrameInstall`'s own namespace by default (or the
+reaches from another machine — to a Secret named `<HearthInstall
+name>-kubeconfig`, in the `HearthInstall`'s own namespace by default (or the
 operator's own namespace if the controller was started with
 `OperatorNamespace` set — check there first if the name below 404s):
 
@@ -1741,7 +1741,7 @@ KUBECONFIG=./ml350-g9.kubeconfig kubectl get nodes
 
 ### 6. Reinstall a node of an existing cluster from a laptop (`hearthrack bootstrap`, join)
 
-When a `FrameInstall` cannot do it — the machine being reinstalled is the
+When a `HearthInstall` cannot do it — the machine being reinstalled is the
 one the controller runs on, or the cluster is too degraded to host it —
 `hearthrack bootstrap` reinstalls the machine from a laptop and has it rejoin
 the cluster that still exists. With `cluster.mode: join`,
@@ -1750,11 +1750,11 @@ system:
 
 ```
 # the token arrives on stdin, never on a command line
-sudo -n sh -c 'umask 077 && mkdir -p /etc/rancher/k3s && cat > /etc/rancher/k3s/frame-join-token'
+sudo -n sh -c 'umask 077 && mkdir -p /etc/rancher/k3s && cat > /etc/rancher/k3s/hearthrack-join-token'
 # downloaded first, so a failed download is a failed step, not an empty `sh`
-curl -sfL -o frame-k3s-install.sh https://get.k3s.io
-INSTALL_K3S_VERSION=<k3sVersion> K3S_URL=<serverURL> K3S_TOKEN_FILE=/etc/rancher/k3s/frame-join-token \
-  sh frame-k3s-install.sh agent --node-ip <network.address without /NN>
+curl -sfL -o hearthrack-k3s-install.sh https://get.k3s.io
+INSTALL_K3S_VERSION=<k3sVersion> K3S_URL=<serverURL> K3S_TOKEN_FILE=/etc/rancher/k3s/hearthrack-join-token \
+  sh hearthrack-k3s-install.sh agent --node-ip <network.address without /NN>
 ```
 
 So the machine comes back as a **k3s agent** (a worker), never as a server:
@@ -1800,7 +1800,7 @@ other is refused):
 bmc:
   address: 192.0.2.200
   username: admin
-  passwordFile: /home/me/frame-secrets/w3-bmc-password
+  passwordFile: /home/me/hearthrack-secrets/w3-bmc-password
   insecureSkipVerify: true
 confirmSerial: "<the machine's Redfish serial>"
 hostname: w3                     # the existing Node's name, exactly
@@ -1818,19 +1818,19 @@ layout:
 cluster:
   mode: join
   serverURL: https://192.0.2.201:6443
-  joinTokenFile: /home/me/frame-secrets/node-token
+  joinTokenFile: /home/me/hearthrack-secrets/node-token
   k3sVersion: v1.33.4+k3s1       # the version the cluster runs
 kubeconfig: /home/me/.kube/config   # the EXISTING cluster's; required for join
 installTimeout: 120m             # optional; default 90m
 bootMode: UEFI
-sshKeyPath: /home/me/.ssh/frame_install
+sshKeyPath: /home/me/.ssh/hearthrack_install
 mediaBaseURL: http://192.0.2.50:8081
 # no `out`: a join produces no kubeconfig, and setting one is refused
 ```
 
 ```bash
-make bootstrap   # builds bin/frame-bootstrap
-bin/frame-bootstrap -config bootstrap-w3.yaml
+make bootstrap   # builds bin/hearthrack-bootstrap
+bin/hearthrack-bootstrap -config bootstrap-w3.yaml
 ```
 
 Everything above is checked before the BMC is dialled. Loading the config
@@ -1862,7 +1862,7 @@ existing cluster and is Ready there`.
       port among four.
 - [ ] The static address lands on the cabled port (netplan `en*` stanza,
       carrier only), and the installed system's netplan names that port alone
-      by MAC (`/etc/netplan/60-frame.yaml`); cabling a second port afterwards
+      by MAC (`/etc/netplan/60-hearthrack.yaml`); cabling a second port afterwards
       gives it no address. Rehearsed in QEMU, not on real hardware.
 - [ ] The two named 300 GB disks are resolved by the early-command,
       partitioned as a mirror with an ESP on each, and a named disk that is
@@ -1877,7 +1877,7 @@ existing cluster and is Ready there`.
 - [ ] **The whole `Installing` gate has never run on hardware.** The
       installed machine answers SSH with Hearthrack's key, the
       `sudoers.d/hearthrack` drop-in landed with mode 440, and
-      `/etc/frame-install-uid` holds the UID this run generated. Any one
+      `/etc/hearthrack-install-uid` holds the UID this run generated. Any one
       failing looks identical from Hearthrack: a silence ending in the
       `Installing` timeout.
 - [ ] Rebooting with the medium still attached does not stop on a prompt
@@ -1935,7 +1935,7 @@ does and does not deliver:
 - [ ] **The node agent needs its new RBAC before the disks screen shows
       anything at all.** `deploy/kubernetes/base/node-tuning-agent/rbac.yaml`
       already grants the agent's `ClusterRole` `get`/`list`/`watch` on
-      `framemachines` and `get`/`patch`/`update` on `framemachines/status` —
+      `hearthmachines` and `get`/`patch`/`update` on `hearthmachines/status` —
       the storage lot's addition — but that file has not been re-applied to
       any running agent. Until it is, the agent cannot write
       `status.storage`, and the disks screen has nothing to read.
@@ -1950,7 +1950,7 @@ webhook configuration, and (optionally) the cert-manager `Issuer`/
 `Certificate` that issues the webhook's TLS. **It does not install the UI or
 authd** — those still come from `deploy/kubernetes/` via kustomize (steps 3-5
 above). Read `charts/hearthrack/README.md` before changing anything in the chart:
-it documents two decisions (fixed `frame-` resource names instead of the
+it documents two decisions (fixed `hearthrack-` resource names instead of the
 usual release-name-derived ones, and CRDs rendered from `templates/` instead
 of Helm's `crds/` directory) that look like bugs and are not.
 
@@ -1982,15 +1982,15 @@ own caveats.
 ### Install
 
 ```bash
-helm install frame charts/hearthrack \
-  --namespace frame-system --create-namespace \
-  --set image.repository=<your-registry>/frame-controller \
+helm install hearthrack charts/hearthrack \
+  --namespace hearthrack-system --create-namespace \
+  --set image.repository=<your-registry>/hearthrack-controller \
   --set image.tag=<tag>
 ```
 
-The release name (`frame` above) is cosmetic — every object this chart
-renders uses a fixed `frame-` prefix regardless of it, so any release name
-produces the same `frame-controller-manager`, `frame-webhook-service`, etc.
+The release name (`hearthrack` above) is cosmetic — every object this chart
+renders uses a fixed `hearthrack-` prefix regardless of it, so any release name
+produces the same `hearthrack-controller-manager`, `hearthrack-webhook-service`, etc.
 (`charts/hearthrack/README.md` explains why this is deliberate). This exact
 invocation, with a real image swapped in, is what was run end-to-end
 (install → CRDs present → cert-manager issues the cert → `helm upgrade` →
@@ -2008,7 +2008,7 @@ guide.
 | `metrics.serviceMonitor.enabled` | `false` | Turn on only if the Prometheus Operator CRDs are already installed. |
 | `networkPolicy.enabled` | `false` | Off by default, matching kustomize. If enabled, the webhook rule is intentionally open on port 9443 to any source — `charts/hearthrack/README.md` explains why a source-restricted rule breaks admission on real clusters. |
 | `inference.gpuMemoryMiB` | `7680` | Usable memory of one GPU, in MiB, that inference instances are sized against (`--inference-gpu-memory-mib`); `7680` suits an 8 GB-class card — set it to yours. |
-| `rbac.managerSecretAccess` | `read: []`, `write: []` | Namespaces where the manager may read (FrameMachine, FrameInstall) or write (FrameService) Secrets; nothing on Secrets is cluster-wide. Upgrading from a release that had the cluster-wide rule: list every namespace holding those objects, or they fail with Forbidden — see "Manager access to Secrets". |
+| `rbac.managerSecretAccess` | `read: []`, `write: []` | Namespaces where the manager may read (HearthMachine, HearthInstall) or write (HearthService) Secrets; nothing on Secrets is cluster-wide. Upgrading from a release that had the cluster-wide rule: list every namespace holding those objects, or they fail with Forbidden — see "Manager access to Secrets". |
 | `rbac.tierRoles.install` | `true` | The 27 viewer/editor/admin convenience `ClusterRole`s (three per CRD); not required by the manager itself, and bound to nobody by the chart — the group bindings that make them reachable are `deploy/kubernetes/base/rbac-tier-bindings.yaml`, part of the UI/authd kustomize path, not this chart — see "RBAC" above. |
 
 The full, commented list is in `charts/hearthrack/values.yaml`; `charts/hearthrack/README.md`
@@ -2017,9 +2017,9 @@ has the complete table with the reasoning behind each default.
 ### Verifying the install
 
 ```bash
-kubectl -n frame-system rollout status deployment/frame-controller-manager
-kubectl get crd | grep plume-labs.io
-kubectl -n frame-system get certificate frame-serving-cert   # if certManager.enabled
+kubectl -n hearthrack-system rollout status deployment/hearthrack-controller-manager
+kubectl get crd | grep hearthrack.com
+kubectl -n hearthrack-system get certificate hearthrack-serving-cert   # if certManager.enabled
 ```
 
 All three are printed by the chart's own `NOTES.txt` after `helm install`
@@ -2032,15 +2032,15 @@ cluster and is not repeated here.
 ### Uninstalling
 
 ```bash
-helm uninstall frame -n frame-system
+helm uninstall hearthrack -n hearthrack-system
 ```
 
 Every CRD this chart installs carries `helm.sh/resource-policy: keep`, so
 `helm uninstall` removes the Deployment, RBAC and webhook configuration but
 **leaves the CRDs (and any CRs) in place** — verified in this session: after
-`helm uninstall` on a disposable kind cluster, all eight `plume-labs.io` CRDs
+`helm uninstall` on a disposable kind cluster, all eight `hearthrack.com` CRDs
 then present were still there afterwards, and `helm uninstall` printed each one
-under "kept due to the resource policy." (`NodeTuning` and `FrameTask` both
+under "kept due to the resource policy." (`NodeTuning` and `HearthTask` both
 postdate that run and carry the same annotation, but neither was part of the
 verified set.) Removing the CRDs themselves is a deliberate, separate,
 manual step (`kubectl delete crd <name>`) — not exercised here, since on a
@@ -2081,8 +2081,8 @@ secret-access RoleBindings (see "Manager access to Secrets").
 | `make docker-push` | Push the controller image |
 | `make docker-build-ui` | Build the UI image (the unsuffixed `Dockerfile`) |
 | `make docker-build-authd` / `make docker-push-authd` | Build/push the authd image (`IMG_AUTHD`) |
-| `make docker-build-agent` / `make docker-push-agent` | Build/push the node-tuning agent image (`IMG_AGENT`, default `frame-agent:latest` — it matches the name the DaemonSet declares, so `kustomize edit set image frame-agent=…` works) |
-| `make docker-build-node-updates` / `make docker-push-node-updates` | Build/push the pending-updates DaemonSet image (`IMG_NODE_UPDATES`, default `frame-node-updates:latest`, the name the DaemonSet declares) |
+| `make docker-build-agent` / `make docker-push-agent` | Build/push the node-tuning agent image (`IMG_AGENT`, default `hearthrack-agent:latest` — it matches the name the DaemonSet declares, so `kustomize edit set image hearthrack-agent=…` works) |
+| `make docker-build-node-updates` / `make docker-push-node-updates` | Build/push the pending-updates DaemonSet image (`IMG_NODE_UPDATES`, default `hearthrack-node-updates:latest`, the name the DaemonSet declares) |
 | `make install` | Apply CRDs to the cluster |
 | `make deploy-production IMG=… IMG_PROVISIOND=…` | Apply `config/overlays/production` (the recommended install), images set in a mktemp copy |
 | `make diff-production IMG=… IMG_PROVISIOND=…` | `kubectl diff` of the same render — read only |

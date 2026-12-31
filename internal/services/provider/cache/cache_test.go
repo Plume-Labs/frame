@@ -21,28 +21,28 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
 
 const ns = "shop"
 
-func instance(params map[string]framev1beta1.ParameterValue) *servicesv1beta1.FrameService {
-	return &servicesv1beta1.FrameService{
+func instance(params map[string]hearthrackv1beta1.ParameterValue) *servicesv1beta1.HearthService {
+	return &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "jobs", Namespace: ns, UID: "svc-uid"},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "cache", Parameters: params, ServiceClass: "MEDIUM"},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "cache", Parameters: params, ServiceClass: "MEDIUM"},
 	}
 }
 
-func queue() *servicesv1beta1.FrameService {
-	return instance(map[string]framev1beta1.ParameterValue{
+func queue() *servicesv1beta1.HearthService {
+	return instance(map[string]hearthrackv1beta1.ParameterValue{
 		"profile": ProfileQueue, "maxMemory": "512Mi", "volumeSize": "2Gi", "storageClass": "fast",
 	})
 }
 
-func lru() *servicesv1beta1.FrameService {
-	return instance(map[string]framev1beta1.ParameterValue{"profile": ProfileCache, "maxMemory": "512Mi"})
+func lru() *servicesv1beta1.HearthService {
+	return instance(map[string]hearthrackv1beta1.ParameterValue{"profile": ProfileCache, "maxMemory": "512Mi"})
 }
 
 // writes counts what a provider sent the apiserver, and whether any was a delete.
@@ -86,7 +86,7 @@ func newProvider(t *testing.T, w *writes, objs ...client.Object) (*Provider, cli
 	return New(c, c), c
 }
 
-func reconcileOK(t *testing.T, p *Provider, svc *servicesv1beta1.FrameService) provider.Result {
+func reconcileOK(t *testing.T, p *Provider, svc *servicesv1beta1.HearthService) provider.Result {
 	t.Helper()
 	res, err := p.Reconcile(context.Background(), svc)
 	if err != nil {
@@ -291,7 +291,7 @@ func TestThePodSpec(t *testing.T) {
 		t.Error("liveness must not run a command")
 	}
 	if _, limited := ctr.Resources.Limits[corev1.ResourceCPU]; !limited {
-		t.Error("a FrameResourceQuota with maxCPU refuses a pod with no CPU limit")
+		t.Error("a HearthResourceQuota with maxCPU refuses a pod with no CPU limit")
 	}
 	if pod.NodeSelector[serviceClassLabel] != "MEDIUM" {
 		t.Errorf("selector: %v", pod.NodeSelector)
@@ -319,7 +319,7 @@ func TestMovingMaxMemoryRollsThePod(t *testing.T) {
 	p, c := newProvider(t, &w)
 	reconcileOK(t, p, lru())
 	before := statefulSet(t, c)
-	moved := instance(map[string]framev1beta1.ParameterValue{"profile": ProfileCache, "maxMemory": "1Gi"})
+	moved := instance(map[string]hearthrackv1beta1.ParameterValue{"profile": ProfileCache, "maxMemory": "1Gi"})
 	if res := reconcileOK(t, p, moved); res.Reason != ReasonProvisioning {
 		t.Fatalf("%+v", res)
 	}
@@ -464,7 +464,7 @@ func TestAConflictIsNoFailure(t *testing.T) {
 	var w writes
 	p, c := newProvider(t, &w)
 	reconcileOK(t, p, lru())
-	moved := instance(map[string]framev1beta1.ParameterValue{"profile": ProfileCache, "maxMemory": "1Gi"})
+	moved := instance(map[string]hearthrackv1beta1.ParameterValue{"profile": ProfileCache, "maxMemory": "1Gi"})
 	raced := New(interceptor.NewClient(c.(client.WithWatch), interceptor.Funcs{
 		Update: func(context.Context, client.WithWatch, client.Object, ...client.UpdateOption) error {
 			return apierrors.NewConflict(schema.GroupResource{Resource: "statefulsets"}, "jobs", errors.New("stale"))
@@ -525,9 +525,9 @@ func TestForeignObjectsAreLeftAlone(t *testing.T) {
 }
 
 func TestProfileAndClassAreFixed(t *testing.T) {
-	for name, next := range map[string]*servicesv1beta1.FrameService{
+	for name, next := range map[string]*servicesv1beta1.HearthService{
 		"profile": lru(),
-		"class": instance(map[string]framev1beta1.ParameterValue{
+		"class": instance(map[string]hearthrackv1beta1.ParameterValue{
 			"profile": ProfileQueue, "maxMemory": "512Mi", "volumeSize": "2Gi", "storageClass": "other",
 		}),
 	} {
@@ -596,7 +596,7 @@ func TestAReplacedVolumeIsNoticedAndStaysSo(t *testing.T) {
 
 	// A person says this volume is the one wanted, and only this one.
 	accepted := queue()
-	accepted.Spec.Parameters["restoredVolumeUID"] = framev1beta1.ParameterValue(second.UID)
+	accepted.Spec.Parameters["restoredVolumeUID"] = hearthrackv1beta1.ParameterValue(second.UID)
 	if res := reconcileOK(t, p, accepted); !res.Ready {
 		t.Fatalf("%+v", res)
 	}
@@ -610,7 +610,7 @@ func TestAReplacedVolumeIsNoticedAndStaysSo(t *testing.T) {
 	}
 }
 
-// A FrameService deleted under Retain leaves its volume, and the claim template
+// A HearthService deleted under Retain leaves its volume, and the claim template
 // of the same name is what mounts it again.
 func TestARecreatedQueueKeepsItsVolume(t *testing.T) {
 	var w writes
@@ -649,7 +649,7 @@ func TestVolumeGrowsAndNeverShrinks(t *testing.T) {
 		t.Fatal("a refused shrink wrote")
 	}
 
-	grown := instance(map[string]framev1beta1.ParameterValue{
+	grown := instance(map[string]hearthrackv1beta1.ParameterValue{
 		"profile": ProfileQueue, "maxMemory": "512Mi", "volumeSize": "8Gi", "storageClass": "fast",
 	})
 	if res := reconcileOK(t, p, grown); res.Reason != ReasonProvisioning {
@@ -675,7 +675,7 @@ func TestARefusedGrowthDegradesBeforeTheTemplateMoves(t *testing.T) {
 	before := statefulSet(t, c).Annotations[templateHashAnnotation]
 	w.patchErr = apierrors.NewForbidden(schema.GroupResource{Resource: "persistentvolumeclaims"}, "data-jobs-0",
 		errors.New("the storageclass does not support resize"))
-	both := instance(map[string]framev1beta1.ParameterValue{
+	both := instance(map[string]hearthrackv1beta1.ParameterValue{
 		"profile": ProfileQueue, "maxMemory": "1Gi", "volumeSize": "8Gi", "storageClass": "fast",
 	})
 	if res := reconcileOK(t, p, both); res.Reason != ReasonVolumeGrow {
@@ -697,7 +697,7 @@ func TestAnUnboundVolumeDoesNotHoldTheTemplateBack(t *testing.T) {
 	reconcileOK(t, p, svc)
 	before := statefulSet(t, c).Annotations[templateHashAnnotation]
 	w.patchErr = apierrors.NewInvalid(schema.GroupKind{Kind: "PersistentVolumeClaim"}, "data-jobs-0", nil)
-	both := instance(map[string]framev1beta1.ParameterValue{
+	both := instance(map[string]hearthrackv1beta1.ParameterValue{
 		"profile": ProfileQueue, "maxMemory": "256Mi", "volumeSize": "8Gi", "storageClass": "fast",
 	})
 	reconcileOK(t, p, both)
@@ -710,7 +710,7 @@ func TestARefusalTheStorageCallsInvalidDegradesToo(t *testing.T) {
 	var w writes
 	p, _ := newProvider(t, &w, ownedVolume("2Gi"))
 	w.patchErr = apierrors.NewInvalid(schema.GroupKind{Kind: "PersistentVolumeClaim"}, "data-jobs-0", nil)
-	grown := instance(map[string]framev1beta1.ParameterValue{
+	grown := instance(map[string]hearthrackv1beta1.ParameterValue{
 		"profile": ProfileQueue, "maxMemory": "512Mi", "volumeSize": "8Gi", "storageClass": "fast",
 	})
 	if res := reconcileOK(t, p, grown); res.Reason != ReasonVolumeGrow {

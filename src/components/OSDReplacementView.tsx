@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { useSession } from '@/hooks/useSession'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import {
   availableActions,
   isTerminal,
@@ -24,7 +24,7 @@ import { osdOperation, osdPhaseOperation } from '@/lib/operations'
 import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -161,7 +161,7 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
             title={t('osr.a1.title', { osd: r.osdID })}
             explain={t('osr.a1.explain', { osd: r.osdID, path: r.oldDisk.byIdPath })}
             confirmLabel={t('osr.a1.confirm', { osd: r.osdID })}
-            onApprove={(s) => frame.osdReplacements.approvePurge(r, s)}
+            onApprove={(s) => hearthrack.osdReplacements.approvePurge(r, s)}
           />
         )}
         {r.newDisk && <DiskFacts title={t('osr.newDisk')} d={r.newDisk} />}
@@ -174,13 +174,13 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
             title={t('osr.a2.title')}
             explain={t('osr.a2.explain', { path: shownPath(r.newDisk.byIdPath) })}
             confirmLabel={t('osr.a2.confirm')}
-            onApprove={(s) => frame.osdReplacements.approveWipe(r, s)}
+            onApprove={(s) => hearthrack.osdReplacements.approveWipe(r, s)}
           />
         )}
         {admin && (acts.resume || acts.cancel) && (
           <div className="flex flex-wrap gap-2">
             {acts.resume && (
-              <Button size="sm" disabled={stale} onClick={() => run(t('osr.resumed'), () => frame.osdReplacements.resume(r))}>
+              <Button size="sm" disabled={stale} onClick={() => run(t('osr.resumed'), () => hearthrack.osdReplacements.resume(r))}>
                 {t('osr.resume')}
               </Button>
             )}
@@ -223,7 +223,7 @@ function ReplacementCard({ r, admin, stale }: { r: OSDReplacement; admin: boolea
           reversible={t(acts.cancelUndoes ? 'osr.rev.stopBefore' : 'osr.rev.stopAfter')}
           confirmLabel={t('osr.cancelReplacement')}
           ready={!stale}
-          onConfirm={() => run(t('osr.cancelSent'), () => frame.osdReplacements.cancel(r))}
+          onConfirm={() => run(t('osr.cancelSent'), () => hearthrack.osdReplacements.cancel(r))}
         />
       </CardContent>
     </Card>
@@ -281,7 +281,7 @@ function NewReplacement({ busyElsewhere, stale }: { busyElsewhere: boolean; stal
           ready={!stale}
           onConfirm={async () => {
             try {
-              await frame.osdReplacements.create(Number(osd.trim()), serial)
+              await hearthrack.osdReplacements.create(Number(osd.trim()), serial)
               setOsd('')
               setSerial('')
               toast.success(t('osr.new.created'))
@@ -299,9 +299,9 @@ function NewReplacement({ busyElsewhere, stale }: { busyElsewhere: boolean; stal
 export function OSDReplacementView() {
   const { t } = useI18n()
   const { state } = useLiveResource<OSDReplacement[]>(
-    () => frame.osdReplacements.list(),
+    () => hearthrack.osdReplacements.list(),
     [],
-    [frame.osdReplacements.watchPath()],
+    [hearthrack.osdReplacements.watchPath()],
     30_000,
   )
   const { admin } = useSession()

@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/storage"
 )
 
@@ -49,9 +49,9 @@ func gigabit() *int32 {
 }
 
 // sweep reads a port every 30 seconds, moving rx by rate bytes a second.
-func sweep(t *testing.T, w *trafficWindows, start time.Time, ticks int, rate int64, rx *int64) (*framev1beta1.LinkTraffic, time.Time) {
+func sweep(t *testing.T, w *trafficWindows, start time.Time, ticks int, rate int64, rx *int64) (*hearthrackv1beta1.LinkTraffic, time.Time) {
 	t.Helper()
-	var got *framev1beta1.LinkTraffic
+	var got *hearthrackv1beta1.LinkTraffic
 	now := start
 	for range ticks {
 		now = now.Add(30 * time.Second)
@@ -176,9 +176,9 @@ func TestAnnotateCoversBondsAndForgetsWhatLeft(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(base, "bond0", "speed"), []byte("2000"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	n := &framev1beta1.MachineNetwork{
-		Interfaces: []framev1beta1.NetworkInterface{{Name: "eno1"}},
-		Bonds:      []framev1beta1.NetworkBond{{Name: "bond0"}},
+	n := &hearthrackv1beta1.MachineNetwork{
+		Interfaces: []hearthrackv1beta1.NetworkInterface{{Name: "eno1"}},
+		Bonds:      []hearthrackv1beta1.NetworkBond{{Name: "bond0"}},
 	}
 	w.annotate(n, time.Unix(0, 0))
 	writeCounters(t, base, "bond0", 125_000_000*30, 0, 0)
@@ -186,7 +186,7 @@ func TestAnnotateCoversBondsAndForgetsWhatLeft(t *testing.T) {
 	if got := n.Bonds[0].Traffic; got == nil || *got.CapacityMbps != 2000 || *got.UtilizationPercent != 50 {
 		t.Fatalf("%+v", got)
 	}
-	w.annotate(&framev1beta1.MachineNetwork{}, time.Unix(60, 0))
+	w.annotate(&hearthrackv1beta1.MachineNetwork{}, time.Unix(60, 0))
 	if len(w.history) != 0 {
 		t.Fatalf("a link that left stays in memory: %v", w.history)
 	}
@@ -303,7 +303,7 @@ func TestAReportThatListedNothingKeepsTheHistory(t *testing.T) {
 	w := newTrafficWindows(t.TempDir())
 	writeCounters(t, w.base, "eno1", 0, 0, 0)
 	w.observe("eno1", gigabit(), at(0))
-	w.annotate(&framev1beta1.MachineNetwork{Error: "read failed"}, at(30))
+	w.annotate(&hearthrackv1beta1.MachineNetwork{Error: "read failed"}, at(30))
 	if len(w.history) != 1 {
 		t.Fatalf("%v", w.history)
 	}
@@ -335,7 +335,7 @@ func TestABondThatGivesNoSpeedHasNoPercent(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(base, "bond0", "speed"), []byte(speed), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		n := &framev1beta1.MachineNetwork{Bonds: []framev1beta1.NetworkBond{{Name: "bond0"}}}
+		n := &hearthrackv1beta1.MachineNetwork{Bonds: []hearthrackv1beta1.NetworkBond{{Name: "bond0"}}}
 		w.annotate(n, at(0))
 		w.annotate(n, at(30))
 		if got := n.Bonds[0].Traffic; got == nil || got.CapacityMbps != nil {

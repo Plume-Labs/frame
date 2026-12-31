@@ -1,0 +1,17 @@
+apiVersion: hearthrack.com/v1beta1
+kind: HearthResourceQuota
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthresourcequota-sample
+  namespace: hearthrack-system
+spec:
+  # Projected as a ResourceQuota named hearthrack-high into every namespace
+  # labelled hearthrack.com/service-class=HIGH.
+  serviceClass: HIGH
+  maxGPUs: 8
+  maxCPU: "256"
+  maxMemory: 1Ti
+  # Counts HearthJob objects, not the pods their workflows fan out to.
+  maxJobs: 20

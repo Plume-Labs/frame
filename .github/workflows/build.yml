@@ -393,13 +393,13 @@ jobs:
           build-args: CACHE_WEEK=${{ steps.week.outputs.week }}
           push: false
           load: true
-          tags: frame-${{ matrix.name }}:scan
+          tags: hearthrack-${{ matrix.name }}:scan
           cache-from: type=gha,scope=build-${{ matrix.name }}
 
       - name: Generate SBOM
         uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
         with:
-          image: frame-${{ matrix.name }}:scan
+          image: hearthrack-${{ matrix.name }}:scan
           format: cyclonedx-json
           artifact-name: sbom-${{ matrix.name }}.cyclonedx.json
           # Le SBOM de référence est celui attaché à l'image (sbom: true plus
@@ -419,7 +419,7 @@ jobs:
       - name: Scan image for vulnerabilities (SARIF)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: frame-${{ matrix.name }}:scan
+          image-ref: hearthrack-${{ matrix.name }}:scan
           format: sarif
           output: trivy-${{ matrix.name }}.sarif
           severity: CRITICAL,HIGH
@@ -467,7 +467,7 @@ jobs:
       - name: Scan image for vulnerabilities (gate)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: frame-${{ matrix.name }}:scan
+          image-ref: hearthrack-${{ matrix.name }}:scan
           format: table
           output: trivy-${{ matrix.name }}.txt
           severity: CRITICAL,HIGH
@@ -516,12 +516,12 @@ jobs:
           persist-credentials: false
 
       # The pod runs two containers: the UI and the uiproxy sidecar, whose
-      # manifest image is frame-uiproxy:latest with IfNotPresent, so it has to
+      # manifest image is hearthrack-uiproxy:latest with IfNotPresent, so it has to
       # be in the node's image store under that name.
       - name: Build images for kind
         run: |
           docker build -t cluster-control:ci .
-          docker build -f Dockerfile.uiproxy -t frame-uiproxy:latest .
+          docker build -f Dockerfile.uiproxy -t hearthrack-uiproxy:latest .
 
       - name: Create kind cluster
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
@@ -529,7 +529,7 @@ jobs:
           cluster_name: cluster-control-ci
 
       - name: Load images into cluster
-        run: kind load docker-image cluster-control:ci frame-uiproxy:latest --name cluster-control-ci
+        run: kind load docker-image cluster-control:ci hearthrack-uiproxy:latest --name cluster-control-ci
 
       - name: Deploy manifests
         run: |
@@ -539,14 +539,14 @@ jobs:
           # What the UI pod needs from authd's Stage 1 before it can start,
           # without running authd, which this smoke test does not reach. The
           # Service object: nginx resolves it when it loads its config, and
-          # refuses to start otherwise. The frame-auth-tls Secret, which
+          # refuses to start otherwise. The hearthrack-auth-tls Secret, which
           # cert-manager issues on a cluster: nginx and uiproxy both load its
           # ca.crt at start, so it has to be a real certificate. This one is
           # throwaway and signs nothing.
           kubectl apply -f deploy/kubernetes/authd/service.yaml
-          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=frame-auth-ci \
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=hearthrack-auth-ci \
             -keyout "${RUNNER_TEMP}/ca.key" -out "${RUNNER_TEMP}/ca.crt"
-          kubectl -n cluster-control create secret generic frame-auth-tls \
+          kubectl -n cluster-control create secret generic hearthrack-auth-tls \
             --from-file=ca.crt="${RUNNER_TEMP}/ca.crt"
           kubectl create --dry-run=client -f deploy/kubernetes/base/deployment.yaml -o yaml \
             | kubectl set image --local -f - ui=cluster-control:ci -o yaml \

@@ -22,7 +22,7 @@ import (
 	"strings"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // What a node's links say, under the same rule as its storage: only a read
@@ -66,19 +66,19 @@ type NetExpectations struct {
 	MinSpeedMbps     int32
 	SaturatedPercent int32
 	ErrorsPerMinute  int32
-	Links            map[string]framev1beta1.ExpectedLink
+	Links            map[string]hearthrackv1beta1.ExpectedLink
 	// Unread says why the policy could not be read: links are then unassessed,
 	// and storage, which does not depend on it, goes on.
 	Unread string
 }
 
 // NetExpectationsFrom resolves the policy for a node; nil means the default.
-func NetExpectationsFrom(p *framev1beta1.NetworkHealthPolicy, node string) NetExpectations {
+func NetExpectationsFrom(p *hearthrackv1beta1.NetworkHealthPolicy, node string) NetExpectations {
 	e := NetExpectations{
-		MinSpeedMbps:     framev1beta1.DefaultMinLinkSpeedMbps,
-		SaturatedPercent: framev1beta1.DefaultLinkSaturatedPercent,
-		ErrorsPerMinute:  framev1beta1.DefaultLinkErrorsPerMinute,
-		Links:            map[string]framev1beta1.ExpectedLink{},
+		MinSpeedMbps:     hearthrackv1beta1.DefaultMinLinkSpeedMbps,
+		SaturatedPercent: hearthrackv1beta1.DefaultLinkSaturatedPercent,
+		ErrorsPerMinute:  hearthrackv1beta1.DefaultLinkErrorsPerMinute,
+		Links:            map[string]hearthrackv1beta1.ExpectedLink{},
 	}
 	if p == nil {
 		return e
@@ -102,7 +102,7 @@ func NetExpectationsFrom(p *framev1beta1.NetworkHealthPolicy, node string) NetEx
 
 func memberDevice(bond, member string) string { return bond + "/" + member }
 
-func (a *Assessment) assessNetwork(n *framev1beta1.MachineNetwork, e NetExpectations, open Open, now time.Time) {
+func (a *Assessment) assessNetwork(n *hearthrackv1beta1.MachineNetwork, e NetExpectations, open Open, now time.Time) {
 	unread := func(why string) { a.Unread[ScopeNet], a.Unread[ScopeNetExpected] = why, why }
 	switch {
 	case e.Unread != "":
@@ -164,7 +164,7 @@ func (a *Assessment) unsure(key Key, open Open, why string) {
 	a.Cut[scopeNetState] = why
 }
 
-func (a *Assessment) assessInterface(i *framev1beta1.NetworkInterface, e NetExpectations, open Open) {
+func (a *Assessment) assessInterface(i *hearthrackv1beta1.NetworkInterface, e NetExpectations, open Open) {
 	expected, named := e.Links[i.Name]
 	// "unknown" is the kernel's own word for a driver that does not track it: no
 	// verdict on a link that must be up, but the speed it shows still counts.
@@ -209,7 +209,7 @@ func (a *Assessment) assessInterface(i *framev1beta1.NetworkInterface, e NetExpe
 //
 // up separates a link that is up from one at the kernel's unknown, which carries
 // but owes no speed, as for LinkSpeedLow.
-func (a *Assessment) assessTraffic(name string, t *framev1beta1.LinkTraffic, carrying, up bool, e NetExpectations, open Open) {
+func (a *Assessment) assessTraffic(name string, t *hearthrackv1beta1.LinkTraffic, carrying, up bool, e NetExpectations, open Open) {
 	saturated, errs := Key{CheckSaturated, name}, Key{CheckLinkErrors, name}
 	hold := func(k Key) {
 		if open.has(k) {
@@ -260,7 +260,7 @@ func (a *Assessment) assessTraffic(name string, t *framev1beta1.LinkTraffic, car
 	}
 }
 
-func (a *Assessment) assessBond(b *framev1beta1.NetworkBond, e NetExpectations, open Open) {
+func (a *Assessment) assessBond(b *hearthrackv1beta1.NetworkBond, e NetExpectations, open Open) {
 	key := Key{CheckNetDegraded, b.Name}
 	// An empty status is a read that said nothing, not a bond that is down.
 	a.assessTraffic(b.Name, b.Traffic, b.MIIStatus != "down", b.MIIStatus == "up", e, open)

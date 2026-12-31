@@ -28,7 +28,7 @@ func main() {
 	consoleTTY := flag.String("console", "",
 		"also run the text assistant on this terminal (e.g. /dev/tty8), for screens that cannot show a page")
 	kioskUnit := flag.String("kiosk", "",
-		"also show the page on this machine's screen, with this systemd unit (e.g. frame-kiosk.service)")
+		"also show the page on this machine's screen, with this systemd unit (e.g. hearthrack-kiosk.service)")
 	root := flag.String("root", "/", "filesystem root to read the hardware from (tests)")
 	flag.Parse()
 

@@ -49,11 +49,11 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/alerting"
 	"github.com/hearthrack/hearthrack/internal/cephmgr"
-	controller "github.com/hearthrack/hearthrack/internal/controller/frame"
+	controller "github.com/hearthrack/hearthrack/internal/controller/hearthrack"
 	servicescontroller "github.com/hearthrack/hearthrack/internal/controller/services"
 	"github.com/hearthrack/hearthrack/internal/provision"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
@@ -62,7 +62,7 @@ import (
 	"github.com/hearthrack/hearthrack/internal/services/provider/objects"
 	"github.com/hearthrack/hearthrack/internal/services/provider/postgres"
 	webhookcorev1 "github.com/hearthrack/hearthrack/internal/webhook/core/v1"
-	webhookv1beta1 "github.com/hearthrack/hearthrack/internal/webhook/frame/v1beta1"
+	webhookv1beta1 "github.com/hearthrack/hearthrack/internal/webhook/hearthrack/v1beta1"
 	webhookservicesv1beta1 "github.com/hearthrack/hearthrack/internal/webhook/services/v1beta1"
 	// +kubebuilder:scaffold:imports
 )
@@ -79,15 +79,15 @@ var (
 
 // validateProvisiondMediaURL refuses a -provisiond-media-url that is set but
 // unusable. It delegates the shape check to provision.ValidateMediaURL, the
-// same one frame-provisiond runs on MEDIA_URL and the FrameInstall
+// same one hearthrack-provisiond runs on MEDIA_URL and the HearthInstall
 // controller runs before it touches a machine -- one check, three callers,
 // rather than three copies to drift.
 //
 // **An unset value is not an error here.** It used to be, and it made a flag
-// only the FrameInstall controller uses a hard start-up gate for the whole
-// operator: a cluster that runs Frame and will never provision a machine
-// could not upgrade. Unset is now refused at FrameInstall reconciliation
-// instead (frameinstall_controller.go), where it is actually needed and
+// only the HearthInstall controller uses a hard start-up gate for the whole
+// operator: a cluster that runs Hearthrack and will never provision a machine
+// could not upgrade. Unset is now refused at HearthInstall reconciliation
+// instead (hearthinstall_controller.go), where it is actually needed and
 // where the refusal reaches the operator who asked for the install rather
 // than a CrashLoopBackOff nobody connected to it.
 func validateProvisiondMediaURL(raw string) error {
@@ -100,7 +100,7 @@ func validateProvisiondMediaURL(raw string) error {
 	// manager on the documented `kubectl apply -k config/default` path --
 	// which is the boot gate I7 removed, reintroduced by a different
 	// route. The placeholder is refused where it matters instead, at
-	// FrameInstall reconciliation, which names it on the object.
+	// HearthInstall reconciliation, which names it on the object.
 	if err := provision.ValidateMediaURLSyntax(raw); err != nil {
 		return fmt.Errorf("-provisiond-media-url %w", err)
 	}
@@ -108,12 +108,12 @@ func validateProvisiondMediaURL(raw string) error {
 }
 
 // cephClusterNamespace and cephClusterName name the CephCluster this manager
-// reads for FrameStorage health and capacity. deploy/ceph/cluster.yaml, the
+// reads for HearthStorage health and capacity. deploy/ceph/cluster.yaml, the
 // CephCluster this repository ships, puts both the object and its rook
-// operator in "rook-ceph" -- there is no flag for this yet because Frame
+// operator in "rook-ceph" -- there is no flag for this yet because Hearthrack
 // expects exactly one CephCluster, named and placed as that manifest does. The same
 // assumption backs readCephCapacity's CephBlockPool lookup below: a pool
-// backing a FrameStorage entry's StorageClass lives in this namespace too.
+// backing a HearthStorage entry's StorageClass lives in this namespace too.
 const (
 	cephClusterNamespace = "rook-ceph"
 	cephClusterName      = "rook-ceph"
@@ -121,7 +121,7 @@ const (
 
 var cephClusterGVK = schema.GroupVersionKind{Group: "ceph.rook.io", Version: "v1", Kind: "CephCluster"}
 
-// readCephHealth returns a controller.FrameStorageReconciler.CephHealth that
+// readCephHealth returns a controller.HearthStorageReconciler.CephHealth that
 // reads status.ceph.health and status.ceph.details off the live CephCluster,
 // unstructured: the manager's scheme has no Go type for a rook CRD, and it
 // must not gain one just to read two fields.
@@ -167,7 +167,7 @@ func readCephHealth(c client.Client) func(context.Context) (string, []string, er
 	}
 }
 
-// readCephCapacity returns a controller.FrameStorageReconciler.CephCapacity
+// readCephCapacity returns a controller.HearthStorageReconciler.CephCapacity
 // that reads status.ceph.capacity (bytesTotal, bytesUsed) off the same
 // CephCluster readCephHealth reads, and the replication factor off the
 // CephBlockPool backing the given StorageClass.
@@ -247,8 +247,8 @@ func readReplicationFactor(ctx context.Context, c client.Client, storageClassNam
 }
 
 // cephPlacementReader wires the ceph-mgr reader: the account from the
-// frame-ceph-dashboard Secret, and every login written ahead to
-// frame-ceph-dashboard-state, both in the manager's namespace. Without a
+// hearthrack-ceph-dashboard Secret, and every login written ahead to
+// hearthrack-ceph-dashboard-state, both in the manager's namespace. Without a
 // namespace there is no account to read and nothing to keep.
 func cephPlacementReader(mgr ctrl.Manager, namespace string) *cephmgr.Reader {
 	r := &cephmgr.Reader{Load: cephmgr.SecretLoader(mgr.GetAPIReader(), namespace)}
@@ -258,12 +258,12 @@ func cephPlacementReader(mgr ctrl.Manager, namespace string) *cephmgr.Reader {
 	return r
 }
 
-// unconfiguredWiper is the FrameDiskClaim controller's destructive backend on
+// unconfiguredWiper is the HearthDiskClaim controller's destructive backend on
 // this build. The implementation that actually runs sgdisk/ceph-volume
 // against a node is deliberately not part of this lot — it is a physical,
 // human-supervised act against a chosen machine, not something a manager
 // rollout should be able to trigger on its own. Wiring this stand-in instead
-// of leaving Wiper nil means a FrameDiskClaim created against this
+// of leaving Wiper nil means a HearthDiskClaim created against this
 // deployment never reaches a nil-pointer panic and never silently does
 // nothing: every method errors, and the controller requeues on that error
 // (R14 — a destructive object must not turn a read failure into a
@@ -272,21 +272,21 @@ func cephPlacementReader(mgr ctrl.Manager, namespace string) *cephmgr.Reader {
 type unconfiguredWiper struct{}
 
 func (unconfiguredWiper) ReadMarker(_ context.Context, _, _ string) (string, bool, error) {
-	return "", false, errors.New("destructive backend not configured: this build ships FrameDiskClaim's guards only")
+	return "", false, errors.New("destructive backend not configured: this build ships HearthDiskClaim's guards only")
 }
 
 func (unconfiguredWiper) Claim(_ context.Context, _, _, _, _ string) error {
-	return errors.New("destructive backend not configured: this build ships FrameDiskClaim's guards only")
+	return errors.New("destructive backend not configured: this build ships HearthDiskClaim's guards only")
 }
 
 func (unconfiguredWiper) MarkComplete(_ context.Context, _, _, _ string) error {
-	return errors.New("destructive backend not configured: this build ships FrameDiskClaim's guards only")
+	return errors.New("destructive backend not configured: this build ships HearthDiskClaim's guards only")
 }
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
-	utilruntime.Must(framev1beta1.AddToScheme(scheme))
+	utilruntime.Must(hearthrackv1beta1.AddToScheme(scheme))
 	utilruntime.Must(servicesv1beta1.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
@@ -320,7 +320,7 @@ func managerCache() (crcache.Options, client.Options) {
 				// the right to read every Secret in the cluster, holding them all
 				// in memory besides.
 				//
-				// Every Secret this manager touches is named: a FrameMachine's
+				// Every Secret this manager touches is named: a HearthMachine's
 				// BMC credentials, the API-key Secret the inference provider
 				// owns, and the binding coordinates in
 				// internal/controller/services/binding.go. None of them is
@@ -386,38 +386,38 @@ func main() {
 	flag.Int64Var(&inferenceGPUMemoryMiB, "inference-gpu-memory-mib", 7680,
 		"Usable GPU memory per card, in MiB, that inference instances are sized against. "+
 			"Defaults to 7680 (an 8 GB-class card); set it to your GPUs' usable memory.")
-	flag.StringVar(&provisiondBuildURL, "provisiond-build-url", "http://frame-provisiond:8080",
-		"The in-cluster build API of frame-provisiond (config/provisiond/service.yaml's ClusterIP Service), "+
+	flag.StringVar(&provisiondBuildURL, "provisiond-build-url", "http://hearthrack-provisiond:8080",
+		"The in-cluster build API of hearthrack-provisiond (config/provisiond/service.yaml's ClusterIP Service), "+
 			"which this manager posts a Spec to.")
 	flag.StringVar(&provisiondMediaURL, "provisiond-media-url", "",
 		"The base URL a machine's BMC -- on the management network, not the pod network -- can reach "+
-			"frame-provisiond's media listener at (config/provisiond/service.yaml's frame-provisiond-media Service, "+
+			"hearthrack-provisiond's media listener at (config/provisiond/service.yaml's hearthrack-provisiond-media Service, "+
 			"ClusterIP and so unreachable from the BMCs until the operator exposes it). "+
-			"FrameInstall fails until this is set: there is no address a BMC could safely default to.")
+			"HearthInstall fails until this is set: there is no address a BMC could safely default to.")
 	var machineProbeInterval time.Duration
 	flag.DurationVar(&machineProbeInterval, "machine-probe-interval", controller.DefaultProbeInterval,
-		"Delay between two successful Redfish probes of a FrameMachine's BMC, stretched by up to 10% at random "+
+		"Delay between two successful Redfish probes of a HearthMachine's BMC, stretched by up to 10% at random "+
 			"so machines do not probe in step. Values under "+
 			controller.MinProbeInterval.String()+" are raised to it: every probe is a full walk of a slow BMC. "+
 			"A failed probe backs off from 5m, doubling up to 30m.")
 	var machineProbeWorkers int
 	flag.IntVar(&machineProbeWorkers, "machine-probe-workers", controller.DefaultProbeWorkers,
-		"How many FrameMachines are probed at once. One BMC is never probed by two workers at once; "+
+		"How many HearthMachines are probed at once. One BMC is never probed by two workers at once; "+
 			"an iLO 4 probe takes about 13s, so each worker keeps up with roughly interval/13s machines.")
 	var alertReceiverAddr, alertNamespace, alertTokenSecret, alertmanagerURL string
 	var alertRetentionDays int
 	flag.StringVar(&alertReceiverAddr, "alert-receiver-bind-address", ":8445",
 		"Address of the Alertmanager webhook receiver. Set to 0 to disable it.")
-	flag.StringVar(&alertNamespace, "alert-namespace", "frame-system",
-		"Namespace holding FrameAlerts, FrameAlertSubscriptions and their token Secrets.")
-	flag.StringVar(&alertTokenSecret, "alert-receiver-token-secret", "frame-alert-receiver-token",
+	flag.StringVar(&alertNamespace, "alert-namespace", "hearthrack-system",
+		"Namespace holding HearthAlerts, HearthAlertSubscriptions and their token Secrets.")
+	flag.StringVar(&alertTokenSecret, "alert-receiver-token-secret", "hearthrack-alert-receiver-token",
 		"Secret (key `token`) Alertmanager must present as a bearer token.")
 	flag.StringVar(&alertmanagerURL, "alertmanager-url", "http://alertmanager-operated.monitoring.svc:9093",
-		"Alertmanager asked which alerts it still holds, to close the FrameAlerts whose resolution never came. "+
+		"Alertmanager asked which alerts it still holds, to close the HearthAlerts whose resolution never came. "+
 			"With several replicas, a headless Service: every address is asked. "+
 			"The default is the one the Prometheus Operator creates. Empty disables the check.")
 	flag.IntVar(&alertRetentionDays, "alert-retention-days", 14,
-		"Days a resolved, fully delivered FrameAlert is kept before purge.")
+		"Days a resolved, fully delivered HearthAlert is kept before purge.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -427,7 +427,7 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 
 	// Checked here, in the first second, rather than left to surface only
-	// once a FrameInstall is created and a built image asks the BMC to
+	// once a HearthInstall is created and a built image asks the BMC to
 	// fetch its autoinstall seed from a URL that turns out to be malformed -- the same
 	// reasoning cmd/provisiond's validateMediaURL is built on, and the same
 	// check, because a relative "/iso/<token>.iso" handed to an HTTPImageStore
@@ -438,14 +438,14 @@ func main() {
 		os.Exit(1)
 	}
 	if provisiondMediaURL == "" {
-		setupLog.Info("no -provisiond-media-url is set: FrameInstall reconciliation will refuse " +
+		setupLog.Info("no -provisiond-media-url is set: HearthInstall reconciliation will refuse " +
 			"rather than build images whose boot arguments point nowhere; every other controller is unaffected")
 	} else if err := provision.ValidateMediaURL(provisiondMediaURL); err != nil {
 		// The shipped placeholder: well formed, so the manager starts, but
 		// no BMC can resolve it. Said once here so the operator reading the
-		// start-up log learns it before the first FrameInstall fails on it.
-		setupLog.Info("-provisiond-media-url cannot be reached by any BMC: FrameInstall reconciliation will refuse "+
-			"until frame-provisiond-media is exposed and this flag names it; every other controller is unaffected",
+		// start-up log learns it before the first HearthInstall fails on it.
+		setupLog.Info("-provisiond-media-url cannot be reached by any BMC: HearthInstall reconciliation will refuse "+
+			"until hearthrack-provisiond-media is exposed and this flag names it; every other controller is unaffected",
 			"reason", err.Error())
 	}
 
@@ -526,7 +526,7 @@ func main() {
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "b9bf5a0e.plume-labs.io",
+		LeaderElectionID:       "b9bf5a0e.hearthrack.com",
 		// The kubebuilder defaults (15s/10s/2s) assume the manager always gets
 		// scheduled promptly. On a control-plane node sitting at 85% CPU it did
 		// not: the manager missed the 10s renew deadline, logged "leader
@@ -600,20 +600,20 @@ func main() {
 	// r.Recorder.Event(...) call site, and could change the events actually
 	// emitted — a behaviour change several tests assert on. Deferring until
 	// that migration is done deliberately, not as a side effect of a lint pass.
-	if err := (&controller.FrameNodeReconciler{
+	if err := (&controller.HearthNodeReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("framenode"), //nolint:staticcheck
+		Recorder: mgr.GetEventRecorderFor("hearthnode"), //nolint:staticcheck
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framenode")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthnode")
 		os.Exit(1)
 	}
-	if err := (&controller.FrameJobReconciler{
+	if err := (&controller.HearthJobReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("framejob"), //nolint:staticcheck
+		Recorder: mgr.GetEventRecorderFor("hearthjob"), //nolint:staticcheck
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framejob")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthjob")
 		os.Exit(1)
 	}
 	if err := (&controller.SchedulingPolicyReconciler{
@@ -624,12 +624,12 @@ func main() {
 		setupLog.Error(err, "Failed to create controller", "controller", "schedulingpolicy")
 		os.Exit(1)
 	}
-	if err := (&controller.FrameResourceQuotaReconciler{
+	if err := (&controller.HearthResourceQuotaReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("frameresourcequota"), //nolint:staticcheck
+		Recorder: mgr.GetEventRecorderFor("hearthresourcequota"), //nolint:staticcheck
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "frameresourcequota")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthresourcequota")
 		os.Exit(1)
 	}
 	if err := (&controller.NodeTuningReconciler{
@@ -645,25 +645,25 @@ func main() {
 		os.Exit(1)
 	}
 	// The updater's own update: the updater asks, the operator applies it
-	// (spec section 4.1). The updater runs in frame-system, next to the operator.
-	if err := (&controller.FrameUpdateUpdaterReconciler{
+	// (spec section 4.1). The updater runs in hearthrack-system, next to the operator.
+	if err := (&controller.HearthUpdateUpdaterReconciler{
 		Client:    mgr.GetClient(),
-		Namespace: "frame-system",
+		Namespace: "hearthrack-system",
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "frameupdate-updater-self")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthupdate-updater-self")
 		os.Exit(1)
 	}
-	if err := (&controller.FrameMachineReconciler{
+	if err := (&controller.HearthMachineReconciler{
 		Client:        mgr.GetClient(),
 		Scheme:        mgr.GetScheme(),
-		Recorder:      mgr.GetEventRecorderFor("framemachine"), //nolint:staticcheck
+		Recorder:      mgr.GetEventRecorderFor("hearthmachine"), //nolint:staticcheck
 		NewClient:     controller.BuildRedfishClient,
 		ProbeInterval: machineProbeInterval,
 		Workers:       machineProbeWorkers,
 		Alerts:        &alerting.Receiver{Client: mgr.GetClient(), Namespace: alertNamespace, Now: time.Now},
 		PolicyReader:  mgr.GetAPIReader(),
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framemachine")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthmachine")
 		os.Exit(1)
 	}
 	if err := (&controller.ZFSScrubReconciler{
@@ -677,7 +677,7 @@ func main() {
 	}
 	// provisiondImages is both the ImageStore that builds/removes install
 	// media and the ProgressReader that asks provisiond what an installation
-	// has reported -- one HTTP client against frame-provisiond's build
+	// has reported -- one HTTP client against hearthrack-provisiond's build
 	// listener, not two.
 	//
 	// No Client override here, deliberately: HTTPImageStore.client() returns
@@ -695,70 +695,70 @@ func main() {
 		BuildURL: provisiondBuildURL,
 		MediaURL: provisiondMediaURL,
 	}
-	if err := (&controller.FrameInstallReconciler{
+	if err := (&controller.HearthInstallReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("frameinstall"), //nolint:staticcheck
+		Recorder: mgr.GetEventRecorderFor("hearthinstall"), //nolint:staticcheck
 		NewBMC:   controller.BuildRedfishBMC,
 		Images:   provisiondImages,
 		Progress: provisiondImages,
 		// Passed separately from the ImageStore because the reconciler
-		// refuses a FrameInstall in Pending on this value, before the BMC
+		// refuses a HearthInstall in Pending on this value, before the BMC
 		// is touched -- an ImageStore behind an interface cannot be asked
 		// what it was configured with.
 		ProvisiondMediaURL: provisiondMediaURL,
 		SSH:                provision.NewSSHClient(),
-		Nodes:              &controller.ClusterNodeChecker{Frame: mgr.GetClient()},
+		Nodes:              &controller.ClusterNodeChecker{Hearthrack: mgr.GetClient()},
 		// POD_NAMESPACE is the downward-API-injected namespace this pod
 		// itself runs in (config/manager/manager.yaml,
 		// charts/hearthrack/templates/deployment.yaml) -- there is no other
 		// portable way for the process to learn it. Empty when unset (a
 		// checkout that has not wired the env var yet), which
 		// writeKubeconfigSecret already treats as "fall back to the
-		// FrameInstall's own namespace".
+		// HearthInstall's own namespace".
 		OperatorNamespace: os.Getenv("POD_NAMESPACE"),
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "frameinstall")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthinstall")
 		os.Exit(1)
 	}
-	if err := (&controller.FrameStorageReconciler{
+	if err := (&controller.HearthStorageReconciler{
 		Client:       mgr.GetClient(),
 		Scheme:       mgr.GetScheme(),
 		CephHealth:   readCephHealth(mgr.GetClient()),
 		CephCapacity: readCephCapacity(mgr.GetClient()),
 		// Pools' min_size and CRUSH rule, OSDs' CRUSH weight: the ceph-mgr
 		// dashboard API, read-only, with the account in the
-		// frame-ceph-dashboard Secret of this namespace (NotConfigured until
+		// hearthrack-ceph-dashboard Secret of this namespace (NotConfigured until
 		// it exists). One read per 5 minutes, shared by every entry.
 		CephPlacement: cephPlacementReader(mgr, os.Getenv("POD_NAMESPACE")).Placement,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framestorage")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthstorage")
 		os.Exit(1)
 	}
-	if err := (&controller.FrameDiskClaimReconciler{
+	if err := (&controller.HearthDiskClaimReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 		// The real Wiper — the one that runs sgdisk/ceph-volume against a
 		// node — is a separate, human-supervised step against a chosen
 		// machine and is not part of this build. Wiring an
-		// unconfiguredWiper here means a FrameDiskClaim created against
+		// unconfiguredWiper here means a HearthDiskClaim created against
 		// this deployment never reaches a nil-pointer panic and never
 		// silently does nothing: it requeues with this error in the
 		// manager's log on every retry — it does not reach a phase on the
 		// object, clean or otherwise.
 		Wiper: &unconfiguredWiper{},
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framediskclaim")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthdiskclaim")
 		os.Exit(1)
 	}
 	// The OSD replacement writes to Ceph with the operator account (Secret
-	// frame-ceph-operator in this namespace), never the console's read-only
+	// hearthrack-ceph-operator in this namespace), never the console's read-only
 	// one; logins of both go through the same write-ahead gate.
 	osdOps := &cephmgr.OperatorProvider{Load: cephmgr.OperatorSecretLoader(mgr.GetAPIReader(), os.Getenv("POD_NAMESPACE"))}
 	if ns := os.Getenv("POD_NAMESPACE"); ns != "" {
 		osdOps.Gate = &cephmgr.SecretLoginGate{Reader: mgr.GetAPIReader(), Writer: mgr.GetClient(), Namespace: ns}
 	}
-	if err := (&controller.FrameOSDReplacementReconciler{
+	if err := (&controller.HearthOSDReplacementReconciler{
 		Client: mgr.GetClient(),
 		Scheme: mgr.GetScheme(),
 		Ceph: func(ctx context.Context) (controller.CephOperator, error) {
@@ -771,12 +771,12 @@ func main() {
 		RookNamespace:   cephClusterNamespace,
 		CephClusterName: cephClusterName,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "frameosdreplacement")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthosdreplacement")
 		os.Exit(1)
 	}
 	// Everyday Ceph gestures (in, out, restart, scrub, flags for a while)
 	// go through the same operator account.
-	if err := (&controller.FrameCephActionReconciler{
+	if err := (&controller.HearthCephActionReconciler{
 		Client:    mgr.GetClient(),
 		Scheme:    mgr.GetScheme(),
 		APIReader: mgr.GetAPIReader(),
@@ -789,18 +789,18 @@ func main() {
 		},
 		RookNamespace: cephClusterNamespace,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framecephaction")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthcephaction")
 		os.Exit(1)
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookv1beta1.SetupFrameNodeWebhookWithManager(mgr); err != nil {
-			setupLog.Error(err, "Failed to create webhook", "webhook", "FrameNode")
+		if err := webhookv1beta1.SetupHearthNodeWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HearthNode")
 			os.Exit(1)
 		}
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookv1beta1.SetupFrameJobWebhookWithManager(mgr); err != nil {
-			setupLog.Error(err, "Failed to create webhook", "webhook", "FrameJob")
+		if err := webhookv1beta1.SetupHearthJobWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HearthJob")
 			os.Exit(1)
 		}
 	}
@@ -811,20 +811,20 @@ func main() {
 		}
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookv1beta1.SetupFrameUserWebhookWithManager(mgr); err != nil {
-			setupLog.Error(err, "Failed to create webhook", "webhook", "FrameUser")
+		if err := webhookv1beta1.SetupHearthUserWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HearthUser")
 			os.Exit(1)
 		}
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookv1beta1.SetupFrameResourceQuotaWebhookWithManager(mgr); err != nil {
-			setupLog.Error(err, "Failed to create webhook", "webhook", "FrameResourceQuota")
+		if err := webhookv1beta1.SetupHearthResourceQuotaWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HearthResourceQuota")
 			os.Exit(1)
 		}
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
-		if err := webhookv1beta1.SetupFrameStorageWebhookWithManager(mgr); err != nil {
-			setupLog.Error(err, "Failed to create webhook", "webhook", "FrameStorage")
+		if err := webhookv1beta1.SetupHearthStorageWebhookWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HearthStorage")
 			os.Exit(1)
 		}
 	}
@@ -834,13 +834,13 @@ func main() {
 			os.Exit(1)
 		}
 	}
-	if err := (&servicescontroller.FrameServiceReconciler{
+	if err := (&servicescontroller.HearthServiceReconciler{
 		Client:   mgr.GetClient(),
 		Scheme:   mgr.GetScheme(),
-		Recorder: mgr.GetEventRecorderFor("services-frameservice"), //nolint:staticcheck
+		Recorder: mgr.GetEventRecorderFor("services-hearthservice"), //nolint:staticcheck
 		Registry: serviceRegistry,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "services-frameservice")
+		setupLog.Error(err, "Failed to create controller", "controller", "services-hearthservice")
 		os.Exit(1)
 	}
 	if os.Getenv(enableWebhooksEnv) != webhooksDisabled {
@@ -848,8 +848,8 @@ func main() {
 			setupLog.Error(err, "Failed to create webhook", "webhook", "InferenceModel")
 			os.Exit(1)
 		}
-		if err := webhookservicesv1beta1.SetupFrameServiceWebhookWithManager(mgr, serviceRegistry); err != nil {
-			setupLog.Error(err, "Failed to create webhook", "webhook", "FrameService")
+		if err := webhookservicesv1beta1.SetupHearthServiceWebhookWithManager(mgr, serviceRegistry); err != nil {
+			setupLog.Error(err, "Failed to create webhook", "webhook", "HearthService")
 			os.Exit(1)
 		}
 	}
@@ -859,13 +859,13 @@ func main() {
 		Client: mgr.GetClient(), TokenReader: mgr.GetAPIReader(), Namespace: alertNamespace,
 		Sender: alerting.NewSender(), Retention: time.Duration(alertRetentionDays) * 24 * time.Hour, Now: time.Now,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framealert-relay")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthalert-relay")
 		os.Exit(1)
 	}
 	if err := (&alerting.SubscriptionStatusReconciler{
 		Client: mgr.GetClient(), Namespace: alertNamespace, Now: time.Now,
 	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "framealertsubscription-status")
+		setupLog.Error(err, "Failed to create controller", "controller", "hearthalertsubscription-status")
 		os.Exit(1)
 	}
 	if alertReceiverAddr != "0" {

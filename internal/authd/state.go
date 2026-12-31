@@ -3,7 +3,7 @@ package authd
 import (
 	"errors"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // ErrAccountDisabled is what requireIssuable returns for an account whose
@@ -33,8 +33,8 @@ var ErrAccountDisabled = errors.New("account is disabled")
 // makes fail-open right here and would make it wrong for a free-form field.
 //
 // A nil account is refused: no account is not evidence of a permitted one.
-func requireIssuable(u *framev1beta1.FrameUser) error {
-	if u == nil || u.Spec.State == framev1beta1.StateDisabled {
+func requireIssuable(u *hearthrackv1beta1.HearthUser) error {
+	if u == nil || u.Spec.State == hearthrackv1beta1.StateDisabled {
 		return ErrAccountDisabled
 	}
 	return nil

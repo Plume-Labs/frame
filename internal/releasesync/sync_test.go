@@ -29,11 +29,11 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 const (
-	ns          = "frame-system"
+	ns          = "hearthrack-system"
 	testVersion = "1.1.0"
 )
 
@@ -96,14 +96,14 @@ func (f *fakeVerifier) VerifyImage(_ context.Context, ref string) error {
 func setup(t *testing.T, reg *fakeRegistry, ver *fakeVerifier, maturation time.Duration, now time.Time) (*Syncer, client.Client) {
 	t.Helper()
 	s := runtime.NewScheme()
-	_ = framev1beta1.AddToScheme(s)
-	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&framev1beta1.FrameRelease{}).Build()
+	_ = hearthrackv1beta1.AddToScheme(s)
+	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&hearthrackv1beta1.HearthRelease{}).Build()
 	return &Syncer{Client: c, Namespace: ns, Registry: reg, Verifier: ver, Maturation: maturation, Now: func() time.Time { return now }}, c
 }
 
-func get(t *testing.T, c client.Client) framev1beta1.FrameRelease {
+func get(t *testing.T, c client.Client) hearthrackv1beta1.HearthRelease {
 	t.Helper()
-	var r framev1beta1.FrameRelease
+	var r hearthrackv1beta1.HearthRelease
 	if err := c.Get(context.Background(), client.ObjectKey{Namespace: ns, Name: ObjectName(testVersion)}, &r); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestSyncRefusesWhatIsNotSigned(t *testing.T) {
 			t.Fatalf("%s: %+v", name, res)
 		}
 		// Nothing is recorded for content that failed its signature.
-		var l framev1beta1.FrameReleaseList
+		var l hearthrackv1beta1.HearthReleaseList
 		if err := c.List(context.Background(), &l); err != nil || len(l.Items) != 0 {
 			t.Fatalf("%s: recorded %d", name, len(l.Items))
 		}
@@ -239,7 +239,7 @@ func TestSyncRefusesBytesThatAreNotTheSignedContent(t *testing.T) {
 	reg.bodies["1.1.0"] = manifest("1.1.0", digest("c"))
 	s, c := setup(t, reg, ver, 0, published.Add(time.Hour))
 	res, _ := s.Sync(context.Background())
-	var l framev1beta1.FrameReleaseList
+	var l hearthrackv1beta1.HearthReleaseList
 	_ = c.List(context.Background(), &l)
 	if len(res.Rejected) != 1 || len(l.Items) != 0 {
 		t.Fatalf("%+v, recorded %d", res, len(l.Items))
@@ -270,7 +270,7 @@ func TestSyncRefusesADateTooFarInTheFuture(t *testing.T) {
 
 func TestSyncDoesNotAdoptAnObjectItDidNotCreate(t *testing.T) {
 	s, c := setup(t, oneRelease(), &fakeVerifier{}, 0, published.Add(time.Hour))
-	pre := &framev1beta1.FrameRelease{}
+	pre := &hearthrackv1beta1.HearthRelease{}
 	pre.Namespace, pre.Name = ns, ObjectName("1.1.0")
 	pre.Spec.Version, pre.Spec.Channel, pre.Spec.Images = "1.1.0", "stable", map[string]string{"ui": "x@" + digest("a")}
 	if err := c.Create(context.Background(), pre); err != nil {

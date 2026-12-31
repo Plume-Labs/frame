@@ -28,7 +28,7 @@ make lint          # golangci-lint
 
 ### Regenerating after API changes
 
-Edit `api/frame/v1beta1/*_types.go` or `api/services/v1beta1/*_types.go` — the frozen, stored version — then:
+Edit `api/hearthrack/v1beta1/*_types.go` or `api/services/v1beta1/*_types.go` — the frozen, stored version — then:
 
 ```bash
 make manifests     # regenerate CRDs, RBAC, webhook manifests
@@ -49,8 +49,8 @@ make install
 make run
 
 # In another terminal, apply a sample CR
-kubectl apply -f config/samples/frame_v1beta1_framejob.yaml
-kubectl describe framejob <name>
+kubectl apply -f config/samples/hearthrack_v1beta1_hearthjob.yaml
+kubectl describe hearthjob <name>
 ```
 
 ### Tests
@@ -100,7 +100,7 @@ login screen that cannot work, whatever credentials you type. Point
 port-forward:
 
 ```bash
-AUTH_PROXY_TARGET=https://frame.example.internal npm run dev
+AUTH_PROXY_TARGET=https://hearthrack.example.internal npm run dev
 ```
 
 The dev proxy sets `secure: false`, because authd's in-cluster certificate
@@ -108,7 +108,7 @@ names its Service, not `localhost`.
 
 **The Terminal tab is unverified under `kubectl proxy`, and untested here.** A
 shell authenticates by carrying the authd token as a WebSocket subprotocol
-(`base64url.bearer.authorization.k8s.io.<token>`); `frame-uiproxy` is the only
+(`base64url.bearer.authorization.k8s.io.<token>`); `hearthrack-uiproxy` is the only
 thing in this repository that consumes and strips it
 (`internal/uiproxy/proxy.go`). `kubectl proxy` is a different program — none
 of this repository's code runs inside it — so nothing strips or even reads
@@ -124,7 +124,7 @@ ordinarily succeeds before the apiserver would ever fall back to the
 WebSocket-subprotocol bearer entry the forwarded authd token rides in. So the
 more likely failure is not a refused handshake — it is that the shell opens
 anyway, under *your* kubeconfig identity and RBAC rather than the impersonated
-`frame:` group, which is quieter and more interesting than an outright
+`hearthrack:` group, which is quieter and more interesting than an outright
 refusal: the dev loop would silently exercise the wrong permission set rather
 than visibly fail. Logs, the tree and every write already run under your own
 kubeconfig locally (see below), so the terminal is the one screen where that
@@ -134,7 +134,7 @@ the cluster itself to be certain the session runs under the impersonated
 identity rather than your own.
 
 Note that `kubectl proxy` authenticates as *your* kubeconfig, so the RBAC the
-console sees locally is yours, not the impersonated `frame:` group's. A
+console sees locally is yours, not the impersonated `hearthrack:` group's. A
 screen that works locally can still 403 in the cluster; `deploy/kubernetes`'s
 tier bindings are what decide that, and `go test ./test/manifests/` is what
 checks them.
@@ -154,13 +154,18 @@ npm run build        # production build → dist/
 
 1. Scaffold with kubebuilder:
    ```bash
-   kubebuilder create api --group frame --version v1beta1 --kind MyKind
-   kubebuilder create webhook --group frame --version v1beta1 --kind MyKind --defaulting --programmatic-validation
+   kubebuilder create api --version v1beta1 --kind MyKind
+   kubebuilder create webhook --version v1beta1 --kind MyKind --defaulting --programmatic-validation
    ```
+
+   No `--group`: the group is the domain itself, `hearthrack.com` (`--group services` for
+   `services.hearthrack.com`). The CLI then writes to `api/v1beta1/`, `internal/controller/` and
+   `internal/webhook/v1beta1/`: move the new files into the `hearthrack` directories beside the
+   others, drop the duplicate `groupversion_info.go` and `suite_test.go`, and fix `path` in `PROJECT`.
 
    A brand-new kind starts at `v1beta1` in an existing frozen group. A new *group* starts at `v1alpha1`; see [roadmap.md](roadmap.md), Phase E.
 
-2. Edit `api/frame/v1beta1/mykind_types.go` — add `+kubebuilder:` markers, including `status.observedGeneration` and a `Ready` condition. Do not add a `status.phase`; see [crd-reference.md](crd-reference.md).
+2. Edit `api/hearthrack/v1beta1/mykind_types.go` — add `+kubebuilder:` markers, including `status.observedGeneration` and a `Ready` condition. Do not add a `status.phase`; see [crd-reference.md](crd-reference.md).
 
 3. Run `make manifests generate` to regenerate CRDs, RBAC, and deepcopy.
 

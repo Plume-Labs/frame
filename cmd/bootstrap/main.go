@@ -14,13 +14,13 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command frame-bootstrap installs node zero: the one machine no operator
+// Command hearthrack-bootstrap installs node zero: the one machine no operator
 // running inside a cluster could ever install, because the cluster it would
 // run in does not exist yet.
 //
 // kubeadm, talosctl and k3sup all have this same shape -- a binary run from
 // somewhere else for the first node, after which the tool moves into the
-// cluster it just made. This is that binary for Frame. It is also the
+// cluster it just made. This is that binary for Hearthrack. It is also the
 // recovery path: on a single-node cluster, the day that cluster dies is a
 // day that exists, and there is nothing left running inside it to fix it.
 //
@@ -32,14 +32,14 @@ limitations under the License.
 // through the existing cluster's kubeconfig, named in the config, and no
 // kubeconfig is produced.
 //
-// It consumes internal/provision exactly the way the FrameInstall
-// controller does (internal/controller/frame/frameinstall_controller.go):
+// It consumes internal/provision exactly the way the HearthInstall
+// controller does (internal/controller/hearthrack/hearthinstall_controller.go):
 // the same Spec, the same Deps, the same Install call. The only things it
 // supplies that the controller does not are the things a Kubernetes object
 // stood in for there and cannot here -- a flat config file instead of a
 // CRD, a NodeChecker built directly against client-go instead of the
 // controller's own manager cache, and a LocalImageStore that calls
-// FetchBase and Remaster itself instead of talking to frame-provisiond's
+// FetchBase and Remaster itself instead of talking to hearthrack-provisiond's
 // build API, because there is no cluster to host one.
 //
 // This command may import Kubernetes; internal/provision may not
@@ -88,8 +88,8 @@ import (
 // does.
 const mediaAddr = ":8081"
 
-// defaultPhaseTimeouts and defaultPoll mirror the FrameInstall controller's
-// own values (internal/controller/frame/frameinstall_controller.go): the
+// defaultPhaseTimeouts and defaultPoll mirror the HearthInstall controller's
+// own values (internal/controller/hearthrack/hearthinstall_controller.go): the
 // same budgets, because a machine does not install any faster from a
 // laptop than it does from a pod, and there is no reason for node zero to
 // run under a different contract than every node after it.
@@ -130,7 +130,7 @@ const mediaStartGrace = 200 * time.Millisecond
 // and nothing else. It is read here, not in internal/provision, because
 // that package also serves the controller, whose image source must not
 // depend on the environment of whichever pod happens to run it.
-const baseISOURLEnv = "FRAME_BASE_ISO_URL"
+const baseISOURLEnv = "HEARTHRACK_BASE_ISO_URL"
 
 // baseSource returns provision.DefaultBase() with its URL replaced by
 // override when override is non-empty. The SHA256 is never replaced: it
@@ -229,7 +229,7 @@ func run() error {
 		return err
 	}
 
-	imagesDir, err := os.MkdirTemp("", "frame-bootstrap-images-")
+	imagesDir, err := os.MkdirTemp("", "hearthrack-bootstrap-images-")
 	if err != nil {
 		return fmt.Errorf("creating a scratch directory for installer images: %w", err)
 	}
@@ -441,8 +441,8 @@ func startMediaListener(addr string, handler http.Handler) (*http.Server, error)
 }
 
 // addressWithoutCIDR strips a "/NN" suffix from a CIDR address, the same
-// way the FrameInstall controller's own addressWithoutCIDR does
-// (internal/controller/frame/frameinstall_controller.go): Options.
+// way the HearthInstall controller's own addressWithoutCIDR does
+// (internal/controller/hearthrack/hearthinstall_controller.go): Options.
 // NodeAddress is a bare address the installer dials, not the CIDR notation
 // Network.Address carries for the autoinstall network section.
 func addressWithoutCIDR(s string) string {
@@ -467,9 +467,9 @@ func newInstallUID() (string, error) {
 }
 
 // kubeconfigNodeChecker is the provision.NodeChecker hearthrack bootstrap
-// supplies. It is deliberately narrower than the FrameInstall controller's
-// own ClusterNodeChecker (internal/controller/frame/
-// frameinstall_controller.go): that type falls back to Frame's own
+// supplies. It is deliberately narrower than the HearthInstall controller's
+// own ClusterNodeChecker (internal/controller/hearthrack/
+// hearthinstall_controller.go): that type falls back to Hearthrack's own
 // in-cluster client when kubeconfig is nil, because a controller always has
 // one. hearthrack bootstrap does not -- it runs on a laptop, in no cluster -- so
 // the nil-kubeconfig branch of provision.NodeChecker's contract ("check the

@@ -19,7 +19,7 @@
  * changed accept's wording after this module was first written).
  */
 
-import { createFrameClient } from './frame-sdk'
+import { createHearthrackClient } from './hearthrack-sdk'
 import { rateLimited } from './auth'
 
 /** One enrolled authenticator, as `GET /auth/credentials` returns it. */
@@ -31,7 +31,7 @@ export interface CredentialSummary {
 }
 
 /**
- * One FrameUser, as the Accounts screen shows it: who they are, what they can
+ * One HearthUser, as the Accounts screen shows it: who they are, what they can
  * do, whether they can sign in, and how many keys stand between them and
  * being locked out.
  */
@@ -46,7 +46,7 @@ export interface Account {
 /**
  * The roles an invitation may create.
  *
- * Not `admin`, and not by preference: authd creates the FrameUser under its
+ * Not `admin`, and not by preference: authd creates the HearthUser under its
  * own ServiceAccount, and the admission webhook refuses a `spec.role: admin`
  * create from anyone who is not already an admin. Promotion happens from the
  * Accounts screen instead, which writes through the apiserver under the
@@ -145,7 +145,7 @@ export function canReissueInvitation(a: Account): boolean {
  * Mint a fresh invitation link for an account that already exists — for when
  * the one link `inviteAccount` returned expired (24h) or was never captured
  * before the dialog that showed it once was closed. The only other way back
- * to enrolment is deleting the FrameUser and inviting again.
+ * to enrolment is deleting the HearthUser and inviting again.
  *
  * Same shape as `inviteAccount`: authd's own message is forwarded verbatim
  * on a refusal (an unknown email, an account that already holds a
@@ -224,10 +224,10 @@ export async function revokeCredential(id: string, email?: string): Promise<void
 /**
  * Every account, with how many keys each holds.
  *
- * The FrameUser read goes through `createFrameClient().users`, not a bare
+ * The HearthUser read goes through `createHearthrackClient().users`, not a bare
  * `fetch`, so a 401 here recovers the same way every other screen does — see
- * `UserClient`'s doc comment in `frame-sdk.ts`. The key count comes from
- * authd rather than from `status.credentials` on the FrameUser, even though
+ * `UserClient`'s doc comment in `hearthrack-sdk.ts`. The key count comes from
+ * authd rather than from `status.credentials` on the HearthUser, even though
  * the apiserver would return it in the same list this function already
  * makes: `GET /auth/credentials` is the one shape the console is allowed to
  * see of a credential record — no public-key material — and reading the raw
@@ -236,7 +236,7 @@ export async function revokeCredential(id: string, email?: string): Promise<void
  * nodes.
  */
 export async function listAccounts(): Promise<Account[]> {
-  const items = await createFrameClient().users.list()
+  const items = await createHearthrackClient().users.list()
   return Promise.all(
     items.map(async (i) => ({
       name: i.metadata.name,
@@ -244,7 +244,7 @@ export async function listAccounts(): Promise<Account[]> {
       role: i.spec.role,
       // An account written before spec.state existed reads back defaulted by
       // the apiserver; the fallback is for a response assembled anywhere
-      // else. Matches isEnabled() in frameuser_webhook.go: "" means enabled.
+      // else. Matches isEnabled() in hearthuser_webhook.go: "" means enabled.
       state: i.spec.state ?? 'enabled',
       // A failure to read one account's keys must not blank the whole table:
       // -1 renders as "?" in the UI, which is honest, where 0 would be a lie
@@ -256,18 +256,18 @@ export async function listAccounts(): Promise<Account[]> {
 
 /** Promote or demote an account. `email` only phrases the audit action — see `UserClient.setRole`. */
 export async function setAccountRole(name: string, email: string, role: string): Promise<void> {
-  await createFrameClient().users.setRole(name, email, role)
+  await createHearthrackClient().users.setRole(name, email, role)
 }
 
 /** Enable or disable an account's ability to sign in. `email` only phrases the audit action. */
 export async function setAccountState(name: string, email: string, state: 'enabled' | 'disabled'): Promise<void> {
-  await createFrameClient().users.setState(name, email, state)
+  await createHearthrackClient().users.setState(name, email, state)
 }
 
 /**
  * True when `email` is the one enabled admin standing between `accounts` and
  * a lockout — the exact condition `requireAnotherAdmin` in
- * `frameuser_webhook.go` refuses a demotion or a disable over.
+ * `hearthuser_webhook.go` refuses a demotion or a disable over.
  *
  * Mirrored here, not just left to the server, so the Accounts screen never
  * offers a control it already knows will be refused: the webhook's error

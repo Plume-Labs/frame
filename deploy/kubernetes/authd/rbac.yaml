@@ -19,22 +19,22 @@ rules:
   # /auth/bootstrap the instant the first admin exists, and handleInvite's
   # own refusal of any role but operator/viewer (internal/authd/server_invite.go)
   # before a create is ever attempted. The admission webhook
-  # (requireAdminRequester, internal/webhook/frame/v1beta1/frameuser_webhook.go)
+  # (requireAdminRequester, internal/webhook/hearthrack/v1beta1/hearthuser_webhook.go)
   # is the backstop for anyone else who ends up holding `create` on
-  # frameusers — e.g. frameuser-editor-role bound by hand, or this SA if
+  # hearthusers — e.g. hearthuser-editor-role bound by hand, or this SA if
   # either of its own guards were ever removed — refusing a create carrying
   # `spec.role: admin` from anyone who is not already an admin, once any
   # admin exists.
-  - apiGroups: [frame.plume-labs.io]
-    resources: [frameusers]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthusers]
     verbs: [get, list, watch, create]
-  - apiGroups: [frame.plume-labs.io]
-    resources: [frameusers/status]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthusers/status]
     verbs: [get, patch, update]
   # Get to load the bootstrap token, delete it once it is consumed.
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [frame-auth-bootstrap]
+    resourceNames: [hearthrack-auth-bootstrap]
     verbs: [get, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1

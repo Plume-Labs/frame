@@ -1,4 +1,4 @@
-import type { ClusterNodeInfo } from '@/lib/frame-sdk'
+import type { ClusterNodeInfo } from '@/lib/hearthrack-sdk'
 import type { Install } from '@/lib/installs'
 import type { Machine } from '@/lib/machines'
 

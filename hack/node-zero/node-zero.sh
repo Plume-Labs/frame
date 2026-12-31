@@ -22,7 +22,7 @@ k() { /usr/local/bin/k3s kubectl "$@"; }
 # once an administrator exists; does nothing if that cannot be read.
 if [ "${1:-}" = forget-token ]; then
   [ -f "$state/bootstrap-token" ] || exit 0
-  users=$(k get frameusers -A -o name) || exit 0
+  users=$(k get hearthusers -A -o name) || exit 0
   [ -z "$users" ] || { rm -f "$state/bootstrap-token"; say "first administrator exists: bootstrap token removed"; }
   exit 0
 fi
@@ -132,20 +132,20 @@ done
 
 say "installing the operator"
 retry 30 k apply --server-side --force-conflicts -f "$b/operator.yaml"
-k -n frame-system rollout status deployment/frame-controller-manager --timeout=600s
+k -n hearthrack-system rollout status deployment/hearthrack-controller-manager --timeout=600s
 
 say "installing authd and the console"
 retry 30 k apply -f "$b/console-base.yaml"
 k -n cluster-control create configmap cluster-control-config \
-  --from-literal=config.json='{"frameNamespace":"frame-system"}' --dry-run=client -o yaml | k apply -f -
+  --from-literal=config.json='{"hearthrackNamespace":"hearthrack-system"}' --dry-run=client -o yaml | k apply -f -
 # authd's signing key and challenge key: made here, once, never on the medium, and kept
 # only in their Secret (a rerun must not replace what authd already loaded).
-keys=$(retry 12 k -n cluster-control get secret frame-auth-keys -o name --ignore-not-found)
+keys=$(retry 12 k -n cluster-control get secret hearthrack-auth-keys -o name --ignore-not-found)
 if [ -z "$keys" ]; then
   t=$(mktemp -d "$state/keys.XXXXXX")
   openssl ecparam -genkey -name prime256v1 -noout -out "$t/signing.pem"
   openssl rand -hex 32 >"$t/challenge-hmac"
-  k -n cluster-control create secret generic frame-auth-keys \
+  k -n cluster-control create secret generic hearthrack-auth-keys \
     --from-file=signing.pem="$t/signing.pem" --from-file=challenge-hmac="$t/challenge-hmac" \
     --dry-run=client -o yaml | k apply -f -
   rm -rf "$t"
@@ -153,10 +153,10 @@ fi
 # The one-shot admin token: kept in $state until the first administrator exists
 # (forget-token below removes it then; authd deletes its own Secret at that moment).
 # A failed read is not "no administrator": retry, then stop.
-users=$(retry 12 k get frameusers -A -o name)
+users=$(retry 12 k get hearthusers -A -o name)
 if [ -z "$users" ]; then
   [ -s "$state/bootstrap-token" ] || openssl rand -hex 24 >"$state/bootstrap-token"
-  k -n cluster-control create secret generic frame-auth-bootstrap \
+  k -n cluster-control create secret generic hearthrack-auth-bootstrap \
     --from-file=token="$state/bootstrap-token" --dry-run=client -o yaml | k apply -f -
 else
   rm -f "$state/bootstrap-token"
@@ -167,7 +167,7 @@ sed -e "s#value: localhost\$#value: ${name:-localhost}#" -e "s#value: http://loc
 grep -q "value: ${name:-localhost}\$" "$state/authd.yaml" && grep -q "value: $origin\$" "$state/authd.yaml" \
   || { say "the bundle's authd.yaml does not carry the expected origin"; exit 1; }
 retry 30 k apply -f "$state/authd.yaml"
-k -n cluster-control wait --for=condition=Ready certificate/frame-auth-tls --timeout=600s
+k -n cluster-control wait --for=condition=Ready certificate/hearthrack-auth-tls --timeout=600s
 k -n cluster-control rollout status deployment/cluster-control-auth --timeout=600s
 retry 12 k apply -f "$b/console.yaml"
 k -n cluster-control rollout status deployment/cluster-control-ui --timeout=600s

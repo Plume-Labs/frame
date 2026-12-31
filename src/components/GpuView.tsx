@@ -1,4 +1,4 @@
-import { GpuInfo, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
+import { GpuInfo, MetricSeries, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const WINDOW_HOURS = 3
 
@@ -44,9 +44,9 @@ export function GpuView() {
   // DCGM's own /metrics, not a Kubernetes object — nothing to watch. A GPU
   // utilisation/temp/power gauge is exactly the kind of reading that moves
   // second to second, so it gets the fast end of the polling range.
-  const { state, reload } = useLiveResource<GpuInfo[]>(() => frame.cluster.gpus(), [], [], 10_000)
+  const { state, reload } = useLiveResource<GpuInfo[]>(() => hearthrack.cluster.gpus(), [], [], 10_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

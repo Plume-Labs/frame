@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 	"github.com/hearthrack/hearthrack/internal/services/provider/bucketclaim"
@@ -49,14 +49,14 @@ func TestObjectsServiceWithAnotherClaimNameBindsWithoutTouchingTheClaimSecret(t 
 		Data: map[string][]byte{"AWS_ACCESS_KEY_ID": []byte("ak"), "AWS_SECRET_ACCESS_KEY": []byte("sk")}}
 	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "shop-claim"},
 		Data: map[string]string{"BUCKET_HOST": "rgw.svc", "BUCKET_PORT": "80", "BUCKET_NAME": "shop-abc"}}
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec: servicesv1beta1.FrameServiceSpec{Type: "objects", Parameters: map[string]framev1beta1.ParameterValue{
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec: servicesv1beta1.HearthServiceSpec{Type: "objects", Parameters: map[string]hearthrackv1beta1.ParameterValue{
 			"adoptUID": uid, "claimName": "shop-claim",
 		}},
 	}
 	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc, obc, claimSecret, cm).
-		WithStatusSubresource(&servicesv1beta1.FrameService{}).Build()
+		WithStatusSubresource(&servicesv1beta1.HearthService{}).Build()
 	c := interceptor.NewClient(inner, interceptor.Funcs{
 		Update: func(ctx context.Context, w client.WithWatch, o client.Object, opts ...client.UpdateOption) error {
 			if s, ok := o.(*corev1.Secret); ok && s.Name == "shop-claim" {
@@ -65,7 +65,7 @@ func TestObjectsServiceWithAnotherClaimNameBindsWithoutTouchingTheClaimSecret(t 
 			return w.Update(ctx, o, opts...)
 		},
 	})
-	r := &FrameServiceReconciler{Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(16),
+	r := &HearthServiceReconciler{Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(16),
 		Registry: provider.NewRegistry(objects.New(c))}
 	key := client.ObjectKeyFromObject(svc)
 	for range 2 {
@@ -96,12 +96,12 @@ func TestObjectsServiceDefaultNamesDegradeInTheController(t *testing.T) {
 	sch := runtime.NewScheme()
 	_ = corev1.AddToScheme(sch)
 	_ = servicesv1beta1.AddToScheme(sch)
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "objects", Parameters: map[string]framev1beta1.ParameterValue{"create": "true"}},
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "objects", Parameters: map[string]hearthrackv1beta1.ParameterValue{"create": "true"}},
 	}
-	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc).WithStatusSubresource(&servicesv1beta1.FrameService{}).Build()
-	r := &FrameServiceReconciler{Client: inner, Scheme: sch, Recorder: record.NewFakeRecorder(16),
+	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc).WithStatusSubresource(&servicesv1beta1.HearthService{}).Build()
+	r := &HearthServiceReconciler{Client: inner, Scheme: sch, Recorder: record.NewFakeRecorder(16),
 		Registry: provider.NewRegistry(objects.New(inner))}
 	key := client.ObjectKeyFromObject(svc)
 	if _, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: key}); err != nil {
@@ -113,7 +113,7 @@ func TestObjectsServiceDefaultNamesDegradeInTheController(t *testing.T) {
 }
 
 // objectsFixture is a Bound, claimed objects service on the real provider.
-func objectsFixture(t *testing.T, fns interceptor.Funcs, objs ...client.Object) (*FrameServiceReconciler, client.Client, client.ObjectKey, *unstructured.Unstructured) {
+func objectsFixture(t *testing.T, fns interceptor.Funcs, objs ...client.Object) (*HearthServiceReconciler, client.Client, client.ObjectKey, *unstructured.Unstructured) {
 	t.Helper()
 	const uid = "11111111-2222-4333-8444-555555555555"
 	sch := runtime.NewScheme()
@@ -132,17 +132,17 @@ func objectsFixture(t *testing.T, fns interceptor.Funcs, objs ...client.Object) 
 	obc.SetNamespace("apps")
 	obc.SetUID(types.UID(uid))
 	obc.SetLabels(map[string]string{bucketclaim.OwnerLabel: "files"})
-	obc.SetAnnotations(map[string]string{"services.plume-labs.io/claimed-uid": uid})
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec: servicesv1beta1.FrameServiceSpec{Type: "objects", Parameters: map[string]framev1beta1.ParameterValue{
+	obc.SetAnnotations(map[string]string{"services.hearthrack.com/claimed-uid": uid})
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "files", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec: servicesv1beta1.HearthServiceSpec{Type: "objects", Parameters: map[string]hearthrackv1beta1.ParameterValue{
 			"create": "true", "claimName": "shop-claim",
 		}},
 	}
 	all := append([]client.Object{svc, obc}, objs...)
-	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(all...).WithStatusSubresource(&servicesv1beta1.FrameService{}).Build()
+	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(all...).WithStatusSubresource(&servicesv1beta1.HearthService{}).Build()
 	c := interceptor.NewClient(inner, fns)
-	r := &FrameServiceReconciler{Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(16), Registry: provider.NewRegistry(objects.New(c))}
+	r := &HearthServiceReconciler{Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(16), Registry: provider.NewRegistry(objects.New(c))}
 	return r, c, client.ObjectKeyFromObject(svc), obc
 }
 

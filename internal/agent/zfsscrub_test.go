@@ -30,7 +30,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // scrubExec records every argv and answers from a table keyed by pool.
@@ -46,17 +46,17 @@ func (s *scrubExec) Exec(argv []string) (string, string, error) {
 	return "", s.stderr[pool], s.fail[pool]
 }
 
-func present(pools ...framev1beta1.ZPool) *framev1beta1.ZFSStatus {
-	return &framev1beta1.ZFSStatus{State: framev1beta1.StackPresent, Pools: pools}
+func present(pools ...hearthrackv1beta1.ZPool) *hearthrackv1beta1.ZFSStatus {
+	return &hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackPresent, Pools: pools}
 }
 
 func TestScrubPoolsStartsEachHealthyPoolUnderTimeout(t *testing.T) {
 	x := &scrubExec{}
 	got, err := ScrubPools(x, present(
-		framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"},
-		framev1beta1.ZPool{Name: "tank", Health: "DEGRADED"},
-		framev1beta1.ZPool{Name: "dead", Health: "SUSPENDED"},
-		framev1beta1.ZPool{Name: "gone", Health: "FAULTED"},
+		hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"},
+		hearthrackv1beta1.ZPool{Name: "tank", Health: "DEGRADED"},
+		hearthrackv1beta1.ZPool{Name: "dead", Health: "SUSPENDED"},
+		hearthrackv1beta1.ZPool{Name: "gone", Health: "FAULTED"},
 	))
 	if err != nil {
 		t.Fatalf("ScrubPools: %v", err)
@@ -75,7 +75,7 @@ func TestScrubPoolsStartsEachHealthyPoolUnderTimeout(t *testing.T) {
 func TestScrubPoolsRefusesANameThatIsNotAPool(t *testing.T) {
 	for _, name := range []string{"-s", "--help", "tank;reboot", "", "1tank", "tank/ds", strings.Repeat("a", 256)} {
 		x := &scrubExec{}
-		_, err := ScrubPools(x, present(framev1beta1.ZPool{Name: name, Health: "ONLINE"}))
+		_, err := ScrubPools(x, present(hearthrackv1beta1.ZPool{Name: name, Health: "ONLINE"}))
 		if err == nil {
 			t.Errorf("pool %q: no error", name)
 		}
@@ -105,23 +105,23 @@ func TestScrubPoolsTakesAScrubAlreadyRunningAsStarted(t *testing.T) {
 		stderr: map[string]string{"tank": "cannot scrub tank: currently scrubbing; use 'zpool scrub -s' to cancel the current scrub"},
 		fail:   map[string]error{"tank": errors.New("exit status 1")},
 	}
-	got, err := ScrubPools(x, present(framev1beta1.ZPool{Name: "tank", Health: "ONLINE"}))
+	got, err := ScrubPools(x, present(hearthrackv1beta1.ZPool{Name: "tank", Health: "ONLINE"}))
 	if err != nil || !slices.Equal(got, []string{"tank"}) {
 		t.Fatalf("got %v, %v; want [tank], nil", got, err)
 	}
 }
 
 func TestScrubPoolsFailsWhenNothingCanScrub(t *testing.T) {
-	cases := map[string]*framev1beta1.ZFSStatus{
+	cases := map[string]*hearthrackv1beta1.ZFSStatus{
 		"unread":      nil,
-		"absent":      {State: framev1beta1.StackAbsent},
-		"busy":        {State: framev1beta1.StackBusy},
+		"absent":      {State: hearthrackv1beta1.StackAbsent},
+		"busy":        {State: hearthrackv1beta1.StackBusy},
 		"no pool":     present(),
-		"all faulted": present(framev1beta1.ZPool{Name: "tank", Health: "FAULTED"}),
+		"all faulted": present(hearthrackv1beta1.ZPool{Name: "tank", Health: "FAULTED"}),
 		// Pools past the read's cap would go unscrubbed while the node is
 		// recorded as scrubbed: nothing starts at all.
-		"capped read": {State: framev1beta1.StackPresent, PoolsOmitted: 1,
-			Pools: []framev1beta1.ZPool{{Name: "tank", Health: "ONLINE"}}},
+		"capped read": {State: hearthrackv1beta1.StackPresent, PoolsOmitted: 1,
+			Pools: []hearthrackv1beta1.ZPool{{Name: "tank", Health: "ONLINE"}}},
 	}
 	for name, zfs := range cases {
 		x := &scrubExec{}
@@ -142,8 +142,8 @@ func TestScrubPoolsReportsAFailedStart(t *testing.T) {
 		fail:   map[string]error{"tank": errors.New("exit status 1")},
 	}
 	got, err := ScrubPools(x, present(
-		framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"},
-		framev1beta1.ZPool{Name: "tank", Health: "ONLINE"},
+		hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"},
+		hearthrackv1beta1.ZPool{Name: "tank", Health: "ONLINE"},
 	))
 	if err == nil || !strings.Contains(err.Error(), "suspended") {
 		t.Fatalf("err = %v, want the suspended pool's reason", err)
@@ -172,18 +172,18 @@ var scrubClock = func() time.Time { return time.Date(2026, 11, 8, 2, 0, 0, 0, ti
 
 func TestServiceScrubRequestStartsAndAcknowledgesOnce(t *testing.T) {
 	const req = "2026-11-08T01:59:00Z"
-	c := scrubNode(t, map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: req})
+	c := scrubNode(t, map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: req})
 	x := &scrubExec{}
-	zfs := present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"})
+	zfs := present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"})
 	if err := ServiceScrubRequest(context.Background(), c, "n1", zfs, x, scrubClock); err != nil {
 		t.Fatal(err)
 	}
 	ann := nodeAnnotations(t, c)
-	if ann[framev1beta1.ZFSScrubAcknowledgedAnnotation] != req {
-		t.Fatalf("acknowledged = %q, want %q", ann[framev1beta1.ZFSScrubAcknowledgedAnnotation], req)
+	if ann[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation] != req {
+		t.Fatalf("acknowledged = %q, want %q", ann[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation], req)
 	}
-	if ann[framev1beta1.ZFSScrubStartedAtAnnotation] != "2026-11-08T02:00:00Z" {
-		t.Fatalf("started-at = %q", ann[framev1beta1.ZFSScrubStartedAtAnnotation])
+	if ann[hearthrackv1beta1.ZFSScrubStartedAtAnnotation] != "2026-11-08T02:00:00Z" {
+		t.Fatalf("started-at = %q", ann[hearthrackv1beta1.ZFSScrubStartedAtAnnotation])
 	}
 	// The same request again: nothing runs.
 	if err := ServiceScrubRequest(context.Background(), c, "n1", zfs, x, scrubClock); err != nil {
@@ -195,13 +195,13 @@ func TestServiceScrubRequestStartsAndAcknowledgesOnce(t *testing.T) {
 }
 
 func TestServiceScrubRequestDoesNothingWithoutARequestOrARead(t *testing.T) {
-	zfs := present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"})
+	zfs := present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"})
 	for name, tc := range map[string]struct {
 		ann map[string]string
-		zfs *framev1beta1.ZFSStatus
+		zfs *hearthrackv1beta1.ZFSStatus
 	}{
 		"no request":  {nil, zfs},
-		"no read yet": {map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: "2026-11-08T01:59:00Z"}, nil},
+		"no read yet": {map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: "2026-11-08T01:59:00Z"}, nil},
 	} {
 		c := scrubNode(t, tc.ann)
 		x := &scrubExec{}
@@ -211,7 +211,7 @@ func TestServiceScrubRequestDoesNothingWithoutARequestOrARead(t *testing.T) {
 		if len(x.calls) != 0 {
 			t.Errorf("%s: zpool ran", name)
 		}
-		if _, ok := nodeAnnotations(t, c)[framev1beta1.ZFSScrubAcknowledgedAnnotation]; ok {
+		if _, ok := nodeAnnotations(t, c)[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation]; ok {
 			t.Errorf("%s: acknowledged", name)
 		}
 	}
@@ -220,14 +220,14 @@ func TestServiceScrubRequestDoesNothingWithoutARequestOrARead(t *testing.T) {
 // A failed start is not acknowledged: the controller must not record a scrub
 // that never ran.
 func TestServiceScrubRequestLeavesAFailedStartUnacknowledged(t *testing.T) {
-	c := scrubNode(t, map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: "2026-11-08T01:59:00Z"})
+	c := scrubNode(t, map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: "2026-11-08T01:59:00Z"})
 	x := &scrubExec{fail: map[string]error{"rpool": errors.New("exit status 1")}}
 	err := ServiceScrubRequest(context.Background(), c, "n1",
-		present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock)
+		present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock)
 	if err == nil {
 		t.Fatal("no error")
 	}
-	if _, ok := nodeAnnotations(t, c)[framev1beta1.ZFSScrubAcknowledgedAnnotation]; ok {
+	if _, ok := nodeAnnotations(t, c)[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation]; ok {
 		t.Fatal("a failed start was acknowledged")
 	}
 }
@@ -236,10 +236,10 @@ func TestServiceScrubRequestLeavesAFailedStartUnacknowledged(t *testing.T) {
 // leftover must not scrub outside the window, beside another node.
 func TestServiceScrubRequestIgnoresAStaleRequest(t *testing.T) {
 	for _, req := range []string{"2026-11-08T01:00:00Z", "now"} {
-		c := scrubNode(t, map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: req})
+		c := scrubNode(t, map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: req})
 		x := &scrubExec{}
 		if err := ServiceScrubRequest(context.Background(), c, "n1",
-			present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock); err == nil {
+			present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock); err == nil {
 			t.Errorf("%s: no error", req)
 		}
 		if len(x.calls) != 0 {
@@ -251,7 +251,7 @@ func TestServiceScrubRequestIgnoresAStaleRequest(t *testing.T) {
 // A pool name with a space is one argument, never split.
 func TestScrubPoolsPassesASpacedNameAsOneArgument(t *testing.T) {
 	x := &scrubExec{}
-	if _, err := ScrubPools(x, present(framev1beta1.ZPool{Name: "data pool", Health: "ONLINE"})); err != nil {
+	if _, err := ScrubPools(x, present(hearthrackv1beta1.ZPool{Name: "data pool", Health: "ONLINE"})); err != nil {
 		t.Fatal(err)
 	}
 	if got := x.calls[0][len(x.calls[0])-1]; got != "data pool" {
@@ -265,7 +265,7 @@ func TestScrubPoolsPassesASpacedNameAsOneArgument(t *testing.T) {
 func TestServiceScrubRequestDoesNotAcknowledgeAMovedRequest(t *testing.T) {
 	const req = "2026-11-08T01:59:00Z"
 	base := fake.NewClientBuilder().WithScheme(newDiskStatusScheme(t)).
-		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Annotations: map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: req}}})
+		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Annotations: map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: req}}})
 	var c client.Client
 	moved := false
 	c = base.WithInterceptorFuncs(interceptor.Funcs{
@@ -276,7 +276,7 @@ func TestServiceScrubRequestDoesNotAcknowledgeAMovedRequest(t *testing.T) {
 				if err := cl.Get(ctx, client.ObjectKey{Name: "n1"}, &n); err != nil {
 					return err
 				}
-				n.Annotations[framev1beta1.ZFSScrubRequestedAnnotation] = "2026-11-08T02:00:00Z"
+				n.Annotations[hearthrackv1beta1.ZFSScrubRequestedAnnotation] = "2026-11-08T02:00:00Z"
 				if err := cl.Update(ctx, &n); err != nil {
 					return err
 				}
@@ -286,14 +286,14 @@ func TestServiceScrubRequestDoesNotAcknowledgeAMovedRequest(t *testing.T) {
 	}).Build()
 	x := &scrubExec{}
 	err := ServiceScrubRequest(context.Background(), c, "n1",
-		present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock)
+		present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock)
 	if err == nil {
 		t.Fatal("no error: the acknowledgement went through a moved request")
 	}
 	if len(x.calls) != 0 {
 		t.Fatal("zpool ran for a request that was no longer the one read")
 	}
-	if _, ok := nodeAnnotations(t, c)[framev1beta1.ZFSScrubAcknowledgedAnnotation]; ok {
+	if _, ok := nodeAnnotations(t, c)[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation]; ok {
 		t.Fatal("acknowledged under the old value")
 	}
 }
@@ -314,11 +314,11 @@ func (o *onExec) Exec(argv []string) (string, string, error) {
 // acknowledgement written afterwards.
 func TestServiceScrubRequestAcknowledgesBeforeStarting(t *testing.T) {
 	const req = "2026-11-08T01:59:00Z"
-	c := scrubNode(t, map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: req})
+	c := scrubNode(t, map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: req})
 	var seen string
-	x := &onExec{hook: func() { seen = nodeAnnotations(t, c)[framev1beta1.ZFSScrubAcknowledgedAnnotation] }}
+	x := &onExec{hook: func() { seen = nodeAnnotations(t, c)[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation] }}
 	if err := ServiceScrubRequest(context.Background(), c, "n1",
-		present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock); err != nil {
+		present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock); err != nil {
 		t.Fatal(err)
 	}
 	if seen != req {
@@ -330,16 +330,16 @@ func TestServiceScrubRequestAcknowledgesBeforeStarting(t *testing.T) {
 // controller does not ask for it again, and the error still surfaces.
 func TestServiceScrubRequestKeepsTheAcknowledgementOnAPartialStart(t *testing.T) {
 	const req = "2026-11-08T01:59:00Z"
-	c := scrubNode(t, map[string]string{framev1beta1.ZFSScrubRequestedAnnotation: req})
+	c := scrubNode(t, map[string]string{hearthrackv1beta1.ZFSScrubRequestedAnnotation: req})
 	x := &scrubExec{fail: map[string]error{"tank": errors.New("exit status 1")}}
 	err := ServiceScrubRequest(context.Background(), c, "n1", present(
-		framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"},
-		framev1beta1.ZPool{Name: "tank", Health: "ONLINE"},
+		hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"},
+		hearthrackv1beta1.ZPool{Name: "tank", Health: "ONLINE"},
 	), x, scrubClock)
 	if err == nil {
 		t.Fatal("no error for the pool that failed to start")
 	}
-	if got := nodeAnnotations(t, c)[framev1beta1.ZFSScrubAcknowledgedAnnotation]; got != req {
+	if got := nodeAnnotations(t, c)[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation]; got != req {
 		t.Fatalf("acknowledged = %q, want %q", got, req)
 	}
 }
@@ -349,10 +349,10 @@ func TestServiceScrubRequestKeepsTheAcknowledgementOnAPartialStart(t *testing.T)
 func TestServiceScrubRequestReportsAFailedRetraction(t *testing.T) {
 	c := fake.NewClientBuilder().WithScheme(newDiskStatusScheme(t)).
 		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Annotations: map[string]string{
-			framev1beta1.ZFSScrubRequestedAnnotation: "2026-11-08T01:59:00Z"}}}).
+			hearthrackv1beta1.ZFSScrubRequestedAnnotation: "2026-11-08T01:59:00Z"}}}).
 		WithInterceptorFuncs(interceptor.Funcs{
 			Patch: func(ctx context.Context, cl client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
-				if _, acked := obj.GetAnnotations()[framev1beta1.ZFSScrubAcknowledgedAnnotation]; !acked {
+				if _, acked := obj.GetAnnotations()[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation]; !acked {
 					return errors.New("apiserver unavailable")
 				}
 				return cl.Patch(ctx, obj, p, opts...)
@@ -360,11 +360,11 @@ func TestServiceScrubRequestReportsAFailedRetraction(t *testing.T) {
 		}).Build()
 	x := &scrubExec{fail: map[string]error{"rpool": errors.New("exit status 1")}}
 	err := ServiceScrubRequest(context.Background(), c, "n1",
-		present(framev1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock)
+		present(hearthrackv1beta1.ZPool{Name: "rpool", Health: "ONLINE"}), x, scrubClock)
 	if err == nil || !strings.Contains(err.Error(), "retracting") || !strings.Contains(err.Error(), "exit status 1") {
 		t.Fatalf("error = %v, want both the failed start and the failed retraction", err)
 	}
-	if got := nodeAnnotations(t, c)[framev1beta1.ZFSScrubAcknowledgedAnnotation]; got != "2026-11-08T01:59:00Z" {
+	if got := nodeAnnotations(t, c)[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation]; got != "2026-11-08T01:59:00Z" {
 		t.Fatalf("acknowledged = %q, want it left in place", got)
 	}
 }
@@ -373,16 +373,16 @@ func TestServiceScrubRequestReportsAFailedRetraction(t *testing.T) {
 // write to the Node, so no write-and-retract on every tick.
 func TestServiceScrubRequestWritesNothingWhenNoScrubCanStart(t *testing.T) {
 	const req = "2026-11-08T01:59:00Z"
-	for name, zfs := range map[string]*framev1beta1.ZFSStatus{
-		"read failed": {State: framev1beta1.StackError},
-		"busy":        {State: framev1beta1.StackBusy},
-		"omitted":     {State: framev1beta1.StackPresent, PoolsOmitted: 1, Pools: []framev1beta1.ZPool{{Name: "a", Health: "ONLINE"}}},
-		"no pool":     present(framev1beta1.ZPool{Name: "x", Health: "FAULTED"}),
+	for name, zfs := range map[string]*hearthrackv1beta1.ZFSStatus{
+		"read failed": {State: hearthrackv1beta1.StackError},
+		"busy":        {State: hearthrackv1beta1.StackBusy},
+		"omitted":     {State: hearthrackv1beta1.StackPresent, PoolsOmitted: 1, Pools: []hearthrackv1beta1.ZPool{{Name: "a", Health: "ONLINE"}}},
+		"no pool":     present(hearthrackv1beta1.ZPool{Name: "x", Health: "FAULTED"}),
 	} {
 		writes := 0
 		c := fake.NewClientBuilder().WithScheme(newDiskStatusScheme(t)).
 			WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Annotations: map[string]string{
-				framev1beta1.ZFSScrubRequestedAnnotation: req}}}).
+				hearthrackv1beta1.ZFSScrubRequestedAnnotation: req}}}).
 			WithInterceptorFuncs(interceptor.Funcs{
 				Patch: func(ctx context.Context, cl client.WithWatch, obj client.Object, p client.Patch, opts ...client.PatchOption) error {
 					writes++

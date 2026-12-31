@@ -44,7 +44,7 @@
 # those fields are host escape, so `baseline` — and `restricted`, which does
 # not bound Secret mounts either — has nothing to say about them.
 #
-# The residual reach, stated plainly: an account in `frame:operators` can
+# The residual reach, stated plainly: an account in `hearthrack:operators` can
 # `patch` a Deployment in any namespace bound below to mount
 # any Secret in that namespace or add `envFrom.secretRef`, set
 # `command: ["sh","-c","env; sleep 1d"]`, and read the result straight back
@@ -58,8 +58,8 @@
 #
 # DECIDED 2026-09-10: accepted as it stands. Neither closure was judged worth
 # its price against a tier held only by deliberately invited people, whose every
-# write leaves a FrameTask naming who patched what. The mitigation is the tier
-# plus the audit trail, not admission control. Grant frame:operators on the same
+# write leaves a HearthTask naming who patched what. The mitigation is the tier
+# plus the audit trail, not admission control. Grant hearthrack:operators on the same
 # footing you would grant read access to the Secrets in those namespaces,
 # because that is what it carries. Revisit this before widening who holds it.
 # See docs/deployment.md, "Operating a workload: which tier gets what".
@@ -82,7 +82,7 @@
 # ── WHY IT IS SHAPED UNLIKE EVERYTHING ELSE IN THIS DIRECTORY ────────────────
 #
 # Every other console grant is a ClusterRole carrying
-# `rbac.frame.plume-labs.io/tier`, aggregated into frame-viewer/-editor/-admin
+# `rbac.hearthrack.com/tier`, aggregated into hearthrack-viewer/-editor/-admin
 # and therefore cluster-wide. This one carries **no tier label** and is reached
 # only through the RoleBindings below.
 #
@@ -112,17 +112,17 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: cluster-control-workload-operator
-  # No `rbac.frame.plume-labs.io/tier` label, on purpose. See above. A tier
+  # No `rbac.hearthrack.com/tier` label, on purpose. See above. A tier
   # label here is a one-line reintroduction of the 2026-08-10 escalation.
 rules:
   # Rollout restart (Workloads → Restart, and ApplicationsView's Restart
-  # button, dead since 2026-08-10) — frame-sdk.ts WorkloadClient.restart() and
+  # button, dead since 2026-08-10) — hearthrack-sdk.ts WorkloadClient.restart() and
   # ApplicationClient.restart(). Bumps the pod template's restartedAt
   # annotation, so the controller's own update strategy is respected.
   - apiGroups: [apps]
     resources: [deployments, statefulsets]
     verbs: [patch]
-  # Scale (Workloads → Scale, and ApplicationsView) — frame-sdk.ts
+  # Scale (Workloads → Scale, and ApplicationsView) — hearthrack-sdk.ts
   # WorkloadClient.scale() and ApplicationClient.scale(). The subresource can
   # only change a replica count; it is here rather than in the tier role so
   # that scale and restart reach exactly the same namespaces.
@@ -140,11 +140,11 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   name: cluster-control-workload-admin
-  # No `rbac.frame.plume-labs.io/tier` label either, and for the same reason:
+  # No `rbac.hearthrack.com/tier` label either, and for the same reason:
   # aggregated, this is cluster-wide `update` on every pod template on the
   # cluster, which is node root in any namespace Pod Security does not cover.
 rules:
-  # The YAML editor (Workloads → YAML) — frame-sdk.ts
+  # The YAML editor (Workloads → YAML) — hearthrack-sdk.ts
   # WorkloadClient.applyManifest(), which PUTs the edited manifest carrying the
   # resourceVersion it read.
   #
@@ -180,10 +180,10 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-control-workload-operator}
 subjects:
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -194,12 +194,12 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-control-workload-operator}
 subjects:
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
-# The editor's bindings. `frame:admins` only — the tier split the two roles
+# The editor's bindings. `hearthrack:admins` only — the tier split the two roles
 # exist to preserve. An operator restarts and scales here; an admin also
 # rewrites.
 ---
@@ -211,7 +211,7 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-control-workload-admin}
 subjects:
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -222,5 +222,5 @@ metadata:
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-control-workload-admin}
 subjects:
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io

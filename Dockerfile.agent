@@ -1,4 +1,4 @@
-# Dockerfile for the Frame node-tuning agent: a privileged, hostPID DaemonSet
+# Dockerfile for the Hearthrack node-tuning agent: a privileged, hostPID DaemonSet
 # pod that applies and observes node-local tuning (KSM drop-in, KSM scanner
 # knobs, tuned profile, MIG label). Kept separate from Dockerfile.controller
 # and Dockerfile.authd for the same reason as those: each binary gets its own
@@ -36,7 +36,7 @@ COPY cmd/ cmd/
 COPY api/ api/
 COPY internal/ internal/
 
-RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -a -o frame-agent cmd/agent/main.go
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build -a -o hearthrack-agent cmd/agent/main.go
 
 FROM debian:13-slim
 
@@ -53,6 +53,6 @@ RUN : "${CACHE_WEEK}" && apt-get update \
 # /etc/systemd and /sys both need it, which is why the DaemonSet declares
 # privileged and why the set of units this binary may restart is a map literal
 # compiled into it with no path from the CRD.
-COPY --from=builder /workspace/frame-agent /frame-agent
+COPY --from=builder /workspace/hearthrack-agent /hearthrack-agent
 
-ENTRYPOINT ["/frame-agent"]
+ENTRYPOINT ["/hearthrack-agent"]

@@ -10,19 +10,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /mutate-frame-plume-labs-io-v1beta1-framejob
+      path: /mutate-hearthrack-com-v1beta1-hearthjob
   failurePolicy: Fail
-  name: mframejob-v1beta1.kb.io
+  name: mhearthjob-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framejobs
+    - hearthjobs
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -30,19 +30,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /mutate-frame-plume-labs-io-v1beta1-framenode
+      path: /mutate-hearthrack-com-v1beta1-hearthnode
   failurePolicy: Fail
-  name: mframenode-v1beta1.kb.io
+  name: mhearthnode-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framenodes
+    - hearthnodes
   sideEffects: None
 ---
 apiVersion: admissionregistration.k8s.io/v1
@@ -56,19 +56,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-frame-plume-labs-io-v1beta1-framejob
+      path: /validate-hearthrack-com-v1beta1-hearthjob
   failurePolicy: Fail
-  name: vframejob-v1beta1.kb.io
+  name: vhearthjob-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framejobs
+    - hearthjobs
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -76,19 +76,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-frame-plume-labs-io-v1beta1-framenode
+      path: /validate-hearthrack-com-v1beta1-hearthnode
   failurePolicy: Fail
-  name: vframenode-v1beta1.kb.io
+  name: vhearthnode-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framenodes
+    - hearthnodes
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -96,19 +96,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-frame-plume-labs-io-v1beta1-frameresourcequota
+      path: /validate-hearthrack-com-v1beta1-hearthresourcequota
   failurePolicy: Fail
-  name: vframeresourcequota-v1beta1.kb.io
+  name: vhearthresourcequota-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - frameresourcequotas
+    - hearthresourcequotas
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -116,19 +116,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-services-plume-labs-io-v1beta1-frameservice
+      path: /validate-services-hearthrack-com-v1beta1-hearthservice
   failurePolicy: Fail
-  name: vframeservice-v1beta1.kb.io
+  name: vhearthservice-v1beta1.kb.io
   rules:
   - apiGroups:
-    - services.plume-labs.io
+    - services.hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - frameservices
+    - hearthservices
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -136,19 +136,19 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-frame-plume-labs-io-v1beta1-framestorage
+      path: /validate-hearthrack-com-v1beta1-hearthstorage
   failurePolicy: Fail
-  name: vframestorage-v1beta1.kb.io
+  name: vhearthstorage-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
     - CREATE
     - UPDATE
     resources:
-    - framestorages
+    - hearthstorages
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -156,13 +156,13 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-frame-plume-labs-io-v1beta1-frameuser
+      path: /validate-hearthrack-com-v1beta1-hearthuser
   failurePolicy: Fail
   matchPolicy: Equivalent
-  name: vframeuser-v1beta1.kb.io
+  name: vhearthuser-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:
@@ -170,7 +170,7 @@ webhooks:
     - UPDATE
     - DELETE
     resources:
-    - frameusers
+    - hearthusers
   sideEffects: None
 - admissionReviewVersions:
   - v1
@@ -178,12 +178,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-services-plume-labs-io-v1beta1-inferencemodel
+      path: /validate-services-hearthrack-com-v1beta1-inferencemodel
   failurePolicy: Fail
   name: vinferencemodel-v1beta1.kb.io
   rules:
   - apiGroups:
-    - services.plume-labs.io
+    - services.hearthrack.com
     apiVersions:
     - v1beta1
     operations:
@@ -219,12 +219,12 @@ webhooks:
     service:
       name: webhook-service
       namespace: system
-      path: /validate-frame-plume-labs-io-v1beta1-schedulingpolicy
+      path: /validate-hearthrack-com-v1beta1-schedulingpolicy
   failurePolicy: Fail
   name: vschedulingpolicy-v1beta1.kb.io
   rules:
   - apiGroups:
-    - frame.plume-labs.io
+    - hearthrack.com
     apiVersions:
     - v1beta1
     operations:

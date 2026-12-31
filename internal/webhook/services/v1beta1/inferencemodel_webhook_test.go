@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/yaml"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
@@ -25,12 +25,12 @@ func TestDeletingAModelSomethingServesIsRefused(t *testing.T) {
 	if err := servicesv1beta1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	serving := func(name, kind string) *servicesv1beta1.FrameService {
-		return &servicesv1beta1.FrameService{
+	serving := func(name, kind string) *servicesv1beta1.HearthService {
+		return &servicesv1beta1.HearthService{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "shop"},
-			Spec: servicesv1beta1.FrameServiceSpec{
+			Spec: servicesv1beta1.HearthServiceSpec{
 				Type:       kind,
-				Parameters: map[string]framev1beta1.ParameterValue{"model": "served"},
+				Parameters: map[string]hearthrackv1beta1.ParameterValue{"model": "served"},
 			},
 		}
 	}
@@ -103,11 +103,11 @@ var _ = Describe("The estimate", func() {
 	})
 	It("says what an instance would take", func() {
 		Eventually(func() (string, error) {
-			return estimate(&servicesv1beta1.FrameService{
+			return estimate(&servicesv1beta1.HearthService{
 				ObjectMeta: metav1.ObjectMeta{Name: "estimated", Namespace: "default"},
-				Spec: servicesv1beta1.FrameServiceSpec{
+				Spec: servicesv1beta1.HearthServiceSpec{
 					Type: "inference", ServiceClass: "HIGH",
-					Parameters: map[string]framev1beta1.ParameterValue{
+					Parameters: map[string]hearthrackv1beta1.ParameterValue{
 						"model": "qwen2.5-7b-instruct", "contextLength": "8192", "threads": "12",
 					},
 				},
@@ -145,13 +145,13 @@ var _ = Describe("InferenceModel extraArgs", func() {
 	})
 
 	It("admits the sample that adopts a server", func() {
-		raw, err := os.ReadFile("../../../../config/samples/services_v1beta1_frameservice_adopted.yaml")
+		raw, err := os.ReadFile("../../../../config/samples/services_v1beta1_hearthservice_adopted.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		docs := strings.Split(string(raw), "\n---\n")
 		var model servicesv1beta1.InferenceModel
 		Expect(yaml.UnmarshalStrict([]byte(docs[1]), &model)).To(Succeed())
 		Expect(k8sClient.Create(ctx, &model)).To(Succeed())
-		var svc servicesv1beta1.FrameService
+		var svc servicesv1beta1.HearthService
 		Expect(yaml.UnmarshalStrict([]byte(docs[0]), &svc)).To(Succeed())
 		svc.Namespace = "default"
 		Expect(k8sClient.Create(ctx, &svc)).To(Succeed())
@@ -159,11 +159,11 @@ var _ = Describe("InferenceModel extraArgs", func() {
 })
 
 var _ = Describe("InferenceModel strata", func() {
-	model := func() (servicesv1beta1.FrameService, servicesv1beta1.InferenceModel) {
-		raw, err := os.ReadFile("../../../../config/samples/services_v1beta1_frameservice_strata.yaml")
+	model := func() (servicesv1beta1.HearthService, servicesv1beta1.InferenceModel) {
+		raw, err := os.ReadFile("../../../../config/samples/services_v1beta1_hearthservice_strata.yaml")
 		Expect(err).NotTo(HaveOccurred())
 		docs := strings.Split(string(raw), "\n---\n")
-		var svc servicesv1beta1.FrameService
+		var svc servicesv1beta1.HearthService
 		Expect(yaml.UnmarshalStrict([]byte(docs[1]), &svc)).To(Succeed())
 		var m servicesv1beta1.InferenceModel
 		Expect(yaml.UnmarshalStrict([]byte(docs[0]), &m)).To(Succeed())
@@ -222,7 +222,7 @@ var _ = Describe("InferenceModel strata", func() {
 	It("admits the sample, once a card is free", func() {
 		svc, m := model()
 		Expect(k8sClient.Create(ctx, &m)).To(Succeed())
-		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "strata-card", Labels: map[string]string{"frame.plume-labs.io/service-class": "LOW"}}}
+		node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "strata-card", Labels: map[string]string{"hearthrack.com/service-class": "LOW"}}}
 		Expect(k8sClient.Create(ctx, node)).To(Succeed())
 		defer func() { Expect(k8sClient.Delete(ctx, node)).To(Succeed()) }()
 		Expect(k8sClient.Create(ctx, &svc)).To(MatchError(ContainSubstring("no node of service class LOW has a card")))

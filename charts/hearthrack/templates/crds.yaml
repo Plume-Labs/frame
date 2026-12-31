@@ -1,6 +1,6 @@
 {{/*
 Deliberately not Helm's magic `crds/` directory: Helm installs that directory
-once on `helm install` and never touches it again on upgrade, but Frame's
+once on `helm install` and never touches it again on upgrade, but Hearthrack's
 whole Phase B is CRD schema evolution — new printer columns, new versions,
 tightened validation. Rendering from templates/ (reading the synced files
 from files/crds/, which carries no special Helm meaning) means `helm upgrade`

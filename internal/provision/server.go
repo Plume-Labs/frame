@@ -507,7 +507,7 @@ func (s *HTTPImageStore) Progress(ctx context.Context, token string) (BeaconStat
 // functions.
 //
 // Both live here, beside the code that builds URLs from this value, so the
-// manager and the FrameInstall controller check the same thing rather than
+// manager and the HearthInstall controller check the same thing rather than
 // two copies of it. Callers wrap the error with the name of whatever they
 // call this setting.
 func ValidateMediaURLSyntax(raw string) error {
@@ -536,7 +536,7 @@ func ValidateMediaURLSyntax(raw string) error {
 // missing media URL never fired on the documented `kubectl apply -k`
 // path, which is the path most likely to reach a real machine with a
 // placeholder still in it. A BMC handed that address fails to resolve it
-// and Frame sees a MediaAttached timeout that says nothing.
+// and Hearthrack sees a MediaAttached timeout that says nothing.
 //
 // This is what a build must pass, checked before the BMC is touched. It is
 // not what the manager checks at start-up, on purpose: the placeholder has

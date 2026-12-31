@@ -24,7 +24,7 @@ describe('StatusPill', () => {
     }
     let updates: object[] = []
     vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) =>
-      new Response(JSON.stringify({ items: String(url).includes('frameupdates') ? updates : [] }), { status: 200 })))
+      new Response(JSON.stringify({ items: String(url).includes('hearthupdates') ? updates : [] }), { status: 200 })))
     // The other empty answers carry findings of their own: what counts is the one more.
     const issues = async () => {
       const container = document.createElement('div')

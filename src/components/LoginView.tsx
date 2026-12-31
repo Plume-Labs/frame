@@ -14,7 +14,7 @@ import { HearthrackMark, HearthrackWordmark } from '@/components/HearthrackMark'
  *
  * One way in: "Sign in with a passkey", which drives `/auth/login/begin` +
  * `/auth/login/finish` (usernameless — no email field involved). That only
- * sets the `frame_session` cookie; `currentSession()` is what turns it into
+ * sets the `hearthrack_session` cookie; `currentSession()` is what turns it into
  * the bearer token the rest of the SDK reads, so it is called before
  * `onSignedIn`.
  *

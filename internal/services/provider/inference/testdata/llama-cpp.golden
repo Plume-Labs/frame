@@ -3,10 +3,10 @@ metadata:
   name: own
   namespace: models
   ownerReferences:
-  - apiVersion: services.plume-labs.io/v1beta1
+  - apiVersion: services.hearthrack.com/v1beta1
     blockOwnerDeletion: true
     controller: true
-    kind: FrameService
+    kind: HearthService
     name: own
     uid: uid-1
   resourceVersion: "1"
@@ -110,8 +110,8 @@ spec:
         - mountPath: /tmp
           name: tmp
       nodeSelector:
-        frame.plume-labs.io/service-class: HIGH
-      priorityClassName: frame-high
+        hearthrack.com/service-class: HIGH
+      priorityClassName: hearthrack-high
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -130,10 +130,10 @@ metadata:
   name: own
   namespace: models
   ownerReferences:
-  - apiVersion: services.plume-labs.io/v1beta1
+  - apiVersion: services.hearthrack.com/v1beta1
     blockOwnerDeletion: true
     controller: true
-    kind: FrameService
+    kind: HearthService
     name: own
     uid: uid-1
   resourceVersion: "1"
@@ -217,10 +217,10 @@ metadata:
   name: helper
   namespace: added
   ownerReferences:
-  - apiVersion: services.plume-labs.io/v1beta1
+  - apiVersion: services.hearthrack.com/v1beta1
     blockOwnerDeletion: true
     controller: true
-    kind: FrameService
+    kind: HearthService
     name: helper
     uid: uid-2
   resourceVersion: "1"
@@ -300,7 +300,7 @@ spec:
         - mountPath: /tmp
           name: tmp
       nodeSelector:
-        frame.plume-labs.io/service-class: LOW
+        hearthrack.com/service-class: LOW
       securityContext:
         fsGroup: 65532
         fsGroupChangePolicy: OnRootMismatch

@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // enrolLinkTTL bounds an enrolment link: long enough to open it in another
@@ -27,7 +27,7 @@ const enrolLinkTTL = 10 * time.Minute
 // role change, a sign-in elsewhere that advances a sign counter) also voids
 // the link, and the user makes another. The uid keeps an account deleted and
 // re-created under the same address from matching.
-func accountVersionDigest(u *framev1beta1.FrameUser) []byte {
+func accountVersionDigest(u *hearthrackv1beta1.HearthUser) []byte {
 	h := sha256.New()
 	h.Write([]byte(u.UID))
 	h.Write([]byte{0})
@@ -37,7 +37,7 @@ func accountVersionDigest(u *framev1beta1.FrameUser) []byte {
 
 // sealBound seals digest||email under purpose. The digest has a fixed length,
 // so splitting it back off needs no separator.
-func (s *Server) sealBound(purpose Purpose, u *framev1beta1.FrameUser, ttl time.Duration) (string, error) {
+func (s *Server) sealBound(purpose Purpose, u *hearthrackv1beta1.HearthUser, ttl time.Duration) (string, error) {
 	return s.cfg.Codec.Seal(purpose, append(accountVersionDigest(u), u.Spec.Email...), ttl)
 }
 
@@ -93,7 +93,7 @@ func (s *Server) handleEnrolLink(w http.ResponseWriter, r *http.Request) {
 
 // requireJSON refuses, with 415 and before anything else, a body not declared
 // as application/json. The two accept routes are anonymous and set
-// frame_session: a cross-site HTML form can POST text/plain without a CORS
+// hearthrack_session: a cross-site HTML form can POST text/plain without a CORS
 // preflight, and SameSite does not stop a response from setting a cookie, so
 // without this any page could overwrite a visitor's session with an
 // enrolment cookie for an account of the attacker's choosing. A form cannot

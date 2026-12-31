@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ClusterEvent, createFrameClient, coreListPath } from '@/lib/frame-sdk'
+import { ClusterEvent, createHearthrackClient, coreListPath } from '@/lib/hearthrack-sdk'
 import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { bmcEvent, filterEvents, type EventFilter } from '@/lib/bmc-events'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 // Rows rendered after filtering; the filters, not scrolling, find a machine.
 const EVENTS_SHOWN = 200
@@ -20,7 +20,7 @@ const FILTERS: EventFilter[] = ['all', 'warning', 'hardware', 'hardware-critical
 export function ClusterEventsView() {
   const { t, locale } = useI18n()
   const { state, reload } = useLiveResource<ClusterEvent[]>(
-    () => frame.cluster.events(Infinity),
+    () => hearthrack.cluster.events(Infinity),
     [],
     [coreListPath('events')],
   )

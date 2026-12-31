@@ -4,17 +4,17 @@ import {
   BackupStatus,
   CephStatus,
   ClusterNodeInfo,
-  FrameAPIError,
+  HearthrackAPIError,
   PostureStatus,
   RegistryAlert,
   TaskRecord,
   UPDATE_WATCH_PATHS,
   alertRegistryPath,
   coreListPath,
-  createFrameClient,
+  createHearthrackClient,
   crdListPath,
-} from '@/lib/frame-sdk'
-import { config } from '@/lib/frame-config'
+} from '@/lib/hearthrack-sdk'
+import { config } from '@/lib/hearthrack-config'
 import type { collectFindings, UpdateReading } from '@/lib/findings'
 import type { Cache } from '@/lib/caches'
 import type { CephAction } from '@/lib/ceph-action'
@@ -25,7 +25,7 @@ import type { Machine } from '@/lib/machines'
 import type { OSDReplacement } from '@/lib/osd-replacement'
 import { volumeFillFindings, type VolumeLoadSnapshot } from '@/lib/volume-load'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 // The top bar runs on every screen: one slow poll per source, paused in a hidden
 // tab, and no watch but nodes (each watch holds a connection, and pod events
@@ -39,16 +39,16 @@ async function ifInstalled<T>(read: Promise<T>): Promise<T | null> {
   try {
     return await read
   } catch (e) {
-    if (e instanceof FrameAPIError && e.statusCode === 404) return null
+    if (e instanceof HearthrackAPIError && e.statusCode === 404) return null
     throw e
   }
 }
 
 async function readUpdates(): Promise<UpdateReading> {
   const [releases, requests, running] = await Promise.all([
-    frame.updates.releases(),
-    frame.updates.requests(),
-    frame.updates.running(),
+    hearthrack.updates.releases(),
+    hearthrack.updates.requests(),
+    hearthrack.updates.running(),
   ])
   return { releases, requests, images: running.map((c) => c.image) }
 }
@@ -56,7 +56,7 @@ async function readUpdates(): Promise<UpdateReading> {
 /** Zero reports means the CVEs were not read: none scanned yet, or that half of the read failed. */
 async function readPosture(): Promise<PostureStatus | null> {
   // No finding comes from the misconfigurations: the Security screen reads those.
-  const posture = await frame.cluster.posture({ configAudit: false })
+  const posture = await hearthrack.cluster.posture({ configAudit: false })
   return posture?.vulns.images ? posture : null
 }
 
@@ -77,19 +77,19 @@ export function useFindingSources(slow = false) {
   // A mix, call by call: some read real objects (watch), some read a proxied
   // metric with nothing to watch (poll). Nodes is the one watch `slow` keeps.
   const nodes = useLiveResource<ClusterNodeInfo[]>(
-    () => frame.cluster.nodes(), [], [coreListPath('nodes')], every(), slow)
+    () => hearthrack.cluster.nodes(), [], [coreListPath('nodes')], every(), slow)
   const alerts = useLiveResource<AlertsStatus | null>(
-    () => frame.cluster.alerts(), [], [], every(30_000), slow)
+    () => hearthrack.cluster.alerts(), [], [], every(30_000), slow)
   const registry = useLiveResource<RegistryAlert[]>(
-    () => frame.cluster.alertRegistry(), [], watch([alertRegistryPath()]), every(), slow)
+    () => hearthrack.cluster.alertRegistry(), [], watch([alertRegistryPath()]), every(), slow)
   const ceph = useLiveResource<CephStatus>(
-    () => frame.cluster.ceph(), [], watch([
+    () => hearthrack.cluster.ceph(), [], watch([
       crdListPath('ceph.rook.io', 'v1', 'cephclusters', cephNs),
       crdListPath('ceph.rook.io', 'v1', 'cephblockpools', cephNs),
       ...cephPodNamespaces.map((ns) => coreListPath('pods', ns)),
     ]), every(), slow)
   const backups = useLiveResource<BackupStatus | null>(
-    () => frame.cluster.backups(), [], watch([
+    () => hearthrack.cluster.backups(), [], watch([
       crdListPath('velero.io', 'v1', 'backups', veleroNs),
       crdListPath('velero.io', 'v1', 'backupstoragelocations', veleroNs),
       crdListPath('velero.io', 'v1', 'schedules', veleroNs),
@@ -97,25 +97,25 @@ export function useFindingSources(slow = false) {
   // Same reads, same watch paths as the Health, Links, Caches and Databases
   // tabs, so a condition flipping there flips here at the same moment.
   const machines = useLiveResource<Machine[]>(
-    () => frame.machines.list(), [], watch([frame.machines.watchPath()]), every(30_000), slow)
+    () => hearthrack.machines.list(), [], watch([hearthrack.machines.watchPath()]), every(30_000), slow)
   const caches = useLiveResource<Cache[]>(
-    () => frame.caches.list(), [], watch([frame.caches.watchPath()]), every(), slow)
+    () => hearthrack.caches.list(), [], watch([hearthrack.caches.watchPath()]), every(), slow)
   const databases = useLiveResource<Database[]>(
-    () => frame.databases.list(), [], watch([frame.databases.watchPath()]), every(), slow)
+    () => hearthrack.databases.list(), [], watch([hearthrack.databases.watchPath()]), every(), slow)
   const volumes = useLiveResource<Pick<VolumeLoadSnapshot, 'volUsed' | 'volCapacity'> | null>(
-    () => frame.cluster.volumeFill(), [], [], every(60_000), slow)
+    () => hearthrack.cluster.volumeFill(), [], [], every(60_000), slow)
   const installs = useLiveResource<Install[] | null>(
-    () => ifInstalled(frame.installs.list()), [], watch([frame.installs.watchPath()]), every(30_000), slow)
+    () => ifInstalled(hearthrack.installs.list()), [], watch([hearthrack.installs.watchPath()]), every(30_000), slow)
   const replacements = useLiveResource<OSDReplacement[] | null>(
-    () => ifInstalled(frame.osdReplacements.list()), [], watch([frame.osdReplacements.watchPath()]), every(30_000), slow)
+    () => ifInstalled(hearthrack.osdReplacements.list()), [], watch([hearthrack.osdReplacements.watchPath()]), every(30_000), slow)
   const models = useLiveResource<InferenceInstanceCR[] | null>(
-    () => ifInstalled(frame.inference.instances()), [], watch([frame.inference.instancesPath()]), every(), slow)
+    () => ifInstalled(hearthrack.inference.instances()), [], watch([hearthrack.inference.instancesPath()]), every(), slow)
   const updates = useLiveResource<UpdateReading | null>(
     () => ifInstalled(readUpdates()), [], watch([...UPDATE_WATCH_PATHS]), every(30_000), slow)
   const flags = useLiveResource<CephAction[] | null>(
-    () => ifInstalled(frame.cephActions.list()), [], watch([frame.cephActions.watchPath()]), every(60_000), slow)
+    () => ifInstalled(hearthrack.cephActions.list()), [], watch([hearthrack.cephActions.watchPath()]), every(60_000), slow)
   const tasks = useLiveResource<TaskRecord[] | null>(
-    () => ifInstalled(frame.tasks.list()), [], [], every(30_000, HEAVY_SLOW_MS), slow)
+    () => ifInstalled(hearthrack.tasks.list()), [], [], every(30_000, HEAVY_SLOW_MS), slow)
   const posture = useLiveResource<PostureStatus | null>(
     readPosture, [], watch([crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports')]), every(undefined, HEAVY_SLOW_MS), slow)
 

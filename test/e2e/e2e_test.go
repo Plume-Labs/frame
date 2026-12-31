@@ -35,27 +35,27 @@ import (
 )
 
 // namespace where the project is deployed in
-const namespace = "frame-system"
+const namespace = "hearthrack-system"
 
 // serviceAccountName created for the project
-const serviceAccountName = "frame-controller-manager"
+const serviceAccountName = "hearthrack-controller-manager"
 
 // metricsServiceName is the name of the metrics service of the project
-const metricsServiceName = "frame-controller-manager-metrics-service"
+const metricsServiceName = "hearthrack-controller-manager-metrics-service"
 
 // metricsRoleBindingName is the name of the RBAC that will be created to allow get the metrics data
-const metricsRoleBindingName = "frame-metrics-binding"
+const metricsRoleBindingName = "hearthrack-metrics-binding"
 
 // crNamespace holds the custom resources the CRD specs create.
-const crNamespace = "frame-e2e"
+const crNamespace = "hearthrack-e2e"
 
 // e2ePriorityClass is the cluster-scoped PriorityClass a SchedulingPolicy projects.
-const e2ePriorityClass = "frame-e2e-high"
+const e2ePriorityClass = "hearthrack-e2e-high"
 
-// frameKinds is every Frame CRD, used to release finalizers before teardown.
-var frameKinds = []string{
-	"framejobs", "framenodes", "frameresourcequotas", "schedulingpolicies",
-	"frameusers", "frameservices",
+// hearthrackKinds is every Hearthrack CRD, used to release finalizers before teardown.
+var hearthrackKinds = []string{
+	"hearthjobs", "hearthnodes", "hearthresourcequotas", "schedulingpolicies",
+	"hearthusers", "hearthservices",
 }
 
 var _ = Describe("Manager", Ordered, func() {
@@ -189,7 +189,7 @@ var _ = Describe("Manager", Ordered, func() {
 		It("should ensure the metrics endpoint is serving metrics", func() {
 			By("creating a ClusterRoleBinding for the service account to allow access to metrics")
 			cmd := exec.Command("kubectl", "create", "clusterrolebinding", metricsRoleBindingName,
-				"--clusterrole=frame-metrics-reader",
+				"--clusterrole=hearthrack-metrics-reader",
 				fmt.Sprintf("--serviceaccount=%s:%s", namespace, serviceAccountName),
 			)
 			_, err := utils.Run(cmd)
@@ -228,7 +228,7 @@ var _ = Describe("Manager", Ordered, func() {
 			By("waiting for the webhook service endpoints to be ready")
 			verifyWebhookEndpointsReady := func(g Gomega) {
 				cmd := exec.Command("kubectl", "get", "endpointslices.discovery.k8s.io", "-n", namespace,
-					"-l", "kubernetes.io/service-name=frame-webhook-service",
+					"-l", "kubernetes.io/service-name=hearthrack-webhook-service",
 					"-o", "jsonpath={range .items[*]}{range .endpoints[*]}{.addresses[*]}{end}{end}")
 				output, err := utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred(), "Webhook endpoints should exist")
@@ -239,7 +239,7 @@ var _ = Describe("Manager", Ordered, func() {
 			By("verifying the mutating webhook server is ready")
 			verifyMutatingWebhookReady := func(g Gomega) {
 				cmd := exec.Command("kubectl", "get", "mutatingwebhookconfigurations.admissionregistration.k8s.io",
-					"frame-mutating-webhook-configuration",
+					"hearthrack-mutating-webhook-configuration",
 					"-o", "jsonpath={.webhooks[0].clientConfig.caBundle}")
 				output, err := utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred(), "MutatingWebhookConfiguration should exist")
@@ -250,7 +250,7 @@ var _ = Describe("Manager", Ordered, func() {
 			By("verifying the validating webhook server is ready")
 			verifyValidatingWebhookReady := func(g Gomega) {
 				cmd := exec.Command("kubectl", "get", "validatingwebhookconfigurations.admissionregistration.k8s.io",
-					"frame-validating-webhook-configuration",
+					"hearthrack-validating-webhook-configuration",
 					"-o", "jsonpath={.webhooks[0].clientConfig.caBundle}")
 				output, err := utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred(), "ValidatingWebhookConfiguration should exist")
@@ -332,7 +332,7 @@ var _ = Describe("Manager", Ordered, func() {
 			verifyCAInjection := func(g Gomega) {
 				cmd := exec.Command("kubectl", "get",
 					"mutatingwebhookconfigurations.admissionregistration.k8s.io",
-					"frame-mutating-webhook-configuration",
+					"hearthrack-mutating-webhook-configuration",
 					"-o", "go-template={{ range .webhooks }}{{ .clientConfig.caBundle }}{{ end }}")
 				mwhOutput, err := utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred())
@@ -346,7 +346,7 @@ var _ = Describe("Manager", Ordered, func() {
 			verifyCAInjection := func(g Gomega) {
 				cmd := exec.Command("kubectl", "get",
 					"validatingwebhookconfigurations.admissionregistration.k8s.io",
-					"frame-validating-webhook-configuration",
+					"hearthrack-validating-webhook-configuration",
 					"-o", "go-template={{ range .webhooks }}{{ .clientConfig.caBundle }}{{ end }}")
 				vwhOutput, err := utils.Run(cmd)
 				g.Expect(err).NotTo(HaveOccurred())
@@ -373,7 +373,7 @@ var _ = Describe("Manager", Ordered, func() {
 
 			By("labelling it for the HIGH service class")
 			cmd = exec.Command("kubectl", "label", "--overwrite", "ns", crNamespace,
-				"frame.plume-labs.io/service-class=HIGH")
+				"hearthrack.com/service-class=HIGH")
 			_, err = utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred(), "Failed to label the CR namespace")
 		})
@@ -382,8 +382,8 @@ var _ = Describe("Manager", Ordered, func() {
 			// Strip finalizers before the outer AfterAll undeploys the manager.
 			// Once it is gone nothing answers the finalizers, and both the CRD
 			// uninstall and the namespace deletion would hang on them.
-			By("releasing finalizers on any leftover Frame CRs")
-			for _, kind := range frameKinds {
+			By("releasing finalizers on any leftover Hearthrack CRs")
+			for _, kind := range hearthrackKinds {
 				out, err := utils.Run(exec.Command("kubectl", "get", kind,
 					"-n", crNamespace, "-o", "name", "--ignore-not-found"))
 				if err != nil {
@@ -409,7 +409,7 @@ var _ = Describe("Manager", Ordered, func() {
 
 		It("projects a SchedulingPolicy into a PriorityClass", func() {
 			applyCR(fmt.Sprintf(`
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: SchedulingPolicy
 metadata:
   name: e2e-policy
@@ -432,10 +432,10 @@ spec:
 			Eventually(readyReason("schedulingpolicy", "e2e-policy")).Should(Equal("Applied"))
 		})
 
-		It("projects a FrameResourceQuota into a namespace ResourceQuota", func() {
+		It("projects a HearthResourceQuota into a namespace ResourceQuota", func() {
 			applyCR(fmt.Sprintf(`
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameResourceQuota
+apiVersion: hearthrack.com/v1beta1
+kind: HearthResourceQuota
 metadata:
   name: e2e-quota
   namespace: %s
@@ -445,20 +445,20 @@ spec:
   maxCPU: "12"
 `, crNamespace))
 
-			By("checking maxJobs became an object-count quota on FrameJobs, not on pods")
+			By("checking maxJobs became an object-count quota on HearthJobs, not on pods")
 			Eventually(func(g Gomega) {
-				hard, err := kubectlGet(g, "resourcequota", "frame-high", crNamespace,
-					`{.spec.hard.count/framejobs\.frame\.plume-labs\.io}`)
+				hard, err := kubectlGet(g, "resourcequota", "hearthrack-high", crNamespace,
+					`{.spec.hard.count/hearthjobs\.hearthrack\.com}`)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(hard).To(Equal("7"))
 			}).Should(Succeed())
 
 			By("checking the status reports the namespaces it reached")
-			Eventually(readyReason("frameresourcequota", "e2e-quota")).Should(Equal("Reconciled"))
+			Eventually(readyReason("hearthresourcequota", "e2e-quota")).Should(Equal("Reconciled"))
 		})
 
-		It("turns a FrameJob into an Argo Workflow", func() {
-			// A stand-in for the real Argo CRD: the assertion is that Frame
+		It("turns a HearthJob into an Argo Workflow", func() {
+			// A stand-in for the real Argo CRD: the assertion is that Hearthrack
 			// creates the Workflow object with the right owner and parameters,
 			// not that Argo executes it. Installing Argo itself would test
 			// Argo, and would tie the suite to an upstream release.
@@ -492,28 +492,28 @@ spec:
 				g.Expect(err).NotTo(HaveOccurred())
 			}).Should(Succeed())
 
-			// The previous spec leaves a ResourceQuota counting FrameJobs in
+			// The previous spec leaves a ResourceQuota counting HearthJobs in
 			// this namespace. Until the quota controller has counted them
 			// (status.used carries the resource) the apiserver refuses every
 			// create the quota covers: "status unknown for quota:
-			// frame-high". status.hard alone is not enough, it is copied from
+			// hearthrack-high". status.hard alone is not enough, it is copied from
 			// the spec before anything is counted. If the quota was first
 			// synced before the controller's discovery had picked up the
-			// framejobs CRD, nothing recounts it until the full resync
+			// hearthjobs CRD, nothing recounts it until the full resync
 			// (kube-controller-manager --resource-quota-sync-period, 5m by
 			// default) -- which is why the wait is 6 minutes, and why this
 			// spec passed or failed on fresh kind clusters depending on timing.
-			By("waiting for the frame-high ResourceQuota to count FrameJobs")
+			By("waiting for the hearthrack-high ResourceQuota to count HearthJobs")
 			Eventually(func(g Gomega) {
-				used, err := kubectlGet(g, "resourcequota", "frame-high", crNamespace,
-					`{.status.used.count/framejobs\.frame\.plume-labs\.io}`)
+				used, err := kubectlGet(g, "resourcequota", "hearthrack-high", crNamespace,
+					`{.status.used.count/hearthjobs\.hearthrack\.com}`)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(used).NotTo(BeEmpty())
 			}, 6*time.Minute, 5*time.Second).Should(Succeed())
 
 			applyCR(fmt.Sprintf(`
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameJob
+apiVersion: hearthrack.com/v1beta1
+kind: HearthJob
 metadata:
   name: e2e-job
   namespace: %s
@@ -534,14 +534,14 @@ spec:
 
 			By("checking the status names the Workflow it created")
 			Eventually(func(g Gomega) {
-				out, err := kubectlGet(g, "framejob", "e2e-job", crNamespace,
+				out, err := kubectlGet(g, "hearthjob", "e2e-job", crNamespace,
 					"{.status.argoWorkflowName}")
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal("e2e-job"))
 			}).Should(Succeed())
 		})
 
-		It("syncs a FrameNode onto the real Kubernetes Node", func() {
+		It("syncs a HearthNode onto the real Kubernetes Node", func() {
 			By("finding a node in the cluster")
 			nodeName, err := utils.Run(exec.Command("kubectl", "get", "nodes",
 				"-o", "jsonpath={.items[0].metadata.name}"))
@@ -549,8 +549,8 @@ spec:
 			Expect(nodeName).NotTo(BeEmpty())
 
 			applyCR(fmt.Sprintf(`
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameNode
+apiVersion: hearthrack.com/v1beta1
+kind: HearthNode
 metadata:
   name: e2e-node
   namespace: %s
@@ -573,23 +573,23 @@ spec:
 			By("checking the controller labelled the real Node")
 			Eventually(func(g Gomega) {
 				out, err := kubectlGet(g, "node", nodeName, "",
-					`{.metadata.labels.frame\.plume-labs\.io/service-class}`)
+					`{.metadata.labels.hearthrack\.com/service-class}`)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal("HIGH"))
 			}).Should(Succeed())
 
 			By("checking the status was filled from the Node")
 			Eventually(func(g Gomega) {
-				out, err := kubectlGet(g, "framenode", "e2e-node", crNamespace,
+				out, err := kubectlGet(g, "hearthnode", "e2e-node", crNamespace,
 					"{.status.nodeName}")
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal(nodeName))
 			}).Should(Succeed())
 
-			By("checking the node carries the frame-prefixed rack label and no reserved-prefix one")
+			By("checking the node carries the hearthrack-prefixed rack label and no reserved-prefix one")
 			Eventually(func(g Gomega) {
 				out, err := kubectlGet(g, "node", nodeName, "",
-					`{.metadata.labels.frame\.plume-labs\.io/rack}`)
+					`{.metadata.labels.hearthrack\.com/rack}`)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal("rack-e2e"))
 
@@ -600,13 +600,13 @@ spec:
 			}).Should(Succeed())
 		})
 
-		// FrameUser has no controller. Its cluster effect is the admission
+		// HearthUser has no controller. Its cluster effect is the admission
 		// decision itself, which is what this spec exercises against the
 		// deployed webhook and its cert-manager-issued TLS.
-		It("refuses to let the last FrameUser admin be removed", func() {
+		It("refuses to let the last HearthUser admin be removed", func() {
 			applyCR(fmt.Sprintf(`
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameUser
+apiVersion: hearthrack.com/v1beta1
+kind: HearthUser
 metadata:
   name: e2e-admin-one
   namespace: %s
@@ -614,8 +614,8 @@ spec:
   email: one@example.test
   role: admin
 ---
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameUser
+apiVersion: hearthrack.com/v1beta1
+kind: HearthUser
 metadata:
   name: e2e-admin-two
   namespace: %s
@@ -625,30 +625,30 @@ spec:
 `, crNamespace, crNamespace), breakGlass...)
 
 			By("allowing one admin to go while another remains")
-			_, err := utils.Run(exec.Command("kubectl", append([]string{"delete", "frameuser",
+			_, err := utils.Run(exec.Command("kubectl", append([]string{"delete", "hearthuser",
 				"e2e-admin-two", "-n", crNamespace}, breakGlass...)...))
 			Expect(err).NotTo(HaveOccurred())
 
 			By("refusing the deletion of the last one")
-			out, err := utils.Run(exec.Command("kubectl", append([]string{"delete", "frameuser",
+			out, err := utils.Run(exec.Command("kubectl", append([]string{"delete", "hearthuser",
 				"e2e-admin-one", "-n", crNamespace}, breakGlass...)...))
 			Expect(err).To(HaveOccurred(), "The last admin must not be deletable")
 			Expect(out).To(ContainSubstring("refusing to remove the last admin"))
 
 			By("refusing the demotion of the last one just as firmly")
-			out, err = utils.Run(exec.Command("kubectl", append([]string{"patch", "frameuser",
+			out, err = utils.Run(exec.Command("kubectl", append([]string{"patch", "hearthuser",
 				"e2e-admin-one", "-n", crNamespace, "--type=merge",
 				"-p", `{"spec":{"role":"viewer"}}`}, breakGlass...)...))
 			Expect(err).To(HaveOccurred(), "The last admin must not be demotable")
 			Expect(out).To(ContainSubstring("refusing to remove the last admin"))
 		})
 
-		It("provisions a FrameService through its inference provider", func() {
+		It("provisions a HearthService through its inference provider", func() {
 			// The inference provider requires a PersistentVolumeClaim for model
 			// weights, named by parameters.modelCache and defaulting to
-			// model-cache-pvc, in the FrameService's own namespace. Absent that,
+			// model-cache-pvc, in the HearthService's own namespace. Absent that,
 			// the provider degrades with ModelCacheMissing and creates no
-			// Deployment at all — so it has to exist before the FrameService is
+			// Deployment at all — so it has to exist before the HearthService is
 			// created, not be waited for afterwards.
 			By("creating the model cache PVC the inference provider requires")
 			applyCR(fmt.Sprintf(`
@@ -666,31 +666,31 @@ spec:
 `, crNamespace))
 
 			// config/default binds the manager's Secret roles in no namespace
-			// but its own: which ones hold FrameServices is the operator's to
+			// but its own: which ones hold HearthServices is the operator's to
 			// say (docs/deployment.md, "Manager access to Secrets"). Unbound,
 			// ensureAPIKey is refused and the provider degrades with
 			// SecretAccessForbidden before it creates the Deployment, so this
 			// spec makes the same grant an operator has to make.
-			By("granting the manager Secret access in the FrameService's namespace")
+			By("granting the manager Secret access in the HearthService's namespace")
 			applyCR(fmt.Sprintf(`
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: frame-manager-secret-writer
+  name: hearthrack-manager-secret-writer
   namespace: %s
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: frame-manager-secret-writer
+  name: hearthrack-manager-secret-writer
 subjects:
 - kind: ServiceAccount
-  name: frame-controller-manager
+  name: hearthrack-controller-manager
   namespace: %s
 `, crNamespace, namespace))
 
 			applyCR(fmt.Sprintf(`
-apiVersion: services.plume-labs.io/v1beta1
-kind: FrameService
+apiVersion: services.hearthrack.com/v1beta1
+kind: HearthService
 metadata:
   name: e2e-inference
   namespace: %s
@@ -713,7 +713,7 @@ spec:
 			By("checking the Deployment is placed for the HIGH service class, not a named node")
 			Eventually(func(g Gomega) {
 				out, err := kubectlGet(g, "deployment", "e2e-inference", crNamespace,
-					`{.spec.template.spec.nodeSelector.frame\.plume-labs\.io/service-class}`)
+					`{.spec.template.spec.nodeSelector.hearthrack\.com/service-class}`)
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal("HIGH"))
 			}).Should(Succeed())
@@ -728,9 +728,9 @@ spec:
 				g.Expect(err).NotTo(HaveOccurred())
 			}).Should(Succeed())
 
-			By("checking the status reports the sizing Frame computed")
+			By("checking the status reports the sizing Hearthrack computed")
 			Eventually(func(g Gomega) {
-				out, err := kubectlGet(g, "frameservice", "e2e-inference", crNamespace,
+				out, err := kubectlGet(g, "hearthservice", "e2e-inference", crNamespace,
 					"{.status.sizing.gpu}")
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(out).To(Equal("1"))
@@ -739,7 +739,7 @@ spec:
 			// The pod never becomes Ready in Kind: there is no GPU to satisfy
 			// the nvidia.com/gpu request and the llama.cpp image is never
 			// pulled, so the Deployment sits at 0/1 ready replicas forever and
-			// the FrameService reports Degraded/RolloutInProgress rather than
+			// the HearthService reports Degraded/RolloutInProgress rather than
 			// Ready. That is asserted here as the expected, honest outcome —
 			// not worked around — because it is what Reconcile is documented to
 			// report from a rollout that has not finished. Because Ready is
@@ -747,16 +747,16 @@ spec:
 			// status.binding.secretRef is deliberately never asserted: it stays
 			// empty for the same reason.
 			By("checking the status reports the rollout in progress, not a silent Pending")
-			Eventually(readyReason("frameservice", "e2e-inference")).Should(Equal("RolloutInProgress"))
+			Eventually(readyReason("hearthservice", "e2e-inference")).Should(Equal("RolloutInProgress"))
 		})
 
-		It("refuses a FrameService that cannot fit the card", func() {
+		It("refuses a HearthService that cannot fit the card", func() {
 			// The refusal is the feature: it happens at admission, so there is
 			// no object to inspect afterwards and no pod to crash-loop.
 			cmd := exec.Command("kubectl", "apply", "-f", "-")
 			cmd.Stdin = strings.NewReader(fmt.Sprintf(`
-apiVersion: services.plume-labs.io/v1beta1
-kind: FrameService
+apiVersion: services.hearthrack.com/v1beta1
+kind: HearthService
 metadata:
   name: e2e-too-big
   namespace: %s
@@ -773,15 +773,15 @@ spec:
 	})
 })
 
-// breakGlass impersonates the identity the FrameUser admission webhook
+// breakGlass impersonates the identity the HearthUser admission webhook
 // accepts as a cluster admin: a member of system:masters (clusterAdminGroup in
-// internal/webhook/frame/v1beta1/frameuser_webhook.go). The suite's own
+// internal/webhook/hearthrack/v1beta1/hearthuser_webhook.go). The suite's own
 // kubeconfig is not one. kind builds its cluster with kubeadm, and since
 // Kubernetes 1.29 kubeadm's admin.conf user, kubernetes-admin, holds
 // cluster-admin through the kubeadm:cluster-admins group instead of
-// system:masters -- so every admin-affecting FrameUser write made as the
+// system:masters -- so every admin-affecting HearthUser write made as the
 // suite itself is refused as "not an admin". Talos and k3s, the clusters
-// Frame targets, still issue system:masters admin credentials. cluster-admin
+// Hearthrack targets, still issue system:masters admin credentials. cluster-admin
 // may impersonate, so this needs no extra grant.
 var breakGlass = []string{"--as=e2e-break-glass", "--as-group=system:masters"}
 
@@ -823,7 +823,7 @@ func stripWarnings(out string) string {
 }
 
 // readyReason returns a Gomega-friendly getter for the Ready condition's reason,
-// which is where every Frame controller records what it did or why it could not.
+// which is where every Hearthrack controller records what it did or why it could not.
 func readyReason(kind, name string) func(Gomega) string {
 	return func(g Gomega) string {
 		out, err := kubectlGet(g, kind, name, crNamespace,

@@ -1,4 +1,4 @@
-// Package uiproxy authenticates the Frame UI's requests to the Kubernetes
+// Package uiproxy authenticates the Hearthrack UI's requests to the Kubernetes
 // apiserver.
 //
 // It exists because the UI used to reach the apiserver through a `kubectl
@@ -188,7 +188,7 @@ func (s *statusRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // body.
 //
 // Not cosmetic. This proxy stands exactly where the apiserver stands, and
-// every client of it is `parseApiserverResponse` in `src/lib/frame-sdk.ts`,
+// every client of it is `parseApiserverResponse` in `src/lib/hearthrack-sdk.ts`,
 // which calls `res.json()` on every response. A `text/plain` body turned a
 // 401 into `SyntaxError: Unexpected token 'u'` in the caller — so nothing
 // could distinguish "your session lapsed" from a bug, and a tab left open

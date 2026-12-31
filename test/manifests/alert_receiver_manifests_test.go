@@ -24,7 +24,7 @@ func TestAlertReceiverPortAgreesAcrossManifests(t *testing.T) {
 	}
 	manager := read("config/manager/manager.yaml")
 	service := read("config/manager/alert_receiver_service.yaml")
-	policy := read("deploy/kubernetes/containment/networkpolicy-frame-alert-receiver.yaml")
+	policy := read("deploy/kubernetes/containment/networkpolicy-hearthrack-alert-receiver.yaml")
 
 	for name, want := range map[string]string{
 		"manager flag":         "--alert-receiver-bind-address=:8445",

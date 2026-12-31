@@ -25,7 +25,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
@@ -267,7 +267,7 @@ func TestTheDownloadRunsBesideTheServerWithoutItsCard(t *testing.T) {
 		t.Error("an adopted server's download is slowed")
 	}
 	if !metav1.IsControlledBy(&job, r.svc) {
-		t.Error("it outlives the FrameService")
+		t.Error("it outlives the HearthService")
 	}
 }
 
@@ -289,7 +289,7 @@ func TestOnlyItsOwnDownloadCounts(t *testing.T) {
 }
 
 func TestLosingImagesIsSaidBeforeTheRestart(t *testing.T) {
-	says := func(params map[string]framev1beta1.ParameterValue, mmproj string) bool {
+	says := func(params map[string]hearthrackv1beta1.ParameterValue, mmproj string) bool {
 		r := newRollout(t, false)
 		maps.Copy(r.svc.Spec.Parameters, params)
 		r.setModel(func(m *servicesv1beta1.InferenceModelSpec) {
@@ -299,7 +299,7 @@ func TestLosingImagesIsSaidBeforeTheRestart(t *testing.T) {
 		r.reconcile("TemplateDiffers")
 		return slices.ContainsFunc(r.svc.Status.Rollout.Pending.Changes, func(c string) bool { return strings.HasPrefix(c, "images:") })
 	}
-	if !says(nil, "") || says(nil, projector) || says(map[string]framev1beta1.ParameterValue{imagesParam: no}, "") {
+	if !says(nil, "") || says(nil, projector) || says(map[string]hearthrackv1beta1.ParameterValue{imagesParam: no}, "") {
 		t.Fatal("it must be said when the model forgets its projector, and only then")
 	}
 }
@@ -326,7 +326,7 @@ func TestAPinIsNotForASharedCache(t *testing.T) {
 
 // Adoption refuses a flag it cannot say, and these it now writes.
 func TestAPinnedServerCanBeAdoptedAgain(t *testing.T) {
-	a := newAdoption(t, func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
+	a := newAdoption(t, func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, m *servicesv1beta1.InferenceModel) {
 		m.Spec.HFRevision, m.Spec.HFFile, m.Spec.MMProj = oldRevision, firstPart, projector
 		d.Spec.Template.Spec.Containers[0].Args = serverArgs(m.Name, model(m.Spec), m.Spec.ContextLength)
 	})

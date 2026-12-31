@@ -1,4 +1,4 @@
-import { Rack, coreListPath, createFrameClient, frameListPath } from '@/lib/frame-sdk'
+import { Rack, coreListPath, createHearthrackClient, hearthrackListPath } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -10,16 +10,16 @@ import { richText } from '@/i18n/rich'
 import { PageHeader } from '@/components/Primitives'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 export function RacksView() {
   const { t, tn } = useI18n()
   const { state, reload } = useLiveResource<Rack[]>(
-    () => frame.cluster.racks(),
+    () => hearthrack.cluster.racks(),
     [],
-    // racks() reads FrameNode CRs for the rack label, real Nodes for physical
+    // racks() reads HearthNode CRs for the rack label, real Nodes for physical
     // topology + readiness, and Pods for the per-node pod count.
-    [frameListPath('framenodes'), coreListPath('nodes'), coreListPath('pods')],
+    [hearthrackListPath('hearthnodes'), coreListPath('nodes'), coreListPath('pods')],
   )
   const racks = state.phase === 'ready' ? state.data : []
 
@@ -29,8 +29,8 @@ export function RacksView() {
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('racks.desc'), {
-              topo: <span className="font-mono">topology.frame.io/rack</span>,
-              label: <span className="font-mono">frame.plume-labs.io/rack</span>,
+              topo: <span className="font-mono">topology.hearthrack.com/rack</span>,
+              label: <span className="font-mono">hearthrack.com/rack</span>,
               spec: <span className="font-mono">spec.rack</span>,
               unracked: <span className="font-mono">unracked</span>,
             })}

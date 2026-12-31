@@ -39,7 +39,7 @@ export interface DriveInfo {
   protocol: string
   health: string
   // The four fields below back the two-source disk inventory
-  // (`api/frame/v1beta1/framemachine_types.go`'s `DriveInfo`): the BMC's
+  // (`api/hearthrack/v1beta1/hearthmachine_types.go`'s `DriveInfo`): the BMC's
   // half of a picture whose other half is `Machine.storage.observed`, and
   // the two are joined on `serialNumber` alone and never merged on screen
   // (see `MachineDisksPanel.tsx` / `docs/superpowers/specs/2026-09-13-storage-design.md` §3).
@@ -503,7 +503,7 @@ export function powerActionLabel(action: string, machineName: string): string {
 
 /**
  * The seven `PowerAction` values the CRD accepts
- * (`api/frame/v1beta1/framemachine_types.go`), all offered by the console —
+ * (`api/hearthrack/v1beta1/hearthmachine_types.go`), all offered by the console —
  * the LED toggle is one button over two of them (`IndicatorLedOn`/
  * `IndicatorLedOff`), chosen from the machine's current `indicatorLED`.
  * `Nmi` and `PushPowerButton` are not members of this enum at all: they are
@@ -564,7 +564,7 @@ export function countPodsOnNode(tree: NamespaceNode[], nodeName: string): number
 // 'last-known' exists because a failed probe does NOT clear status: the
 // controller's Reconcile deliberately keeps the last reading beside its
 // age rather than blanking the panel on a transient BMC hiccup (see
-// applySnapshot's doc comment in framemachine_controller.go). An
+// applySnapshot's doc comment in hearthmachine_controller.go). An
 // unreachable machine can therefore still be carrying a perfectly good —
 // merely aging — sensor set, and 'unreachable' alone would hide it from
 // any caller that gates rendering on this function.

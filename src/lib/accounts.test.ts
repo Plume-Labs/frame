@@ -32,10 +32,10 @@ function stubFetch(response: Response | ((input: string, init?: RequestInit) => 
 
 /**
  * `listAccounts`/`setAccountRole`/`setAccountState` go through
- * `createFrameClient().users`, which reads `window.__FRAME_NAMESPACE__` and
- * `window.__FRAME_TOKEN__` (see `frame-sdk.ts`). `window` doesn't exist under
+ * `createHearthrackClient().users`, which reads `window.__HEARTHRACK_NAMESPACE__` and
+ * `window.__HEARTHRACK_TOKEN__` (see `hearthrack-sdk.ts`). `window` doesn't exist under
  * vitest's `environment: 'node'`, so it must be stubbed before any of those
- * three run — matching `stubBrowser()` in `frame-sdk.test.ts`.
+ * three run — matching `stubBrowser()` in `hearthrack-sdk.test.ts`.
  */
 function stubBrowser(overrides: Record<string, string> = {}) {
   vi.stubGlobal('window', overrides)
@@ -45,20 +45,20 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 
 /**
- * The exact path every FrameUser read and write must take.
+ * The exact path every HearthUser read and write must take.
  *
  * Spelled out in full, namespace segment included, rather than matched on
- * `.includes('/frameusers')`. The substring form is what let a whole branch
- * ship with the Accounts screen pointed at the wrong namespace: FrameUsers
+ * `.includes('/hearthusers')`. The substring form is what let a whole branch
+ * ship with the Accounts screen pointed at the wrong namespace: HearthUsers
  * exist only where authd runs (`cluster-control` — its Role is namespaced
  * there, so it cannot create them anywhere else), while the SDK was building
- * the path from `config().frameNamespace`, whose default is `default` and
+ * the path from `config().hearthrackNamespace`, whose default is `default` and
  * which nothing in the repo or the docs ever sets. Every test still passed,
- * because `/apis/.../namespaces/default/frameusers` contains `/frameusers`
+ * because `/apis/.../namespaces/default/hearthusers` contains `/hearthusers`
  * just as happily as the correct path does. On a real cluster the list came
  * back empty with no error and both PATCHes 404'd.
  */
-const FRAMEUSERS_PATH = '/apis/frame.plume-labs.io/v1beta1/namespaces/cluster-control/frameusers'
+const HEARTHUSERS_PATH = '/apis/hearthrack.com/v1beta1/namespaces/cluster-control/hearthusers'
 
 beforeEach(() => {
   vi.unstubAllGlobals()
@@ -94,9 +94,9 @@ describe('inviteTokenFromLocation', () => {
 
 describe('inviteAccount', () => {
   it('posts the address and role and returns the link', async () => {
-    const calls = stubFetch(json({ url: 'https://frame.example/invite#token=sealed' }))
+    const calls = stubFetch(json({ url: 'https://hearthrack.example/invite#token=sealed' }))
     const url = await inviteAccount('bob@example.com', 'viewer')
-    expect(url).toBe('https://frame.example/invite#token=sealed')
+    expect(url).toBe('https://hearthrack.example/invite#token=sealed')
     expect(calls[0].url).toBe('/auth/invite')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ email: 'bob@example.com', role: 'viewer' })
   })
@@ -123,9 +123,9 @@ describe('inviteAccount', () => {
 
 describe('reissueInvitation', () => {
   it('posts only the address and returns the link', async () => {
-    const calls = stubFetch(json({ url: 'https://frame.example/invite#token=sealed2' }))
+    const calls = stubFetch(json({ url: 'https://hearthrack.example/invite#token=sealed2' }))
     const url = await reissueInvitation('bob@example.com')
-    expect(url).toBe('https://frame.example/invite#token=sealed2')
+    expect(url).toBe('https://hearthrack.example/invite#token=sealed2')
     expect(calls[0].url).toBe('/auth/invite/link')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ email: 'bob@example.com' })
   })
@@ -193,8 +193,8 @@ describe('createEnrolLink', () => {
   // The account and the address are authd's to decide: a request that names
   // either would invite a server change that trusts them.
   it('posts nothing and returns the link authd built', async () => {
-    const calls = stubFetch(json({ url: 'https://frame.example/enrol#token=sealed' }))
-    expect(await createEnrolLink()).toBe('https://frame.example/enrol#token=sealed')
+    const calls = stubFetch(json({ url: 'https://hearthrack.example/enrol#token=sealed' }))
+    expect(await createEnrolLink()).toBe('https://hearthrack.example/enrol#token=sealed')
     expect(calls[0].url).toBe('/auth/enrol-link')
     expect(calls[0].init?.method).toBe('POST')
     expect(calls[0].init?.body).toBeUndefined()
@@ -261,7 +261,7 @@ describe('revokeCredential', () => {
 })
 
 describe('listAccounts', () => {
-  it('reshapes the FrameUser list, defaults an unset state to enabled, and reads each key count', async () => {
+  it('reshapes the HearthUser list, defaults an unset state to enabled, and reads each key count', async () => {
     stubBrowser()
     const urls: string[] = []
     vi.stubGlobal(
@@ -269,7 +269,7 @@ describe('listAccounts', () => {
       vi.fn(async (input: string) => {
         const url = String(input)
         urls.push(url)
-        if (url.includes('/frameusers')) {
+        if (url.includes('/hearthusers')) {
           return new Response(
             JSON.stringify({
               items: [
@@ -299,7 +299,7 @@ describe('listAccounts', () => {
       { name: 'bob', email: 'bob@example.com', role: 'viewer', state: 'enabled', keyCount: 0 },
     ])
     // The list is read from authd's namespace, not the configurable one.
-    expect(urls[0]).toBe(FRAMEUSERS_PATH)
+    expect(urls[0]).toBe(HEARTHUSERS_PATH)
   })
 
   // The account list must not render "0 keys" for an account whose key count
@@ -311,7 +311,7 @@ describe('listAccounts', () => {
       'fetch',
       vi.fn(async (input: string) => {
         const url = String(input)
-        if (url.includes('/frameusers')) {
+        if (url.includes('/hearthusers')) {
           return new Response(
             JSON.stringify({
               items: [{ metadata: { name: 'carol' }, spec: { email: 'carol@example.com', role: 'viewer' } }],
@@ -333,13 +333,13 @@ describe('setAccountRole', () => {
     stubBrowser()
     const calls = stubFetch(new Response(null, { status: 204 }))
     await setAccountRole('bob', 'bob@example.com', 'admin')
-    expect(calls[0].url).toBe(`${FRAMEUSERS_PATH}/bob`)
+    expect(calls[0].url).toBe(`${HEARTHUSERS_PATH}/bob`)
     expect(calls[0].init?.method).toBe('PATCH')
     expect(JSON.parse(String(calls[0].init?.body))).toEqual({ spec: { role: 'admin' } })
     // The action names what changed, not the mechanics of the request — a
     // promotion and a demotion must not collapse into the same Tasks-screen
-    // entry ("patch frameusers/bob") the way an unlabelled PATCH would.
-    expect((calls[0].init?.headers as Record<string, string>)['X-Frame-Action']).toBe('set bob@example.com to admin')
+    // entry ("patch hearthusers/bob") the way an unlabelled PATCH would.
+    expect((calls[0].init?.headers as Record<string, string>)['X-Hearthrack-Action']).toBe('set bob@example.com to admin')
   })
 })
 
@@ -348,15 +348,15 @@ describe('setAccountState', () => {
     stubBrowser()
     const disableCalls = stubFetch(new Response(null, { status: 204 }))
     await setAccountState('bob', 'bob@example.com', 'disabled')
-    expect(disableCalls[0].url).toBe(`${FRAMEUSERS_PATH}/bob`)
+    expect(disableCalls[0].url).toBe(`${HEARTHUSERS_PATH}/bob`)
     expect(JSON.parse(String(disableCalls[0].init?.body))).toEqual({ spec: { state: 'disabled' } })
-    expect((disableCalls[0].init?.headers as Record<string, string>)['X-Frame-Action']).toBe(
+    expect((disableCalls[0].init?.headers as Record<string, string>)['X-Hearthrack-Action']).toBe(
       'disable bob@example.com',
     )
 
     const enableCalls = stubFetch(new Response(null, { status: 204 }))
     await setAccountState('bob', 'bob@example.com', 'enabled')
-    expect((enableCalls[0].init?.headers as Record<string, string>)['X-Frame-Action']).toBe(
+    expect((enableCalls[0].init?.headers as Record<string, string>)['X-Hearthrack-Action']).toBe(
       'enable bob@example.com',
     )
   })
@@ -388,7 +388,7 @@ describe('isOnlyEnabledAdmin', () => {
     expect(isOnlyEnabledAdmin(accounts, 'a@example.com')).toBe(false)
   })
 
-  // Matches requireAnotherAdmin in frameuser_webhook.go, not anyAdminExists:
+  // Matches requireAnotherAdmin in hearthuser_webhook.go, not anyAdminExists:
   // a disabled admin cannot sign in to authorize anything, so they are not a
   // backup and must not make this false.
   it('does not count a disabled admin as a backup', () => {

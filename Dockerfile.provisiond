@@ -1,4 +1,4 @@
-# Dockerfile for frame-provisiond, the component that assembles per-machine
+# Dockerfile for hearthrack-provisiond, the component that assembles per-machine
 # Ubuntu installer images and serves them to a machine's BMC over HTTP. Kept
 # separate from Dockerfile.controller for the same reason authd and uiproxy
 # are: each binary gets its own minimal image rather than a shared one that
@@ -41,8 +41,8 @@ RUN : "${CACHE_WEEK}" && apt-get update && \
 # (Dockerfile.controller, Dockerfile.authd, Dockerfile.uiproxy), so the
 # deployment's securityContext and the emptyDir it writes ~4 GB images into
 # agree on one identity across every image in the fleet.
-RUN groupadd -g 65532 -r frame && \
-    useradd -u 65532 -r -g frame -M -s /usr/sbin/nologin frame
+RUN groupadd -g 65532 -r hearthrack && \
+    useradd -u 65532 -r -g hearthrack -M -s /usr/sbin/nologin hearthrack
 
 COPY --from=builder /workspace/provisiond /provisiond
 USER 65532:65532
@@ -51,5 +51,5 @@ USER 65532:65532
 # argument on `podman run` cannot turn this image into anything other than
 # provisiond. To run xorriso directly for verification, override the
 # entrypoint explicitly instead:
-#   podman run --rm --entrypoint xorriso frame-provisiond:dev -version
+#   podman run --rm --entrypoint xorriso hearthrack-provisiond:dev -version
 ENTRYPOINT ["/provisiond"]

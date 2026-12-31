@@ -449,7 +449,7 @@ func (c *client) ClearLog(ctx context.Context) error {
 
 // SetIndicatorLED PATCHes the system document's IndicatorLED field.
 // The two IndicatorLED values SetIndicatorLED writes (Redfish also defines
-// "Blinking", which Frame never sets).
+// "Blinking", which Hearthrack never sets).
 const (
 	indicatorLEDOff = "Off"
 	indicatorLEDLit = "Lit"

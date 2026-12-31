@@ -172,7 +172,7 @@ describe('powerActionLabel', () => {
     )
   })
 
-  // FrameTaskSpec.Action caps at 200 characters and an overflow does not fail
+  // HearthTaskSpec.Action caps at 200 characters and an overflow does not fail
   // the write — it drops the audit record. The machine name is what gets cut,
   // because the action is the part that cannot be reconstructed.
   it('truncates to 200 characters rather than losing the record', () => {

@@ -110,7 +110,7 @@ func (sshClient) dial(ctx context.Context, addr, user string, key []byte, expect
 		Auth: []ssh.AuthMethod{
 			ssh.PublicKeys(signer),
 		},
-		// Frame cannot know the host key in advance on first contact: baking
+		// Hearthrack cannot know the host key in advance on first contact: baking
 		// it into the image would make the image a secret carrier, which the
 		// design forbids. So an empty expectedHostKey trusts whatever is
 		// presented and captures it. But capturing a value "for pinning" is
@@ -259,7 +259,7 @@ var _ io.Closer = (*sshSession)(nil)
 // either exposure happens. What both rule out is the claim this comment
 // used to make -- "existed nowhere but inside that image" -- and what they
 // leave intact is the reason the value is random rather than the
-// FrameInstall's own metadata.uid: that one is readable BEFORE the install,
+// HearthInstall's own metadata.uid: that one is readable BEFORE the install,
 // by every viewer-tier account, which is when it would matter.
 func WaitForOurSystem(ctx context.Context, c SSHClient, addr, user string, key []byte, uid string, every time.Duration) (string, error) {
 	// Trimmed once, up front, and every later comparison uses this value.

@@ -18,7 +18,7 @@ func dhcpSpec() Spec {
 // runs and nothing in the document names an address.
 func TestRenderAutoinstallDHCPAsksForAnAddressAndPinsNothing(t *testing.T) {
 	ai := parsed(t, dhcpSpec(), "")
-	eth := ai["network"].(map[string]any)["ethernets"].(map[string]any)["frame0"].(map[string]any)
+	eth := ai["network"].(map[string]any)["ethernets"].(map[string]any)["hearthrack0"].(map[string]any)
 	if eth["dhcp4"] != true {
 		t.Errorf("dhcp4 = %v, want true", eth["dhcp4"])
 	}
@@ -31,11 +31,11 @@ func TestRenderAutoinstallDHCPAsksForAnAddressAndPinsNothing(t *testing.T) {
 		}
 	}
 	for _, c := range commands(t, ai, "late-commands") {
-		if strings.Contains(c, "60-frame.yaml") {
+		if strings.Contains(c, "60-hearthrack.yaml") {
 			t.Errorf("DHCP install pins a static netplan: %s", c)
 		}
 	}
-	if got := commands(t, ai, "late-commands"); !strings.Contains(got[len(got)-1], "99-zz-frame-lock") {
+	if got := commands(t, ai, "late-commands"); !strings.Contains(got[len(got)-1], "99-zz-hearthrack-lock") {
 		t.Errorf("the relock command must still run last: %v", got)
 	}
 }

@@ -1,5 +1,5 @@
 ---
-# The Frame node-tuning agent.
+# The Hearthrack node-tuning agent.
 #
 # It replaces the ksm-tuner DaemonSet, which wrote the same KSM settings from
 # a shell script and could only ever report what it had written. This agent
@@ -32,15 +32,15 @@
 apiVersion: apps/v1
 kind: DaemonSet
 metadata:
-  name: frame-node-tuning-agent
+  name: hearthrack-node-tuning-agent
   namespace: kube-system
   labels:
-    app.kubernetes.io/name: frame-node-tuning-agent
+    app.kubernetes.io/name: hearthrack-node-tuning-agent
     app.kubernetes.io/component: node-tuning
 spec:
   selector:
     matchLabels:
-      app: frame-node-tuning-agent
+      app: hearthrack-node-tuning-agent
   updateStrategy:
     type: RollingUpdate
     rollingUpdate:
@@ -48,9 +48,9 @@ spec:
   template:
     metadata:
       labels:
-        app: frame-node-tuning-agent
+        app: hearthrack-node-tuning-agent
     spec:
-      serviceAccountName: frame-node-tuning-agent
+      serviceAccountName: hearthrack-node-tuning-agent
       # Every node, including tainted ones and the control-plane server —
       # which on the live cluster runs k3s.service and delivered most of
       # KSM's measured benefit.
@@ -64,15 +64,15 @@ spec:
       containers:
         - name: agent
           # Overridden per environment:
-          #   kustomize edit set image frame-agent=<registry>/frame-agent:<tag>
-          image: frame-agent:latest
+          #   kustomize edit set image hearthrack-agent=<registry>/hearthrack-agent:<tag>
+          image: hearthrack-agent:latest
           imagePullPolicy: IfNotPresent
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
-            - name: FRAME_AGENT_ROOT
+            - name: HEARTHRACK_AGENT_ROOT
               value: /host
           securityContext:
             # Privileged, and there is no smaller grant that works: the agent

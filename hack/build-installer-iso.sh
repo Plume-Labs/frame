@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the guided-installer ISO: the Ubuntu live-server ISO, unchanged except
 # for a few additions, with no extraction of the 3-4 GB tree:
-#   /frame/installer       the assistant (cmd/installer): page on loopback + text mode on tty8
-#   /frame/kiosk           with --kiosk: the browser that shows the page on the machine's own screen
+#   /hearthrack/installer       the assistant (cmd/installer): page on loopback + text mode on tty8
+#   /hearthrack/kiosk           with --kiosk: the browser that shows the page on the machine's own screen
 #   /server/user-data,meta-data   a cloud-init seed read from the ISO itself
 #                                 (ds=nocloud;s=/cdrom/server/) that starts it
 #   the GRUB kernel lines  `autoinstall ds=nocloud\;s=/cdrom/server/`
@@ -13,12 +13,12 @@
 #
 #   hack/build-installer-iso.sh --base ubuntu-24.04.5-live-server-amd64.iso --out hearthrack-installer.iso
 #       [--installer BIN]       default: go build ./cmd/installer
-#       [--node-zero DIR]       hack/build-node-zero-bundle.sh output, as /frame/node-zero: lets the
+#       [--node-zero DIR]       hack/build-node-zero-bundle.sh output, as /hearthrack/node-zero: lets the
 #                               assistant offer "start a new cluster" (k3s + console on first boot)
-#       [--kiosk DIR]           hack/build-kiosk.sh output, as /frame/kiosk: shows the page full screen
+#       [--kiosk DIR]           hack/build-kiosk.sh output, as /hearthrack/kiosk: shows the page full screen
 #                               on the machine's own display; without it, text mode only
 #       [--test-ssh-key PUB --serial-console]  TEST BUILDS ONLY, together: the QEMU bench's way into the
-#                               live system and token. The image is marked (/frame/TEST-BUILD).
+#                               live system and token. The image is marked (/hearthrack/TEST-BUILD).
 set -euo pipefail
 here=$(cd "$(dirname "$0")/.." && pwd)
 base=; out=; bin=; sshkey=; serial=0; nodezero=; kiosk=
@@ -40,7 +40,7 @@ if [ -n "$sshkey" ] || [ $serial = 1 ]; then
   printf '\033[31m*** TEST BUILD: SSH key and serial console enabled. NEVER burn or publish this image. ***\033[0m\n' >&2
 fi
 if [ -n "$kiosk" ]; then
-  for f in kiosk.squashfs frame-kiosk.service frame-kiosk-seatd.service frame-kiosk-screen.service apparmor; do
+  for f in kiosk.squashfs hearthrack-kiosk.service hearthrack-kiosk-seatd.service hearthrack-kiosk-screen.service apparmor; do
     [ -f "$kiosk/$f" ] || { echo "--kiosk: $kiosk is not a kiosk build (no $f)" >&2; exit 1; }
   done
 fi
@@ -71,7 +71,7 @@ printf 'instance-id: hearthrack-installer\n' >"$w/server/meta-data"
   if [ -n "$sshkey" ]; then printf 'ssh_authorized_keys:\n  - %s\n' "$(cat "$sshkey")"; fi
   cat <<YAML
 write_files:
-  - path: /etc/systemd/system/frame-installer.service
+  - path: /etc/systemd/system/hearthrack-installer.service
     permissions: "0644"
     content: |
       [Unit]
@@ -83,32 +83,32 @@ write_files:
       # The page on 127.0.0.1, and the text assistant on its own terminal (tty8: logind starts a login on tty1-6 when they are switched to;
       # the assistant switches to it itself once it has opened it),
       # for a screen that cannot show a page. tty1 stays the installer's own.
-      ExecStart=/usr/local/bin/frame-installer --console /dev/tty8${kiosk:+ --kiosk frame-kiosk.service}
+      ExecStart=/usr/local/bin/hearthrack-installer --console /dev/tty8${kiosk:+ --kiosk hearthrack-kiosk.service}
       Restart=on-failure
       StandardOutput=journal+console
       StandardError=journal+console
 runcmd:
-${kiosk:+  - [ sh, -c, "install -m 0644 /cdrom/frame/kiosk/*.service /etc/systemd/system/; echo u frame-kiosk 59990 | systemd-sysusers -; apparmor_parser -r /cdrom/frame/kiosk/apparmor" ]}
-  - [ sh, -c, "install -m 0755 /cdrom/frame/installer /usr/local/bin/frame-installer && systemctl daemon-reload && systemctl start --no-block frame-installer" ]
+${kiosk:+  - [ sh, -c, "install -m 0644 /cdrom/hearthrack/kiosk/*.service /etc/systemd/system/; echo u hearthrack-kiosk 59990 | systemd-sysusers -; apparmor_parser -r /cdrom/hearthrack/kiosk/apparmor" ]}
+  - [ sh, -c, "install -m 0755 /cdrom/hearthrack/installer /usr/local/bin/hearthrack-installer && systemctl daemon-reload && systemctl start --no-block hearthrack-installer" ]
 YAML
 } >"$w/server/user-data"
 if grep -q 'PRIVATE KEY' "$w/server/user-data"; then echo "refusing: private key material in the seed" >&2; exit 1; fi
 if [ -n "$nodezero" ]; then
   [ -f "$nodezero/node-zero.sh" ] && [ -f "$nodezero/images.tar" ] || { echo "--node-zero: $nodezero is not a node-zero bundle" >&2; exit 1; }
-  maps+=(-map "$nodezero" /frame/node-zero)
+  maps+=(-map "$nodezero" /hearthrack/node-zero)
 fi
-[ -z "$kiosk" ] || maps+=(-map "$kiosk" /frame/kiosk)
-if [ -n "$sshkey" ]; then printf 'test build\n' >"$w/TEST-BUILD"; maps+=(-map "$w/TEST-BUILD" /frame/TEST-BUILD); fi
+[ -z "$kiosk" ] || maps+=(-map "$kiosk" /hearthrack/kiosk)
+if [ -n "$sshkey" ]; then printf 'test build\n' >"$w/TEST-BUILD"; maps+=(-map "$w/TEST-BUILD" /hearthrack/TEST-BUILD); fi
 chmod 755 "$bin"
 
 rm -f "$out.tmp"
-xorriso -indev "$base" -outdev "$out.tmp" -map "$bin" /frame/installer \
+xorriso -indev "$base" -outdev "$out.tmp" -map "$bin" /hearthrack/installer \
   -map "$w/server/user-data" /server/user-data -map "$w/server/meta-data" /server/meta-data \
   "${maps[@]}" -boot_image any replay >/dev/null 2>"$w/xorriso.log" || { cat "$w/xorriso.log" >&2; rm -f "$out.tmp"; exit 1; }
 mv "$out.tmp" "$out"
 # A release image carries none of the test additions.
 if [ -z "$sshkey" ]; then
-  xorriso -indev "$out" -find /frame/TEST-BUILD 2>/dev/null | grep -q TEST-BUILD && { echo "release image carries the test marker" >&2; exit 1; }
+  xorriso -indev "$out" -find /hearthrack/TEST-BUILD 2>/dev/null | grep -q TEST-BUILD && { echo "release image carries the test marker" >&2; exit 1; }
   grep -qE 'ssh_authorized_keys|ttyS0' "$w/server/user-data" "$w/grub.cfg" && { echo "release image carries a test addition" >&2; exit 1; }
 fi
 sha256sum "$out"

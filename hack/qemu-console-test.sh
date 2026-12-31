@@ -26,7 +26,7 @@ trap cleanup EXIT
 qemu-img create -q -f qcow2 "$w/disk.qcow2" 8G
 accel=(-cpu max); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
 qemu-system-x86_64 "${accel[@]}" -m 4096 -smp 2 "${fw[@]}" \
-  -drive "file=$w/disk.qcow2,if=none,id=d0,format=qcow2" -device virtio-blk-pci,drive=d0,serial=frametest \
+  -drive "file=$w/disk.qcow2,if=none,id=d0,format=qcow2" -device virtio-blk-pci,drive=d0,serial=hearthracktest \
   -cdrom "$w/installer.iso" -boot order=c,once=d \
   -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" -device virtio-net-pci,netdev=n0 \
   -display none -serial "file:$w/serial.log" -monitor "unix:$w/mon.sock,server,nowait" -pidfile "$w/qemu.pid" -daemonize
@@ -49,7 +49,7 @@ sock, key = sys.argv[1], sys.argv[2].strip()
 # "gb" is first: it switches the live keyboard, and every character typed afterwards (+ / = , - .) is the same
 # key on a gb layout as on the US keys this script sends. Two security-key credentials, then an empty line.
 cred = ["Z3JlZW5Ub21hdG9LZXlIYW5kbGU,cHVibGljS2V5QmxvYkFBQUFBQQ==,es256,+presence+pin", "YmFja3VwS2V5SGFuZGxlQkJC,YmFja3VwUHVibGljS2V5QkJCQg==,es256,+presence+pin"]
-lines = ["gb", "qemu-console", "3", "1", "frametest", "static", "10.0.2.15/24", "10.0.2.2", "10.0.2.3", key] + cred + ["", "ERASE"]
+lines = ["gb", "qemu-console", "3", "1", "hearthracktest", "static", "10.0.2.15/24", "10.0.2.2", "10.0.2.3", key] + cred + ["", "ERASE"]
 shifted = {'+':'equal','_':'minus','@':'2'}
 plain = {' ':'spc','.':'dot','/':'slash','-':'minus','=':'equal',',':'comma','\n':'ret'}
 s = socket.socket(socket.AF_UNIX); s.connect(sock); time.sleep(0.5); s.recv(65536)
@@ -73,7 +73,7 @@ while [ $SECONDS -lt $end ]; do
       # checked on the INSTALLED system instead: wait for it (an hour or more without KVM).
       echo "==> installation started; waiting for the installed system to check what was typed"
       while [ $SECONDS -lt $end ]; do
-        if got=$("${SSH[@]}" hearthrack@127.0.0.1 'cat /etc/hostname /etc/frame-node-role /etc/default/keyboard; grep -c "^auth sufficient pam_u2f.so" /etc/pam.d/login; grep -c "^hearthrack:" /etc/Yubico/u2f_keys' 2>/dev/null) && [ -n "$got" ]; then
+        if got=$("${SSH[@]}" hearthrack@127.0.0.1 'cat /etc/hostname /etc/hearthrack-node-role /etc/default/keyboard; grep -c "^auth sufficient pam_u2f.so" /etc/pam.d/login; grep -c "^hearthrack:" /etc/Yubico/u2f_keys' 2>/dev/null) && [ -n "$got" ]; then
           grep -qx 'qemu-console' <<<"$got" || die "FAIL ($mode): hostname typed is not the installed one: $got"
           grep -q 'XKBLAYOUT="gb"' <<<"$got" || die "FAIL ($mode): the keyboard layout typed (gb) is not installed: $got"
           [ "$(tail -2 <<<"$got" | tr '\n' ' ')" = "1 1 " ] || die "FAIL ($mode): the security-key console login typed is not installed: $got"

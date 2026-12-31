@@ -4,11 +4,11 @@ metadata:
   name: alert-receiver
   namespace: system
   labels:
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
 spec:
   selector:
     control-plane: controller-manager
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
   ports:
     - name: http
       port: 8445

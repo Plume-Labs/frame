@@ -1,4 +1,4 @@
-import { BurstNode, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
+import { BurstNode, MetricSeries, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Progress } from '@/components/ui/progress'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 const GiB = 1024 ** 3
 
 const WINDOW_HOURS = 3
@@ -40,9 +40,9 @@ export function BurstBufferView() {
   const { t } = useI18n()
   // node-exporter/Prometheus metrics, not objects — nothing to watch. A
   // scratch tier fills and drains over minutes, so 30s is plenty fresh.
-  const { state, reload } = useLiveResource<BurstNode[]>(() => frame.cluster.burstBuffer(), [], [], 30_000)
+  const { state, reload } = useLiveResource<BurstNode[]>(() => hearthrack.cluster.burstBuffer(), [], [], 30_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

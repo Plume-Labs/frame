@@ -4,7 +4,7 @@ import { Meter } from '@/components/Primitives'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import type { ClusterNodeInfo } from '@/lib/frame-sdk'
+import type { ClusterNodeInfo } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import { fixed } from '@/i18n'
 

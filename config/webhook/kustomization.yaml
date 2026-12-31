@@ -25,9 +25,9 @@ patches:
 # its objectSelector", because it only inspects that one webhook. What it
 # cannot see and will not say is the other half of the same mistake: the
 # webhook that now unexpectedly HOLDS the objectSelector is (as of task 10)
-# `framestorages`, or whichever fail-closed, Frame-only webhook next lands
+# `hearthstorages`, or whichever fail-closed, Hearthrack-only webhook next lands
 # at that position — and none of those objects carry
-# `frame.plume-labs.io/usage`, the label this selector matches on. Gaining
+# `hearthrack.com/usage`, the label this selector matches on. Gaining
 # that selector doesn't loosen that webhook, it disables it: every create
 # and update to that kind stops being sent to admission at all, silently,
 # with no error and no log line, while its ValidatingWebhookConfiguration

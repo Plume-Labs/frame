@@ -281,7 +281,7 @@ func TestRemasterRefusesBeforeTouchingTheBaseImage(t *testing.T) {
 // What every real seed URL looks like passes: scheme, host or address, port,
 // path of hex and slashes.
 func TestRemasterAcceptsAnOrdinarySeedURL(t *testing.T) {
-	for _, u := range []string{testSeedURL, "http://10.0.2.2:18081/autoinstall/0123456789abcdef0123456789abcdef/", "http://frame-provisiond.frame-system.svc:8081/autoinstall/x_y-z/"} {
+	for _, u := range []string{testSeedURL, "http://10.0.2.2:18081/autoinstall/0123456789abcdef0123456789abcdef/", "http://hearthrack-provisiond.hearthrack-system.svc:8081/autoinstall/x_y-z/"} {
 		err := Remaster(context.Background(), "/nonexistent/base.iso", goodSpec(), u, filepath.Join(t.TempDir(), "o.iso"))
 		if err == nil || !strings.Contains(err.Error(), "/nonexistent") {
 			t.Errorf("%s: want it to reach the base image, got %v", u, err)
@@ -289,7 +289,7 @@ func TestRemasterAcceptsAnOrdinarySeedURL(t *testing.T) {
 	}
 }
 
-// Rewriting an already-rewritten file changes nothing: the frame=1 marker.
+// Rewriting an already-rewritten file changes nothing: the hearthrack=1 marker.
 func TestAddBootArgsIsIdempotent(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "grub.cfg")
 	if err := os.WriteFile(p, []byte("set timeout=30\nmenuentry x {\n\tlinux\t/casper/vmlinuz  ---\n}\n"), 0o644); err != nil {

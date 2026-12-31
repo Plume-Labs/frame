@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command uiproxy authenticates the Frame UI's requests to the Kubernetes
+// Command uiproxy authenticates the Hearthrack UI's requests to the Kubernetes
 // apiserver: it validates authd's token, impersonates the person it names,
 // and records what they did. It replaces the `kubectl proxy` sidecar, which
 // authenticated every request as the pod ServiceAccount.
@@ -34,7 +34,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/uiproxy"
 )
 
@@ -53,7 +53,7 @@ type config struct {
 // "authd's certificate chains to a public root, use the system pool".
 //
 // The variable is required rather than optional, and this is why. authd's
-// serving certificate is issued by the in-cluster `frame-auth-ca` Issuer,
+// serving certificate is issued by the in-cluster `hearthrack-auth-ca` Issuer,
 // which nothing public chains to, and the uiproxy image is
 // distroless/static. Left to the system pool by default, every JWKS fetch
 // fails `x509: certificate signed by unknown authority`, Verify errors, and
@@ -71,8 +71,8 @@ func configFromEnv(get func(string) string) (config, error) {
 		JWKSCAFile:    get("JWKS_CA_FILE"),
 		Issuer:        get("OIDC_ISSUER_URL"),
 		ClientID:      get("OIDC_CLIENT_ID"),
-		GroupPrefix:   or(get("GROUP_PREFIX"), "frame:"),
-		TaskNamespace: or(get("TASK_NAMESPACE"), "frame-system"),
+		GroupPrefix:   or(get("GROUP_PREFIX"), "hearthrack:"),
+		TaskNamespace: or(get("TASK_NAMESPACE"), "hearthrack-system"),
 		Retention:     7 * 24 * time.Hour,
 	}
 	if v := get("TASK_RETENTION"); v != "" {
@@ -129,7 +129,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	if err := framev1beta1.AddToScheme(scheme.Scheme); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(scheme.Scheme); err != nil {
 		return err
 	}
 	c, err := client.New(restCfg, client.Options{Scheme: scheme.Scheme})

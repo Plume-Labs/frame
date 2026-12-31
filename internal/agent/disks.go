@@ -23,7 +23,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // lsblkColumns are the columns ObserveDisks parses. They are listed here,
@@ -98,7 +98,7 @@ func (b *lsblkBool) UnmarshalJSON(data []byte) error {
 }
 
 // Bounds mirrored from the kubebuilder markers on ObservedDisk and
-// MachineStorage (api/frame/v1beta1/framemachine_types.go). The apiserver
+// MachineStorage (api/hearthrack/v1beta1/hearthmachine_types.go). The apiserver
 // rejects the whole status write when one value is one character too long or
 // the list one item too long, so the agent keeps within them: descriptive
 // strings are clipped, identifiers that clipping would falsify (serial,
@@ -140,15 +140,15 @@ func str(p *string) string {
 // Three rules, each with a test:
 //
 //  1. Only type "disk" is returned. A partition is not a thing a
-//     FrameDiskClaim can claim.
+//     HearthDiskClaim can claim.
 //  2. A disk with no serial is dropped, not returned with an empty one.
-//     FrameDiskClaim's first guard compares a hand-typed serial against
+//     HearthDiskClaim's first guard compares a hand-typed serial against
 //     these entries, and two empty strings are equal — an entry wearing ""
 //     would match a claim that also left the field blank.
 //  3. A runner failure is an error, never an empty list. "I could not
 //     look" and "there is nothing there" are the two answers that must
 //     never be confused: the second authorises a wipe.
-func ObserveDisks(runner CommandRunner) ([]framev1beta1.ObservedDisk, error) {
+func ObserveDisks(runner CommandRunner) ([]hearthrackv1beta1.ObservedDisk, error) {
 	disks, _, err := ObserveDisksIndexed(runner)
 	return disks, err
 }
@@ -158,7 +158,7 @@ func ObserveDisks(runner CommandRunner) ([]framev1beta1.ObservedDisk, error) {
 // "sdc" and "sdc2") to that disk's serial. The local-storage reader uses it
 // to name the disk behind an md member or an LVM PV; built from the same
 // lsblk call, so the kernel names and the serials belong to one instant.
-func ObserveDisksIndexed(runner CommandRunner) ([]framev1beta1.ObservedDisk, map[string]string, error) {
+func ObserveDisksIndexed(runner CommandRunner) ([]hearthrackv1beta1.ObservedDisk, map[string]string, error) {
 	out, err := runner.Run("lsblk", "-J", "-b", "-o", lsblkColumns)
 	if err != nil {
 		return nil, nil, fmt.Errorf("running lsblk: %w", err)
@@ -184,7 +184,7 @@ func ObserveDisksIndexed(runner CommandRunner) ([]framev1beta1.ObservedDisk, map
 		})
 	}
 
-	disks := make([]framev1beta1.ObservedDisk, 0, len(payload.BlockDevices))
+	disks := make([]hearthrackv1beta1.ObservedDisk, 0, len(payload.BlockDevices))
 	for _, dev := range payload.BlockDevices {
 		if dev.Type != lsblkTypeDisk {
 			continue
@@ -213,7 +213,7 @@ func ObserveDisksIndexed(runner CommandRunner) ([]framev1beta1.ObservedDisk, map
 		if utf8.RuneCountInString(wwn) > maxWWNLen {
 			wwn = ""
 		}
-		disks = append(disks, framev1beta1.ObservedDisk{
+		disks = append(disks, hearthrackv1beta1.ObservedDisk{
 			Path:               dev.Path,
 			SerialNumber:       serial,
 			SizeGB:             int32(dev.Size / 1_000_000_000),
@@ -327,7 +327,7 @@ const lsblkTypeDisk = "disk"
 const OccupancyFree = "free"
 
 // occupancyOf says what is using the disk, and errs towards "occupied".
-// FrameDiskClaim's third guard fails closed on anything that is not "free",
+// HearthDiskClaim's third guard fails closed on anything that is not "free",
 // so a signature this function does not recognise must never fall through
 // to "free": the default branch returns "in-use" precisely because an
 // unknown filesystem is still a filesystem.

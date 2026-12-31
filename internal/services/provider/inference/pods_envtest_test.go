@@ -88,9 +88,9 @@ func TestPodListsAreFilteredByTheAPIServer(t *testing.T) {
 		Name: "added", Labels: map[string]string{modelsNamespaceLabel: yes}}}); err != nil {
 		t.Fatal(err)
 	}
-	svc := &servicesv1beta1.FrameService{
+	svc := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "helper", Namespace: "added"},
-		Spec:       servicesv1beta1.FrameServiceSpec{ServiceClass: "LOW"},
+		Spec:       servicesv1beta1.HearthServiceSpec{ServiceClass: "LOW"},
 	}
 	// No node of the class: both refuse, once the pods are listed.
 	wantRefusal(t, p.room(ctx, client.ObjectKeyFromObject(svc), "LOW", provider.Sizing{CPU: "1", Memory: "1Gi"}, false),

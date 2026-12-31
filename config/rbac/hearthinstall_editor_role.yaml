@@ -1,0 +1,46 @@
+# This role deliberately carries no rbac.hearthrack.com/tier label.
+#
+# Creating a HearthInstall wipes a machine's disks. Labelling this file would
+# make hearthrack-editor aggregate its create and patch verbs, which is a
+# one-request promotion from "can edit workloads" to "can reinstall the
+# cluster's hardware". Lot 1 shipped exactly that mistake on
+# hearthmachine_editor_role.yaml -- it had tier: editor for one commit, and
+# that was a one-request escalation.
+#
+# The precedent is hearthuser_editor_role.yaml, unlabelled for the same reason.
+
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants edit access to HearthInstall resources including creation, modification, and deletion.
+# This role is intended for operators who manage installation configurations and lifecycle
+# without administrative capabilities like bulk deletion.
+#
+# Bind it deliberately if you want it, to a group, never to a user.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthinstall-editor-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthinstalls
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthinstalls/status
+  verbs:
+  - get

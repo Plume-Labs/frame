@@ -13,7 +13,7 @@ import (
 // Bond and VLAN, declared at installation (lot R-2).
 //
 // They were declared once before, validated by the apiserver, and dropped on
-// the floor on their way here: a FrameInstall asking for a tagged VLAN
+// the floor on their way here: a HearthInstall asking for a tagged VLAN
 // installed untagged. So this time the same document configures both systems
 // -- the live installer, which needs the VLAN and the bond to reach the
 // gateway at all when the switch ports are tagged or in LACP, and the
@@ -32,7 +32,7 @@ var macShape = regexp.MustCompile(`^([0-9a-f]{2}:){5}[0-9a-f]{2}$`)
 // characters: "vlan4094" is the longest.
 const (
 	bondName = "bond0"
-	portName = "frame-p0" // the VLAN's parent port when there is no bond
+	portName = "hearthrack-p0" // the VLAN's parent port when there is no bond
 )
 
 func vlanName(id int32) string { return fmt.Sprintf("vlan%d", id) }
@@ -145,7 +145,7 @@ func declaredNetwork(v validated, s Spec) netplan {
 	if s.Network.Bond != nil {
 		members := make([]string, 0, len(v.macs))
 		for i, mac := range v.macs {
-			name := fmt.Sprintf("frame-m%d", i)
+			name := fmt.Sprintf("hearthrack-m%d", i)
 			doc.Ethernets[name] = portStanza{Match: map[string]quoted{"macaddress": quoted(mac)}, Optional: true}
 			members = append(members, name)
 		}
@@ -171,7 +171,7 @@ func liveNetwork(v validated, s Spec) netplan {
 			// Same glob as the static case: DHCP is asked on every en* port
 			// that has a carrier, optional so an uncabled port does not hold
 			// the boot.
-			"frame0": ethernet{Match: map[string]string{"name": "en*"}, Optional: true, DHCP4: true},
+			"hearthrack0": ethernet{Match: map[string]string{"name": "en*"}, Optional: true, DHCP4: true},
 		}}
 	}
 	if declaresLinks(s.Network) {
@@ -181,14 +181,14 @@ func liveNetwork(v validated, s Spec) netplan {
 		// The LIVE system's network only: one stanza over every en* port.
 		// networkd only configures a link with carrier, so on a machine
 		// with four ports and one cable the address lands on the cabled
-		// one without Frame knowing its name or MAC. UNPROVEN ON
+		// one without Hearthrack knowing its name or MAC. UNPROVEN ON
 		// HARDWARE -- recette step 1.
 		//
 		// Not the installed system's: subiquity would copy this stanza to
 		// /target, where every en* port that later gains a carrier takes
 		// the same address. netplanPin replaces it there with one stanza
 		// matched by MAC.
-		"frame0": ethernet{
+		"hearthrack0": ethernet{
 			Match:       map[string]string{"name": "en*"},
 			Optional:    true,
 			DHCP4:       false,
@@ -236,11 +236,11 @@ func routeGuard(s Spec, ipBin string) string {
 // from rendering its own -- the same three steps as netplanPin, whose comment
 // says why each is needed.
 func writeNetplan(target string, doc []byte) string {
-	pinned := target + "/etc/netplan/60-frame.yaml"
+	pinned := target + "/etc/netplan/60-hearthrack.yaml"
 	return fmt.Sprintf("rm -f '%s/etc/netplan/'*.yaml '%s' && echo '%s' | base64 -d > '%s' && chmod 600 '%s' && %s",
 		target, target+"/etc/cloud/cloud.cfg.d/90-installer-network.cfg",
 		base64.StdEncoding.EncodeToString(doc), pinned, pinned,
-		writeFileCommand(target+"/etc/cloud/cloud.cfg.d/99-zz-frame-network.cfg", "network: {config: disabled}\n"))
+		writeFileCommand(target+"/etc/cloud/cloud.cfg.d/99-zz-hearthrack-network.cfg", "network: {config: disabled}\n"))
 }
 
 // macGuard refuses the install (exit 1, before any disk is touched) unless

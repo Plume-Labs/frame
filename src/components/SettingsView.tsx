@@ -4,7 +4,7 @@ import {
   CONFIG_NAME,
   CONFIG_NAMESPACE,
   DEFAULT_CONFIG,
-  type FrameConfig,
+  type HearthrackConfig,
   type Integration,
   config,
   configStatus,
@@ -26,7 +26,7 @@ import {
   saveSecurity,
   type ExpectedActivity,
   sanitizeExpected,
-} from '@/lib/frame-config'
+} from '@/lib/hearthrack-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -50,7 +50,7 @@ import type { MessageKey } from '@/i18n'
 import { INFERENCE_SERVICES } from '@/lib/inference-services'
 import { PageHeader } from '@/components/Primitives'
 
-type IntegrationKey = keyof FrameConfig['integrations']
+type IntegrationKey = keyof HearthrackConfig['integrations']
 
 /** Which screen each integration feeds, so a wrong value is traceable to what broke. */
 const FEEDS: Record<IntegrationKey, MessageKey> = {
@@ -73,7 +73,7 @@ const FEEDS: Record<IntegrationKey, MessageKey> = {
 /** The integrations the Inference panel operates, which alone take a Deployment name. */
 const DEPLOYMENT_KEYS: ReadonlySet<IntegrationKey> = new Set(INFERENCE_SERVICES.map((s) => s.key))
 
-const NAMESPACE_HELP: Record<keyof FrameConfig['namespaces'], MessageKey> = {
+const NAMESPACE_HELP: Record<keyof HearthrackConfig['namespaces'], MessageKey> = {
   ceph: 'settings.ns.ceph',
   velero: 'settings.ns.velero',
   argo: 'settings.ns.argo',
@@ -89,7 +89,7 @@ const NAMESPACE_HELP: Record<keyof FrameConfig['namespaces'], MessageKey> = {
  */
 export function SettingsView() {
   const { t } = useI18n()
-  const [draft, setDraft] = useState<FrameConfig>(() => structuredClone(config()))
+  const [draft, setDraft] = useState<HearthrackConfig>(() => structuredClone(config()))
   const [saving, setSaving] = useState(false)
   const [resetOpen, setResetOpen] = useState(false)
   const status = configStatus()
@@ -247,20 +247,20 @@ export function SettingsView() {
         </CardHeader>
         <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field
-            id="frame-ns"
-            label={t('settings.frameCrs')}
-            hint={t('settings.frameCrsHint')}
-            value={draft.frameNamespace}
-            onChange={(v) => setDraft((d) => ({ ...d, frameNamespace: v }))}
+            id="hearthrack-ns"
+            label={t('settings.hearthrackCrs')}
+            hint={t('settings.hearthrackCrsHint')}
+            value={draft.hearthrackNamespace}
+            onChange={(v) => setDraft((d) => ({ ...d, hearthrackNamespace: v }))}
           />
           <Field
             id="task-ns"
-            label={t('settings.frameTasks')}
-            hint={t('settings.frameTasksHint')}
+            label={t('settings.hearthTasks')}
+            hint={t('settings.hearthTasksHint')}
             value={draft.taskNamespace}
             onChange={(v) => setDraft((d) => ({ ...d, taskNamespace: v }))}
           />
-          {(Object.keys(draft.namespaces) as Array<keyof FrameConfig['namespaces']>).map((key) => (
+          {(Object.keys(draft.namespaces) as Array<keyof HearthrackConfig['namespaces']>).map((key) => (
             <Field
               key={key}
               id={`ns-${key}`}

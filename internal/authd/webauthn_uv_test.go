@@ -20,7 +20,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol/webauthncbor"
 	"github.com/go-webauthn/webauthn/protocol/webauthncose"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // The tests in this file drive real WebAuthn ceremonies through go-webauthn
@@ -65,8 +65,8 @@ func (s *softAuthenticator) cosePublicKey(t *testing.T) []byte {
 }
 
 // enrolled is the credential as status.credentials would hold it.
-func (s *softAuthenticator) enrolled(t *testing.T) framev1beta1.WebAuthnCredential {
-	return framev1beta1.WebAuthnCredential{
+func (s *softAuthenticator) enrolled(t *testing.T) hearthrackv1beta1.WebAuthnCredential {
+	return hearthrackv1beta1.WebAuthnCredential{
 		ID:        base64.RawURLEncoding.EncodeToString(s.rawID),
 		PublicKey: base64.RawStdEncoding.EncodeToString(s.cosePublicKey(t)),
 	}
@@ -209,7 +209,7 @@ func uvAuthenticator(t *testing.T, store *Store, mode UserVerificationMode) *Aut
 func loginFixture(t *testing.T) (*Store, *softAuthenticator) {
 	t.Helper()
 	key := newSoftAuthenticator(t, "alice-key")
-	return storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, key.enrolled(t))), key
+	return storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, key.enrolled(t))), key
 }
 
 func signCountOf(t *testing.T, s *Store) uint32 {
@@ -407,9 +407,9 @@ func TestRequiredModeKeepsOtherFailuresOutOfErrUserNotVerified(t *testing.T) {
 	}
 }
 
-func registrationFixture(t *testing.T, mode UserVerificationMode) (*Authenticator, *Store, *framev1beta1.FrameUser) {
+func registrationFixture(t *testing.T, mode UserVerificationMode) (*Authenticator, *Store, *hearthrackv1beta1.HearthUser) {
 	t.Helper()
-	store := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	store := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	u, err := store.ByEmail(context.Background(), "alice@example.com")
 	if err != nil {
 		t.Fatalf("ByEmail: %v", err)
@@ -509,10 +509,10 @@ func captureLogs(t *testing.T) *bytes.Buffer {
 // is derived from the address) nor a credential ID.
 func TestSuccessfulPasskeySignInLogsUserVerification(t *testing.T) {
 	for _, uv := range []bool{false, true} {
-		u := fixture("alice-at-example.com-0123abcd", "alice@example.com", framev1beta1.RoleAdmin)
+		u := fixture("alice-at-example.com-0123abcd", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 		srv := testServer(t, u)
 		restore := finishLogin
-		finishLogin = func(*Authenticator, context.Context, string, []byte) (*framev1beta1.FrameUser, LoginResult, error) {
+		finishLogin = func(*Authenticator, context.Context, string, []byte) (*hearthrackv1beta1.HearthUser, LoginResult, error) {
 			return u, LoginResult{UserVerified: uv, Credential: "0123456789ab"}, nil
 		}
 		logs := captureLogs(t)
@@ -542,10 +542,10 @@ func TestSuccessfulPasskeySignInLogsUserVerification(t *testing.T) {
 }
 
 func TestRefusedSignInIsNotLoggedAsASignIn(t *testing.T) {
-	srv := testServer(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	srv := testServer(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	restore := finishLogin
 	t.Cleanup(func() { finishLogin = restore })
-	finishLogin = func(*Authenticator, context.Context, string, []byte) (*framev1beta1.FrameUser, LoginResult, error) {
+	finishLogin = func(*Authenticator, context.Context, string, []byte) (*hearthrackv1beta1.HearthUser, LoginResult, error) {
 		return nil, LoginResult{}, ErrUserNotVerified
 	}
 	logs := captureLogs(t)

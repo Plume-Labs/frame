@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
-import { CephDiagnosticRaw, StorageEntry, createFrameClient } from '@/lib/frame-sdk'
-import { config } from '@/lib/frame-config'
+import { CephDiagnosticRaw, StorageEntry, createHearthrackClient } from '@/lib/hearthrack-sdk'
+import { config } from '@/lib/hearthrack-config'
 import type { Message } from '@/i18n'
 import { crushWeights, placementOf, placementSourceLine, poolPlacement } from '@/lib/ceph-placement'
 import type { Machine } from '@/lib/machines'
@@ -23,7 +23,7 @@ import { attentionItems, undeclaredOsdDiskItems, unreadableDiagnosticItems, unre
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { useNow } from '@/hooks/useNow'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 export interface StorageDiagnostic {
   loading: boolean
@@ -50,17 +50,17 @@ export interface StorageDiagnostic {
 
 /**
  * One read of everything both Storage tabs join: ceph-mgr metrics, OSD
- * pods and FrameMachines. Metrics drift continuously,
+ * pods and HearthMachines. Metrics drift continuously,
  * so this polls (30 s, the agent's own cadence) rather than watches.
  */
 /**
- * `storageEntries`: the FrameStorage entries when the caller has read them
- * (null otherwise) — their count feeds the "no FrameStorage" finding, and
+ * `storageEntries`: the HearthStorage entries when the caller has read them
+ * (null otherwise) — their count feeds the "no HearthStorage" finding, and
  * their status.cephPlacement the CRUSH weights, min_size and CRUSH rules.
  */
 export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): StorageDiagnostic {
-  const { state, reload } = useLiveResource<CephDiagnosticRaw>(() => frame.cluster.cephDiagnostic(), [], [], 30_000)
-  const { state: mState } = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
+  const { state, reload } = useLiveResource<CephDiagnosticRaw>(() => hearthrack.cluster.cephDiagnostic(), [], [], 30_000)
+  const { state: mState } = useLiveResource<Machine[]>(() => hearthrack.machines.list(), [], [hearthrack.machines.watchPath()], 30_000)
 
   // Ages and the certificate's remaining life are judged against this; it moves on its own tick, not on a render.
   const now = useNow(30_000)
@@ -118,7 +118,7 @@ export function useStorageDiagnostic(storageEntries: StorageEntry[] | null): Sto
             objects,
             mdArrays: md,
             machines,
-            frameStorageCount: storageEntries ? storageEntries.length : null,
+            hearthStorageCount: storageEntries ? storageEntries.length : null,
             certificateNotAfter: placement?.certificateNotAfter ?? null,
             now,
             extra,

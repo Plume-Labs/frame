@@ -1,11 +1,11 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: frame-release-sync
-  namespace: frame-system
+  name: hearthrack-release-sync
+  namespace: hearthrack-system
   labels:
-    app.kubernetes.io/name: frame-release-sync
-    app.kubernetes.io/part-of: frame
+    app.kubernetes.io/name: hearthrack-release-sync
+    app.kubernetes.io/part-of: hearthrack
     app.kubernetes.io/component: release-sync
 spec:
   # One pass at a time: a second replica would only repeat the same reads.
@@ -14,14 +14,14 @@ spec:
     type: Recreate
   selector:
     matchLabels:
-      app.kubernetes.io/name: frame-release-sync
+      app.kubernetes.io/name: hearthrack-release-sync
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: frame-release-sync
-        app.kubernetes.io/part-of: frame
+        app.kubernetes.io/name: hearthrack-release-sync
+        app.kubernetes.io/part-of: hearthrack
     spec:
-      serviceAccountName: frame-release-sync
+      serviceAccountName: hearthrack-release-sync
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
@@ -32,7 +32,7 @@ spec:
         - name: release-sync
           # The updater's image: it carries both binaries, this one is chosen by
           # `command`. Set the image the same way as for the updater.
-          image: frame-updater:latest
+          image: hearthrack-updater:latest
           imagePullPolicy: IfNotPresent
           command: [/release-sync]
           args:

@@ -32,23 +32,23 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 func TestClusterActivityCountsWhatTheConsoleCounts(t *testing.T) {
 	s := runtime.NewScheme()
-	_ = framev1beta1.AddToScheme(s)
-	job := func(name, reason string) *framev1beta1.FrameJob {
-		return &framev1beta1.FrameJob{
+	_ = hearthrackv1beta1.AddToScheme(s)
+	job := func(name, reason string) *hearthrackv1beta1.HearthJob {
+		return &hearthrackv1beta1.HearthJob{
 			ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: name},
-			Status:     framev1beta1.FrameJobStatus{Conditions: []metav1.Condition{{Type: "Ready", Reason: reason, Status: "Unknown"}}},
+			Status:     hearthrackv1beta1.HearthJobStatus{Conditions: []metav1.Condition{{Type: "Ready", Reason: reason, Status: "Unknown"}}},
 		}
 	}
-	inst := func(name, phase string) *framev1beta1.FrameInstall {
-		return &framev1beta1.FrameInstall{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: name}, Status: framev1beta1.FrameInstallStatus{Phase: phase}}
+	inst := func(name, phase string) *hearthrackv1beta1.HearthInstall {
+		return &hearthrackv1beta1.HearthInstall{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: name}, Status: hearthrackv1beta1.HearthInstallStatus{Phase: phase}}
 	}
-	repl := func(name, phase string) *framev1beta1.FrameOSDReplacement {
-		return &framev1beta1.FrameOSDReplacement{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: name}, Status: framev1beta1.FrameOSDReplacementStatus{Phase: phase}}
+	repl := func(name, phase string) *hearthrackv1beta1.HearthOSDReplacement {
+		return &hearthrackv1beta1.HearthOSDReplacement{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: name}, Status: hearthrackv1beta1.HearthOSDReplacementStatus{Phase: phase}}
 	}
 	c := fake.NewClientBuilder().WithScheme(s).WithObjects(
 		job("j1", "Running"), job("j2", "Completed"), job("j3", "Submitted"),
@@ -157,7 +157,7 @@ func TestClusterActivityDoesNotTurnAStopIntoARefusal(t *testing.T) {
 		return c.List(ctx, l, o...)
 	}}
 	s := runtime.NewScheme()
-	_ = framev1beta1.AddToScheme(s)
+	_ = hearthrackv1beta1.AddToScheme(s)
 	c := fake.NewClientBuilder().WithScheme(s).WithInterceptorFuncs(*stop).Build()
 	if _, err := ClusterActivity(c)(ctx); err == nil {
 		t.Fatal("a stop during the Ceph read became a reason instead of an error")

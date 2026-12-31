@@ -1,4 +1,4 @@
-// The Databases screen's reading of a FrameService of type postgres. Pure.
+// The Databases screen's reading of a HearthService of type postgres. Pure.
 //
 // Three settings move once a cluster exists, the ones below; the provider
 // compares every other parameter with the live cluster and writes nothing on a
@@ -6,7 +6,7 @@
 
 import type { Message, MessageKey } from '@/i18n'
 
-export interface FrameServiceCR {
+export interface HearthServiceCR {
   metadata: { name: string; namespace: string }
   spec?: { type?: string; parameters?: Record<string, string> }
   status?: {
@@ -43,7 +43,7 @@ const FIXED: [string, MessageKey][] = [
   ['walRetentionDays', 'db.fixed.walRetentionDays'],
 ]
 
-export function toDatabase(cr: FrameServiceCR): Database {
+export function toDatabase(cr: HearthServiceCR): Database {
   const p = cr.spec?.parameters ?? {}
   const ready = cr.status?.conditions?.find((c) => c.type === 'Ready')
   return {

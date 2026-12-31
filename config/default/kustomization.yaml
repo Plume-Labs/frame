@@ -1,12 +1,12 @@
 # Adds namespace to all resources.
-namespace: frame-system
+namespace: hearthrack-system
 
 # Value of this field is prepended to the
 # names of all resources, e.g. a deployment named
 # "wordpress" becomes "alices-wordpress".
 # Note that it should also match with the prefix (text before '-') of the namespace
 # field above.
-namePrefix: frame-
+namePrefix: hearthrack-
 
 # Labels to add to all resources and selectors.
 #labels:
@@ -18,7 +18,7 @@ resources:
 - ../crd
 - ../rbac
 - ../manager
-# frame-provisiond: assembles per-machine installer images and serves them
+# hearthrack-provisiond: assembles per-machine installer images and serves them
 # to a machine's BMC. A second Deployment, on purpose -- see
 # internal/provision/server.go and config/provisiond/deployment.yaml. The
 # two patches below are scoped to the manager's own

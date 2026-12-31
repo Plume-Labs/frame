@@ -7,12 +7,12 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 )
 
-// TestOperatorsCannotLabelNamespaces holds the premise of the FrameJob volume
-// and Secret opt-ins: a namespace label (frame.plume-labs.io/job-volumes or
-// job-secrets=allowed) decides whether a FrameJob may mount a PVC or read a
+// TestOperatorsCannotLabelNamespaces holds the premise of the HearthJob volume
+// and Secret opt-ins: a namespace label (hearthrack.com/job-volumes or
+// job-secrets=allowed) decides whether a HearthJob may mount a PVC or read a
 // Secret there, so the people who create
-// FrameJobs must not be able to set it. frame:operators reaches every
-// namespace through FrameJob creation; if it could also update or patch a
+// HearthJobs must not be able to set it. hearthrack:operators reaches every
+// namespace through HearthJob creation; if it could also update or patch a
 // namespace, the opt-in would be a formality.
 func TestOperatorsCannotLabelNamespaces(t *testing.T) {
 	root := Root(t)
@@ -32,8 +32,8 @@ func TestOperatorsCannotLabelNamespaces(t *testing.T) {
 				"cannot prove what it grants", ref.Name)
 			return nil
 		}
-		if cr.AggregationRule != nil && strings.HasPrefix(ref.Name, "frame-") {
-			return AggregatedRules(clusterRoles, strings.TrimPrefix(ref.Name, "frame-"))
+		if cr.AggregationRule != nil && strings.HasPrefix(ref.Name, "hearthrack-") {
+			return AggregatedRules(clusterRoles, strings.TrimPrefix(ref.Name, "hearthrack-"))
 		}
 		return cr.Rules
 	}
@@ -46,26 +46,26 @@ func TestOperatorsCannotLabelNamespaces(t *testing.T) {
 	var bound []binding
 	for _, path := range files {
 		for name, crb := range ClusterRoleBindings(t, path) {
-			if Has(SubjectNames(crb.Subjects), "Group:frame:operators") {
+			if Has(SubjectNames(crb.Subjects), "Group:hearthrack:operators") {
 				bound = append(bound, binding{path + " " + name, crb.RoleRef, ""})
 			}
 		}
 		for name, rb := range RoleBindings(t, path) {
-			if Has(SubjectNames(rb.Subjects), "Group:frame:operators") {
+			if Has(SubjectNames(rb.Subjects), "Group:hearthrack:operators") {
 				bound = append(bound, binding{path + " " + name, rb.RoleRef, rb.Namespace})
 			}
 		}
 	}
 	if len(bound) == 0 {
-		t.Fatal("found no binding for frame:operators: the scan is not reading what it claims")
+		t.Fatal("found no binding for hearthrack:operators: the scan is not reading what it claims")
 	}
 	for _, b := range bound {
 		rules := rulesOf(b.ref, b.ns)
 		for _, verb := range []string{"create", "update", "patch"} {
 			a := Access{Group: "", Resource: "namespaces", Verb: verb}
 			if Grants(rules, a) {
-				t.Errorf("%s grants frame:operators %s: they could opt their own namespace "+
-					"into FrameJob PVC volumes", b.where, a)
+				t.Errorf("%s grants hearthrack:operators %s: they could opt their own namespace "+
+					"into HearthJob PVC volumes", b.where, a)
 			}
 		}
 	}

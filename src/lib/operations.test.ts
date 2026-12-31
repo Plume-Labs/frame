@@ -7,7 +7,7 @@ import {
   isTerminal as osdOver,
   REPLACEMENT_STEPS,
   TERMINAL_PHASES,
-  type FrameOSDReplacementCR,
+  type HearthOSDReplacementCR,
 } from '@/lib/osd-replacement'
 import {
   inferenceOperation,
@@ -30,7 +30,7 @@ function check(op: Operation, over: boolean, approval: boolean) {
   expect(states.includes('waiting')).toBe(approval)
 }
 
-const osd = (status: FrameOSDReplacementCR['status'], spec: FrameOSDReplacementCR['spec'] = {}) =>
+const osd = (status: HearthOSDReplacementCR['status'], spec: HearthOSDReplacementCR['spec'] = {}) =>
   crToReplacement({ metadata: { name: 'r', namespace: 'n' }, spec, status })
 
 describe('operations', () => {

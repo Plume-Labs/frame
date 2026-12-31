@@ -1,17 +1,17 @@
 {{- if .Values.rbac.tierRoles.install }}
 {{- $root := . }}
-{{- $labels := include "frame.chartLabels" . }}
-{{- $namePrefix := include "frame.name" $root }}
-{{- range (fromYamlArray (include "frame.tierRoleCRDs" .)) }}
+{{- $labels := include "hearthrack.chartLabels" . }}
+{{- $namePrefix := include "hearthrack.name" $root }}
+{{- range (fromYamlArray (include "hearthrack.tierRoleCRDs" .)) }}
 {{- /*
-frameusers/status carries an argon2id password hash (F11), so only the admin
+hearthusers/status carries an argon2id password hash (F11), so only the admin
 tier may touch it — the editor and viewer tiers get no /status rule at all,
 and the admin tier gets write on it as well as read, because setting or
 resetting a password is only reachable through the subresource now. Every
 other kind's status is the controller's to write and safe to read, which is
 what makes this a per-kind exception rather than a blanket rule.
 
-Note what the exception does *not* do: a plain `GET frameusers` still returns
+Note what the exception does *not* do: a plain `GET hearthusers` still returns
 the whole object, status included, so the lower tiers can still read the hash
 (the subresource splits writes, not reads — measured, not assumed). It blocks
 the write path and the /status endpoint. See docs/deployment.md, "RBAC".
@@ -22,31 +22,31 @@ the only thing keeping the two hand-maintained copies in step.
 */}}
 {{- $lowerTiersGetStatus := true }}
 {{- $adminWritesStatus := false }}
-{{- if eq .roleBase "frameuser" }}
+{{- if eq .roleBase "hearthuser" }}
 {{- $lowerTiersGetStatus = false }}
 {{- $adminWritesStatus = true }}
 {{- end }}
 {{- /*
-framemachine's controller writes discovered inventory/sensors/events to
+hearthmachine's controller writes discovered inventory/sensors/events to
 status by polling the BMC, same as every other kind — lowerTiersGetStatus
 stays true. But status also carries the power-cycle outcome the controller
 records after acting on spec.powerRequest, and admin is the only tier the
 console lets write the power request in the first place (see
-frame.tierRoleCRDs above), so admin gets patch/update on the subresource too,
-matching config/rbac/framemachine_admin_role.yaml.
+hearthrack.tierRoleCRDs above), so admin gets patch/update on the subresource too,
+matching config/rbac/hearthmachine_admin_role.yaml.
 */}}
-{{- if eq .roleBase "framemachine" }}
+{{- if eq .roleBase "hearthmachine" }}
 {{- $adminWritesStatus = true }}
 {{- end }}
 {{- /*
 Which of the three roles carry the aggregation label. Defaults to all three;
-`aggregate` in frame.tierRoleCRDs narrows it, and that helper is where the
+`aggregate` in hearthrack.tierRoleCRDs narrows it, and that helper is where the
 reasoning per kind lives. Rendering the label for a tier this kind excludes
 is how an operator got a one-PATCH promotion to admin, so this is not
 cosmetic — see the whole-branch review's C4.
 */}}
 {{- $aggregate := .aggregate | default (list "admin" "editor" "viewer") }}
-# This rule is not used by the project frame itself. It is provided to allow
+# This rule is not used by the project hearthrack itself. It is provided to allow
 # the cluster admin to help manage permissions for users.
 #
 # Grants the full set of verbs over {{ .apiGroup }}/{{ .resource }}, enumerated
@@ -60,7 +60,7 @@ metadata:
   labels:
     {{- $labels | nindent 4 }}
     {{- if has "admin" $aggregate }}
-    rbac.frame.plume-labs.io/tier: admin
+    rbac.hearthrack.com/tier: admin
     {{- end }}
 rules:
 - apiGroups:
@@ -96,7 +96,7 @@ metadata:
   labels:
     {{- $labels | nindent 4 }}
     {{- if has "editor" $aggregate }}
-    rbac.frame.plume-labs.io/tier: editor
+    rbac.hearthrack.com/tier: editor
     {{- end }}
 rules:
 - apiGroups:
@@ -128,7 +128,7 @@ metadata:
   labels:
     {{- $labels | nindent 4 }}
     {{- if has "viewer" $aggregate }}
-    rbac.frame.plume-labs.io/tier: viewer
+    rbac.hearthrack.com/tier: viewer
     {{- end }}
 rules:
 - apiGroups:
@@ -151,83 +151,83 @@ rules:
 {{- end }}
 {{- end }}
 {{- /*
-Alert relay (2026-09-15). framealert and framealertsubscription do not fit
+Alert relay (2026-09-15). hearthalert and hearthalertsubscription do not fit
 the generic shape above and are rendered by hand instead of through
-frame.tierRoleCRDs:
+hearthrack.tierRoleCRDs:
 
-  framealert — read-only on EVERY tier, including admin. A FrameAlert is not
+  hearthalert — read-only on EVERY tier, including admin. A HearthAlert is not
     a human-authored object: only the alert manager's ServiceAccount writes
     one, by relaying what Alertmanager fired. There is no "admin write" for
-    this kind, by design — see config/rbac/framealert_admin_role.yaml.
-  framealertsubscription — admin gets the full verb set minus
-    deletecollection (same reasoning as frametask: a frozen tier does not
+    this kind, by design — see config/rbac/hearthalert_admin_role.yaml.
+  hearthalertsubscription — admin gets the full verb set minus
+    deletecollection (same reasoning as hearthtask: a frozen tier does not
     silently acquire a bulk verb a future version might add), viewer is
     read-only, and there is no editor role at all: the editor tier gets
     nothing beyond what it already inherits from the viewer role through
-    aggregation, so an unlabelled editor role (the framemachine/frameinstall/
-    frameuser pattern) would grant nothing new. See
-    config/rbac/framealertsubscription_viewer_role.yaml.
+    aggregation, so an unlabelled editor role (the hearthmachine/hearthinstall/
+    hearthuser pattern) would grant nothing new. See
+    config/rbac/hearthalertsubscription_viewer_role.yaml.
 
-This must stay byte-for-byte equivalent to config/rbac/framealert*_role.yaml
+This must stay byte-for-byte equivalent to config/rbac/hearthalert*_role.yaml
 — same caveat as above: there is no `make helm-sync-rbac`, `make
 helm-parity` is what keeps the two copies in step.
 */}}
 {{- if .Values.rbac.tierRoles.install }}
-{{- $labels := include "frame.chartLabels" . }}
-{{- $namePrefix := include "frame.name" . }}
-# This rule is not used by the project frame itself. It is provided to allow
+{{- $labels := include "hearthrack.chartLabels" . }}
+{{- $namePrefix := include "hearthrack.name" . }}
+# This rule is not used by the project hearthrack itself. It is provided to allow
 # the cluster admin to help manage permissions for users.
 #
-# Grants read-only access to FrameAlert resources — the record of an alert
+# Grants read-only access to HearthAlert resources — the record of an alert
 # the cluster has fired. This is what the Alerts screen reads for everyone;
-# no tier, including admin, ever writes a FrameAlert.
+# no tier, including admin, ever writes a HearthAlert.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ $namePrefix }}-framealert-admin-role
+  name: {{ $namePrefix }}-hearthalert-admin-role
   labels:
     {{- $labels | nindent 4 }}
-    rbac.frame.plume-labs.io/tier: admin
+    rbac.hearthrack.com/tier: admin
 rules:
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts
+  - hearthalerts
   verbs:
   - get
   - list
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts/status
+  - hearthalerts/status
   verbs:
   - get
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ $namePrefix }}-framealert-viewer-role
+  name: {{ $namePrefix }}-hearthalert-viewer-role
   labels:
     {{- $labels | nindent 4 }}
-    rbac.frame.plume-labs.io/tier: viewer
+    rbac.hearthrack.com/tier: viewer
 rules:
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts
+  - hearthalerts
   verbs:
   - get
   - list
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts/status
+  - hearthalerts/status
   verbs:
   - get
 ---
-# Grants the full set of verbs over frame.plume-labs.io/framealertsubscriptions,
+# Grants the full set of verbs over hearthrack.com/hearthalertsubscriptions,
 # enumerated explicitly (no deletecollection). Deciding who receives the
 # cluster's alerts is an admin call: this is the only tier that may create,
 # update or delete a subscription. No editor role exists for this kind — see
@@ -235,15 +235,15 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ $namePrefix }}-framealertsubscription-admin-role
+  name: {{ $namePrefix }}-hearthalertsubscription-admin-role
   labels:
     {{- $labels | nindent 4 }}
-    rbac.frame.plume-labs.io/tier: admin
+    rbac.hearthrack.com/tier: admin
 rules:
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealertsubscriptions
+  - hearthalertsubscriptions
   verbs:
   - create
   - delete
@@ -253,34 +253,34 @@ rules:
   - update
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealertsubscriptions/status
+  - hearthalertsubscriptions/status
   verbs:
   - get
 ---
-# Grants read-only access to FrameAlertSubscription resources — who receives
+# Grants read-only access to HearthAlertSubscription resources — who receives
 # the cluster's alerts and where.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ $namePrefix }}-framealertsubscription-viewer-role
+  name: {{ $namePrefix }}-hearthalertsubscription-viewer-role
   labels:
     {{- $labels | nindent 4 }}
-    rbac.frame.plume-labs.io/tier: viewer
+    rbac.hearthrack.com/tier: viewer
 rules:
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealertsubscriptions
+  - hearthalertsubscriptions
   verbs:
   - get
   - list
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealertsubscriptions/status
+  - hearthalertsubscriptions/status
   verbs:
   - get
 ---

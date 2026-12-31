@@ -42,10 +42,10 @@ const (
 	// nvidiaRuntimeClass is what makes the card usable in the pod.
 	nvidiaRuntimeClass = "nvidia"
 
-	// strataVolumeAnnotation, on a claim, names the one FrameService that may have it.
+	// strataVolumeAnnotation, on a claim, names the one HearthService that may have it.
 	// Strata writes there as root: without its owner's consent, the right to create a
-	// FrameService would be the right to overwrite any volume beside it.
-	strataVolumeAnnotation = "services.plume-labs.io/strata-volume-of"
+	// HearthService would be the right to overwrite any volume beside it.
+	strataVolumeAnnotation = "services.hearthrack.com/strata-volume-of"
 
 	// strataMaxParallel is how many requests its engine answers at once.
 	strataMaxParallel = 8
@@ -258,7 +258,7 @@ sys.exit(loaded is False)
 
 // checkStrataVolume refuses a claim that is not this instance's alone, before anything is
 // written.
-func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.FrameService, claim string) (*provider.Result, error) {
+func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.HearthService, claim string) (*provider.Result, error) {
 	refuse := func(format string, a ...any) (*provider.Result, error) {
 		return &provider.Result{
 			Reason:  reasonVolumeNotDedicated,
@@ -275,7 +275,7 @@ func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.F
 			"if it is meant to, its owner gives it with kubectl annotate pvc %s -n %s %s=%s",
 			claim, svc.Namespace, strataVolumeAnnotation, svc.Name)
 	}
-	var services servicesv1beta1.FrameServiceList
+	var services servicesv1beta1.HearthServiceList
 	if err := p.client.List(ctx, &services, client.InNamespace(svc.Namespace)); err != nil {
 		return nil, fmt.Errorf("listing instances: %w", err)
 	}
@@ -290,7 +290,7 @@ func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.F
 			used = placedCacheName(o.Name)
 		}
 		if used == claim {
-			return refuse("is FrameService %s's too", o.Name)
+			return refuse("is HearthService %s's too", o.Name)
 		}
 	}
 	var pods corev1.PodList
@@ -313,7 +313,7 @@ func (p *Provider) checkStrataVolume(ctx context.Context, svc *servicesv1beta1.F
 
 // engineChanged refuses to turn an instance of one engine into the other's: the pod, the
 // volume and the settings to return to are all the first one's.
-func (p *Provider) engineChanged(ctx context.Context, svc *servicesv1beta1.FrameService, m model) (*provider.Result, error) {
+func (p *Provider) engineChanged(ctx context.Context, svc *servicesv1beta1.HearthService, m model) (*provider.Result, error) {
 	strata, other := m.Strata != nil, strataContainerName
 	if strata {
 		other = containerName
@@ -341,7 +341,7 @@ func (p *Provider) engineChanged(ctx context.Context, svc *servicesv1beta1.Frame
 
 // cardFree refuses an instance whose card another pod holds, or waits for. Its pod would
 // wait, and take the card from the other the day that one restarts.
-func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+func (p *Provider) cardFree(ctx context.Context, svc *servicesv1beta1.HearthService) error {
 	var nodes corev1.NodeList
 	if err := p.client.List(ctx, &nodes, client.MatchingLabels{serviceClassLabel: string(svc.Spec.ServiceClass)}); err != nil {
 		return fmt.Errorf("listing nodes: %w", err)

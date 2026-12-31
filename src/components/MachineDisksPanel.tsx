@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { DiskClaim, createFrameClient } from '@/lib/frame-sdk'
+import { DiskClaim, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import { describeDivergence, formatIec } from '@/lib/storage'
 import { agentFreshness, buildDiskRows, chassisDiskTemp, controllerLines, osdsWithoutMachine } from '@/lib/disk-inventory'
@@ -16,7 +16,7 @@ import { useNow } from '@/hooks/useNow'
 import { Warning } from '@phosphor-icons/react'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /**
  * The two-source disk inventory, one machine at a time: `inventory.drives`
@@ -28,22 +28,22 @@ const frame = createFrameClient()
  * `bmc-only` entry: on the captured hardware the BMC reports that disk
  * Health OK.
  *
- * Any FrameDiskClaim naming the selected machine renders at the bottom —
+ * Any HearthDiskClaim naming the selected machine renders at the bottom —
  * a claim is a request against one of these disks, not a third source of
  * truth about them, so it never enters either list above.
  */
 export function MachineDisksPanel() {
   const { t, tm, tn } = useI18n()
   const { state, reload } = useLiveResource<Machine[]>(
-    () => frame.machines.list(),
+    () => hearthrack.machines.list(),
     [],
-    [frame.machines.watchPath()],
+    [hearthrack.machines.watchPath()],
     30_000,
   )
   const { state: claimsState } = useLiveResource<DiskClaim[]>(
-    () => frame.diskClaims.list(),
+    () => hearthrack.diskClaims.list(),
     [],
-    [frame.diskClaims.watchPath()],
+    [hearthrack.diskClaims.watchPath()],
   )
   const machines = useMemo(() => (state.phase === 'ready' ? state.data : []), [state])
   const claims = claimsState.phase === 'ready' ? claimsState.data : []

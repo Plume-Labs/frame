@@ -1,4 +1,4 @@
-import { GpuInfo, InferenceStatus, MetricSeries, TeiStatus, createFrameClient } from '@/lib/frame-sdk'
+import { GpuInfo, InferenceStatus, MetricSeries, TeiStatus, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { DECODE_RATE_QUERY, formatRate } from '@/lib/inference-rates'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +14,7 @@ import type { MessageKey } from '@/i18n'
 import { Lightning, ArrowClockwise, Database, Gauge, Speedometer, Thermometer, TrendUp } from '@phosphor-icons/react'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const WINDOW_HOURS = 3
 
@@ -45,11 +45,11 @@ export function InferenceOverviewView() {
   // All three are proxied Prometheus /metrics endpoints, not Kubernetes
   // objects — nothing to watch. GPU and llama.cpp move within a single
   // generation; TEI's embedding queue a little slower.
-  const gpuState = useLiveResource<GpuInfo[]>(() => frame.cluster.gpus(), [], [], 10_000)
-  const llamaState = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
-  const teiState = useLiveResource<TeiStatus | null>(() => frame.cluster.teiStatus(), [], [], 15_000)
+  const gpuState = useLiveResource<GpuInfo[]>(() => hearthrack.cluster.gpus(), [], [], 10_000)
+  const llamaState = useLiveResource<InferenceStatus | null>(() => hearthrack.cluster.inference(), [], [], 10_000)
+  const teiState = useLiveResource<TeiStatus | null>(() => hearthrack.cluster.teiStatus(), [], [], 15_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

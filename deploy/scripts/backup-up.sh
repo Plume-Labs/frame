@@ -10,7 +10,7 @@
 #                      deploy/samples/test-cluster/ceph-objectstore.yaml creates)
 set -euo pipefail
 BACKUP_NAMESPACES="${BACKUP_NAMESPACES:?set BACKUP_NAMESPACES, e.g. my-app,my-app-db}"
-BACKUP_S3_URL="${BACKUP_S3_URL:-http://rook-ceph-rgw-frame-s3.rook-ceph.svc:80}"
+BACKUP_S3_URL="${BACKUP_S3_URL:-http://rook-ceph-rgw-hearthrack-s3.rook-ceph.svc:80}"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 say() { echo -e "\n\033[1;36m==>\033[0m $*"; }

@@ -80,7 +80,7 @@ func newTestProxy(t *testing.T, v Verifier, upstream string) *Proxy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := New(Options{Verifier: v, Upstream: u, GroupPrefix: "frame:"})
+	p, err := New(Options{Verifier: v, Upstream: u, GroupPrefix: "hearthrack:"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,8 +136,8 @@ func TestImpersonatesUserAndPrefixedGroup(t *testing.T) {
 	if got := seen.Get("Impersonate-User"); got != "alice@example.com" {
 		t.Fatalf("Impersonate-User = %q", got)
 	}
-	if got := seen.Values("Impersonate-Group"); len(got) != 1 || got[0] != "frame:operators" {
-		t.Fatalf("Impersonate-Group = %v, want [frame:operators]", got)
+	if got := seen.Values("Impersonate-Group"); len(got) != 1 || got[0] != "hearthrack:operators" {
+		t.Fatalf("Impersonate-Group = %v, want [hearthrack:operators]", got)
 	}
 }
 
@@ -229,7 +229,7 @@ func TestFinishRunsAndReportsFailureWhenTheProxiedCallPanics(t *testing.T) {
 
 // I1 of the whole-branch review. The proxy answered `http.Error(w,
 // "unauthorized", 401)` — text/plain — while every client of this endpoint is
-// the Kubernetes SDK in `src/lib/frame-sdk.ts`, which calls `res.json()`
+// the Kubernetes SDK in `src/lib/hearthrack-sdk.ts`, which calls `res.json()`
 // unconditionally. The caller got `SyntaxError: Unexpected token 'u'` instead
 // of a 401 it could act on, so nothing could tell "session gone" from a bug,
 // and a tab left open past the 12h cookie filled with parse errors.
@@ -271,7 +271,7 @@ func TestUnauthorizedIsAMetav1Status(t *testing.T) {
 			if status.Reason != metav1.StatusReasonUnauthorized {
 				t.Fatalf("reason = %q, want Unauthorized", status.Reason)
 			}
-			// `message` is the field the SDK's FrameAPIError renders.
+			// `message` is the field the SDK's HearthrackAPIError renders.
 			if status.Message == "" {
 				t.Fatal("no message — the UI would show a bare status code")
 			}
@@ -330,7 +330,7 @@ func dialUpgrade(t *testing.T, addr, path string) (*http.Response, net.Conn, *bu
 		t.Fatal(err)
 	}
 	req := "GET " + path + " HTTP/1.1\r\n" +
-		"Host: frame.test\r\n" +
+		"Host: hearthrack.test\r\n" +
 		"Authorization: Bearer good\r\n" +
 		"Connection: Upgrade\r\n" +
 		"Upgrade: websocket\r\n\r\n"

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { VolcanoQueue, VolcanoStats, createFrameClient, crdListPath } from '@/lib/frame-sdk'
+import { VolcanoQueue, VolcanoStats, createHearthrackClient, crdListPath } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -30,7 +30,7 @@ import { Play, Pause, Scales } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const phaseTone = (p: string) =>
   p === 'Running' ? 'text-accent' : p === 'Pending' || p === 'Inqueue' ? 'text-warning' : 'text-muted-foreground'
@@ -38,7 +38,7 @@ const phaseTone = (p: string) =>
 export function VolcanoPoolsView() {
   const { t } = useI18n()
   const { state, reload } = useLiveResource<VolcanoStats>(
-    () => frame.cluster.volcano(),
+    () => hearthrack.cluster.volcano(),
     [],
     [
       crdListPath('scheduling.volcano.sh', 'v1beta1', 'queues'),
@@ -68,7 +68,7 @@ export function VolcanoPoolsView() {
   }
 
   const setState = (q: VolcanoQueue, state: 'Open' | 'Closed') =>
-    run(q, () => frame.cluster.setQueueState(q.name, state), state === 'Open' ? t('vq.reopened') : t('vq.closed'))
+    run(q, () => hearthrack.cluster.setQueueState(q.name, state), state === 'Open' ? t('vq.reopened') : t('vq.closed'))
 
   function openWeightDialog(q: VolcanoQueue) {
     setWeight(String(q.weight))
@@ -84,7 +84,7 @@ export function VolcanoPoolsView() {
       toast.error(t('vq.weightInvalid'))
       return
     }
-    run(weightTarget, () => frame.cluster.setQueueWeight(weightTarget.name, n), t('vq.weightSet', { n }))
+    run(weightTarget, () => hearthrack.cluster.setQueueWeight(weightTarget.name, n), t('vq.weightSet', { n }))
   }
 
   return (

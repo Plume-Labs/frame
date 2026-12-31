@@ -21,7 +21,7 @@ import (
 	"strconv"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // What each link carried, from the counters beside those network.go already
@@ -54,7 +54,7 @@ func newTrafficWindows(base string) *trafficWindows {
 }
 
 // annotate records a reading of every link in n and fills in its traffic.
-func (w *trafficWindows) annotate(n *framev1beta1.MachineNetwork, now time.Time) {
+func (w *trafficWindows) annotate(n *hearthrackv1beta1.MachineNetwork, now time.Time) {
 	// A report that could not list the links says none left.
 	if n.Error != "" {
 		return
@@ -104,7 +104,7 @@ func (w *trafficWindows) sample(name string, now time.Time) (trafficSample, bool
 	return s, ok
 }
 
-func (w *trafficWindows) observe(name string, capacity *int32, now time.Time) *framev1beta1.LinkTraffic {
+func (w *trafficWindows) observe(name string, capacity *int32, now time.Time) *hearthrackv1beta1.LinkTraffic {
 	s, ok := w.sample(name, now)
 	// The history stays as it was: the next good reading spans the gap.
 	if !ok {
@@ -153,12 +153,12 @@ func percentOfLink(bytesPerSecond int64, capacity *int32) *int32 {
 	return &p
 }
 
-func trafficOf(h []trafficSample, capacity *int32) *framev1beta1.LinkTraffic {
+func trafficOf(h []trafficSample, capacity *int32) *hearthrackv1beta1.LinkTraffic {
 	if len(h) < 2 {
 		return nil
 	}
 	last := h[len(h)-1]
-	t := &framev1beta1.LinkTraffic{
+	t := &hearthrackv1beta1.LinkTraffic{
 		HistorySeconds: int32(last.at.Sub(h[0].at).Seconds()),
 		CapacityMbps:   capacity,
 	}

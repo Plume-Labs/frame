@@ -9,11 +9,11 @@
 #   - `kubectl apply` leaves fields it has never declared alone, so an apply
 #     will not wipe what the Settings screen wrote.
 #   - Argo CD would still flag the live `data` as a diff, hence the matching
-#     ignoreDifferences entry in deploy/gitops/argocd/applications/frame.yaml.
+#     ignoreDifferences entry in deploy/gitops/argocd/applications/hearthrack.yaml.
 #
 # Shipping the defaults here instead would mean maintaining every value in two
 # places, and would make each redeploy fight whoever last used the UI. The
-# compiled defaults in src/lib/frame-config.ts are the single source; an absent
+# compiled defaults in src/lib/hearthrack-config.ts are the single source; an absent
 # or empty ConfigMap simply means "use them".
 apiVersion: v1
 kind: ConfigMap

@@ -18,7 +18,7 @@ metadata:
   name: vllm-pipeline-pp-config
   namespace: acme-inference
   labels:
-    frame.plume-labs.io/optimization: pipeline-parallelism
+    hearthrack.com/optimization: pipeline-parallelism
 data:
   TARGET_MODEL: "meta-llama/Llama-3.1-70B-Instruct"
   PP_DEGREE: "4"
@@ -34,11 +34,11 @@ metadata:
   namespace: acme-inference
   labels:
     app: vllm-pipeline-pp
-    frame.plume-labs.io/optimization: pipeline-parallelism
+    hearthrack.com/optimization: pipeline-parallelism
   annotations:
-    frame.plume-labs.io/pipeline-pp-degree: "4"
-    frame.plume-labs.io/tensor-parallel-degree: "2"
-    frame.plume-labs.io/stage-roles: "0:prefill,1:prefill,2:decode,3:decode"
+    hearthrack.com/pipeline-pp-degree: "4"
+    hearthrack.com/tensor-parallel-degree: "2"
+    hearthrack.com/stage-roles: "0:prefill,1:prefill,2:decode,3:decode"
 spec:
   serviceName: vllm-pipeline-pp-headless
   replicas: 1           # 1 replica = 1 pipeline group (PP=4 × TP=2 = 8 GPUs)
@@ -146,7 +146,7 @@ metadata:
   namespace: acme-inference
   labels:
     app: vllm-pipeline-pp
-    frame.plume-labs.io/optimization: pipeline-parallelism
+    hearthrack.com/optimization: pipeline-parallelism
 spec:
   selector:
     app: vllm-pipeline-pp
@@ -156,10 +156,10 @@ spec:
       targetPort: http
   type: ClusterIP
 # ── Routing ───────────────────────────────────────────────────────────────
-# There is deliberately no Frame routing resource here.
+# There is deliberately no Hearthrack routing resource here.
 #
 # This file used to declare an `InferenceRoute` in
-# frame.plume-labs.io/v1alpha1. That kind has never existed: no Go type, no
+# hearthrack.com/v1alpha1. That kind has never existed: no Go type, no
 # CRD, no controller, no PROJECT entry — applying this file failed with
 # "no matches for kind". It was not added to satisfy the manifest, because
 # adding a kind to a group being frozen in order to make a stale manifest

@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // setSession seals a cookie lasting cfg.SessionTTL under PurposeSession for u
@@ -16,12 +16,12 @@ import (
 // bug this return value exists to prevent: a 500 followed by an
 // unconditional 204, and the "superfluous response.WriteHeader call" warning
 // that comes with it).
-func (s *Server) setSession(w http.ResponseWriter, u *framev1beta1.FrameUser) bool {
+func (s *Server) setSession(w http.ResponseWriter, u *hearthrackv1beta1.HearthUser) bool {
 	return s.setSessionFor(w, u, PurposeSession, s.cfg.SessionTTL)
 }
 
 // setSessionFor seals a cookie for u under purpose, valid for ttl, and writes
-// it as the frame_session cookie. It is the one place that builds that
+// it as the hearthrack_session cookie. It is the one place that builds that
 // cookie: every session-shaped credential this package hands out — a full
 // sign-in (setSession, above) and an accepted invitation's enrolment window
 // (setEnrolSession, server_invite.go) alike — goes through here, so the two
@@ -33,7 +33,7 @@ func (s *Server) setSession(w http.ResponseWriter, u *framev1beta1.FrameUser) bo
 // ignore. Reports whether sealing succeeded, on the same contract as every
 // other setter here: on failure it has already written a 500, and the caller
 // must stop immediately.
-func (s *Server) setSessionFor(w http.ResponseWriter, u *framev1beta1.FrameUser, purpose Purpose, ttl time.Duration) bool {
+func (s *Server) setSessionFor(w http.ResponseWriter, u *hearthrackv1beta1.HearthUser, purpose Purpose, ttl time.Duration) bool {
 	sealed, err := s.cfg.Codec.Seal(purpose, []byte(u.Spec.Email), ttl)
 	if err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -43,7 +43,7 @@ func (s *Server) setSessionFor(w http.ResponseWriter, u *framev1beta1.FrameUser,
 	return true
 }
 
-// setSessionCookie writes an already-sealed value as the frame_session
+// setSessionCookie writes an already-sealed value as the hearthrack_session
 // cookie. setSessionFor and handleEnrolLinkAccept are its only callers.
 func (s *Server) setSessionCookie(w http.ResponseWriter, sealed string, ttl time.Duration) {
 	http.SetCookie(w, &http.Cookie{
@@ -111,7 +111,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, _ *http.Request) {
 // fails here — /auth/token and /auth/invite must never honour it, or
 // accepting a link would be indistinguishable from a full sign-in for as
 // long as the link keeps working.
-func (s *Server) sessionUser(w http.ResponseWriter, r *http.Request) (*framev1beta1.FrameUser, bool) {
+func (s *Server) sessionUser(w http.ResponseWriter, r *http.Request) (*hearthrackv1beta1.HearthUser, bool) {
 	u, _, ok := s.sessionUserFor(w, r, PurposeSession)
 	return u, ok
 }
@@ -125,7 +125,7 @@ func (s *Server) sessionUser(w http.ResponseWriter, r *http.Request) (*framev1be
 // sessionUser above.
 //
 // It also returns which purpose the cookie opened under.
-func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes ...Purpose) (*framev1beta1.FrameUser, Purpose, bool) {
+func (s *Server) sessionUserFor(w http.ResponseWriter, r *http.Request, purposes ...Purpose) (*hearthrackv1beta1.HearthUser, Purpose, bool) {
 	c, err := r.Cookie(sessionCookie)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)

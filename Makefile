@@ -1,24 +1,24 @@
 # Image URL to use all building/pushing image targets
 IMG ?= controller:latest
 # Image for the React UI (Dockerfile at repo root)
-IMG_UI ?= frame-ui:latest
+IMG_UI ?= hearthrack-ui:latest
 # Image for authd, the Cluster Control UI's auth surface (Dockerfile.authd)
 IMG_AUTHD ?= cluster-control-auth:latest
 # Image for the node-tuning agent (Dockerfile.agent). Matches the image name
-# the DaemonSet declares, so `kustomize edit set image frame-agent=...` and
+# the DaemonSet declares, so `kustomize edit set image hearthrack-agent=...` and
 # this variable name the same thing.
-IMG_AGENT ?= frame-agent:latest
+IMG_AGENT ?= hearthrack-agent:latest
 # Image for uiproxy, the authenticating reverse proxy between the UI and the
 # apiserver (Dockerfile.uiproxy).
-IMG_UIPROXY ?= frame-uiproxy:latest
-# Image for frame-provisiond, which assembles per-machine installer images
+IMG_UIPROXY ?= hearthrack-uiproxy:latest
+# Image for hearthrack-provisiond, which assembles per-machine installer images
 # and serves them to a machine's BMC (Dockerfile.provisiond). Matches the
 # image name config/provisiond/deployment.yaml declares.
-IMG_PROVISIOND ?= frame-provisiond:latest
-# Image for frame-updater, which applies FrameUpdate requests (Dockerfile.updater).
-IMG_UPDATER ?= frame-updater:latest
+IMG_PROVISIOND ?= hearthrack-provisiond:latest
+# Image for hearthrack-updater, which applies HearthUpdate requests (Dockerfile.updater).
+IMG_UPDATER ?= hearthrack-updater:latest
 # Image for node-updates, the read-only pending-updates DaemonSet (Dockerfile.node-updates).
-IMG_NODE_UPDATES ?= frame-node-updates:latest
+IMG_NODE_UPDATES ?= hearthrack-node-updates:latest
 # YEAR defines the year value used for substituting the YEAR placeholder in the boilerplate header.
 YEAR ?= $(shell date +%Y)
 
@@ -89,7 +89,7 @@ test: manifests generate fmt vet setup-envtest ## Run tests.
 # - KUBECTL_KUBERC=true
 # CertManager is installed by default; skip with:
 # - CERT_MANAGER_INSTALL_SKIP=true
-KIND_CLUSTER ?= frame-test-e2e
+KIND_CLUSTER ?= hearthrack-test-e2e
 
 .PHONY: setup-test-e2e
 setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
@@ -149,8 +149,8 @@ build: manifests generate fmt vet ## Build manager binary.
 	go build -o bin/manager cmd/main.go
 
 .PHONY: bootstrap
-bootstrap: fmt vet ## Build frame-bootstrap: installs node zero, or reinstalls a node that rejoins a cluster, from a laptop.
-	go build -o bin/frame-bootstrap ./cmd/bootstrap
+bootstrap: fmt vet ## Build hearthrack-bootstrap: installs node zero, or reinstalls a node that rejoins a cluster, from a laptop.
+	go build -o bin/hearthrack-bootstrap ./cmd/bootstrap
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
@@ -200,19 +200,19 @@ docker-push-uiproxy: ## Push the uiproxy Docker image
 	$(CONTAINER_TOOL) push $(IMG_UIPROXY)
 
 .PHONY: docker-build-provisiond
-docker-build-provisiond: ## Build the frame-provisiond Docker image
+docker-build-provisiond: ## Build the hearthrack-provisiond Docker image
 	$(CONTAINER_TOOL) build -f Dockerfile.provisiond -t $(IMG_PROVISIOND) .
 
 .PHONY: docker-push-provisiond
-docker-push-provisiond: ## Push the frame-provisiond Docker image
+docker-push-provisiond: ## Push the hearthrack-provisiond Docker image
 	$(CONTAINER_TOOL) push $(IMG_PROVISIOND)
 
 .PHONY: docker-build-updater
-docker-build-updater: ## Build the frame-updater Docker image
+docker-build-updater: ## Build the hearthrack-updater Docker image
 	$(CONTAINER_TOOL) build -f Dockerfile.updater -t $(IMG_UPDATER) .
 
 .PHONY: docker-push-updater
-docker-push-updater: ## Push the frame-updater Docker image
+docker-push-updater: ## Push the hearthrack-updater Docker image
 	$(CONTAINER_TOOL) push $(IMG_UPDATER)
 
 .PHONY: docker-build-node-updates
@@ -241,11 +241,11 @@ set-image-authd: ## Set authd image in its kustomize target (requires IMG_AUTHD)
 # docs/deployment.md's rollout order.
 .PHONY: set-image-uiproxy
 set-image-uiproxy: ## Set uiproxy image in development overlay (requires IMG_UIPROXY)
-	cd deploy/kubernetes/overlays/development && kustomize edit set image frame-uiproxy=$(IMG_UIPROXY)
+	cd deploy/kubernetes/overlays/development && kustomize edit set image hearthrack-uiproxy=$(IMG_UIPROXY)
 
 .PHONY: set-image-uiproxy-prod
 set-image-uiproxy-prod: ## Set uiproxy image in production overlay (requires IMG_UIPROXY)
-	cd deploy/kubernetes/overlays/production && kustomize edit set image frame-uiproxy=$(IMG_UIPROXY)
+	cd deploy/kubernetes/overlays/production && kustomize edit set image hearthrack-uiproxy=$(IMG_UIPROXY)
 
 # PLATFORMS defines the target platforms for the manager image be built to provide support to multiple
 # architectures. (i.e. make docker-buildx IMG=myregistry/mypoperator:0.0.1). To use this option you need to:
@@ -258,10 +258,10 @@ PLATFORMS ?= linux/arm64,linux/amd64,linux/s390x,linux/ppc64le
 docker-buildx: ## Build and push docker image for the manager for cross-platform support
 	# copy existing Dockerfile and insert --platform=${BUILDPLATFORM} into Dockerfile.cross, and preserve the original Dockerfile
 	sed -e '1 s/\(^FROM\)/FROM --platform=\$$\{BUILDPLATFORM\}/; t' -e ' 1,// s//FROM --platform=\$$\{BUILDPLATFORM\}/' Dockerfile.controller > Dockerfile.cross
-	- $(CONTAINER_TOOL) buildx create --name frame-builder
-	$(CONTAINER_TOOL) buildx use frame-builder
+	- $(CONTAINER_TOOL) buildx create --name hearthrack-builder
+	$(CONTAINER_TOOL) buildx use hearthrack-builder
 	- $(CONTAINER_TOOL) buildx build --push --platform=$(PLATFORMS) --tag ${IMG} -f Dockerfile.cross .
-	- $(CONTAINER_TOOL) buildx rm frame-builder
+	- $(CONTAINER_TOOL) buildx rm hearthrack-builder
 	rm Dockerfile.cross
 
 .PHONY: build-installer
@@ -340,7 +340,7 @@ uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified 
 	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -; else echo "No CRDs to delete; skipping."; fi
 
 # `deploy` renders config/default, which grants the manager no Secret access
-# outside frame-system: on a cluster with FrameMachines or FrameServices in
+# outside hearthrack-system: on a cluster with HearthMachines or HearthServices in
 # other namespaces it silently cuts their credentials (BMC polling, power
 # control, API keys). So it refuses unless asked for explicitly with
 # DEPLOY_DEFAULT=1 — what the e2e suite (a kind cluster with none of those)
@@ -349,34 +349,34 @@ uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified 
 # be one line in a scroll of `kubectl apply` output.
 .PHONY: deploy
 deploy: manifests kustomize ## Deploy config/default (dev/e2e only: DEPLOY_DEFAULT=1). Real clusters: make deploy-production.
-	@[ "$(DEPLOY_DEFAULT)" = "1" ] || { echo "make deploy renders config/default, which binds the manager to no Secret outside frame-system (BMC credentials, FrameService keys would go Forbidden). For a real cluster: make deploy-production IMG=... ; for a throwaway dev/e2e cluster: make deploy DEPLOY_DEFAULT=1 IMG=..." >&2; exit 1; }
+	@[ "$(DEPLOY_DEFAULT)" = "1" ] || { echo "make deploy renders config/default, which binds the manager to no Secret outside hearthrack-system (BMC credentials, HearthService keys would go Forbidden). For a real cluster: make deploy-production IMG=... ; for a throwaway dev/e2e cluster: make deploy DEPLOY_DEFAULT=1 IMG=..." >&2; exit 1; }
 	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh default "$(IMG)" | "$(KUBECTL)" apply -f -
 
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy config/default (dev/e2e). Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh default undeploy.invalid/frame:unused | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
+	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh default undeploy.invalid/hearthrack:unused | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
 # The recommended install (config/overlays/production): config/default
-# + the manager's per-namespace Secret access, frame-provisiond included
+# + the manager's per-namespace Secret access, hearthrack-provisiond included
 # (the overlay documents how to leave it out). IMG and IMG_PROVISIOND are
 # required and never a placeholder or :latest: the overlay carries no image
 # (no registry address is written into this repository), and
 # hack/render-overlay.sh sets both in a mktemp copy.
 .PHONY: deploy-production
-deploy-production: manifests kustomize ## Deploy config/overlays/production. IMG=<registry>/frame-controller:<tag> and IMG_PROVISIOND=<registry>/frame-provisiond:<tag> required.
-	@case "$(IMG)" in ""|controller:latest|example.com/*|*:latest) echo "deploy-production: IMG=<registry>/frame-controller:<tag> required, not '$(IMG)'" >&2; exit 1;; esac
-	@case "$(IMG_PROVISIOND)" in ""|*:latest) echo "deploy-production: IMG_PROVISIOND=<registry>/frame-provisiond:<tag> required, not '$(IMG_PROVISIOND)'" >&2; exit 1;; esac
+deploy-production: manifests kustomize ## Deploy config/overlays/production. IMG=<registry>/hearthrack-controller:<tag> and IMG_PROVISIOND=<registry>/hearthrack-provisiond:<tag> required.
+	@case "$(IMG)" in ""|controller:latest|example.com/*|*:latest) echo "deploy-production: IMG=<registry>/hearthrack-controller:<tag> required, not '$(IMG)'" >&2; exit 1;; esac
+	@case "$(IMG_PROVISIOND)" in ""|*:latest) echo "deploy-production: IMG_PROVISIOND=<registry>/hearthrack-provisiond:<tag> required, not '$(IMG_PROVISIOND)'" >&2; exit 1;; esac
 	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh overlays/production "$(IMG)" "$(IMG_PROVISIOND)" | "$(KUBECTL)" apply -f -
 
 .PHONY: diff-production
 diff-production: kustomize ## Show what deploy-production would change (kubectl diff: read only). IMG and IMG_PROVISIOND required.
-	@case "$(IMG)" in ""|controller:latest|example.com/*|*:latest) echo "diff-production: IMG=<registry>/frame-controller:<tag> required, not '$(IMG)'" >&2; exit 1;; esac
-	@case "$(IMG_PROVISIOND)" in ""|*:latest) echo "diff-production: IMG_PROVISIOND=<registry>/frame-provisiond:<tag> required, not '$(IMG_PROVISIOND)'" >&2; exit 1;; esac
+	@case "$(IMG)" in ""|controller:latest|example.com/*|*:latest) echo "diff-production: IMG=<registry>/hearthrack-controller:<tag> required, not '$(IMG)'" >&2; exit 1;; esac
+	@case "$(IMG_PROVISIOND)" in ""|*:latest) echo "diff-production: IMG_PROVISIOND=<registry>/hearthrack-provisiond:<tag> required, not '$(IMG_PROVISIOND)'" >&2; exit 1;; esac
 	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh overlays/production "$(IMG)" "$(IMG_PROVISIOND)" | "$(KUBECTL)" diff -f -
 
 .PHONY: undeploy-production
 undeploy-production: kustomize ## Remove config/overlays/production. Call with ignore-not-found=true to ignore missing resources.
-	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh overlays/production undeploy.invalid/frame:unused | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
+	KUSTOMIZE="$(KUSTOMIZE)" ./hack/render-overlay.sh overlays/production undeploy.invalid/hearthrack:unused | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
 ##@ Helm
 
@@ -388,7 +388,7 @@ CRD_DST_DIR := $(CHART_DIR)/files/crds
 # Deployment template `required`s it, so render-only checks (helm lint,
 # helm template in hack/helm-parity.sh) need a stand-in value to get past
 # that guard. Not a real image, never used to actually run anything.
-CI_PLACEHOLDER_IMAGE := ci-placeholder.invalid/frame
+CI_PLACEHOLDER_IMAGE := ci-placeholder.invalid/hearthrack
 
 .PHONY: helm-sync-crds
 helm-sync-crds: ## Copy config/crd/bases/*.yaml into the Helm chart verbatim.

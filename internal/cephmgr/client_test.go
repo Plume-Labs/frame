@@ -42,7 +42,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // fakeDashboard serves the fixtures (anonymised) the way Ceph v20.2.2's
@@ -123,7 +123,7 @@ func newFake(t *testing.T) *fakeDashboard {
 			var body map[string]string
 			_ = json.NewDecoder(r.Body).Decode(&body)
 			f.mu.Lock()
-			good := body["username"] == "frame-storage-reader" && body["password"] == f.password
+			good := body["username"] == "hearthrack-storage-reader" && body["password"] == f.password
 			f.mu.Unlock()
 			if !good {
 				w.WriteHeader(http.StatusBadRequest)
@@ -134,7 +134,7 @@ func newFake(t *testing.T) *fakeDashboard {
 			f.tokens++
 			f.mu.Unlock()
 			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"token":"tok","username":"frame-storage-reader","permissions":{"pool":["read"],"osd":["read"]}}`))
+			_, _ = w.Write([]byte(`{"token":"tok","username":"hearthrack-storage-reader","permissions":{"pool":["read"],"osd":["read"]}}`))
 			return
 		}
 		if r.Header.Get("Authorization") != "Bearer tok" {
@@ -188,7 +188,7 @@ func (f *fakeDashboard) caPEM() []byte {
 }
 
 func (f *fakeDashboard) cfg() Config {
-	return Config{BaseURL: f.srv.URL, Username: "frame-storage-reader", Password: "s3cret", CAPEM: f.caPEM(), ServerName: "example.com"}
+	return Config{BaseURL: f.srv.URL, Username: "hearthrack-storage-reader", Password: "s3cret", CAPEM: f.caPEM(), ServerName: "example.com"}
 }
 
 func TestReadPoolsOSDsAndRules(t *testing.T) {
@@ -382,7 +382,7 @@ func certExpiring(t *testing.T, notAfter time.Time) []byte {
 // ── Reader ─────────────────────────────────────────────────────────────────
 
 // place calls Placement and waits for the refresh it may have started.
-func place(r *Reader) *framev1beta1.CephPlacement {
+func place(r *Reader) *hearthrackv1beta1.CephPlacement {
 	r.Placement(context.Background())
 	r.wait()
 	return r.Placement(context.Background())

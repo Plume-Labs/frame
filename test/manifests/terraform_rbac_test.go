@@ -126,9 +126,9 @@ func TestTerraformViewerRoleMatchesTheManifest(t *testing.T) {
 			strings.Join(extra, "\n  "))
 	}
 
-	// The tier label is what aggregates the role into frame-viewer; without it
+	// The tier label is what aggregates the role into hearthrack-viewer; without it
 	// a Terraform install binds a role the tiers do not know about.
-	const tier = "rbac.frame.plume-labs.io/tier"
+	const tier = "rbac.hearthrack.com/tier"
 	label := regexp.MustCompile(`"` + regexp.QuoteMeta(tier) + `"\s*=\s*"` + regexp.QuoteMeta(manifest.Labels[tier]) + `"`)
 	if !label.MatchString(section) {
 		t.Errorf("deploy/terraform/main.tf viewer role lacks the label %s=%s", tier, manifest.Labels[tier])

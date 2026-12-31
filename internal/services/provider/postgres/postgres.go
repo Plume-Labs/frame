@@ -1,5 +1,5 @@
-// Package postgres provides FrameService type "postgres": a Zalando
-// postgres-operator cluster, created by Frame or adopted from whoever rendered
+// Package postgres provides HearthService type "postgres": a Zalando
+// postgres-operator cluster, created by Hearthrack or adopted from whoever rendered
 // it before.
 //
 // The operator runs the database; this provider only writes its CR. The rules
@@ -7,7 +7,7 @@
 // it:
 //
 //   - A cluster is never recreated. Creation takes an explicit create=true,
-//     which stays set, for a FrameService that never served, on a name with no data
+//     which stays set, for a HearthService that never served, on a name with no data
 //     volume left. Anything else degrades and waits for a person: a new CR
 //     under that name would come up without its users, its patroni settings or
 //     its data, at the consumers' address.
@@ -52,13 +52,13 @@ import (
 )
 
 // The operator's CR is written as unstructured: this reads a handful of fields
-// and a vendored API would tie Frame's go.mod to the operator's release.
+// and a vendored API would tie Hearthrack's go.mod to the operator's release.
 // Unstructured reads also bypass the manager's cache, so a named Get costs no
 // cluster-wide informer and the grant stays get, create, patch.
 //
 // +kubebuilder:rbac:groups=acid.zalan.do,resources=postgresqls,verbs=get;create;patch
 // objectbucketclaims: get, create, patch, granted by the bucketclaim package's marker.
-// persistentvolumeclaims: get, granted by the FrameService controller's marker.
+// persistentvolumeclaims: get, granted by the HearthService controller's marker.
 // +kubebuilder:rbac:groups="",resources=pods,verbs=list
 
 var (
@@ -66,15 +66,15 @@ var (
 )
 
 const (
-	// OwnerLabel marks a cluster as this FrameService's. It is set on creation
+	// OwnerLabel marks a cluster as this HearthService's. It is set on creation
 	// or adoption, and only there.
 	OwnerLabel = bucketclaim.OwnerLabel
 	// ClaimedUIDAnnotation is the UID the claim was made on. A CR restored from
 	// a backup brings the label back under a new UID: the two together, not the
 	// label, are what says this object was claimed.
-	ClaimedUIDAnnotation = "services.plume-labs.io/claimed-uid"
+	ClaimedUIDAnnotation = "services.hearthrack.com/claimed-uid"
 	// keepAnnotation keeps the object through a Helm prune or uninstall, for a
-	// CR some chart rendered before Frame took it over.
+	// CR some chart rendered before Hearthrack took it over.
 	keepAnnotation = bucketclaim.KeepAnnotation
 	keepValue      = bucketclaim.KeepValue
 
@@ -180,7 +180,7 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			"create": {
 				Type:        "string",
-				Description: "true creates the cluster if this FrameService never had one. Without it, nothing is ever created.",
+				Description: "true creates the cluster if this HearthService never had one. Without it, nothing is ever created.",
 				Enum:        []apiextensionsv1.JSON{{Raw: []byte(`"true"`)}},
 			},
 			"binding": {
@@ -222,7 +222,7 @@ type settings struct {
 	create, noBinding                            bool
 }
 
-func settingsOf(svc *servicesv1beta1.FrameService) (settings, bool) {
+func settingsOf(svc *servicesv1beta1.HearthService) (settings, bool) {
 	params := provider.Params(svc.Spec.Parameters)
 	team, _, ok := strings.Cut(svc.Name, "-")
 	if !ok {
@@ -264,7 +264,7 @@ func degraded(reason, format string, args ...any) provider.Result {
 }
 
 // Reconcile converges the cluster, or says why it will not.
-func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
+func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Result, error) {
 	s, ok := settingsOf(svc)
 	if !ok {
 		return degraded(ReasonInvalidName,
@@ -286,7 +286,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	owned := s.adoptUID == string(cr.GetUID()) || (s.adoptUID == "" && s.create && claimed)
 	if !owned {
 		return degraded(ReasonNotOwned,
-			"a cluster %s exists (UID %s) and this FrameService does not claim it: set adoptUID to take it over",
+			"a cluster %s exists (UID %s) and this HearthService does not claim it: set adoptUID to take it over",
 			cr.GetName(), cr.GetUID()), nil
 	}
 	drift := driftOf(cr, s)
@@ -319,8 +319,8 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	return provider.Result{Ready: true, Reason: ReasonRunning, Message: fmt.Sprintf("cluster %s running", cr.GetName())}, nil
 }
 
-// reconcileAbsent creates the cluster if this FrameService never had one.
-func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.FrameService, s settings) (provider.Result, error) {
+// reconcileAbsent creates the cluster if this HearthService never had one.
+func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.HearthService, s settings) (provider.Result, error) {
 	if s.adoptUID != "" {
 		return degraded(ReasonAdoptionMissing, "cluster %s (UID %s) does not exist: nothing created", svc.Name, s.adoptUID), nil
 	}
@@ -359,7 +359,7 @@ func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.Fra
 	return degraded(ReasonProvisioning, "cluster %s created, waiting for the operator", cr.GetName()), nil
 }
 
-func newObject(gvk schema.GroupVersionKind, svc *servicesv1beta1.FrameService) *unstructured.Unstructured {
+func newObject(gvk schema.GroupVersionKind, svc *servicesv1beta1.HearthService) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(gvk)
 	u.SetName(svc.Name)
@@ -367,7 +367,7 @@ func newObject(gvk schema.GroupVersionKind, svc *servicesv1beta1.FrameService) *
 	return u
 }
 
-func newSpec(svc *servicesv1beta1.FrameService, s settings) map[string]any {
+func newSpec(svc *servicesv1beta1.HearthService, s settings) map[string]any {
 	volume := map[string]any{"size": s.volumeSize}
 	if s.storageClass != "" {
 		volume["storageClass"] = s.storageClass
@@ -602,9 +602,9 @@ func (p *Provider) hasRunningReplica(ctx context.Context, namespace, cluster str
 	return roles["master"] && roles["replica"], nil
 }
 
-// claim marks the cluster as this FrameService's. Metadata only: the operator
+// claim marks the cluster as this HearthService's. Metadata only: the operator
 // does not react to it and the generation does not move.
-func (p *Provider) claim(ctx context.Context, cr *unstructured.Unstructured, svc *servicesv1beta1.FrameService) error {
+func (p *Provider) claim(ctx context.Context, cr *unstructured.Unstructured, svc *servicesv1beta1.HearthService) error {
 	err := p.merge(ctx, cr, map[string]any{"metadata": map[string]any{
 		"labels": map[string]any{OwnerLabel: svc.Name},
 		"annotations": map[string]any{
@@ -623,27 +623,27 @@ func (p *Provider) merge(ctx context.Context, obj *unstructured.Unstructured, bo
 }
 
 // ensureBucket creates the claim the archive needs, if it is not there.
-func (p *Provider) ensureBucket(ctx context.Context, svc *servicesv1beta1.FrameService, name string) error {
+func (p *Provider) ensureBucket(ctx context.Context, svc *servicesv1beta1.HearthService, name string) error {
 	_, err := bucketclaim.Ensure(ctx, p.client, svc, name, name)
 	return err
 }
 
 // keepBucket marks the claim behind the archive: its storage class deletes the
-// bucket with the claim. One claimed by another FrameService is not taken.
-func (p *Provider) keepBucket(ctx context.Context, svc *servicesv1beta1.FrameService, name string) (provider.Result, bool, error) {
+// bucket with the claim. One claimed by another HearthService is not taken.
+func (p *Provider) keepBucket(ctx context.Context, svc *servicesv1beta1.HearthService, name string) (provider.Result, bool, error) {
 	owner, err := bucketclaim.Keep(ctx, p.client, svc, name)
 	if err != nil {
 		return provider.Result{}, false, fmt.Errorf("WAL bucket claim %s: %w", name, err)
 	}
 	if owner != "" {
-		return degraded(ReasonNotOwned, "WAL bucket claim %s belongs to FrameService %s", name, owner), true, nil
+		return degraded(ReasonNotOwned, "WAL bucket claim %s belongs to HearthService %s", name, owner), true, nil
 	}
 	return provider.Result{}, false, nil
 }
 
 // Bind hands consumers the address and the owner's credentials, read from the
 // Secret the operator maintains.
-func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
+func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Binding, error) {
 	s, ok := settingsOf(svc)
 	if !ok {
 		return provider.Binding{}, fmt.Errorf("invalid name %q", svc.Name)

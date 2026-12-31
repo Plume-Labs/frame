@@ -23,7 +23,7 @@ import (
 )
 
 // The manager holds nothing on Secrets cluster-wide: in a namespace where
-// no RoleBinding gives it frame-manager-secret-writer, the binding degrades
+// no RoleBinding gives it hearthrack-manager-secret-writer, the binding degrades
 // with a reason naming the missing grant, instead of error-looping.
 func TestForbiddenSecretAccessDegradesWithTheMissingGrant(t *testing.T) {
 	sch := runtime.NewScheme()
@@ -41,8 +41,8 @@ func TestForbiddenSecretAccessDegradesWithTheMissingGrant(t *testing.T) {
 			return forbid(obj)
 		},
 	})
-	r := &FrameServiceReconciler{Client: c, Scheme: sch}
-	svc := &servicesv1beta1.FrameService{ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps"}}
+	r := &HearthServiceReconciler{Client: c, Scheme: sch}
+	svc := &servicesv1beta1.HearthService{ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps"}}
 	coord := servicesv1beta1.ProjectedSecretRef{Namespace: "team-a", Name: "llm-credentials"}
 
 	for name, err := range map[string]error{
@@ -50,7 +50,7 @@ func TestForbiddenSecretAccessDegradesWithTheMissingGrant(t *testing.T) {
 		"write": r.writeSecret(context.Background(), svc, coord, map[string][]byte{"k": []byte("v")}),
 	} {
 		var d *bindingDegradation
-		if !errors.As(err, &d) || d.Reason != "SecretAccessForbidden" || !strings.Contains(d.Message, `"team-a"`) || !strings.Contains(d.Message, "frame-manager-secret-writer") {
+		if !errors.As(err, &d) || d.Reason != "SecretAccessForbidden" || !strings.Contains(d.Message, `"team-a"`) || !strings.Contains(d.Message, "hearthrack-manager-secret-writer") {
 			t.Errorf("%s: %v, want a SecretAccessForbidden degradation naming the namespace and the ClusterRole", name, err)
 		}
 	}
@@ -65,26 +65,26 @@ func (stubProvisioner) ParameterSchema() *provider.Schema { return &provider.Sch
 func (stubProvisioner) Size(map[string]string) (provider.Sizing, error) {
 	return provider.Sizing{}, nil
 }
-func (stubProvisioner) Reconcile(context.Context, *servicesv1beta1.FrameService) (provider.Result, error) {
+func (stubProvisioner) Reconcile(context.Context, *servicesv1beta1.HearthService) (provider.Result, error) {
 	return provider.Result{Ready: true, Reason: "Ready"}, nil
 }
-func (stubProvisioner) Bind(_ context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
+func (stubProvisioner) Bind(_ context.Context, svc *servicesv1beta1.HearthService) (provider.Binding, error) {
 	return provider.Binding{}, &provider.SecretAccessForbidden{Namespace: svc.Namespace, Action: "read"}
 }
 
-func forbiddenFixture(t *testing.T, svc *servicesv1beta1.FrameService, fns interceptor.Funcs) (*FrameServiceReconciler, client.Client) {
+func forbiddenFixture(t *testing.T, svc *servicesv1beta1.HearthService, fns interceptor.Funcs) (*HearthServiceReconciler, client.Client) {
 	t.Helper()
 	sch := runtime.NewScheme()
 	_ = corev1.AddToScheme(sch)
 	_ = servicesv1beta1.AddToScheme(sch)
-	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc).WithStatusSubresource(&servicesv1beta1.FrameService{}).Build()
+	inner := fake.NewClientBuilder().WithScheme(sch).WithObjects(svc).WithStatusSubresource(&servicesv1beta1.HearthService{}).Build()
 	c := interceptor.NewClient(inner, fns)
-	return &FrameServiceReconciler{Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(16), Registry: provider.NewRegistry(stubProvisioner{})}, c
+	return &HearthServiceReconciler{Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(16), Registry: provider.NewRegistry(stubProvisioner{})}, c
 }
 
-func fetchReady(t *testing.T, c client.Client, key client.ObjectKey) (*metav1.Condition, *servicesv1beta1.FrameService) {
+func fetchReady(t *testing.T, c client.Client, key client.ObjectKey) (*metav1.Condition, *servicesv1beta1.HearthService) {
 	t.Helper()
-	var got servicesv1beta1.FrameService
+	var got servicesv1beta1.HearthService
 	if err := c.Get(context.Background(), key, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -94,9 +94,9 @@ func fetchReady(t *testing.T, c client.Client, key client.ObjectKey) (*metav1.Co
 // Bind's Forbidden (the API key Secret, unreadable) degrades on the
 // degraded requeue instead of erroring with backoff under an old reason.
 func TestForbiddenBindDegrades(t *testing.T) {
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "stub"},
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "stub"},
 	}
 	r, c := forbiddenFixture(t, svc, interceptor.Funcs{})
 	res, err := r.Reconcile(context.Background(), reconcile.Request{NamespacedName: client.ObjectKeyFromObject(svc)})
@@ -108,13 +108,13 @@ func TestForbiddenBindDegrades(t *testing.T) {
 	}
 }
 
-// Deleting a FrameService whose projectTo namespace is no longer granted:
+// Deleting a HearthService whose projectTo namespace is no longer granted:
 // the finalizer stays (the projected Secret would otherwise be orphaned),
 // and status names the grant to add, instead of an error loop.
 func TestForbiddenProjectionDeleteKeepsTheFinalizer(t *testing.T) {
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "stub"},
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "llm", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "stub"},
 	}
 	r, c := forbiddenFixture(t, svc, interceptor.Funcs{
 		Delete: func(ctx context.Context, w client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
@@ -139,10 +139,10 @@ func TestForbiddenProjectionDeleteKeepsTheFinalizer(t *testing.T) {
 		t.Fatalf("Reconcile: %+v, %v; want a degraded requeue, no error", res, err)
 	}
 	cond, after := fetchReady(t, c, key)
-	if !controllerutil.ContainsFinalizer(after, frameServiceFinalizer) {
+	if !controllerutil.ContainsFinalizer(after, hearthServiceFinalizer) {
 		t.Fatal("finalizer removed: the projected Secret in team-a would be orphaned")
 	}
-	if cond == nil || cond.Reason != provider.ReasonSecretAccessForbidden || !strings.Contains(cond.Message, "team-a/llm-credentials") || !strings.Contains(cond.Message, "frame-manager-secret-writer") || !strings.Contains(cond.Message, "finalizer kept") {
+	if cond == nil || cond.Reason != provider.ReasonSecretAccessForbidden || !strings.Contains(cond.Message, "team-a/llm-credentials") || !strings.Contains(cond.Message, "hearthrack-manager-secret-writer") || !strings.Contains(cond.Message, "finalizer kept") {
 		t.Fatalf("Ready condition %+v, want SecretAccessForbidden naming the Secret, the ClusterRole and the kept finalizer", cond)
 	}
 }
@@ -150,9 +150,9 @@ func TestForbiddenProjectionDeleteKeepsTheFinalizer(t *testing.T) {
 // A provider with nothing to bind is Ready without touching a Secret: the
 // namespace may have granted the manager none.
 func TestBindingNoneIsReadyWithoutASecret(t *testing.T) {
-	svc := &servicesv1beta1.FrameService{
-		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "apps", Finalizers: []string{frameServiceFinalizer}},
-		Spec:       servicesv1beta1.FrameServiceSpec{Type: "stub"},
+	svc := &servicesv1beta1.HearthService{
+		ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "apps", Finalizers: []string{hearthServiceFinalizer}},
+		Spec:       servicesv1beta1.HearthServiceSpec{Type: "stub"},
 	}
 	r, c := forbiddenFixture(t, svc, interceptor.Funcs{
 		Get: func(ctx context.Context, w client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
@@ -178,6 +178,6 @@ func TestBindingNoneIsReadyWithoutASecret(t *testing.T) {
 
 type noBindingProvisioner struct{ stubProvisioner }
 
-func (noBindingProvisioner) Bind(context.Context, *servicesv1beta1.FrameService) (provider.Binding, error) {
+func (noBindingProvisioner) Bind(context.Context, *servicesv1beta1.HearthService) (provider.Binding, error) {
 	return provider.Binding{Endpoint: "db:5432", None: true}, nil
 }

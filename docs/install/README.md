@@ -4,19 +4,19 @@ For a machine with no virtual media (older BMCs, no BMC): you build one
 unattended Ubuntu Server 24.04 installer image for that machine, burn it on a USB
 key, boot from it, and the machine installs itself and comes up on SSH. Nothing
 is typed on the machine. This is the same installer `hearthrack bootstrap` and the
-`FrameInstall` controller use (`internal/provision`); only the delivery differs.
+`HearthInstall` controller use (`internal/provision`); only the delivery differs.
 
 What the image contains: the stock Ubuntu live-server ISO, byte for byte, plus
 two edited GRUB files that tell the installer to run unattended and where to
 fetch its seed. The seed (disk, network, hostname, your **public** SSH key) is
-served by `frame-provisiond` while the machine installs. **No private key and no
+served by `hearthrack-provisiond` while the machine installs. **No private key and no
 cluster token is ever written to the image or the seed**; `hack/check-iso-secrets.sh`
 checks the two GRUB files and the seed (including its base64 payloads) and `hack/build-iso.sh` runs it on every build.
 
 ## What you need
 
 - A Linux host on the machine's network with `podman` (or a `provisiond` binary,
-  see `FRAME_PROVISIOND_BIN`), `curl`, `jq`, `xorriso`, and 6 GB free. Its address
+  see `HEARTHRACK_PROVISIOND_BIN`), `curl`, `jq`, `xorriso`, and 6 GB free. Its address
   on that network is `--media-ip`.
 - **DHCP on the machine's network while it installs.** The live installer fetches
   its seed before its own network section applies, so it asks DHCP once, whatever
@@ -88,7 +88,7 @@ screen shows the first reboot.
 
 ```
 ssh hearthrack@<address>            # key only; the account has no password
-cat /etc/frame-install-uid     # must equal the "install UID" the build printed
+cat /etc/hearthrack-install-uid     # must equal the "install UID" the build printed
 hack/build-iso.sh --stop
 ```
 
@@ -189,7 +189,7 @@ offered to the network: the page still listens on `127.0.0.1` only.
 - If the browser does not show the page within two minutes, or crashes repeatedly, the screen goes
   back to the text assistant by itself; without a graphics driver it never leaves it. The display needs a kernel (DRM) driver; it needs no 3D.
 
-What the browser can do is bounded outside of it (`hack/kiosk/frame-kiosk.service`): an account of
+What the browser can do is bounded outside of it (`hack/kiosk/hearthrack-kiosk.service`): an account of
 its own with no capability, no access to any disk device or to the live system's files, and
 `IPAddressDeny=any` except `127.0.0.1` (so no name resolution either). Chromium's own sandbox stays on. Inside, a managed policy
 refuses every other address, developer tools, downloads and file dialogs, and the page swallows the
@@ -225,8 +225,8 @@ own copy at once); `sudo rm` it sooner if you like. authd's keys live only in th
 Proven in QEMU (UEFI, KVM, test build, 30/12): installed through the page's API with "new
 cluster"; on the first boot the unit ran (no ordering cycle, bundle owned by root), every pod was
 Running about 3 minutes later, `127.0.0.1:8080` answered, the one-shot token made the first
-administrator (`/auth/bootstrap` 204) and a FrameNode list was read through the console (200;
-empty: the node is not classified as a FrameNode by itself). The same port on the node's LAN
+administrator (`/auth/bootstrap` 204) and a HearthNode list was read through the console (200;
+empty: the node is not classified as a HearthNode by itself). The same port on the node's LAN
 address was refused. After a reboot the console answered again (`/health` 200). Not proven: real hardware, a site without internet, a passkey sign-in in a browser.
 
 #### A name and HTTPS for the console
@@ -312,7 +312,7 @@ keyboard and mouse:
 **Not proven**: live progress, the rendering on a
 real VGA or BMC console, real hardware, a real keyboard layout other than US in text mode (the console switch with `loadkeys` is only unit-tested with a stub: the bench types keys that are identical on gb and US, and only checks the installed layout). The bench builds
 its ISO with `--test-ssh-key` and `--serial-console` (only together): that image is marked
-(`/frame/TEST-BUILD`), prints a red warning, and the builder refuses a release image that
+(`/hearthrack/TEST-BUILD`), prints a red warning, and the builder refuses a release image that
 carries either. casper's "Check disk integrity" entry will call the image modified
 (`md5sum.txt` is not regenerated).
 

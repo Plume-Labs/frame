@@ -1,0 +1,19 @@
+apiVersion: hearthrack.com/v1beta1
+kind: HearthJob
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthjob-sample
+  namespace: hearthrack-system
+spec:
+  pipeline: training
+  # The Argo Workflow is created in this HearthJob's own namespace.
+  serviceClass: HIGH
+  priority: high
+  gpuCount: 2
+  parameters:
+    dataset: imagenet
+    epochs: "90"
+  # Flip to true to suspend the underlying Workflow, back to false to resume.
+  suspended: false

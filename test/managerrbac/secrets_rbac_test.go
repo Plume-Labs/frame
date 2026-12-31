@@ -37,17 +37,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/cephmgr"
-	framectrl "github.com/hearthrack/hearthrack/internal/controller/frame"
+	hearthrackctrl "github.com/hearthrack/hearthrack/internal/controller/hearthrack"
 	"github.com/hearthrack/hearthrack/test/manifests"
 )
 
 const (
-	mgrNS   = "frame-system" // kustomize's namespace for everything under config/
-	mgrSA   = "frame-controller-manager"
-	readNS  = "default"   // overlay: frame-manager-secret-reader (the samples' FrameMachine namespace)
-	writeNS = "apps"      // not bound by the overlay: a FrameService namespace, bound by the test as the doc says
+	mgrNS   = "hearthrack-system" // kustomize's namespace for everything under config/
+	mgrSA   = "hearthrack-controller-manager"
+	readNS  = "default"   // overlay: hearthrack-manager-secret-reader (the samples' HearthMachine namespace)
+	writeNS = "apps"      // not bound by the overlay: a HearthService namespace, bound by the test as the doc says
 	otherNS = "elsewhere" // bound to nothing
 	overlay = "config/overlays/production"
 )
@@ -89,8 +89,8 @@ func TestMain(m *testing.M) {
 // testIMG and testIMGProvisiond stand in for the registry images
 // deploy-production is given.
 const (
-	testIMG           = "registry.invalid/frame-controller:test"
-	testIMGProvisiond = "registry.invalid/frame-provisiond:test"
+	testIMG           = "registry.invalid/hearthrack-controller:test"
+	testIMGProvisiond = "registry.invalid/hearthrack-provisiond:test"
 )
 
 // render renders dir (under config/) through hack/render-overlay.sh — the
@@ -138,7 +138,7 @@ func render(t *testing.T, dir string) string {
 
 // The overlay is applied as rendered (make deploy-production): it must
 // carry the images it was given — never config/manager's placeholder or a
-// :latest — and includes frame-provisiond (a Deployment and two Services),
+// :latest — and includes hearthrack-provisiond (a Deployment and two Services),
 // whose removal the overlay only documents as an option. Both Services are
 // ClusterIP: the media one is closed to the machine network until the
 // operator opens it (the overlay documents that patch, it does not apply
@@ -168,10 +168,10 @@ func TestProductionRenderImagesAndProvisiond(t *testing.T) {
 		if u.GetKind() == "Service" && strings.Contains(u.GetName(), "provisiond") {
 			checkProvisiondService(t, &u)
 		}
-		if u.GetKind() == "Deployment" && u.GetName() == "frame-provisiond" {
+		if u.GetKind() == "Deployment" && u.GetName() == "hearthrack-provisiond" {
 			provisiondImage = containerImage(&u, "provisiond")
 		}
-		if u.GetKind() == "Deployment" && u.GetName() == "frame-controller-manager" {
+		if u.GetKind() == "Deployment" && u.GetName() == "hearthrack-controller-manager" {
 			managerImage = containerImage(&u, "manager")
 		}
 	}
@@ -189,10 +189,10 @@ func TestProductionRenderImagesAndProvisiond(t *testing.T) {
 		t.Errorf("%s: manager image %q, want the IMG given, %q", overlay, managerImage, testIMG)
 	}
 	for _, want := range []string{
-		"Deployment/frame-provisiond", "Service/frame-provisiond", "Service/frame-provisiond-media",
+		"Deployment/hearthrack-provisiond", "Service/hearthrack-provisiond", "Service/hearthrack-provisiond-media",
 	} {
 		if !provisiondObjects[want] {
-			t.Errorf("%s: does not render %s; frame-provisiond is part of the recommended install", overlay, want)
+			t.Errorf("%s: does not render %s; hearthrack-provisiond is part of the recommended install", overlay, want)
 		}
 	}
 	if provisiondImage != testIMGProvisiond {
@@ -201,12 +201,12 @@ func TestProductionRenderImagesAndProvisiond(t *testing.T) {
 	}
 }
 
-// checkProvisiondService holds a frame-provisiond Service to the closed
+// checkProvisiondService holds a hearthrack-provisiond Service to the closed
 // default: ClusterIP, and no node port on any of its ports.
 func checkProvisiondService(t *testing.T, u *unstructured.Unstructured) {
 	t.Helper()
 	if typ, _, _ := unstructured.NestedString(u.Object, "spec", "type"); typ != "ClusterIP" {
-		t.Errorf("%s: Service %s is type %q, want ClusterIP: frame-provisiond's media "+
+		t.Errorf("%s: Service %s is type %q, want ClusterIP: hearthrack-provisiond's media "+
 			"listener is closed by default, opened only by an explicit patch", overlay, u.GetName(), typ)
 	}
 	ports, _, _ := unstructured.NestedSlice(u.Object, "spec", "ports")
@@ -266,7 +266,7 @@ func managerBindings(t *testing.T, path string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	for _, b := range manifests.RoleBindings(t, path) {
-		if b.RoleRef.Kind != "ClusterRole" || !strings.HasPrefix(b.RoleRef.Name, "frame-manager-secret-") {
+		if b.RoleRef.Kind != "ClusterRole" || !strings.HasPrefix(b.RoleRef.Name, "hearthrack-manager-secret-") {
 			continue
 		}
 		for _, s := range b.Subjects {
@@ -280,16 +280,16 @@ func managerBindings(t *testing.T, path string) map[string]string {
 
 // The rendered installs, not a fixture: config/default binds the manager
 // to no namespace outside its own (that is the point), and the deployed
-// overlay binds exactly the namespaces holding Frame objects that use
-// Secrets today — default (FrameMachine), and nothing to the writer: no
-// FrameService exists on the cluster.
+// overlay binds exactly the namespaces holding Hearthrack objects that use
+// Secrets today — default (HearthMachine), and nothing to the writer: no
+// HearthService exists on the cluster.
 func TestRenderedInstallsBindTheRightNamespaces(t *testing.T) {
 	if got := managerBindings(t, render(t, "config/default")); len(got) != 0 {
 		t.Errorf("config/default binds the manager to secret-access roles in %v; "+
 			"it must bind none (sites do it in an overlay)", got)
 	}
 	path := render(t, overlay)
-	want := map[string]string{readNS: "frame-manager-secret-reader"}
+	want := map[string]string{readNS: "hearthrack-manager-secret-reader"}
 	got := managerBindings(t, path)
 	for ns, role := range want {
 		if got[ns] != role {
@@ -372,26 +372,26 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 	if err := gate.Succeeded(ctx, cfg); err != nil {
 		t.Fatalf("gate Succeeded: %v", err)
 	}
-	// Alert token and FrameInstall kubeconfig, in the manager's namespace.
+	// Alert token and HearthInstall kubeconfig, in the manager's namespace.
 	if err := mgr.Get(ctx, client.ObjectKey{Namespace: mgrNS, Name: "alert-token"}, &corev1.Secret{}); err != nil {
 		t.Errorf("alert token: %v", err)
 	}
 	if err := mgr.Create(ctx, secret(mgrNS, "fi-kubeconfig", map[string]string{"kubeconfig": "x"})); err != nil {
-		t.Errorf("FrameInstall kubeconfig: %v", err)
+		t.Errorf("HearthInstall kubeconfig: %v", err)
 	}
-	// FrameMachine BMC credentials, where the reader is bound.
-	bmc := framev1beta1.BMCSpec{Address: "192.0.2.10", CredentialsRef: "bmc"}
-	if _, err := framectrl.BuildRedfishClient(ctx, mgr, readNS, bmc); err != nil {
+	// HearthMachine BMC credentials, where the reader is bound.
+	bmc := hearthrackv1beta1.BMCSpec{Address: "192.0.2.10", CredentialsRef: "bmc"}
+	if _, err := hearthrackctrl.BuildRedfishClient(ctx, mgr, readNS, bmc); err != nil {
 		t.Errorf("BMC credentials in %s: %v", readNS, err)
 	}
-	// FrameService: nothing in its namespace until the writer is bound
+	// HearthService: nothing in its namespace until the writer is bound
 	// there — then create, update, delete. The binding is the one
-	// docs/deployment.md tells the operator to add when a FrameService is
+	// docs/deployment.md tells the operator to add when a HearthService is
 	// declared; the overlay binds none (TestRenderedInstallsBindTheRightNamespaces).
-	forbidden(t, "FrameService Secret before the writer is bound", mgr.Create(ctx, secret(writeNS, "early", nil)))
+	forbidden(t, "HearthService Secret before the writer is bound", mgr.Create(ctx, secret(writeNS, "early", nil)))
 	if err := admin.Create(ctx, &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "frame-manager-secret-writer", Namespace: writeNS},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "frame-manager-secret-writer"},
+		ObjectMeta: metav1.ObjectMeta{Name: "hearthrack-manager-secret-writer", Namespace: writeNS},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "hearthrack-manager-secret-writer"},
 		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: mgrSA, Namespace: mgrNS}},
 	}); err != nil {
 		t.Fatal(err)
@@ -404,16 +404,16 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 		})
 		return err
 	}); err != nil {
-		t.Errorf("FrameService create: %v", err)
+		t.Errorf("HearthService create: %v", err)
 	}
 	if _, err := controllerutil.CreateOrUpdate(ctx, mgr, svcSecret, func() error {
 		svcSecret.Data = map[string][]byte{"k": []byte("v2")}
 		return nil
 	}); err != nil {
-		t.Errorf("FrameService update: %v", err)
+		t.Errorf("HearthService update: %v", err)
 	}
 	if err := mgr.Delete(ctx, svcSecret); err != nil {
-		t.Errorf("FrameService delete: %v", err)
+		t.Errorf("HearthService delete: %v", err)
 	}
 
 	// An added model's volume: only where its role is bound.
@@ -429,8 +429,8 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 		}
 	}
 	if err := admin.Create(ctx, &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: "frame-manager-models", Namespace: writeNS},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "frame-manager-models"},
+		ObjectMeta: metav1.ObjectMeta{Name: "hearthrack-manager-models", Namespace: writeNS},
+		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "hearthrack-manager-models"},
 		Subjects:   []rbacv1.Subject{{Kind: "ServiceAccount", Name: mgrSA, Namespace: mgrNS}},
 	}); err != nil {
 		t.Fatal(err)
@@ -442,7 +442,7 @@ func TestManagerSecretAccessIsPerNamespace(t *testing.T) {
 
 	// ── What it can no longer do ──
 
-	_, err = framectrl.BuildRedfishClient(ctx, mgr, otherNS, bmc)
+	_, err = hearthrackctrl.BuildRedfishClient(ctx, mgr, otherNS, bmc)
 	forbidden(t, "BMC credentials in an unbound namespace", err)
 	forbidden(t, "get in kube-system",
 		mgr.Get(ctx, client.ObjectKey{Namespace: "kube-system", Name: "anything"}, &corev1.Secret{}))

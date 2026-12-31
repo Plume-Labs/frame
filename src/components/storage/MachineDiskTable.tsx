@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { smartCell, type DiskRow } from '@/lib/disk-inventory'
 import { OSD_STATE_LABEL } from '@/lib/storage-labels'
-import type { DiskClaim } from '@/lib/frame-sdk'
+import type { DiskClaim } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import type { Message } from '@/i18n'
 import { fixed } from '@/i18n'
@@ -127,7 +127,7 @@ export function MachineDiskTable({ rows, claims }: { rows: DiskRow[]; claims: Di
                         {t('mdt.smartDetail', { value: t('stv.notCollected'), hours: d.powerOnHours ?? t('mdt.notReportedLong') })}
                       </div>
                       <div>
-                        FrameDiskClaims:{' '}
+                        HearthDiskClaims:{' '}
                         {diskClaims.length === 0
                           ? t('mdt.none')
                           : diskClaims.map((c) => `${c.name} → ${c.destination} (${c.phase})`).join(', ')}

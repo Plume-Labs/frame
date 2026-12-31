@@ -20,7 +20,7 @@ const (
 	u2fTestKeyB = "YmFja3VwS2V5SGFuZGxlQkJC,YmFja3VwUHVibGljS2V5QkJCQg==,es256,+presence+pin"
 )
 
-const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl test@frame"
+const testKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl test@hearthrack"
 
 const lsblkJSON = `{"blockdevices":[
  {"path":"/dev/loop0","size":100,"rota":false,"model":null,"serial":null,"type":"loop","tran":null,"rm":false},
@@ -462,7 +462,7 @@ func TestDetectSeesTheNodeZeroBundleOnTheMedium(t *testing.T) {
 	if hw, _ := Detect(context.Background(), fakeSource(root)); hw.NodeZero {
 		t.Error("bundle reported on a medium without one")
 	}
-	p := filepath.Join(root, "cdrom/frame/node-zero")
+	p := filepath.Join(root, "cdrom/hearthrack/node-zero")
 	if err := os.MkdirAll(p, 0o755); err != nil {
 		t.Fatal(err)
 	}

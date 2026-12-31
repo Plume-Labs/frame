@@ -1,5 +1,5 @@
-// Package alerting receives Alertmanager webhooks into FrameAlert objects and
-// relays them to FrameAlertSubscriptions. See
+// Package alerting receives Alertmanager webhooks into HearthAlert objects and
+// relays them to HearthAlertSubscriptions. See
 // docs/superpowers/specs/2026-09-15-alert-relay-design.md.
 package alerting
 
@@ -25,7 +25,7 @@ const (
 )
 
 // The two values of an Alertmanager webhook alert's status, lowercase on the
-// wire. FrameAlert's own states (AlertStateFiring/Resolved) are capitalised
+// wire. HearthAlert's own states (AlertStateFiring/Resolved) are capitalised
 // and distinct.
 const (
 	StatusFiring   = "firing"
@@ -34,7 +34,7 @@ const (
 
 var fingerprintPattern = regexp.MustCompile(`^[0-9a-f]{1,64}$`)
 
-// Payload is Alertmanager's webhook body, version 4. Frame both reads it and
+// Payload is Alertmanager's webhook body, version 4. Hearthrack both reads it and
 // writes it (one alert per request) to tenants.
 type Payload struct {
 	Version  string  `json:"version"`
@@ -116,7 +116,7 @@ func truncate(s string, max int) string {
 	return s
 }
 
-// LocalFingerprint is the fingerprint of an alert Frame raises itself:
+// LocalFingerprint is the fingerprint of an alert Hearthrack raises itself:
 // Alertmanager's is a stable hash of the labels, and this one is a stable hash
 // of what identifies the alert, 32 digits where Alertmanager's has 16 so the
 // two never meet.

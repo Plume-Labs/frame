@@ -34,7 +34,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 type wipeExec struct {
@@ -94,15 +94,15 @@ const wipeByID = "/dev/disk/by-id/wwn-0x5000cca012345678"
 
 var wipeNow = time.Date(2026, 11, 13, 18, 30, 0, 0, time.UTC)
 
-func freeDisk() framev1beta1.ObservedDisk {
-	return framev1beta1.ObservedDisk{Path: "/dev/sdc", SerialNumber: "SAS600NEW", ByIDPath: wipeByID, Occupancy: "free", LogicalSectorBytes: 512}
+func freeDisk() hearthrackv1beta1.ObservedDisk {
+	return hearthrackv1beta1.ObservedDisk{Path: "/dev/sdc", SerialNumber: "SAS600NEW", ByIDPath: wipeByID, Occupancy: "free", LogicalSectorBytes: 512}
 }
 
-func wipeSetup(t *testing.T, req framev1beta1.DiskWipeRequest) (client.Client, WipeEnv) {
+func wipeSetup(t *testing.T, req hearthrackv1beta1.DiskWipeRequest) (client.Client, WipeEnv) {
 	t.Helper()
 	raw, _ := json.Marshal(req)
 	c := fake.NewClientBuilder().WithScheme(newDiskStatusScheme(t)).WithObjects(&corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{Name: "r320", Annotations: map[string]string{framev1beta1.DiskWipeRequestAnnotation: string(raw)}},
+		ObjectMeta: metav1.ObjectMeta{Name: "r320", Annotations: map[string]string{hearthrackv1beta1.DiskWipeRequestAnnotation: string(raw)}},
 	}).Build()
 	env := WipeEnv{
 		Root:    t.TempDir(),
@@ -113,18 +113,18 @@ func wipeSetup(t *testing.T, req framev1beta1.DiskWipeRequest) (client.Client, W
 	return c, env
 }
 
-func goodRequest() framev1beta1.DiskWipeRequest {
-	return framev1beta1.DiskWipeRequest{ID: "0a1b2c3d-0", ByIDPath: wipeByID, Serial: "SAS600NEW", RequestedAt: metav1.NewTime(wipeNow.Add(-time.Minute))}
+func goodRequest() hearthrackv1beta1.DiskWipeRequest {
+	return hearthrackv1beta1.DiskWipeRequest{ID: "0a1b2c3d-0", ByIDPath: wipeByID, Serial: "SAS600NEW", RequestedAt: metav1.NewTime(wipeNow.Add(-time.Minute))}
 }
 
-func wipeResult(t *testing.T, c client.Client) framev1beta1.DiskWipeResult {
+func wipeResult(t *testing.T, c client.Client) hearthrackv1beta1.DiskWipeResult {
 	t.Helper()
 	var n corev1.Node
 	if err := c.Get(context.Background(), client.ObjectKey{Name: "r320"}, &n); err != nil {
 		t.Fatal(err)
 	}
-	var res framev1beta1.DiskWipeResult
-	if err := json.Unmarshal([]byte(n.Annotations[framev1beta1.DiskWipeResultAnnotation]), &res); err != nil {
+	var res hearthrackv1beta1.DiskWipeResult
+	if err := json.Unmarshal([]byte(n.Annotations[hearthrackv1beta1.DiskWipeResultAnnotation]), &res); err != nil {
 		t.Fatalf("no result: %v", err)
 	}
 	return res
@@ -133,7 +133,7 @@ func wipeResult(t *testing.T, c client.Client) framev1beta1.DiskWipeResult {
 func TestWipeRunsTheFixedCommandsOnTheByIDPath(t *testing.T) {
 	c, env := wipeSetup(t, goodRequest())
 	x := &wipeExec{}
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	res := wipeResult(t, c)
@@ -168,11 +168,11 @@ func TestWipeRunsTheFixedCommandsOnTheByIDPath(t *testing.T) {
 		t.Fatalf("seeks = %v", seeks)
 	}
 	// Answered: a second tick does nothing.
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	n := len(x.argvs)
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	if len(x.argvs) != n {
@@ -183,29 +183,33 @@ func TestWipeRunsTheFixedCommandsOnTheByIDPath(t *testing.T) {
 func TestWipeRefusals(t *testing.T) {
 	cases := []struct {
 		name   string
-		req    func(*framev1beta1.DiskWipeRequest)
-		disks  func() []framev1beta1.ObservedDisk
+		req    func(*hearthrackv1beta1.DiskWipeRequest)
+		disks  func() []hearthrackv1beta1.ObservedDisk
 		env    func(*WipeEnv)
 		reason string
 	}{
-		{"serial differs", func(r *framev1beta1.DiskWipeRequest) { r.Serial = "OTHER" }, nil, nil, "has serial"},
-		{"not free", nil, func() []framev1beta1.ObservedDisk {
+		{"serial differs", func(r *hearthrackv1beta1.DiskWipeRequest) { r.Serial = "OTHER" }, nil, nil, "has serial"},
+		{"not free", nil, func() []hearthrackv1beta1.ObservedDisk {
 			d := freeDisk()
 			d.Occupancy = "lvm-pv"
-			return []framev1beta1.ObservedDisk{d}
+			return []hearthrackv1beta1.ObservedDisk{d}
 		}, nil, "not free"},
-		{"partitioned", nil, func() []framev1beta1.ObservedDisk {
+		{"partitioned", nil, func() []hearthrackv1beta1.ObservedDisk {
 			d := freeDisk()
 			d.Occupancy = "partitioned"
-			return []framev1beta1.ObservedDisk{d}
+			return []hearthrackv1beta1.ObservedDisk{d}
 		}, nil, "not free"},
-		{"absent", nil, func() []framev1beta1.ObservedDisk { return nil }, nil, "0 disks"},
-		{"two at the path", nil, func() []framev1beta1.ObservedDisk { return []framev1beta1.ObservedDisk{freeDisk(), freeDisk()} }, nil, "2 disks"},
-		{"old request", func(r *framev1beta1.DiskWipeRequest) { r.RequestedAt = metav1.NewTime(wipeNow.Add(-time.Hour)) }, nil, nil, "window"},
-		{"request the controller gave up on", func(r *framev1beta1.DiskWipeRequest) { r.RequestedAt = metav1.NewTime(wipeNow.Add(-6 * time.Minute)) }, nil, nil, "window"},
-		{"future request", func(r *framev1beta1.DiskWipeRequest) { r.RequestedAt = metav1.NewTime(wipeNow.Add(time.Hour)) }, nil, nil, "window"},
-		{"sdX path", func(r *framev1beta1.DiskWipeRequest) { r.ByIDPath = "/dev/sdc" }, nil, nil, "not a /dev/disk/by-id"},
-		{"by-id of another kind", func(r *framev1beta1.DiskWipeRequest) { r.ByIDPath = "/dev/disk/by-id/ata-ST500_Z2AW5NWA" }, nil, nil, "not a /dev/disk/by-id"},
+		{"absent", nil, func() []hearthrackv1beta1.ObservedDisk { return nil }, nil, "0 disks"},
+		{"two at the path", nil, func() []hearthrackv1beta1.ObservedDisk {
+			return []hearthrackv1beta1.ObservedDisk{freeDisk(), freeDisk()}
+		}, nil, "2 disks"},
+		{"old request", func(r *hearthrackv1beta1.DiskWipeRequest) { r.RequestedAt = metav1.NewTime(wipeNow.Add(-time.Hour)) }, nil, nil, "window"},
+		{"request the controller gave up on", func(r *hearthrackv1beta1.DiskWipeRequest) {
+			r.RequestedAt = metav1.NewTime(wipeNow.Add(-6 * time.Minute))
+		}, nil, nil, "window"},
+		{"future request", func(r *hearthrackv1beta1.DiskWipeRequest) { r.RequestedAt = metav1.NewTime(wipeNow.Add(time.Hour)) }, nil, nil, "window"},
+		{"sdX path", func(r *hearthrackv1beta1.DiskWipeRequest) { r.ByIDPath = "/dev/sdc" }, nil, nil, "not a /dev/disk/by-id"},
+		{"by-id of another kind", func(r *hearthrackv1beta1.DiskWipeRequest) { r.ByIDPath = "/dev/disk/by-id/ata-ST500_Z2AW5NWA" }, nil, nil, "not a /dev/disk/by-id"},
 		{"resolves elsewhere", nil, nil, func(e *WipeEnv) { e.Resolve = func(string) (string, error) { return "/dev/sda", nil } }, "resolves to /dev/sda"},
 		{"held", nil, nil, func(e *WipeEnv) { e.Holders = func(string) ([]string, error) { return []string{"dm-0"}, nil } }, "held by"},
 	}
@@ -219,7 +223,7 @@ func TestWipeRefusals(t *testing.T) {
 			if tc.env != nil {
 				tc.env(&env)
 			}
-			disks := []framev1beta1.ObservedDisk{freeDisk()}
+			disks := []hearthrackv1beta1.ObservedDisk{freeDisk()}
 			if tc.disks != nil {
 				disks = tc.disks()
 			}
@@ -244,7 +248,7 @@ func TestWipeOncePerRequestID(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := &wipeExec{}
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	if res := wipeResult(t, c); res.OK || !res.Ran || !strings.Contains(res.Message, "already acted") {
@@ -263,7 +267,7 @@ func TestWipeRecordsBeforeActing(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := &wipeExec{}
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	if res := wipeResult(t, c); res.Ran || !strings.Contains(res.Message, "cannot") {
@@ -277,7 +281,7 @@ func TestWipeRecordsBeforeActing(t *testing.T) {
 func TestWipeStopsAtTheFirstFailureButSkipsAMissingSgdisk(t *testing.T) {
 	c, env := wipeSetup(t, goodRequest())
 	x := &wipeExec{fail: map[string]error{"sgdisk": exit127{}}}
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	if res := wipeResult(t, c); !res.OK || !strings.Contains(res.Message, "sgdisk not installed") {
@@ -286,7 +290,7 @@ func TestWipeStopsAtTheFirstFailureButSkipsAMissingSgdisk(t *testing.T) {
 
 	c, env = wipeSetup(t, goodRequest())
 	x = &wipeExec{fail: map[string]error{"wipefs": errors.New("exit status 1")}}
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	if res := wipeResult(t, c); res.OK || !res.Ran || len(changing(x.argvs)) != 1 {
@@ -333,7 +337,7 @@ func TestWipeFailsWhenABlueStoreLabelIsStillReadBack(t *testing.T) {
 	for _, off := range []int64{0, gib, 100 * gib} {
 		c, env := wipeSetup(t, goodRequest())
 		x := &wipeExec{label: &off}
-		if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+		if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 			t.Fatal(err)
 		}
 		res := wipeResult(t, c)
@@ -346,7 +350,7 @@ func TestWipeFailsWhenABlueStoreLabelIsStillReadBack(t *testing.T) {
 func TestWipeRefusesBeforeActingWhenTheSizeIsUnreadable(t *testing.T) {
 	c, env := wipeSetup(t, goodRequest())
 	x := &wipeExec{fail: map[string]error{"blockdev": errors.New("exit status 1")}}
-	if err := ServiceWipeRequest(context.Background(), c, "r320", []framev1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
+	if err := ServiceWipeRequest(context.Background(), c, "r320", []hearthrackv1beta1.ObservedDisk{freeDisk()}, x, env); err != nil {
 		t.Fatal(err)
 	}
 	if res := wipeResult(t, c); res.OK || res.Ran || len(x.argvs) != 1 {

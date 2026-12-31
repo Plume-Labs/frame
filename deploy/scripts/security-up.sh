@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # security-up.sh — runtime threat detection for the cluster: Falco (eBPF syscall
 # monitoring) + Falcosidekick (exposes detections as Prometheus metrics that the
-# Frame Security screen reads via the pod-proxy).
+# Hearthrack Security screen reads via the pod-proxy).
 #
 # Falco is CNI-agnostic (kernel/syscall level) — detects shell-in-container,
 # privilege escalation, sensitive-file reads, crypto-miners, unexpected exec,
@@ -76,7 +76,7 @@ kubectl -n falco rollout status deploy/falco-falcosidekick --timeout=180s
 # The chart has no commonLabels knob (only podLabels, which the Applications
 # view doesn't read) — label the objects directly so falco + falco-k8saudit
 # (two separate Helm releases, each with their own instance label) group
-# into one Frame Applications card instead of splitting into three.
+# into one Hearthrack Applications card instead of splitting into three.
 kubectl -n falco label ds/falco deploy/falco-falcosidekick deploy/falco-k8s-metacollector \
   app.kubernetes.io/part-of=falco --overwrite 2>/dev/null || true
 
@@ -97,7 +97,7 @@ kubectl -n trivy-system rollout status statefulset/trivy-server --timeout=180s
 # opening its own local BoltDB cache — fixes the lock-contention crash that
 # hit any multi-container target pod (they all shared one job-pod emptyDir
 # /tmp, so sibling scan containers raced for the same cache lock).
-# The Frame Security screen reads these CRDs (VulnerabilityReport / ConfigAuditReport)
+# The Hearthrack Security screen reads these CRDs (VulnerabilityReport / ConfigAuditReport)
 # via the pod SA — cluster-control-viewer includes aquasecurity.github.io (rbac.yaml).
 
 say "Falco k8saudit plugin (API-level attack detection → same falcosidekick)"

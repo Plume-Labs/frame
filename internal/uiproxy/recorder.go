@@ -13,14 +13,14 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-// TaskRecorder writes one FrameTask per mutating request.
+// TaskRecorder writes one HearthTask per mutating request.
 //
 // It writes with the pod ServiceAccount rather than through impersonation
 // on purpose: a viewer must be able to leave the trace of their own 403,
-// and a viewer cannot create FrameTasks.
+// and a viewer cannot create HearthTasks.
 type TaskRecorder struct {
 	c   client.Client
 	ns  string
@@ -37,13 +37,13 @@ func NewRecorder(c client.Client, namespace string, log *slog.Logger) *TaskRecor
 func verbForMethod(method string) string {
 	switch method {
 	case http.MethodPost:
-		return framev1beta1.TaskVerbCreate
+		return hearthrackv1beta1.TaskVerbCreate
 	case http.MethodPut:
-		return framev1beta1.TaskVerbUpdate
+		return hearthrackv1beta1.TaskVerbUpdate
 	case http.MethodPatch:
-		return framev1beta1.TaskVerbPatch
+		return hearthrackv1beta1.TaskVerbPatch
 	case http.MethodDelete:
-		return framev1beta1.TaskVerbDelete
+		return hearthrackv1beta1.TaskVerbDelete
 	}
 	return ""
 }
@@ -53,23 +53,23 @@ func verbForMethod(method string) string {
 // (`new WebSocket()` can issue nothing else) and is authorized as `create
 // pods/exec`. The record says `create` so it can be read against the RBAC rule
 // that allowed it.
-func verbForRequest(r *http.Request, ref framev1beta1.ObjectRef) string {
+func verbForRequest(r *http.Request, ref hearthrackv1beta1.ObjectRef) string {
 	if ref.Subresource == subresourceExec && isExecUpgrade(r) {
-		return framev1beta1.TaskVerbCreate
+		return hearthrackv1beta1.TaskVerbCreate
 	}
 	return verbForMethod(r.Method)
 }
 
-// maxAction is FrameTaskSpec.Action's CRD cap. Past it the apiserver refuses
-// the FrameTask create, the recorder logs the error, and the action proceeds
+// maxAction is HearthTaskSpec.Action's CRD cap. Past it the apiserver refuses
+// the HearthTask create, the recorder logs the error, and the action proceeds
 // with no record — the cost of overflowing is a silent hole in the trail.
 const maxAction = 200
 
 // execAction names the session the way a person would. The console cannot
-// supply an X-Frame-Action here: `new WebSocket()` takes a URL and a
+// supply an X-Hearthrack-Action here: `new WebSocket()` takes a URL and a
 // subprotocol list, and no header, so the label every other write carries has
 // nowhere to travel and the recorder builds it instead.
-func execAction(ref framev1beta1.ObjectRef, q url.Values) string {
+func execAction(ref hearthrackv1beta1.ObjectRef, q url.Values) string {
 	s := fmt.Sprintf("open a shell in %s/%s", ref.Namespace, ref.Name)
 	if c := q.Get("container"); c != "" {
 		s = fmt.Sprintf("%s (%s)", s, c)
@@ -77,7 +77,7 @@ func execAction(ref framev1beta1.ObjectRef, q url.Values) string {
 	return boundAction(s)
 }
 
-// boundAction holds a label inside FrameTaskSpec.Action's cap, counting
+// boundAction holds a label inside HearthTaskSpec.Action's cap, counting
 // characters rather than bytes because that is what a CRD's maxLength counts.
 // A byte bound would cut an accented label at half its allowance, and a byte
 // slice can land mid-rune and store invalid UTF-8 — a worse record than a
@@ -120,9 +120,9 @@ func isDryRun(q url.Values) bool {
 //
 // It used to return the resource as a second value, which every caller
 // discarded — the reference already carries it.
-func parsePath(p string) (framev1beta1.ObjectRef, bool) {
+func parsePath(p string) (hearthrackv1beta1.ObjectRef, bool) {
 	seg := strings.Split(strings.Trim(p, "/"), "/")
-	var ref framev1beta1.ObjectRef
+	var ref hearthrackv1beta1.ObjectRef
 	var rest []string
 	switch {
 	case len(seg) >= 3 && seg[0] == "api":
@@ -131,14 +131,14 @@ func parsePath(p string) (framev1beta1.ObjectRef, bool) {
 		ref.Group = seg[1]
 		rest = seg[3:]
 	default:
-		return framev1beta1.ObjectRef{}, false
+		return hearthrackv1beta1.ObjectRef{}, false
 	}
 	if len(rest) >= 2 && rest[0] == "namespaces" && len(rest) > 2 {
 		ref.Namespace = rest[1]
 		rest = rest[2:]
 	}
 	if len(rest) == 0 {
-		return framev1beta1.ObjectRef{}, false
+		return hearthrackv1beta1.ObjectRef{}, false
 	}
 	ref.Resource = rest[0]
 	ref.Name = "-"
@@ -164,13 +164,13 @@ func (t *TaskRecorder) Start(ctx context.Context, id Identity, r *http.Request) 
 	if verb == "" {
 		return ""
 	}
-	action := boundAction(r.Header.Get("X-Frame-Action"))
+	action := boundAction(r.Header.Get("X-Hearthrack-Action"))
 	if action == "" && ref.Subresource == subresourceExec && isExecUpgrade(r) {
 		action = execAction(ref, q)
 	}
-	task := &framev1beta1.FrameTask{
+	task := &hearthrackv1beta1.HearthTask{
 		ObjectMeta: metav1.ObjectMeta{GenerateName: "task-", Namespace: t.ns},
-		Spec: framev1beta1.FrameTaskSpec{
+		Spec: hearthrackv1beta1.HearthTaskSpec{
 			User:   id.User,
 			Verb:   verb,
 			Target: ref,
@@ -182,8 +182,8 @@ func (t *TaskRecorder) Start(ctx context.Context, id Identity, r *http.Request) 
 		t.log.Error("could not record task", "err", err, "user", id.User, "path", r.URL.Path)
 		return ""
 	}
-	task.Status = framev1beta1.FrameTaskStatus{
-		Phase:     framev1beta1.TaskPhaseRunning,
+	task.Status = hearthrackv1beta1.HearthTaskStatus{
+		Phase:     hearthrackv1beta1.TaskPhaseRunning,
 		StartedAt: new(metav1.Now()),
 	}
 	if err := t.c.Status().Update(ctx, task); err != nil {
@@ -196,17 +196,17 @@ func (t *TaskRecorder) Finish(ctx context.Context, name string, httpCode int) {
 	if name == "" {
 		return
 	}
-	var task framev1beta1.FrameTask
+	var task hearthrackv1beta1.HearthTask
 	if err := t.c.Get(ctx, client.ObjectKey{Name: name, Namespace: t.ns}, &task); err != nil {
 		t.log.Error("could not close task", "err", err, "task", name)
 		return
 	}
-	phase := framev1beta1.TaskPhaseSucceeded
+	phase := hearthrackv1beta1.TaskPhaseSucceeded
 	// 101 is what a hijacked upgrade leaves behind (statusRecorder.Hijack): the
 	// session opened. It is below 200, so a bare 2xx test would file every
 	// successful shell as a failure.
 	if httpCode != http.StatusSwitchingProtocols && (httpCode < 200 || httpCode >= 300) {
-		phase = framev1beta1.TaskPhaseFailed
+		phase = hearthrackv1beta1.TaskPhaseFailed
 	}
 	task.Status.Phase = phase
 	task.Status.HTTPCode = int32(httpCode)
@@ -219,7 +219,7 @@ func (t *TaskRecorder) Finish(ctx context.Context, name string, httpCode int) {
 // Purge deletes finished tasks older than the window. Running tasks are
 // never deleted: one that never finished is a bug worth seeing.
 func (t *TaskRecorder) Purge(ctx context.Context, olderThan time.Duration) error {
-	var list framev1beta1.FrameTaskList
+	var list hearthrackv1beta1.HearthTaskList
 	if err := t.c.List(ctx, &list, client.InNamespace(t.ns)); err != nil {
 		return err
 	}

@@ -52,15 +52,15 @@ type Workload struct {
 // install. ui and uiproxy are two containers of one Deployment.
 func DefaultWorkloads() map[string]Workload {
 	return map[string]Workload{
-		"controller": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-controller-manager", Container: "manager"},
-		"provisiond": {Kind: kindDeployment, Namespace: "frame-system", Name: "frame-provisiond", Container: "provisiond"},
+		"controller": {Kind: kindDeployment, Namespace: "hearthrack-system", Name: "hearthrack-controller-manager", Container: "manager"},
+		"provisiond": {Kind: kindDeployment, Namespace: "hearthrack-system", Name: "hearthrack-provisiond", Container: "provisiond"},
 		"authd":      {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-auth", Container: "authd"},
 		"uiproxy":    {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "uiproxy"},
 		"ui": {Kind: kindDeployment, Namespace: "cluster-control", Name: "cluster-control-ui", Container: "ui",
 			// The console's HTTPS front when the guided installer was given a name (hack/node-zero/console-tls.yaml).
 			Also: &Workload{Kind: kindDeployment, Namespace: "cluster-control", Name: "hearthrack-console-tls", Container: "nginx"}},
-		"agent":        {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-tuning-agent", Container: "agent"},
-		"node-updates": {Kind: kindDaemonSet, Namespace: "kube-system", Name: "frame-node-updates", Container: "node-updates"},
+		"agent":        {Kind: kindDaemonSet, Namespace: "kube-system", Name: "hearthrack-node-tuning-agent", Container: "agent"},
+		"node-updates": {Kind: kindDaemonSet, Namespace: "kube-system", Name: "hearthrack-node-updates", Container: "node-updates"},
 	}
 }
 

@@ -37,7 +37,7 @@ func SetupInferenceModelWebhookWithManager(mgr ctrl.Manager, p *inference.Provid
 		Complete()
 }
 
-// +kubebuilder:webhook:path=/validate-services-plume-labs-io-v1beta1-inferencemodel,mutating=false,failurePolicy=fail,sideEffects=None,groups=services.plume-labs.io,resources=inferencemodels,verbs=create;update;delete,versions=v1beta1,name=vinferencemodel-v1beta1.kb.io,admissionReviewVersions=v1
+// +kubebuilder:webhook:path=/validate-services-hearthrack-com-v1beta1-inferencemodel,mutating=false,failurePolicy=fail,sideEffects=None,groups=services.hearthrack.com,resources=inferencemodels,verbs=create;update;delete,versions=v1beta1,name=vinferencemodel-v1beta1.kb.io,admissionReviewVersions=v1
 
 // InferenceModelCustomValidator refuses to delete a model something serves: the
 // instance would keep running and report SizeRefused until someone puts the
@@ -77,9 +77,9 @@ func (v *InferenceModelCustomValidator) ValidateUpdate(
 func (v *InferenceModelCustomValidator) ValidateDelete(
 	ctx context.Context, model *servicesv1beta1.InferenceModel,
 ) (admission.Warnings, error) {
-	var services servicesv1beta1.FrameServiceList
+	var services servicesv1beta1.HearthServiceList
 	if err := v.Reader.List(ctx, &services); err != nil {
-		return nil, fmt.Errorf("listing the FrameServices that may serve %s: %w", model.Name, err)
+		return nil, fmt.Errorf("listing the HearthServices that may serve %s: %w", model.Name, err)
 	}
 	var users []string
 	for i := range services.Items {

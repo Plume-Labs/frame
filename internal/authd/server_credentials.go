@@ -8,7 +8,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // credentialView is what a caller may see of an enrolled authenticator.
@@ -22,7 +22,7 @@ import (
 // exist. The exposure here is safe for a different reason: an ID without the
 // matching private key confers nothing, and this route only ever hands one
 // to the account's own owner or to an admin who could already read it
-// straight off the FrameUser's status through the apiserver.
+// straight off the HearthUser's status through the apiserver.
 type credentialView struct {
 	ID        string      `json:"id"`
 	Label     string      `json:"label,omitempty"`
@@ -36,14 +36,14 @@ type credentialView struct {
 //
 // The role check is what stops this being an account-enumerator: without it
 // any signed-in viewer could walk a list of addresses and read existence off
-// the 200/404 difference. An admin can already list every FrameUser through
+// the 200/404 difference. An admin can already list every HearthUser through
 // the apiserver, so the same answer costs nothing there.
-func (s *Server) subjectOf(w http.ResponseWriter, r *http.Request, caller *framev1beta1.FrameUser) (*framev1beta1.FrameUser, bool) {
+func (s *Server) subjectOf(w http.ResponseWriter, r *http.Request, caller *hearthrackv1beta1.HearthUser) (*hearthrackv1beta1.HearthUser, bool) {
 	email := r.URL.Query().Get("user")
 	if email == "" || email == caller.Spec.Email {
 		return caller, true
 	}
-	if caller.Spec.Role != framev1beta1.RoleAdmin {
+	if caller.Spec.Role != hearthrackv1beta1.RoleAdmin {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return nil, false
 	}
@@ -55,7 +55,7 @@ func (s *Server) subjectOf(w http.ResponseWriter, r *http.Request, caller *frame
 		// across both cases so a caller cannot use it to learn which
 		// addresses exist. That protection is unnecessary on this path: only
 		// an admin ever reaches it (the role check above), and an admin can
-		// already enumerate every FrameUser's existence through the
+		// already enumerate every HearthUser's existence through the
 		// apiserver, so distinguishing the two answers here tells them
 		// nothing they could not already ask for directly.
 		http.Error(w, "no such account", http.StatusNotFound)

@@ -1,8 +1,8 @@
-# The release syncer's whole grant: it writes FrameRelease objects (the signed
+# The release syncer's whole grant: it writes HearthRelease objects (the signed
 # releases it found in the registry) and their status (what it verified), in one
-# namespace, and nothing else. It cannot touch a workload, a FrameUpdate or a
+# namespace, and nothing else. It cannot touch a workload, a HearthUpdate or a
 # secret; the updater, which can change a workload's image, runs under another
-# ServiceAccount and has no write right on FrameRelease.
+# ServiceAccount and has no write right on HearthRelease.
 #
 # That split is the point: `status.verified` is the word the updater trusts, and
 # only this account can write it, after checking the cosign signatures
@@ -11,32 +11,32 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: frame-release-sync
-  namespace: frame-system
+  name: hearthrack-release-sync
+  namespace: hearthrack-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: frame-release-sync
-  namespace: frame-system
+  name: hearthrack-release-sync
+  namespace: hearthrack-system
 rules:
-  - apiGroups: [frame.plume-labs.io]
-    resources: [framereleases]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthreleases]
     verbs: [get, list, create, update]
-  - apiGroups: [frame.plume-labs.io]
-    resources: [framereleases/status]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthreleases/status]
     verbs: [get, update]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: frame-release-sync
-  namespace: frame-system
+  name: hearthrack-release-sync
+  namespace: hearthrack-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: frame-release-sync
+  name: hearthrack-release-sync
 subjects:
   - kind: ServiceAccount
-    name: frame-release-sync
-    namespace: frame-system
+    name: hearthrack-release-sync
+    namespace: hearthrack-system

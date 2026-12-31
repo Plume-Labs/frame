@@ -3,7 +3,7 @@
 // file, not the .tsx screen. The screen files update requests; the in-cluster updater decides: it answers
 // "can the cluster afford an update now", it does not perform one.
 
-import type { ReleaseView, RunningComponent, UpdateRequestView } from './frame-sdk'
+import type { ReleaseView, RunningComponent, UpdateRequestView } from './hearthrack-sdk'
 
 export interface ImageRef {
   repository: string
@@ -11,7 +11,7 @@ export interface ImageRef {
   version: string
 }
 
-/** Split `registry:5000/frame-ui:abc123` into repository and version. */
+/** Split `registry:5000/hearthrack-ui:abc123` into repository and version. */
 export function parseImage(image: string): ImageRef {
   const at = image.indexOf('@')
   if (at >= 0) {

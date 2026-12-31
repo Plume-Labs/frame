@@ -1,0 +1,52 @@
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants read-only access to hearthrack.com/hearthusers.
+# This role is intended for users who need visibility into these resources
+# without permissions to modify them. It is ideal for monitoring purposes and limited-access viewing.
+#
+# Unlike every other viewer tier, this one has **no hearthusers/status rule at
+# all**: status.passwordHash is an argon2id credential (F11).
+#
+# Be clear about what that does and does not buy, because it is easy to read
+# too much into it. Measured against a real apiserver: a plain
+# `GET hearthusers` returns the whole object, status included, so this tier
+# CAN still read the hash. The status subresource splits writes, not reads.
+# Removing the rule denies the dedicated /status endpoint and nothing more.
+#
+# It is kept because it is correct — a read-only tier has no business on a
+# credential endpoint — and because it is the shape this role must already
+# have when the hash moves to a Secret, which is the only change that makes
+# the hash genuinely unreadable here. Until then, granting this role is
+# granting the password hashes. See hearthuser_admin_role.yaml.
+
+#
+# NOT IN THE AGGREGATION (2026-09-08, whole-branch review C4). This role
+# carries no `rbac.hearthrack.com/tier` label, so `hearthrack-viewer` does not
+# pick it up and `hearthrack:viewers` does not hold it.
+#
+# It had `tier: viewer` for one commit, which is exactly what the deployment
+# guide — edited by the same branch — says never to do: `get hearthusers`
+# returns the whole object including `status.passwordHash`, so holding this
+# role is holding every account's argon2id hash, and the branch bound it to
+# the lowest tier of all. See docs/deployment.md, "RBAC".
+#
+# Account management belongs to `hearthrack:admins` via `hearthuser-admin-role`,
+# which is the one HearthUser tier still labelled.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthuser-viewer-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthusers
+  verbs:
+  - get
+  - list
+  - watch

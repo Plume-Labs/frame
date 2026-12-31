@@ -19,7 +19,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 	"github.com/hearthrack/hearthrack/internal/services/provider/bucketclaim"
@@ -92,13 +92,13 @@ func adopting() map[string]string {
 	}
 }
 
-func service(params map[string]string) *servicesv1beta1.FrameService {
-	spec := servicesv1beta1.FrameServiceSpec{Type: "postgres", ServiceClass: framev1beta1.ServiceClass("HIGH")}
-	spec.Parameters = map[string]framev1beta1.ParameterValue{}
+func service(params map[string]string) *servicesv1beta1.HearthService {
+	spec := servicesv1beta1.HearthServiceSpec{Type: "postgres", ServiceClass: hearthrackv1beta1.ServiceClass("HIGH")}
+	spec.Parameters = map[string]hearthrackv1beta1.ParameterValue{}
 	for k, v := range params {
-		spec.Parameters[k] = framev1beta1.ParameterValue(v)
+		spec.Parameters[k] = hearthrackv1beta1.ParameterValue(v)
 	}
-	return &servicesv1beta1.FrameService{ObjectMeta: metav1.ObjectMeta{Name: "shop-db", Namespace: ns}, Spec: spec}
+	return &servicesv1beta1.HearthService{ObjectMeta: metav1.ObjectMeta{Name: "shop-db", Namespace: ns}, Spec: spec}
 }
 
 // writes counts what reaches the apiserver, so "nothing written" is measured
@@ -122,7 +122,7 @@ func newProvider(t *testing.T, objs ...client.Object) (*Provider, client.Client,
 	return New(c), c, w
 }
 
-func reconcile(t *testing.T, p *Provider, svc *servicesv1beta1.FrameService) provider.Result {
+func reconcile(t *testing.T, p *Provider, svc *servicesv1beta1.HearthService) provider.Result {
 	t.Helper()
 	res, err := p.Reconcile(context.Background(), svc)
 	if err != nil {
@@ -233,12 +233,12 @@ func TestCreatesAClusterOnceWhenThereIsNone(t *testing.T) {
 	}
 }
 
-func res(t *testing.T, p *Provider, svc *servicesv1beta1.FrameService) provider.Result {
+func res(t *testing.T, p *Provider, svc *servicesv1beta1.HearthService) provider.Result {
 	t.Helper()
 	return reconcile(t, p, svc)
 }
 
-func mustSettings(t *testing.T, svc *servicesv1beta1.FrameService) settings {
+func mustSettings(t *testing.T, svc *servicesv1beta1.HearthService) settings {
 	t.Helper()
 	s, ok := settingsOf(svc)
 	if !ok {
@@ -255,7 +255,7 @@ func TestNeverRecreates(t *testing.T) {
 	leftover := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: "pgdata-shop-db-0", Namespace: ns}}
 	tests := []struct {
 		name string
-		svc  *servicesv1beta1.FrameService
+		svc  *servicesv1beta1.HearthService
 		objs []client.Object
 		want string
 	}{
@@ -322,7 +322,7 @@ func TestTheLabelDoesNotReplaceTheUID(t *testing.T) {
 	}
 }
 
-// The same, for a cluster Frame created: a restore under a new UID is taken
+// The same, for a cluster Hearthrack created: a restore under a new UID is taken
 // back by no one but a person.
 func TestARestoredClusterIsNotClaimedByCreate(t *testing.T) {
 	restored := liveCluster()

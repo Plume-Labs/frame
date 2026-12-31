@@ -23,7 +23,7 @@ export const EXEC_SUBPROTOCOL = 'v4.channel.k8s.io'
  * `new WebSocket(url, protocols)` is the only WebSocket a browser can open and
  * it accepts no request headers, so the `Authorization` header every other
  * request in the console carries has nowhere to go. Kubernetes' own convention
- * puts the token in an extra subprotocol instead; here `frame-uiproxy` is what
+ * puts the token in an extra subprotocol instead; here `hearthrack-uiproxy` is what
  * consumes and strips it (`bearerProtocolPrefix` in
  * `internal/uiproxy/websocket.go`), because the token is authd's and the
  * apiserver would neither accept it nor recognise the entry.

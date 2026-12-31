@@ -1,7 +1,7 @@
 # Falco k8saudit plugin — ingests kube-apiserver audit events (no kernel driver)
 # and routes detections to the EXISTING falcosidekick, so API-level attacks
 # (privileged pod created, exec into pod, RBAC change, secret access, anonymous
-# access) land in the same metric the Frame Security screen reads (source=k8s_audit).
+# access) land in the same metric the Hearthrack Security screen reads (source=k8s_audit).
 #   helm upgrade -i falco-k8saudit falcosecurity/falco -n falco -f falco-k8saudit-values.yaml
 driver: { enabled: false }
 collectors: { enabled: false }

@@ -13,7 +13,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // maxEmailLength mirrors the CRD's MaxLength on spec.email (RFC 5321's limit,
@@ -25,11 +25,11 @@ const maxEmailLength = 254
 // link that can give it one.
 //
 // The role is operator or viewer, and that is a consequence rather than a
-// preference. authd creates the FrameUser under its own ServiceAccount, and
+// preference. authd creates the HearthUser under its own ServiceAccount, and
 // the admission webhook refuses a create carrying spec.role: admin from
 // anyone who is not already an admin, once any admin exists
-// (requireAdminRequester, internal/webhook/frame/v1beta1/frameuser_webhook.go).
-// That guard is what stops everything holding `create frameusers` from minting
+// (requireAdminRequester, internal/webhook/hearthrack/v1beta1/hearthuser_webhook.go).
+// That guard is what stops everything holding `create hearthusers` from minting
 // an admin, and authd holds exactly that. So an admin invite would be refused
 // at admission and surface here as a 500 with an unreadable message; refusing
 // it up front, naming the way through, is the same rule stated where the
@@ -41,7 +41,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if caller.Spec.Role != framev1beta1.RoleAdmin {
+	if caller.Spec.Role != hearthrackv1beta1.RoleAdmin {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -58,9 +58,9 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request: email", http.StatusBadRequest)
 		return
 	}
-	if body.Role != framev1beta1.RoleOperator && body.Role != framev1beta1.RoleViewer {
+	if body.Role != hearthrackv1beta1.RoleOperator && body.Role != hearthrackv1beta1.RoleViewer {
 		msg := "an invitation may only create an operator or a viewer."
-		if body.Role == framev1beta1.RoleAdmin {
+		if body.Role == hearthrackv1beta1.RoleAdmin {
 			// Only the admin case gets the promotion pointer: a typo'd or
 			// empty role is not asking to be an admin, and telling it "go to
 			// the Accounts screen" answers a question it didn't ask.
@@ -72,7 +72,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Identity here is the email, not the derived object name (see
-	// frameUserNameForEmail's own comment): two accounts must never share an
+	// hearthUserNameForEmail's own comment): two accounts must never share an
 	// address, case-insensitively, regardless of what their names happen to
 	// sanitize to. Checked before Create so the common case — inviting
 	// someone twice — gets a message about the email that is actually in
@@ -95,21 +95,21 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	name := frameUserNameForEmail(body.Email)
+	name := hearthUserNameForEmail(body.Email)
 	if name == "" {
 		http.Error(w, "invalid request: email", http.StatusBadRequest)
 		return
 	}
 
-	user := &framev1beta1.FrameUser{
+	user := &hearthrackv1beta1.HearthUser{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.cfg.Namespace},
-		Spec: framev1beta1.FrameUserSpec{
+		Spec: hearthrackv1beta1.HearthUserSpec{
 			Email: body.Email,
 			Role:  body.Role,
-			State: framev1beta1.StateEnabled,
+			State: hearthrackv1beta1.StateEnabled,
 			// Passkey-only, like the first admin: no route sets a password,
 			// and the invitation's whole job is to reach enrolment.
-			PasswordAuth: framev1beta1.PasswordDisabled,
+			PasswordAuth: hearthrackv1beta1.PasswordDisabled,
 		},
 	}
 	if err := s.cfg.Store.Create(r.Context(), user); err != nil {
@@ -121,7 +121,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 			// this Create, or an out-of-band object (created straight
 			// through the apiserver, bypassing authd entirely) already
 			// occupying the derived name under a *different* Spec.Email —
-			// frameUserNameForEmail's hash suffix makes that name collision
+			// hearthUserNameForEmail's hash suffix makes that name collision
 			// vanishingly unlikely for two distinct addresses, but does not
 			// make it impossible.
 			http.Error(w, "an account with that name already exists", http.StatusConflict)
@@ -173,7 +173,7 @@ func (s *Server) handleInvite(w http.ResponseWriter, r *http.Request) {
 // already exists. handleInvite's link is good for InviteTTL and is shown
 // exactly once; if it expires, or the admin closes the dialog before
 // copying it, this is the only way to reach enrolment again short of
-// deleting and re-inviting the FrameUser.
+// deleting and re-inviting the HearthUser.
 //
 // Same admin gate as handleInvite, the same identity lookup handleInviteAccept
 // uses (Store.ByEmail, exact address — never inviteeAlreadyExists's
@@ -191,7 +191,7 @@ func (s *Server) handleInviteLink(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if caller.Spec.Role != framev1beta1.RoleAdmin {
+	if caller.Spec.Role != hearthrackv1beta1.RoleAdmin {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -214,7 +214,7 @@ func (s *Server) handleInviteLink(w http.ResponseWriter, r *http.Request) {
 	default:
 		// Distinct from ErrUserNotFound: an admin reading "no account with
 		// that email" about an address visible in the table above has one
-		// obvious recourse — delete the FrameUser and re-invite, the exact
+		// obvious recourse — delete the HearthUser and re-invite, the exact
 		// destructive path this route exists to remove. A transient list
 		// failure is not "no such account" and must not be answered as one.
 		slog.Error("invite link: failed to look up the account", "error", err)
@@ -295,7 +295,7 @@ const enrolSessionTTL = 15 * time.Minute
 // routes that need it to reach a first credential: it cannot mint an
 // id_token from /auth/token, and it cannot call /auth/invite, no matter what
 // role the account holds.
-func (s *Server) setEnrolSession(w http.ResponseWriter, u *framev1beta1.FrameUser) bool {
+func (s *Server) setEnrolSession(w http.ResponseWriter, u *hearthrackv1beta1.HearthUser) bool {
 	return s.setSessionFor(w, u, PurposeEnrol, enrolSessionTTL)
 }
 
@@ -320,7 +320,7 @@ func (s *Server) setEnrolSession(w http.ResponseWriter, u *framev1beta1.FrameUse
 // whether the token was ever real would be an account-enumeration oracle
 // reachable without any session at all.
 func (s *Server) handleInviteAccept(w http.ResponseWriter, r *http.Request) {
-	// See requireJSON: this route sets frame_session for anyone holding a token.
+	// See requireJSON: this route sets hearthrack_session for anyone holding a token.
 	if !requireJSON(w, r) {
 		return
 	}

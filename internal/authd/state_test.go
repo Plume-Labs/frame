@@ -9,7 +9,7 @@ import (
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // hasSessionCookie reports whether a response handed out a session. Every
@@ -32,15 +32,15 @@ func TestRequireIssuableTreatsAnUnsetStateAsEnabled(t *testing.T) {
 	// tests, an account stored before the field existed — must still be able
 	// to sign in, so the empty string is enabled and only the literal
 	// "disabled" refuses.
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	if err := requireIssuable(u); err != nil {
 		t.Fatalf("requireIssuable on an unset state = %v, want nil", err)
 	}
-	u.Spec.State = framev1beta1.StateEnabled
+	u.Spec.State = hearthrackv1beta1.StateEnabled
 	if err := requireIssuable(u); err != nil {
 		t.Fatalf("requireIssuable on an explicitly enabled account = %v, want nil", err)
 	}
-	u.Spec.State = framev1beta1.StateDisabled
+	u.Spec.State = hearthrackv1beta1.StateDisabled
 	if err := requireIssuable(u); err == nil {
 		t.Fatal("requireIssuable admitted a disabled account")
 	}
@@ -57,7 +57,7 @@ func TestRequireIssuableTreatsAnUnsetStateAsEnabled(t *testing.T) {
 // client the store reads: disabling must cut a session that is already open,
 // within one token lifetime, without anyone touching the cookie.
 func TestTokenPathRefusesADisabledAccount(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	srv, c := bootstrapServer(t, false, u)
 
 	sessRec := httptest.NewRecorder()
@@ -72,12 +72,12 @@ func TestTokenPathRefusesADisabledAccount(t *testing.T) {
 		t.Fatalf("/auth/token while enabled = %d, want 200", rec.Code)
 	}
 
-	var fresh framev1beta1.FrameUser
+	var fresh hearthrackv1beta1.HearthUser
 	if err := c.Get(context.Background(),
 		client.ObjectKey{Name: "alice", Namespace: "cluster-control"}, &fresh); err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	fresh.Spec.State = framev1beta1.StateDisabled
+	fresh.Spec.State = hearthrackv1beta1.StateDisabled
 	if err := c.Update(context.Background(), &fresh); err != nil {
 		t.Fatalf("disable alice: %v", err)
 	}
@@ -93,11 +93,11 @@ func TestTokenPathRefusesADisabledAccount(t *testing.T) {
 // duration of one test, so the handler's post-ceremony half can be driven
 // without signing a real assertion: the alternative is a crypto-heavy
 // test of code that is not what is under test.
-func stubFinishLogin(t *testing.T, u *framev1beta1.FrameUser) {
+func stubFinishLogin(t *testing.T, u *hearthrackv1beta1.HearthUser) {
 	t.Helper()
 	restore := finishLogin
 	t.Cleanup(func() { finishLogin = restore })
-	finishLogin = func(*Authenticator, context.Context, string, []byte) (*framev1beta1.FrameUser, LoginResult, error) {
+	finishLogin = func(*Authenticator, context.Context, string, []byte) (*hearthrackv1beta1.HearthUser, LoginResult, error) {
 		return u, LoginResult{}, nil
 	}
 }
@@ -115,8 +115,8 @@ func postLoginFinish(t *testing.T, srv *Server) *httptest.ResponseRecorder {
 // TestPasskeyLoginPathRefusesADisabledAccount covers path 2 of 3:
 // POST /auth/login/finish.
 func TestPasskeyLoginPathRefusesADisabledAccount(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
-	u.Spec.State = framev1beta1.StateDisabled
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
+	u.Spec.State = hearthrackv1beta1.StateDisabled
 	srv := testServer(t, u)
 	stubFinishLogin(t, u)
 
@@ -134,7 +134,7 @@ func TestPasskeyLoginPathRefusesADisabledAccount(t *testing.T) {
 // setSession and gets its 204. Without this, a handler that rejected every
 // assertion outright would look correct.
 func TestPasskeyLoginPathAdmitsAnEnabledAccount(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	srv := testServer(t, u)
 	stubFinishLogin(t, u)
 

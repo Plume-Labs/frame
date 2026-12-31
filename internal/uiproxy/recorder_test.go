@@ -15,32 +15,32 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 func TestParsePath(t *testing.T) {
 	cases := []struct {
 		path string
-		want framev1beta1.ObjectRef
+		want hearthrackv1beta1.ObjectRef
 		ok   bool
 	}{
-		{"/api/v1/nodes/w2", framev1beta1.ObjectRef{Resource: "nodes", Name: "w2"}, true},
+		{"/api/v1/nodes/w2", hearthrackv1beta1.ObjectRef{Resource: "nodes", Name: "w2"}, true},
 		// The subresource is the difference between draining a pod and
 		// deleting one, and between opening a shell and creating a pod.
 		{"/api/v1/namespaces/acme/pods/api-0/eviction",
-			framev1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "eviction"}, true},
+			hearthrackv1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "eviction"}, true},
 		{"/api/v1/namespaces/acme/pods/api-0/exec",
-			framev1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "exec"}, true},
+			hearthrackv1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "exec"}, true},
 		{"/api/v1/namespaces/acme/pods/api-0/log",
-			framev1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "log"}, true},
-		{"/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs/j-1",
-			framev1beta1.ObjectRef{Group: "frame.plume-labs.io", Resource: "framejobs", Namespace: "frame-system", Name: "j-1"}, true},
+			hearthrackv1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "log"}, true},
+		{"/apis/hearthrack.com/v1beta1/namespaces/hearthrack-system/hearthjobs/j-1",
+			hearthrackv1beta1.ObjectRef{Group: "hearthrack.com", Resource: "hearthjobs", Namespace: "hearthrack-system", Name: "j-1"}, true},
 		{"/apis/apps/v1/namespaces/acme/deployments/api/scale",
-			framev1beta1.ObjectRef{Group: "apps", Resource: "deployments", Namespace: "acme", Name: "api", Subresource: "scale"}, true},
+			hearthrackv1beta1.ObjectRef{Group: "apps", Resource: "deployments", Namespace: "acme", Name: "api", Subresource: "scale"}, true},
 		// A create has no name in the path; the record still has to exist.
-		{"/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs",
-			framev1beta1.ObjectRef{Group: "frame.plume-labs.io", Resource: "framejobs", Namespace: "frame-system", Name: "-"}, true},
-		{"/healthz", framev1beta1.ObjectRef{}, false},
+		{"/apis/hearthrack.com/v1beta1/namespaces/hearthrack-system/hearthjobs",
+			hearthrackv1beta1.ObjectRef{Group: "hearthrack.com", Resource: "hearthjobs", Namespace: "hearthrack-system", Name: "-"}, true},
+		{"/healthz", hearthrackv1beta1.ObjectRef{}, false},
 	}
 	for _, tc := range cases {
 		got, ok := parsePath(tc.path)
@@ -56,36 +56,36 @@ func TestParsePath(t *testing.T) {
 func newRecorderFixture(t *testing.T) (*TaskRecorder, client.Client) {
 	t.Helper()
 	s := scheme.Scheme
-	if err := framev1beta1.AddToScheme(s); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&framev1beta1.FrameTask{}).Build()
-	return NewRecorder(c, "frame-system", nil), c
+	c := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&hearthrackv1beta1.HearthTask{}).Build()
+	return NewRecorder(c, "hearthrack-system", nil), c
 }
 
 func TestStartRecordsTheUserAndAction(t *testing.T) {
 	rec, c := newRecorderFixture(t)
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/w2", nil)
-	req.Header.Set("X-Frame-Action", "cordon node w2")
+	req.Header.Set("X-Hearthrack-Action", "cordon node w2")
 
 	name := rec.Start(context.Background(), Identity{User: "alice@example.com", Groups: []string{"operators"}}, req)
 	if name == "" {
 		t.Fatal("Start recorded nothing")
 	}
-	var task framev1beta1.FrameTask
-	if err := c.Get(context.Background(), client.ObjectKey{Name: name, Namespace: "frame-system"}, &task); err != nil {
+	var task hearthrackv1beta1.HearthTask
+	if err := c.Get(context.Background(), client.ObjectKey{Name: name, Namespace: "hearthrack-system"}, &task); err != nil {
 		t.Fatal(err)
 	}
 	if task.Spec.User != "alice@example.com" {
 		t.Fatalf("User = %q", task.Spec.User)
 	}
-	if task.Spec.Verb != framev1beta1.TaskVerbPatch {
+	if task.Spec.Verb != hearthrackv1beta1.TaskVerbPatch {
 		t.Fatalf("Verb = %q", task.Spec.Verb)
 	}
 	if task.Spec.Action != "cordon node w2" {
 		t.Fatalf("Action = %q", task.Spec.Action)
 	}
-	if task.Status.Phase != framev1beta1.TaskPhaseRunning {
+	if task.Status.Phase != hearthrackv1beta1.TaskPhaseRunning {
 		t.Fatalf("Phase = %q", task.Status.Phase)
 	}
 }
@@ -98,11 +98,11 @@ func TestFinishRecordsFailure(t *testing.T) {
 
 	rec.Finish(context.Background(), name, http.StatusForbidden)
 
-	var task framev1beta1.FrameTask
-	if err := c.Get(context.Background(), client.ObjectKey{Name: name, Namespace: "frame-system"}, &task); err != nil {
+	var task hearthrackv1beta1.HearthTask
+	if err := c.Get(context.Background(), client.ObjectKey{Name: name, Namespace: "hearthrack-system"}, &task); err != nil {
 		t.Fatal(err)
 	}
-	if task.Status.Phase != framev1beta1.TaskPhaseFailed {
+	if task.Status.Phase != hearthrackv1beta1.TaskPhaseFailed {
 		t.Fatalf("Phase = %q, want Failed", task.Status.Phase)
 	}
 	if task.Status.HTTPCode != 403 {
@@ -120,29 +120,29 @@ func TestPurgeKeepsRunningAndRecentTasks(t *testing.T) {
 	recent := metav1.NewTime(time.Now().Add(-time.Hour))
 
 	mk := func(name, phase string, finished *metav1.Time) {
-		task := &framev1beta1.FrameTask{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "frame-system"},
-			Spec: framev1beta1.FrameTaskSpec{
-				User: "a@b.c", Verb: framev1beta1.TaskVerbPatch,
-				Target: framev1beta1.ObjectRef{Resource: "nodes", Name: "w2"},
+		task := &hearthrackv1beta1.HearthTask{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "hearthrack-system"},
+			Spec: hearthrackv1beta1.HearthTaskSpec{
+				User: "a@b.c", Verb: hearthrackv1beta1.TaskVerbPatch,
+				Target: hearthrackv1beta1.ObjectRef{Resource: "nodes", Name: "w2"},
 			},
 		}
 		if err := c.Create(ctx, task); err != nil {
 			t.Fatal(err)
 		}
-		task.Status = framev1beta1.FrameTaskStatus{Phase: phase, FinishedAt: finished}
+		task.Status = hearthrackv1beta1.HearthTaskStatus{Phase: phase, FinishedAt: finished}
 		if err := c.Status().Update(ctx, task); err != nil {
 			t.Fatal(err)
 		}
 	}
-	mk("old-done", framev1beta1.TaskPhaseSucceeded, &old)
-	mk("recent-done", framev1beta1.TaskPhaseSucceeded, &recent)
-	mk("still-running", framev1beta1.TaskPhaseRunning, nil)
+	mk("old-done", hearthrackv1beta1.TaskPhaseSucceeded, &old)
+	mk("recent-done", hearthrackv1beta1.TaskPhaseSucceeded, &recent)
+	mk("still-running", hearthrackv1beta1.TaskPhaseRunning, nil)
 
 	if err := rec.Purge(ctx, 7*24*time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	var list framev1beta1.FrameTaskList
+	var list hearthrackv1beta1.HearthTaskList
 	if err := c.List(ctx, &list); err != nil {
 		t.Fatal(err)
 	}
@@ -172,12 +172,12 @@ func TestFinishTreats101AsASuccessfulSession(t *testing.T) {
 
 	rec.Finish(context.Background(), name, http.StatusSwitchingProtocols)
 
-	var task framev1beta1.FrameTask
+	var task hearthrackv1beta1.HearthTask
 	if err := c.Get(context.Background(),
-		client.ObjectKey{Name: name, Namespace: "frame-system"}, &task); err != nil {
+		client.ObjectKey{Name: name, Namespace: "hearthrack-system"}, &task); err != nil {
 		t.Fatal(err)
 	}
-	if task.Status.Phase != framev1beta1.TaskPhaseSucceeded {
+	if task.Status.Phase != hearthrackv1beta1.TaskPhaseSucceeded {
 		t.Fatalf("Phase = %q, want Succeeded — 101 is a session that opened", task.Status.Phase)
 	}
 }
@@ -198,15 +198,15 @@ func TestStartRecordsAnExecOpenedOverAWebSocket(t *testing.T) {
 	if name == "" {
 		t.Fatal("an exec session left no record")
 	}
-	var task framev1beta1.FrameTask
+	var task hearthrackv1beta1.HearthTask
 	if err := c.Get(context.Background(),
-		client.ObjectKey{Name: name, Namespace: "frame-system"}, &task); err != nil {
+		client.ObjectKey{Name: name, Namespace: "hearthrack-system"}, &task); err != nil {
 		t.Fatal(err)
 	}
 	// `create` is the verb the apiserver authorizes for pods/exec whatever
 	// method carries it. Recording "get" would make the trail disagree with
 	// the RBAC rule that allowed it.
-	if task.Spec.Verb != framev1beta1.TaskVerbCreate {
+	if task.Spec.Verb != hearthrackv1beta1.TaskVerbCreate {
 		t.Fatalf("Verb = %q, want create", task.Spec.Verb)
 	}
 	if task.Spec.Target.Subresource != "exec" {
@@ -269,16 +269,16 @@ func TestStartRecordsTheSamePutWithoutDryRun(t *testing.T) {
 }
 
 func TestExecActionNamesThePodAndContainer(t *testing.T) {
-	ref := framev1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "exec"}
+	ref := hearthrackv1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "exec"}
 	if got := execAction(ref, url.Values{"container": []string{"api"}}); got != "open a shell in acme/api-0 (api)" {
 		t.Fatalf("got %q", got)
 	}
 	if got := execAction(ref, url.Values{}); got != "open a shell in acme/api-0" {
 		t.Fatalf("got %q", got)
 	}
-	// FrameTaskSpec.Action is capped at 200 characters by the CRD, and a
+	// HearthTaskSpec.Action is capped at 200 characters by the CRD, and a
 	// container name arrives from a URL. Over the cap the apiserver refuses the
-	// FrameTask create outright, the recorder logs it, and the session runs
+	// HearthTask create outright, the recorder logs it, and the session runs
 	// with no record at all — the failure is silence, not an error the user
 	// sees.
 	long := execAction(ref, url.Values{"container": []string{strings.Repeat("x", 400)}})
@@ -287,24 +287,24 @@ func TestExecActionNamesThePodAndContainer(t *testing.T) {
 	}
 }
 
-// The console builds X-Frame-Action itself for every write that is not an exec,
+// The console builds X-Hearthrack-Action itself for every write that is not an exec,
 // and about twenty of those call sites compose it from values with no bound of
 // their own — a node name, a namespace and a pod name, for instance. Past the
-// CRD's cap the apiserver refuses the FrameTask create, the recorder logs it,
+// CRD's cap the apiserver refuses the HearthTask create, the recorder logs it,
 // and the write proceeds with no record. The failure is a silent hole in the
 // trail, not an error anyone sees, so the bound belongs here rather than at
 // each site that could forget it.
 func TestStartBoundsAnOverlongActionHeader(t *testing.T) {
 	rec, c := newRecorderFixture(t)
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/w2", nil)
-	req.Header.Set("X-Frame-Action", strings.Repeat("x", 400))
+	req.Header.Set("X-Hearthrack-Action", strings.Repeat("x", 400))
 
 	name := rec.Start(context.Background(), Identity{User: "alice@example.com"}, req)
 	if name == "" {
 		t.Fatal("Start recorded nothing")
 	}
-	var task framev1beta1.FrameTask
-	if err := c.Get(context.Background(), client.ObjectKey{Name: name, Namespace: "frame-system"}, &task); err != nil {
+	var task hearthrackv1beta1.HearthTask
+	if err := c.Get(context.Background(), client.ObjectKey{Name: name, Namespace: "hearthrack-system"}, &task); err != nil {
 		t.Fatal(err)
 	}
 	if n := utf8.RuneCountInString(task.Spec.Action); n > maxAction {
@@ -339,7 +339,7 @@ func TestBoundActionLeavesAShortLabelAlone(t *testing.T) {
 // execAction builds its own label from a container name that arrives in a URL,
 // so it needs the same bound and the same rune-awareness.
 func TestExecActionBoundIsRuneAware(t *testing.T) {
-	ref := framev1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "exec"}
+	ref := hearthrackv1beta1.ObjectRef{Resource: "pods", Namespace: "acme", Name: "api-0", Subresource: "exec"}
 	got := execAction(ref, url.Values{"container": []string{strings.Repeat("é", 300)}})
 	if n := utf8.RuneCountInString(got); n > maxAction {
 		t.Fatalf("action is %d characters, over the cap", n)

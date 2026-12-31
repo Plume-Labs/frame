@@ -80,14 +80,14 @@ var workloadRoles = []struct {
 }{
 	{
 		name:    "cluster-control-workload-operator",
-		groups:  []string{"Group:frame:operators", "Group:frame:admins"},
-		notFor:  []string{"Group:frame:viewers"},
+		groups:  []string{"Group:hearthrack:operators", "Group:hearthrack:admins"},
+		notFor:  []string{"Group:hearthrack:viewers"},
 		purpose: "restart and scale",
 	},
 	{
 		name:    "cluster-control-workload-admin",
-		groups:  []string{"Group:frame:admins"},
-		notFor:  []string{"Group:frame:viewers", "Group:frame:operators"},
+		groups:  []string{"Group:hearthrack:admins"},
+		notFor:  []string{"Group:hearthrack:viewers", "Group:hearthrack:operators"},
 		purpose: "the YAML editor",
 	},
 }

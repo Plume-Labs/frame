@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { createFrameClient, FrameAPIError } from '@/lib/frame-sdk'
+import { createHearthrackClient, HearthrackAPIError } from '@/lib/hearthrack-sdk'
 import type { ScreenId, Usage } from '@/lib/nav'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /**
  * A read that says "used" or "not used". A 404 from the apiserver (CRD or
@@ -12,7 +12,7 @@ export async function usageOf(read: () => Promise<boolean>): Promise<Usage> {
   try {
     return (await read()) ? 'used' : 'unused'
   } catch (e) {
-    return e instanceof FrameAPIError && e.statusCode === 404 ? 'unused' : 'unknown'
+    return e instanceof HearthrackAPIError && e.statusCode === 404 ? 'unused' : 'unknown'
   }
 }
 
@@ -30,13 +30,13 @@ export const PROBES: Partial<Record<ScreenId, () => Promise<Usage>>> = {
   scheduling: async () =>
     anyUsed(
       await Promise.all([
-        usageOf(async () => (await frame.scheduler.listPolicies()).items.length > 0),
-        usageOf(async () => (await frame.resources.listServiceClasses()).items.length > 0),
-        usageOf(async () => (await frame.cluster.volcano()).queues.length > 0),
+        usageOf(async () => (await hearthrack.scheduler.listPolicies()).items.length > 0),
+        usageOf(async () => (await hearthrack.resources.listServiceClasses()).items.length > 0),
+        usageOf(async () => (await hearthrack.cluster.volcano()).queues.length > 0),
       ]),
     ),
-  lineage: () => usageOf(async () => (await frame.cluster.workflows()).length > 0),
-  'provisioned-nodes': () => usageOf(async () => (await frame.nodes.list()).items.length > 0),
+  lineage: () => usageOf(async () => (await hearthrack.cluster.workflows()).length > 0),
+  'provisioned-nodes': () => usageOf(async () => (await hearthrack.nodes.list()).items.length > 0),
 }
 
 /**

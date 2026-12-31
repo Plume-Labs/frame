@@ -4,13 +4,13 @@
 #
 # The CA is self-signed by a namespaced Issuer shipped here, so the target
 # needs nothing pre-existing on the cluster beyond cert-manager. A cluster that
-# already issued frame-auth-ca from another issuer must keep pointing at that
+# already issued hearthrack-auth-ca from another issuer must keep pointing at that
 # issuer (patch `issuerRef` in its overlay): changing the issuer re-issues the
 # CA, and an apiserver started with --oidc-ca-file then distrusts authd.
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: frame-auth-selfsigned
+  name: hearthrack-auth-selfsigned
   namespace: cluster-control
 spec:
   selfSigned: {}
@@ -18,37 +18,37 @@ spec:
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: frame-auth-ca
+  name: hearthrack-auth-ca
   namespace: cluster-control
 spec:
   isCA: true
-  commonName: frame-auth-ca
-  secretName: frame-auth-ca
+  commonName: hearthrack-auth-ca
+  secretName: hearthrack-auth-ca
   duration: 87600h
   privateKey:
     algorithm: ECDSA
     size: 256
   issuerRef:
-    name: frame-auth-selfsigned
+    name: hearthrack-auth-selfsigned
     kind: Issuer
     group: cert-manager.io
 ---
 apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
-  name: frame-auth-ca
+  name: hearthrack-auth-ca
   namespace: cluster-control
 spec:
   ca:
-    secretName: frame-auth-ca
+    secretName: hearthrack-auth-ca
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: frame-auth-tls
+  name: hearthrack-auth-tls
   namespace: cluster-control
 spec:
-  secretName: frame-auth-tls
+  secretName: hearthrack-auth-tls
   duration: 2160h
   renewBefore: 360h
   privateKey:
@@ -58,5 +58,5 @@ spec:
     - cluster-control-auth.cluster-control.svc
     - cluster-control-auth.cluster-control.svc.cluster.local
   issuerRef:
-    name: frame-auth-ca
+    name: hearthrack-auth-ca
     kind: Issuer

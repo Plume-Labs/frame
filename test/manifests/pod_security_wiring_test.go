@@ -11,7 +11,7 @@ import (
 // kustomizationRoots is every top-level kustomize target under
 // deploy/kubernetes that actually ships somewhere: `base` itself (nothing
 // applies it directly, but both overlays embed it), and the two overlays.
-// The Argo CD `frame` Application (deploy/gitops/argocd/applications/frame.yaml)
+// The Argo CD `hearthrack` Application (deploy/gitops/argocd/applications/hearthrack.yaml)
 // syncs deploy/kubernetes/overlays/production — that source is not read here
 // because this package never shells out to kustomize or reads Application
 // objects as a build graph; it walks the same `resources`/`bases` fields
@@ -78,7 +78,7 @@ func resolveKustomizationFiles(t *testing.T, dir string) []string {
 // Deployments/StatefulSets in the application namespaces — without ever rendering
 // deploy/kubernetes/pod-security/namespaces.yaml, the baseline Pod Security
 // enforcement that is the only thing refusing the privileged pod that grant
-// would otherwise allow. Neither overlay, nor the Argo CD `frame` Application,
+// would otherwise allow. Neither overlay, nor the Argo CD `hearthrack` Application,
 // nor any doc referenced the pod-security target at all, so the default
 // deploy path (Argo CD syncing deploy/kubernetes/overlays/production) handed
 // back the exact escalation the 2026-08-10 removal closed.

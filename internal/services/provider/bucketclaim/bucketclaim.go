@@ -1,6 +1,6 @@
 // Package bucketclaim holds what the providers share about a Rook
 // ObjectBucketClaim: it is data, so it carries no owner reference, is kept
-// through a Helm prune, and is labelled for its FrameService.
+// through a Helm prune, and is labelled for its HearthService.
 package bucketclaim
 
 import (
@@ -26,15 +26,15 @@ var GVK = schema.GroupVersionKind{Group: "objectbucket.io", Version: "v1alpha1",
 const (
 	// Class is the StorageClass of every claim made or accepted.
 	Class = "ceph-bucket"
-	// OwnerLabel marks an object as a FrameService's.
-	OwnerLabel = "services.plume-labs.io/frameservice"
+	// OwnerLabel marks an object as a HearthService's.
+	OwnerLabel = "services.hearthrack.com/hearthservice"
 	// KeepAnnotation keeps the object through a Helm prune or uninstall.
 	KeepAnnotation = "helm.sh/resource-policy"
 	KeepValue      = "keep"
 )
 
 // New is an empty claim object named name in svc's namespace.
-func New(svc *servicesv1beta1.FrameService, name string) *unstructured.Unstructured {
+func New(svc *servicesv1beta1.HearthService, name string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetGroupVersionKind(GVK)
 	u.SetName(name)
@@ -53,7 +53,7 @@ func Merge(ctx context.Context, c client.Client, obj *unstructured.Unstructured,
 
 // Ensure creates the claim if it is not there, with generateBucketName as given.
 // created says whether this call made it: false means it already existed.
-func Ensure(ctx context.Context, c client.Client, svc *servicesv1beta1.FrameService, name, generateBucketName string) (created bool, err error) {
+func Ensure(ctx context.Context, c client.Client, svc *servicesv1beta1.HearthService, name, generateBucketName string) (created bool, err error) {
 	obc := New(svc, name)
 	err = c.Get(ctx, client.ObjectKeyFromObject(obc), obc)
 	if err == nil || !apierrors.IsNotFound(err) {
@@ -69,9 +69,9 @@ func Ensure(ctx context.Context, c client.Client, svc *servicesv1beta1.FrameServ
 }
 
 // Keep labels and protects an existing claim: its storage class deletes the
-// bucket with the claim. It returns the other FrameService that owns it, if
+// bucket with the claim. It returns the other HearthService that owns it, if
 // any, and then writes nothing.
-func Keep(ctx context.Context, c client.Client, svc *servicesv1beta1.FrameService, name string) (foreignOwner string, err error) {
+func Keep(ctx context.Context, c client.Client, svc *servicesv1beta1.HearthService, name string) (foreignOwner string, err error) {
 	obc := New(svc, name)
 	if err := c.Get(ctx, client.ObjectKeyFromObject(obc), obc); err != nil {
 		return "", fmt.Errorf("reading it: %w", err)

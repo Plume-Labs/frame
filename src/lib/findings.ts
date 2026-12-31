@@ -7,7 +7,7 @@ import {
   ReleaseView,
   TaskRecord,
   UpdateRequestView,
-} from './frame-sdk'
+} from './hearthrack-sdk'
 import { ongoingAlerts, type RegistryAlert } from './alert-registry'
 import type { Cache } from './caches'
 import type { Database } from './databases'
@@ -79,7 +79,7 @@ export function collectFindings(
     alerts?: AlertsStatus | null
     /** `alerts` was kept from before a failed refresh: it says nothing of what came since. */
     alertsStale?: boolean
-    /** The alert registry (FrameAlert): `ongoingAlerts` says which of its entries count. */
+    /** The alert registry (HearthAlert): `ongoingAlerts` says which of its entries count. */
     registry?: RegistryAlert[]
     ceph?: CephStatus | null
     backups?: BackupStatus | null
@@ -498,7 +498,7 @@ function machineChecks(machines: Pick<Machine, 'name' | 'storageConditions'>[]):
 }
 
 /**
- * A FrameService that is not Ready. `InstanceLost` is the queue whose volume
+ * A HearthService that is not Ready. `InstanceLost` is the queue whose volume
  * was replaced — jobs written before it are gone — so it is the one that is
  * destructive; anything else not Ready (still provisioning, a bad parameter)
  * is a warning.

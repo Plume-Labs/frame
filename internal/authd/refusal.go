@@ -13,7 +13,7 @@ import (
 // refusalLog bounds the lines an anonymous caller can write by being refused.
 var refusalLog = rate.NewLimiter(rate.Limit(1), 10)
 
-// logRefusal says why a sign-in got its bare 401, never naming the FrameUser
+// logRefusal says why a sign-in got its bare 401, never naming the HearthUser
 // and so the account: an API error is reduced to its reason, a transport error
 // loses its URL. InternalError keeps its message, which is where a failing
 // webhook says so.

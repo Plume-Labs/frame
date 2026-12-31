@@ -9,10 +9,10 @@ metadata:
 spec:
   tls:
     - hosts:
-        - frame-dev.REPLACE_YOUR_DOMAIN
+        - hearthrack-dev.REPLACE_YOUR_DOMAIN
       secretName: cluster-control-tls-dev
   rules:
-    - host: frame-dev.REPLACE_YOUR_DOMAIN
+    - host: hearthrack-dev.REPLACE_YOUR_DOMAIN
       http:
         paths:
           - path: /

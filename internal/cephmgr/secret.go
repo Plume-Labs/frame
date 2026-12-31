@@ -29,7 +29,7 @@ import (
 // SecretName is the Secret holding the dashboard account, in the manager's
 // namespace. Keys: url (https://host:port), username, password, ca.crt
 // (the dashboard's certificate, PEM), serverName (the name in it).
-const SecretName = "frame-ceph-dashboard"
+const SecretName = "hearthrack-ceph-dashboard"
 
 // SecretLoader reads the account from the Secret on every call, through a
 // non-caching reader: the manager must not watch every Secret of the

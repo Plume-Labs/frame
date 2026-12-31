@@ -1,0 +1,40 @@
+# This role deliberately carries no rbac.hearthrack.com/tier label.
+#
+# A HearthUpdate moves Hearthrack itself to another version or back, which restarts the control plane and the console. Creating one is therefore admin only, like a HearthCephAction: labelling this file would let hearthrack-editor aggregate its create verb, a one-request promotion from "can edit workloads" to "can restart the whole platform".
+#
+# Same shape as hearthcephaction_editor_role.yaml and hearthdiskclaim_editor_role.yaml.
+
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants edit access to HearthUpdate resources including creation, modification and
+# deletion, without administrative capabilities like bulk deletion.
+#
+# Bind it deliberately if you want it, to a group, never to a user.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthupdate-editor-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthupdates
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthupdates/status
+  verbs:
+  - get

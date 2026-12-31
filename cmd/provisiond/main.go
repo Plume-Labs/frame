@@ -66,7 +66,7 @@ func configFromEnv(get func(string) string) config {
 	return config{
 		BuildAddr: or(get("BUILD_ADDR"), ":8080"),
 		MediaAddr: or(get("MEDIA_ADDR"), ":8081"),
-		ImagesDir: or(get("IMAGES_DIR"), "/var/lib/frame/images"),
+		ImagesDir: or(get("IMAGES_DIR"), "/var/lib/hearthrack/images"),
 		MediaURL:  get("MEDIA_URL"),
 	}
 }
@@ -134,7 +134,7 @@ func run() error {
 
 	// One store, both listeners: the media listener writes to it, the build
 	// listener reads from it. This is the only object the two share, and it
-	// is why frame-provisiond stays at replicas: 1 -- a second replica would
+	// is why hearthrack-provisiond stays at replicas: 1 -- a second replica would
 	// answer the controller's reads from a memory the machine never wrote to.
 	beacons := provision.NewBeaconStore(0)
 

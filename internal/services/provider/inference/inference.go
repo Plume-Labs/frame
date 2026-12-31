@@ -57,12 +57,12 @@ const (
 	containerPort = 8080
 	// listenHost is the address it binds.
 	listenHost = "0.0.0.0"
-	// serviceClassLabel is the label the FrameNode controller already writes
-	// on every node (see internal/controller/frame/framenode_controller.go).
+	// serviceClassLabel is the label the HearthNode controller already writes
+	// on every node (see internal/controller/hearthrack/hearthnode_controller.go).
 	// Reusing it as a nodeSelector is what places the pod on a node of the
-	// requested class without this package ever naming a node: Frame decides
+	// requested class without this package ever naming a node: Hearthrack decides
 	// placement, not the provider.
-	serviceClassLabel = "frame.plume-labs.io/service-class"
+	serviceClassLabel = "hearthrack.com/service-class"
 	// containerName identifies llama.cpp's container within the pod, so
 	// Reconcile can find and update it in place on every pass rather than
 	// replacing the whole Containers slice — see the comment on Reconcile.
@@ -92,7 +92,7 @@ const (
 	tmpMountPath  = "/tmp"
 	// runAsUser is the unprivileged uid llama.cpp runs as. The same uid the
 	// project's own images already use (Dockerfile.controller:23,
-	// Dockerfile.authd:25), so there is one non-root identity across Frame
+	// Dockerfile.authd:25), so there is one non-root identity across Hearthrack
 	// rather than a second convention.
 	//
 	// The image itself declares no USER and would otherwise run as root.
@@ -111,7 +111,7 @@ const (
 	// and exits non-zero, so the pod goes CrashLoopBackOff rather than
 	// failing to start. That reason is in blockedWaitingReasons and the
 	// underlying exit is surfaced by containerBlockedMessage, so the
-	// FrameService reports it in status instead of sitting at
+	// HearthService reports it in status instead of sitting at
 	// RolloutInProgress forever — which is what it did before that was
 	// handled, and is the only reason this precondition was ever hard to
 	// diagnose.
@@ -132,7 +132,7 @@ const (
 	// so they can never disagree about what "ready" means.
 	desiredReplicas = 1
 	// apiKeySecretSuffix names the Secret this provider owns to hold the
-	// generated llama.cpp API key, appended to the FrameService's name.
+	// generated llama.cpp API key, appended to the HearthService's name.
 	// Deliberately distinct from the credentials Secret the controller
 	// writes at (svc.Namespace, spec.binding.secretName or svc.Name): see
 	// ensureAPIKey for why writing to that exact coordinate before the
@@ -145,7 +145,7 @@ const (
 	// (internal/controller/services/binding.go) then finds a Secret already
 	// sitting at that coordinate that status.binding.projected has never
 	// recorded, and permanently degrades the instance with BindingConflict,
-	// naming a Secret "not written by" this FrameService — when it was,
+	// naming a Secret "not written by" this HearthService — when it was,
 	// just outside reconcileBinding's own bookkeeping. Deliberately not
 	// validated against: it is a confusing message to land on, but a rare
 	// and recoverable naming collision, not a security question. Left here
@@ -160,7 +160,7 @@ const (
 	// itself, since a pod template is visible the same way Args would be.
 	// Its only purpose is making a changed token a changed template: see the
 	// comment where it is set in Reconcile for why that has to be true.
-	apiKeyDigestAnnotation = "frame.plume-labs.io/api-key-sha256"
+	apiKeyDigestAnnotation = "hearthrack.com/api-key-sha256"
 	// apiKeyEnvVar is the environment variable llama.cpp's server reads its
 	// API key from. Confirmed against tools/server/README.md: --api-key has
 	// a documented environment-variable equivalent (LLAMA_API_KEY), unlike
@@ -170,8 +170,8 @@ const (
 	// than those who can read the Secret an env var's secretKeyRef points at.
 	apiKeyEnvVar = "LLAMA_API_KEY"
 	// apiKeyAnnotation, on the Secret apiKeySecretSuffix names, gives it to the one
-	// FrameService it names: see keyGiven.
-	apiKeyAnnotation = "services.plume-labs.io/api-key-of"
+	// HearthService it names: see keyGiven.
+	apiKeyAnnotation = "services.hearthrack.com/api-key-of"
 	// apiKeyBytes is the entropy encoded into every generated API key: 32
 	// bytes (256 bits) of crypto/rand output, base64url-encoded without
 	// padding below, is far past the point where guessing it is easier than
@@ -186,7 +186,7 @@ const (
 	reasoningBudgetParam = "reasoningBudget"
 	imagesParam          = "images"
 	// cpuRequestParam lowers what the pod asks the scheduler for, below its limit: the
-	// limit, threads and Frame's own admission and quota, which count the limit, stay.
+	// limit, threads and Hearthrack's own admission and quota, which count the limit, stay.
 	cpuRequestParam = "cpuRequest"
 )
 
@@ -196,7 +196,7 @@ type Provider struct {
 	// rather than probed so the arithmetic is testable and so a heterogeneous
 	// cluster can size against the smallest card rather than the largest.
 	gpuMemoryMiB int64
-	// client creates the Deployment and Service a FrameService needs. Reconcile
+	// client creates the Deployment and Service a HearthService needs. Reconcile
 	// and Bind are the only methods that touch it; Type, ParameterSchema and
 	// Size never do, so a caller that only validates and sizes can pass nil.
 	client client.Client
@@ -553,7 +553,7 @@ func apiKeySecretName(svcName string) string {
 // keyGiven says whether o is an API key Secret an administrator made for svc: it is read
 // and never written, so `get` on that one name is all the manager needs, and a gateway can
 // hold the key before the instance exists.
-func keyGiven(svc *servicesv1beta1.FrameService, o client.Object) bool {
+func keyGiven(svc *servicesv1beta1.HearthService, o client.Object) bool {
 	_, secret := o.(*corev1.Secret)
 	return secret && metav1.GetControllerOf(o) == nil && o.GetAnnotations()[apiKeyAnnotation] == svc.Name
 }
@@ -585,7 +585,7 @@ func apiKeyDigest(token string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// ensureAPIKey makes the Secret backing the FrameService's llama.cpp API key
+// ensureAPIKey makes the Secret backing the HearthService's llama.cpp API key
 // exist and returns the token in it, generating one only the first time.
 //
 // The Secret is the source of truth, not a field this provider recomputes:
@@ -609,7 +609,7 @@ func apiKeyDigest(token string) string {
 // Secret the pod is waiting on. Owning a separate Secret here, and creating
 // it before the Deployment below, breaks that deadlock: this Secret exists
 // before anything reads it, on every pass including the first.
-func (p *Provider) ensureAPIKey(ctx context.Context, svc *servicesv1beta1.FrameService) (string, error) {
+func (p *Provider) ensureAPIKey(ctx context.Context, svc *servicesv1beta1.HearthService) (string, error) {
 	name := apiKeySecretName(svc.Name)
 	secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: svc.Namespace}}
 
@@ -655,7 +655,7 @@ func (p *Provider) ensureAPIKey(ctx context.Context, svc *servicesv1beta1.FrameS
 // called — but the Get is real rather than assumed, so a Secret deleted out
 // from under a Ready instance surfaces as an error here instead of Bind
 // quietly returning an empty credential.
-func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameService) (token string, given bool, err error) {
+func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.HearthService) (token string, given bool, err error) {
 	name := apiKeySecretName(svc.Name)
 	var secret corev1.Secret
 	if err := p.client.Get(ctx, types.NamespacedName{Name: name, Namespace: svc.Namespace}, &secret); err != nil {
@@ -671,11 +671,11 @@ func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameSer
 	return string(key), keyGiven(svc, &secret), nil
 }
 
-// Reconcile creates or converges the Deployment and Service a FrameService
+// Reconcile creates or converges the Deployment and Service a HearthService
 // needs. Both are exposing objects — a consumer reaches the instance through
 // the Service, and the Deployment is what makes it exist at all — so both
 // carry SetControllerReference per the ownership contract on Provisioner.
-// Reconcile: deleting the FrameService must garbage-collect them regardless
+// Reconcile: deleting the HearthService must garbage-collect them regardless
 // of spec.deletionPolicy, which only ever governs data objects, and this
 // provider creates none.
 //
@@ -699,7 +699,7 @@ func (p *Provider) readAPIKey(ctx context.Context, svc *servicesv1beta1.FrameSer
 // down inside a single container's Ports and Resources.
 //
 // nolint:gocyclo // the passes of one reconcile, in order
-func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (result provider.Result, err error) {
+func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.HearthService) (result provider.Result, err error) {
 	params := provider.Params(svc.Spec.Parameters)
 	var heldRequest string
 	defer func() {
@@ -749,7 +749,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		err := p.ensureCache(ctx, svc, m)
 		if apierrors.IsForbidden(err) {
 			return provider.Result{Reason: "VolumeForbidden", Message: fmt.Sprintf("the manager may not make the model's "+
-				"volume: bind ClusterRole frame-manager-models in namespace %s: %v", svc.Namespace, err)}, nil
+				"volume: bind ClusterRole hearthrack-manager-models in namespace %s: %v", svc.Namespace, err)}, nil
 		}
 		if err != nil {
 			return provider.Result{}, fmt.Errorf("making the model cache: %w", err)
@@ -858,15 +858,15 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 		deployment.Spec.Strategy = appsv1.DeploymentStrategy{Type: appsv1.RecreateDeploymentStrategyType}
 		deployment.Spec.Selector = &metav1.LabelSelector{MatchLabels: labels}
 		deployment.Spec.Template.Labels = labels
-		// Frame decides placement: the selector reaches the label the
-		// FrameNode controller already writes rather than this provider ever
+		// Hearthrack decides placement: the selector reaches the label the
+		// HearthNode controller already writes rather than this provider ever
 		// naming a node.
 		deployment.Spec.Template.Spec.NodeSelector = map[string]string{
 			serviceClassLabel: string(svc.Spec.ServiceClass),
 		}
 		// Scheduling priority is derived from serviceClass, not from a
 		// field of its own (F10): a long-lived instance's tier is its
-		// urgency. The mapping is shared with the FrameJob controller so
+		// urgency. The mapping is shared with the HearthJob controller so
 		// the two cannot drift, and it only ever names a PriorityClass
 		// SchedulingPolicy's controller created — never a system one.
 		//
@@ -985,7 +985,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 
 // readiness reports whether the Deployment serves, and if not, why.
 func (p *Provider) readiness(
-	ctx context.Context, svc *servicesv1beta1.FrameService, deployment *appsv1.Deployment,
+	ctx context.Context, svc *servicesv1beta1.HearthService, deployment *appsv1.Deployment,
 	labels map[string]string, provisioned []servicesv1beta1.ProvisionedRef,
 ) (provider.Result, error) {
 	// Ready means serving, not merely "the objects exist": CreateOrUpdate
@@ -1084,7 +1084,7 @@ func (p *Provider) readiness(
 }
 
 // checkModelCache reports why the model cache cannot be mounted, nil when it can.
-func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string) *provider.Result {
+func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.HearthService, cacheName string) *provider.Result {
 	var pvc corev1.PersistentVolumeClaim
 	// Deliberately p.apiReader, not p.client: see the field comment on
 	// apiReader for why this single named lookup must not go through the
@@ -1103,12 +1103,12 @@ func (p *Provider) checkModelCache(ctx context.Context, svc *servicesv1beta1.Fra
 					cacheName, svc.Namespace),
 			}
 		}
-		// Any other error — Forbidden included — means Frame could not
+		// Any other error — Forbidden included — means Hearthrack could not
 		// determine whether the cache exists, which is not the same claim as
 		// ModelCacheMissing and must not be reported as it. Degrading with
 		// its own named reason, rather than returning a bare error here, is
-		// deliberate: a hard error takes FrameServiceReconciler's error path,
-		// which never calls setStatus, so the FrameService is left with
+		// deliberate: a hard error takes HearthServiceReconciler's error path,
+		// which never calls setStatus, so the HearthService is left with
 		// empty status forever — nothing for kubectl describe to show,
 		// indistinguishable from a resource still being admitted. Returning
 		// a Result instead (nil error) keeps this on the same degradedRequeue
@@ -1222,7 +1222,7 @@ var blockedWaitingReasons = map[string]bool{
 }
 
 // terminationMessageLimit caps how much of a dead container's output reaches
-// the FrameService's status. Status is displayed by kubectl describe and
+// the HearthService's status. Status is displayed by kubectl describe and
 // carried in every watch event for the object, so an unbounded stack trace
 // there is both unreadable and a real payload on every consumer of the CR.
 const terminationMessageLimit = 512
@@ -1513,7 +1513,7 @@ func setServicePort(spec *corev1.ServiceSpec, port int32, targetPort intstr.IntO
 // read back from the Secret ensureAPIKey wrote during Reconcile rather than
 // generated here: Bind and Reconcile are separate calls, and both have to
 // agree on the same value.
-func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
+func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Binding, error) {
 	endpoint := fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", svc.Name, svc.Namespace, containerPort)
 	if params := provider.Params(svc.Spec.Parameters); params[adoptParam] != "" {
 		return provider.Binding{Endpoint: cmp.Or(params[endpointParam], endpoint), None: true}, nil

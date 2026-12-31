@@ -52,8 +52,8 @@ const ROLE_LABEL: Record<string, MessageKey> = {
  * Two different backends, and the split is not arbitrary. Roles and
  * `spec.state` are written through `src/lib/accounts.ts`'s `setAccountRole`/
  * `setAccountState`, which go straight to the apiserver through
- * `frame-uiproxy` — so they travel under the signed-in admin's own
- * impersonated identity, which is exactly what the FrameUser admission
+ * `hearthrack-uiproxy` — so they travel under the signed-in admin's own
+ * impersonated identity, which is exactly what the HearthUser admission
  * webhook asks for when it refuses a role or state change from a non-admin,
  * and the only reason promoting someone to admin works at all. Invitations and
  * key revocation go to authd, which owns credentials and is the only writer of

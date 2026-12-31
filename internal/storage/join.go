@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package storage joins Frame's two sources of truth about a machine's
+// Package storage joins Hearthrack's two sources of truth about a machine's
 // disks. It imports nothing but the API types: the join is the argument of
 // docs/superpowers/specs/2026-09-13-storage-design.md §3, and an argument
 // that needs a cluster to run is an argument nobody checks.
@@ -27,7 +27,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Join returns every disagreement between what the BMC lists and what the
@@ -62,12 +62,12 @@ import (
 // What survives is chosen by what matters most: bmc-only first (a disk the
 // node cannot see), then mismatch, then os-only; within each, serial order.
 // Every Detail is clipped to the CRD's 256 characters.
-func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []framev1beta1.DiskDivergence {
+func Join(bmc []hearthrackv1beta1.DriveInfo, observed []hearthrackv1beta1.ObservedDisk) []hearthrackv1beta1.DiskDivergence {
 	if len(bmc) == 0 {
 		return nil
 	}
-	byBMC := make(map[string]framev1beta1.DriveInfo, len(bmc))
-	var out []framev1beta1.DiskDivergence
+	byBMC := make(map[string]hearthrackv1beta1.DriveInfo, len(bmc))
+	var out []hearthrackv1beta1.DiskDivergence
 	paired := pairUnidentified(bmc, observed)
 
 	for i, d := range bmc {
@@ -75,7 +75,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 			if _, ok := paired[i]; ok {
 				continue
 			}
-			out = append(out, framev1beta1.DiskDivergence{
+			out = append(out, hearthrackv1beta1.DiskDivergence{
 				Reason: "bmc-only",
 				Detail: fmt.Sprintf("bay %s reports no serial number, so it cannot be matched", d.Location),
 			})
@@ -91,7 +91,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 	seen := make(map[string]bool, len(observed))
 	for j, o := range observed {
 		if o.SerialNumber == "" {
-			out = append(out, framev1beta1.DiskDivergence{
+			out = append(out, hearthrackv1beta1.DiskDivergence{
 				Reason: "os-only",
 				Detail: fmt.Sprintf("%s reports no serial number, so it cannot be matched", o.Path),
 			})
@@ -104,7 +104,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 			continue
 		}
 		if !ok {
-			out = append(out, framev1beta1.DiskDivergence{
+			out = append(out, hearthrackv1beta1.DiskDivergence{
 				SerialNumber: o.SerialNumber,
 				Reason:       "os-only",
 				Detail:       fmt.Sprintf("%s is not in the BMC's drive list", o.Path),
@@ -112,7 +112,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 			continue
 		}
 		if !sizesAgree(b.SizeGB, o.SizeGB) {
-			out = append(out, framev1beta1.DiskDivergence{
+			out = append(out, hearthrackv1beta1.DiskDivergence{
 				SerialNumber: o.SerialNumber,
 				Reason:       "mismatch",
 				Detail:       fmt.Sprintf("BMC says %d GB, node says %d GB", b.SizeGB, o.SizeGB),
@@ -124,7 +124,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 		if d.SerialNumber == "" || seen[d.SerialNumber] {
 			continue
 		}
-		out = append(out, framev1beta1.DiskDivergence{
+		out = append(out, hearthrackv1beta1.DiskDivergence{
 			SerialNumber: d.SerialNumber,
 			Reason:       "bmc-only",
 			Detail:       fmt.Sprintf("bay %s: the BMC lists it, the node's kernel does not", d.Location),
@@ -143,7 +143,7 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 	if len(out) <= MaxDivergences {
 		return out
 	}
-	kept := make([]framev1beta1.DiskDivergence, 0, MaxDivergences)
+	kept := make([]hearthrackv1beta1.DiskDivergence, 0, MaxDivergences)
 	for _, reason := range []string{"bmc-only", "mismatch", "os-only"} {
 		for _, d := range out {
 			if d.Reason == reason && len(kept) < MaxDivergences {
@@ -167,14 +167,14 @@ func Join(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) []
 // two identical disks on either side are never guessed between. A blank
 // model or a zero size matches nothing. An unhealthy BMC drive still counts
 // as a rival candidate but is never paired itself.
-func pairUnidentified(bmc []framev1beta1.DriveInfo, observed []framev1beta1.ObservedDisk) map[int]int {
+func pairUnidentified(bmc []hearthrackv1beta1.DriveInfo, observed []hearthrackv1beta1.ObservedDisk) map[int]int {
 	listed := make(map[string]bool, len(bmc))
 	for _, d := range bmc {
 		if d.SerialNumber != "" {
 			listed[d.SerialNumber] = true
 		}
 	}
-	same := func(b framev1beta1.DriveInfo, o framev1beta1.ObservedDisk) bool {
+	same := func(b hearthrackv1beta1.DriveInfo, o hearthrackv1beta1.ObservedDisk) bool {
 		bm, om := strings.TrimSpace(b.Model), strings.TrimSpace(o.Model)
 		return b.SerialNumber == "" && bm != "" && strings.EqualFold(bm, om) &&
 			b.SizeGB > 0 && o.SizeGB > 0 && sizesAgree(b.SizeGB, o.SizeGB) &&
@@ -206,7 +206,7 @@ func pairUnidentified(bmc []framev1beta1.DriveInfo, observed []framev1beta1.Obse
 
 // healthy is Health OK with no status reason but "None". An unreported
 // health is not OK.
-func healthy(d framev1beta1.DriveInfo) bool {
+func healthy(d hearthrackv1beta1.DriveInfo) bool {
 	return strings.EqualFold(d.Health, "OK") && !slices.ContainsFunc(d.StatusReasons, func(r string) bool {
 		return r != "" && r != "None"
 	})

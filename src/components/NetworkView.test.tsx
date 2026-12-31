@@ -17,8 +17,8 @@ const fake = vi.hoisted(() => ({
   machines: [] as unknown[],
   traffic: (() => Promise.resolve(null)) as () => Promise<Map<string, unknown> | null>,
 }))
-vi.mock('@/lib/frame-sdk', () => ({
-  createFrameClient: () => ({
+vi.mock('@/lib/hearthrack-sdk', () => ({
+  createHearthrackClient: () => ({
     cluster: {
       network: async () => [
         {

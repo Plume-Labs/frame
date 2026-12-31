@@ -49,7 +49,7 @@ resource "kubernetes_cluster_role" "viewer" {
     labels = {
       "app.kubernetes.io/name"        = "cluster-control"
       "app.kubernetes.io/component"   = "ui"
-      "rbac.frame.plume-labs.io/tier" = "viewer"
+      "rbac.hearthrack.com/tier" = "viewer"
     }
   }
 
@@ -120,8 +120,8 @@ resource "kubernetes_cluster_role" "viewer" {
   }
 
   rule {
-    api_groups = ["frame.plume-labs.io"]
-    resources  = ["framejobs", "framenodes", "schedulingpolicies", "frameresourcequotas", "storagehealthpolicies", "networkhealthpolicies"]
+    api_groups = ["hearthrack.com"]
+    resources  = ["hearthjobs", "hearthnodes", "schedulingpolicies", "hearthresourcequotas", "storagehealthpolicies", "networkhealthpolicies"]
     verbs      = ["get", "list", "watch"]
   }
 
@@ -138,14 +138,14 @@ resource "kubernetes_cluster_role" "viewer" {
   }
 
   rule {
-    api_groups = ["services.plume-labs.io"]
-    resources  = ["frameservices", "inferencemodels"]
+    api_groups = ["services.hearthrack.com"]
+    resources  = ["hearthservices", "inferencemodels"]
     verbs      = ["get", "list", "watch"]
   }
 
   rule {
-    api_groups = ["frame.plume-labs.io"]
-    resources  = ["framemachines"]
+    api_groups = ["hearthrack.com"]
+    resources  = ["hearthmachines"]
     verbs      = ["get", "list", "watch"]
   }
 }

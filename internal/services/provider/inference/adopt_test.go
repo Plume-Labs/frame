@@ -24,7 +24,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
@@ -33,7 +33,7 @@ type adoption struct {
 	t      *testing.T
 	p      *Provider
 	c      client.Client
-	svc    *servicesv1beta1.FrameService
+	svc    *servicesv1beta1.HearthService
 	writes []string
 }
 
@@ -55,7 +55,7 @@ func load(t *testing.T, s *runtime.Scheme, path string) []client.Object {
 	return out
 }
 
-func newAdoption(t *testing.T, edit func(d *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel)) *adoption {
+func newAdoption(t *testing.T, edit func(d *appsv1.Deployment, svc *servicesv1beta1.HearthService, m *servicesv1beta1.InferenceModel)) *adoption {
 	t.Helper()
 	s := runtime.NewScheme()
 	for _, add := range []func(*runtime.Scheme) error{corev1.AddToScheme, appsv1.AddToScheme, batchv1.AddToScheme, servicesv1beta1.AddToScheme} {
@@ -64,8 +64,8 @@ func newAdoption(t *testing.T, edit func(d *appsv1.Deployment, svc *servicesv1be
 		}
 	}
 	live := load(t, s, "testdata/hand-made.yaml")
-	sample := load(t, s, "../../../../config/samples/services_v1beta1_frameservice_adopted.yaml")
-	a := &adoption{t: t, svc: sample[0].(*servicesv1beta1.FrameService)}
+	sample := load(t, s, "../../../../config/samples/services_v1beta1_hearthservice_adopted.yaml")
+	a := &adoption{t: t, svc: sample[0].(*servicesv1beta1.HearthService)}
 	a.svc.UID = "uid-1"
 	if edit != nil {
 		edit(live[0].(*appsv1.Deployment), a.svc, sample[1].(*servicesv1beta1.InferenceModel))
@@ -85,7 +85,7 @@ func newAdoption(t *testing.T, edit func(d *appsv1.Deployment, svc *servicesv1be
 			return w.Patch(ctx, o, p, opts...)
 		},
 		SubResourceUpdate: func(ctx context.Context, w client.Client, sub string, o client.Object, opts ...client.SubResourceUpdateOption) error {
-			if _, ours := o.(*servicesv1beta1.FrameService); !ours {
+			if _, ours := o.(*servicesv1beta1.HearthService); !ours {
 				return w.SubResource(sub).Update(ctx, o, opts...)
 			}
 			wrote("status", o)
@@ -170,14 +170,14 @@ func TestAdoptionWritesNothingToAServerTheModelDescribes(t *testing.T) {
 }
 
 // approval reads the code the status gives.
-func (a *adoption) approval() framev1beta1.ParameterValue {
+func (a *adoption) approval() hearthrackv1beta1.ParameterValue {
 	a.t.Helper()
 	code := regexp.MustCompile(`"([0-9a-f]{16})"`).FindStringSubmatch(a.reconcile("TemplateDiffers"))
 	if code == nil {
 		a.t.Fatal("the status gives no approval code")
 	}
 	a.wantWrites()
-	return framev1beta1.ParameterValue(code[1])
+	return hearthrackv1beta1.ParameterValue(code[1])
 }
 
 // setModel edits the model the server runs.
@@ -268,9 +268,9 @@ func TestImagesAreComparedByDigest(t *testing.T) {
 }
 
 func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
-	type edit = func(*appsv1.Deployment, *servicesv1beta1.FrameService, *servicesv1beta1.InferenceModel)
+	type edit = func(*appsv1.Deployment, *servicesv1beta1.HearthService, *servicesv1beta1.InferenceModel)
 	pod := func(f func(*corev1.PodSpec)) edit {
-		return func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		return func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			f(&d.Spec.Template.Spec)
 		}
 	}
@@ -279,10 +279,10 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 		reason  string
 		message string
 	}{
-		"owner reference": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"owner reference": {func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			d.OwnerReferences = []metav1.OwnerReference{{APIVersion: "v1", Kind: "Operator", Name: "other", UID: "x"}}
 		}, "OwnedElsewhere", "Operator other"},
-		"another tool": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"another tool": {func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			d.Labels["app.kubernetes.io/managed-by"] = "Helm"
 		}, "OwnedElsewhere", "Helm"},
 		"argument": {pod(func(s *corev1.PodSpec) { s.Containers[0].Args[len(s.Containers[0].Args)-1] = "0.1" }),
@@ -295,19 +295,19 @@ func TestAdoptionIsRefusedWithoutWriting(t *testing.T) {
 			"NotAdoptable", "chat-models"},
 		"no cache variable": {pod(func(s *corev1.PodSpec) { s.Containers[0].Env = nil }), "NotAdoptable", "LLAMA_CACHE"},
 		"command":           {pod(func(s *corev1.PodSpec) { s.Containers[0].Command = []string{"sh"} }), "NotAdoptable", "command"},
-		"rolling update": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"rolling update": {func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			d.Spec.Strategy.Type = appsv1.RollingUpdateDeploymentStrategyType
 		}, "NotAdoptable", "Recreate"},
-		"unselected by the Service": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"unselected by the Service": {func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			d.Spec.Template.Labels = map[string]string{"app": "other"}
 		}, "NotAdoptable", "Service"},
-		"no claim": {func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"no claim": {func(_ *appsv1.Deployment, svc *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			svc.Spec.Parameters["modelCache"] = "absent"
 		}, "ModelCacheMissing", "absent"},
-		"no Deployment": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"no Deployment": {func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			d.Name = "other"
 		}, "NothingToAdopt", "models/chat"},
-		"no consent": {func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+		"no consent": {func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 			d.Annotations = nil
 		}, "AdoptionNotAllowed", allowAdoptionAnnotation},
 	} {
@@ -349,7 +349,7 @@ func TestAServiceThatIsNotOursToTakeIsRefused(t *testing.T) {
 // Without adopt, anything already there under the names this provider writes is
 // refused, before any of the others is written.
 func TestAnInstanceWritesNoObjectItDidNotMake(t *testing.T) {
-	theirs := []metav1.OwnerReference{{APIVersion: "v1", Kind: "FrameService", Name: "chat", UID: "uid-0", Controller: new(true)}}
+	theirs := []metav1.OwnerReference{{APIVersion: "v1", Kind: "HearthService", Name: "chat", UID: "uid-0", Controller: new(true)}}
 	for kind, o := range map[string]client.Object{
 		"Deployment": &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models"}},
 		"Service":    &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models"}},
@@ -358,11 +358,11 @@ func TestAnInstanceWritesNoObjectItDidNotMake(t *testing.T) {
 			Data:       map[string][]byte{apiKeyDataKey: []byte("theirs")},
 		},
 	} {
-		for name, owners := range map[string][]metav1.OwnerReference{"nobody's": nil, "another FrameService's": theirs} {
+		for name, owners := range map[string][]metav1.OwnerReference{"nobody's": nil, "another HearthService's": theirs} {
 			// Seen on a first look, and only when about to be written.
 			for _, late := range []bool{false, true} {
 				t.Run(fmt.Sprintf("%s %s late=%t", kind, name, late), func(t *testing.T) {
-					a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
+					a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.HearthService, m *servicesv1beta1.InferenceModel) {
 						delete(svc.Spec.Parameters, adoptParam)
 						m.Spec.HFRepo = ""
 					})
@@ -449,7 +449,7 @@ func TestPausingHandsTheServerBack(t *testing.T) {
 }
 
 func TestAStoppedServerStaysStopped(t *testing.T) {
-	a := newAdoption(t, func(d *appsv1.Deployment, _ *servicesv1beta1.FrameService, _ *servicesv1beta1.InferenceModel) {
+	a := newAdoption(t, func(d *appsv1.Deployment, _ *servicesv1beta1.HearthService, _ *servicesv1beta1.InferenceModel) {
 		d.Spec.Replicas = new(int32)
 	})
 	a.reconcile("Stopped")
@@ -482,7 +482,7 @@ func TestExtraArgsAdmitOnlyListedFlags(t *testing.T) {
 		t.Error("-cmoe admitted beside cpuMoELayers")
 	}
 	// A model that got past admission is refused before it reaches a pod.
-	a := newAdoption(t, func(_ *appsv1.Deployment, _ *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
+	a := newAdoption(t, func(_ *appsv1.Deployment, _ *servicesv1beta1.HearthService, m *servicesv1beta1.InferenceModel) {
 		m.Spec.ExtraArgs = append(m.Spec.ExtraArgs, "--api-key", "x")
 	})
 	if _, err := a.p.Reconcile(context.Background(), a.svc); err == nil {
@@ -555,7 +555,7 @@ func TestAProtectedServerIsNeverStrippedNorQuoted(t *testing.T) {
 				if args := serverArgs("example-moe", m, m.ContextLength); len(diffArgs(write.Args, args)) > 0 {
 					write.Args = args
 				}
-				a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(approvalOf(d, write))
+				a.svc.Spec.Parameters[acceptChangesParam] = hearthrackv1beta1.ParameterValue(approvalOf(d, write))
 				if err := a.c.Update(context.Background(), d); err != nil {
 					t.Fatal(err)
 				}

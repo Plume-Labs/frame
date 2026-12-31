@@ -1,5 +1,5 @@
 import type { PromSample } from '@/lib/ceph-diagnostic'
-import type { GpuInfo } from '@/lib/frame-sdk'
+import type { GpuInfo } from '@/lib/hearthrack-sdk'
 
 /** Every series the GPU screens read, in one query whatever the number of nodes. */
 export const DCGM_QUERY =

@@ -35,7 +35,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/agent"
 )
 
@@ -61,7 +61,7 @@ func nodeWithRequest(value string) *corev1.Node {
 	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}
 	if value != "" {
 		node.Annotations = map[string]string{
-			framev1beta1.TuningRestartRequestedAnnotation: value,
+			hearthrackv1beta1.TuningRestartRequestedAnnotation: value,
 		}
 	}
 	return node
@@ -204,12 +204,12 @@ func TestSetNodeStatePublishesTheProtocolTheControllerReads(t *testing.T) {
 
 	setNodeState(node, "k3s-agent", activeEnter, "a100-4x2g")
 
-	if got := node.Annotations[framev1beta1.TuningUnitAnnotation]; got != "k3s-agent" {
+	if got := node.Annotations[hearthrackv1beta1.TuningUnitAnnotation]; got != "k3s-agent" {
 		t.Fatalf("want the detected unit published, got %q", got)
 	}
-	raw, ok := node.Annotations[framev1beta1.TuningUnitActiveEnterAnnotation]
+	raw, ok := node.Annotations[hearthrackv1beta1.TuningUnitActiveEnterAnnotation]
 	if !ok {
-		t.Fatalf("want %s published, got annotations %v", framev1beta1.TuningUnitActiveEnterAnnotation, node.Annotations)
+		t.Fatalf("want %s published, got annotations %v", hearthrackv1beta1.TuningUnitActiveEnterAnnotation, node.Annotations)
 	}
 	parsed, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {
@@ -231,13 +231,13 @@ func TestSetNodeStateKeepsTheLastTimestampWhenThereIsNoNewOne(t *testing.T) {
 	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{
 		Name: "node-1",
 		Annotations: map[string]string{
-			framev1beta1.TuningUnitActiveEnterAnnotation: "2026-08-17T03:19:00Z",
+			hearthrackv1beta1.TuningUnitActiveEnterAnnotation: "2026-08-17T03:19:00Z",
 		},
 	}}
 
 	setNodeState(node, "k3s", time.Time{}, "")
 
-	if got := node.Annotations[framev1beta1.TuningUnitActiveEnterAnnotation]; got != "2026-08-17T03:19:00Z" {
+	if got := node.Annotations[hearthrackv1beta1.TuningUnitActiveEnterAnnotation]; got != "2026-08-17T03:19:00Z" {
 		t.Fatalf("want the previously published timestamp untouched, got %q", got)
 	}
 	if _, ok := node.Labels[migConfigLabel]; ok {
@@ -255,23 +255,23 @@ func TestApplyMatchedRefusesWhenTwoNodeTuningsSelectTheNode(t *testing.T) {
 	root := t.TempDir()
 	dropIn := filepath.Join(root, "etc/systemd/system/k3s.service.d/10-ksm.conf")
 
-	one := &framev1beta1.NodeTuning{
+	one := &hearthrackv1beta1.NodeTuning{
 		ObjectMeta: metav1.ObjectMeta{Name: "a"},
-		Spec:       framev1beta1.NodeTuningSpec{KSM: &framev1beta1.KSMSpec{Enabled: true}},
+		Spec:       hearthrackv1beta1.NodeTuningSpec{KSM: &hearthrackv1beta1.KSMSpec{Enabled: true}},
 	}
-	two := &framev1beta1.NodeTuning{
+	two := &hearthrackv1beta1.NodeTuning{
 		ObjectMeta: metav1.ObjectMeta{Name: "b"},
-		Spec:       framev1beta1.NodeTuningSpec{KSM: &framev1beta1.KSMSpec{Enabled: false}},
+		Spec:       hearthrackv1beta1.NodeTuningSpec{KSM: &hearthrackv1beta1.KSMSpec{Enabled: false}},
 	}
 
-	applyMatched(root, "k3s", []*framev1beta1.NodeTuning{one, two}, &fakeRunner{})
+	applyMatched(root, "k3s", []*hearthrackv1beta1.NodeTuning{one, two}, &fakeRunner{})
 	if _, err := os.Stat(dropIn); !os.IsNotExist(err) {
 		t.Fatal("nothing may be applied to a node two NodeTunings select")
 	}
 
 	// The same call with a single object must apply, or the test above would
 	// also pass an agent that applies nothing at all, ever.
-	applyMatched(root, "k3s", []*framev1beta1.NodeTuning{one}, &fakeRunner{})
+	applyMatched(root, "k3s", []*hearthrackv1beta1.NodeTuning{one}, &fakeRunner{})
 	got, err := os.ReadFile(dropIn)
 	if err != nil {
 		t.Fatal(err)
@@ -287,7 +287,7 @@ func TestApplyMatchedRefusesWhenTwoNodeTuningsSelectTheNode(t *testing.T) {
 // returns an error instead of defaulting a missing file to its zero value)
 // must not suppress publishing the node's disks. The storage lot's task 5
 // brief states this as two halves of one requirement ("A node no
-// FrameMachine claims is logged... but cmd/agent/main.go logs it and
+// HearthMachine claims is logged... but cmd/agent/main.go logs it and
 // carries on, because the tuning half of that loop must keep working");
 // this test is the other direction of the same guarantee — a broken tuning
 // half must not silence the storage half.
@@ -301,24 +301,24 @@ func TestTickPublishesDisksEvenWhenObserveFails(t *testing.T) {
 	mustWriteFile(t, filepath.Join(root, "sys/kernel/mm/ksm/general_profit"), "not-a-number\n")
 
 	sch := clientgoscheme.Scheme
-	if err := framev1beta1.AddToScheme(sch); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(sch); err != nil {
 		t.Fatalf("registering scheme: %v", err)
 	}
 
 	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}
-	machine := &framev1beta1.FrameMachine{
+	machine := &hearthrackv1beta1.HearthMachine{
 		ObjectMeta: metav1.ObjectMeta{Name: "m1", Namespace: "default"},
-		Spec: framev1beta1.FrameMachineSpec{
-			BMC: framev1beta1.BMCSpec{
+		Spec: hearthrackv1beta1.HearthMachineSpec{
+			BMC: hearthrackv1beta1.BMCSpec{
 				Address: "192.0.2.60", CredentialsRef: "m1-creds",
-				TLS: framev1beta1.BMCTLSSpec{InsecureSkipVerify: true},
+				TLS: hearthrackv1beta1.BMCTLSSpec{InsecureSkipVerify: true},
 			},
 			NodeRef: "node-1",
 		},
 	}
 	kc := fake.NewClientBuilder().
 		WithScheme(sch).
-		WithStatusSubresource(&framev1beta1.FrameMachine{}).
+		WithStatusSubresource(&hearthrackv1beta1.HearthMachine{}).
 		WithObjects(node, machine).
 		Build()
 
@@ -330,7 +330,7 @@ func TestTickPublishesDisksEvenWhenObserveFails(t *testing.T) {
 	own := &agent.OwnMachine{Client: kc, Node: "node-1"}
 	tick(context.Background(), kc, own, "node-1", root, runner, nil, nil, agent.NewNetworkCollector(root), nil, nil)
 
-	var got framev1beta1.FrameMachine
+	var got hearthrackv1beta1.HearthMachine
 	if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -354,17 +354,17 @@ func TestTickPublishesSMART(t *testing.T) {
 	if err := clientgoscheme.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
-	if err := framev1beta1.AddToScheme(sch); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
-	machine := &framev1beta1.FrameMachine{
+	machine := &hearthrackv1beta1.HearthMachine{
 		ObjectMeta: metav1.ObjectMeta{Name: "m1", Namespace: "default"},
-		Spec: framev1beta1.FrameMachineSpec{
-			BMC:     framev1beta1.BMCSpec{Address: "192.0.2.60", CredentialsRef: "m1-creds"},
+		Spec: hearthrackv1beta1.HearthMachineSpec{
+			BMC:     hearthrackv1beta1.BMCSpec{Address: "192.0.2.60", CredentialsRef: "m1-creds"},
 			NodeRef: "node-1",
 		},
 	}
-	kc := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&framev1beta1.FrameMachine{}).
+	kc := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&hearthrackv1beta1.HearthMachine{}).
 		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}, machine).Build()
 	runner := &fakeRunner{out: `{"blockdevices":[{"name":"sda","path":"/dev/sda","serial":"SSD1","size":1200000000000,` +
 		`"type":"disk","rota":false,"fstype":null,"mountpoint":null}]}`}
@@ -373,7 +373,7 @@ func TestTickPublishesSMART(t *testing.T) {
 	for range 100 {
 		tick(context.Background(), kc, own, "node-1", t.TempDir(), runner, nil, smart,
 			agent.NewNetworkCollector(t.TempDir()), nil, nil)
-		var got framev1beta1.FrameMachine
+		var got hearthrackv1beta1.HearthMachine
 		if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
 			t.Fatal(err)
 		}
@@ -393,18 +393,18 @@ func TestTickWritesNothingWhenTheNodeIsUnchanged(t *testing.T) {
 	if err := clientgoscheme.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
-	if err := framev1beta1.AddToScheme(sch); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
-	machine := &framev1beta1.FrameMachine{
+	machine := &hearthrackv1beta1.HearthMachine{
 		ObjectMeta: metav1.ObjectMeta{Name: "m1", Namespace: "default"},
-		Spec: framev1beta1.FrameMachineSpec{
-			BMC:     framev1beta1.BMCSpec{Address: "192.0.2.60", CredentialsRef: "m1-creds"},
+		Spec: hearthrackv1beta1.HearthMachineSpec{
+			BMC:     hearthrackv1beta1.BMCSpec{Address: "192.0.2.60", CredentialsRef: "m1-creds"},
 			NodeRef: "node-1",
 		},
 	}
 	var patches int
-	kc := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&framev1beta1.FrameMachine{}).
+	kc := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(&hearthrackv1beta1.HearthMachine{}).
 		WithObjects(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "node-1"}}, machine).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourcePatch: func(ctx context.Context, c client.Client, sub string, obj client.Object,
@@ -420,7 +420,7 @@ func TestTickWritesNothingWhenTheNodeIsUnchanged(t *testing.T) {
 	root := t.TempDir()
 	network := agent.NewNetworkCollector(root)
 	withSMART := func() bool {
-		var got framev1beta1.FrameMachine
+		var got hearthrackv1beta1.HearthMachine
 		if err := kc.Get(context.Background(), client.ObjectKeyFromObject(machine), &got); err != nil {
 			t.Fatal(err)
 		}

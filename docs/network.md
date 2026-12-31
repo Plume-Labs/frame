@@ -1,7 +1,7 @@
 # Link health
 
 The node agent reads each machine's links from sysfs on every cycle where it can
-list the node's disks, and writes them to `FrameMachine.status.network`. No command runs: the agent reads files
+list the node's disks, and writes them to `HearthMachine.status.network`. No command runs: the agent reads files
 under the host's `/sys/class/net`, including the bonding state, so its command
 list does not change. `/proc/net/bonding` is not used, because `/proc/net`
 follows the reader's network namespace and the agent's pod has its own.
@@ -71,8 +71,8 @@ keeps both alerts open, having nothing to read, until it comes back or "Removed 
 purpose" closes them. An open `LinkSaturated` clears five points under the threshold. Saturation of a bond's
 member with the bond itself far from full is a hash that does not spread.
 
-The manager publishes `frame_link_utilization_percent`,
-`frame_link_bytes_per_second{direction}` and `frame_link_errors_per_minute`, by
+The manager publishes `hearthrack_link_utilization_percent`,
+`hearthrack_link_bytes_per_second{direction}` and `hearthrack_link_errors_per_minute`, by
 machine and interface, updated at each pass over the machine, about a minute, and
 dropped once the report is ten minutes old. A machine whose BMC is silent is passed
 over less often, 30 minutes at most, and keeps its last figures until then. Prometheus needs
@@ -81,5 +81,5 @@ and lists the pods sending and receiving the most from Prometheus' cAdvisor
 counters (`container_network_*_bytes_total`). Pods on the host network are left
 out, since cAdvisor gives them the node's interfaces. Nothing here limits anything.
 
-Expectations are edited in Advanced → Network → Links, through `frame-uiproxy`, and reach each
+Expectations are edited in Advanced → Network → Links, through `hearthrack-uiproxy`, and reach each
 machine at its next pass.

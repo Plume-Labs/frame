@@ -17,7 +17,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
@@ -27,9 +27,9 @@ import (
 // spec.parameters.modelCache is unset.
 const defaultModelCachePVC = "model-cache-pvc"
 
-// frameServiceKind is the owner-reference Kind every object this provider
+// hearthServiceKind is the owner-reference Kind every object this provider
 // creates must carry, asserted by every ownership test in this file.
-const frameServiceKind = "FrameService"
+const hearthServiceKind = "HearthService"
 
 // rolloutInProgress is the provider's fallback degrade reason — the one that
 // means "a replica is missing and nothing more specific was found". Several
@@ -57,11 +57,11 @@ func llama8B() *servicesv1beta1.InferenceModel {
 }
 
 // newFixture builds a fake client seeded with the schemes Reconcile and Bind
-// touch, the provider under test, and the FrameService every test in this
+// touch, the provider under test, and the HearthService every test in this
 // file reconciles against. seedModelCache controls whether the default model
 // cache PVC exists in the fake client — every test wants it present except
 // the one proving what happens when it is missing.
-func newFixture(t *testing.T, seedModelCache bool) (*inference.Provider, client.Client, *servicesv1beta1.FrameService) {
+func newFixture(t *testing.T, seedModelCache bool) (*inference.Provider, client.Client, *servicesv1beta1.HearthService) {
 	t.Helper()
 
 	scheme := runtime.NewScheme()
@@ -81,12 +81,12 @@ func newFixture(t *testing.T, seedModelCache bool) (*inference.Provider, client.
 	// fake client satisfies both interfaces, and Reconcile's model-cache
 	// check is exercised the same way either way in these tests.
 	p := inference.New(7680, c, c)
-	svc := &servicesv1beta1.FrameService{
+	svc := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "llama", Namespace: "research"},
-		Spec: servicesv1beta1.FrameServiceSpec{
+		Spec: servicesv1beta1.HearthServiceSpec{
 			Type:         "inference",
 			ServiceClass: "HIGH",
-			Parameters: map[string]framev1beta1.ParameterValue{
+			Parameters: map[string]hearthrackv1beta1.ParameterValue{
 				"model":         "llama-3.1-8b-instruct",
 				"contextLength": "8192",
 			},
@@ -97,7 +97,7 @@ func newFixture(t *testing.T, seedModelCache bool) (*inference.Provider, client.
 
 // newReconcileFixture is newFixture with the default model cache PVC already
 // present — the common case every test but the missing-cache one wants.
-func newReconcileFixture(t *testing.T) (*inference.Provider, client.Client, *servicesv1beta1.FrameService) {
+func newReconcileFixture(t *testing.T) (*inference.Provider, client.Client, *servicesv1beta1.HearthService) {
 	return newFixture(t, true)
 }
 
@@ -144,21 +144,21 @@ func TestReconcileCreatesADeploymentSizedFromTheModel(t *testing.T) {
 	}
 
 	// serviceClass reaches the pod as placement through the label the
-	// FrameNode controller already writes on every node. Frame decides
+	// HearthNode controller already writes on every node. Hearthrack decides
 	// placement: this provider must never emit a nodeName.
-	if got := d.Spec.Template.Spec.NodeSelector["frame.plume-labs.io/service-class"]; got != "HIGH" {
-		t.Fatalf("nodeSelector[frame.plume-labs.io/service-class] = %q, want HIGH", got)
+	if got := d.Spec.Template.Spec.NodeSelector["hearthrack.com/service-class"]; got != "HIGH" {
+		t.Fatalf("nodeSelector[hearthrack.com/service-class] = %q, want HIGH", got)
 	}
 	if d.Spec.Template.Spec.NodeName != "" {
-		t.Fatalf("NodeName = %q, want empty: Frame decides placement, not the provider", d.Spec.Template.Spec.NodeName)
+		t.Fatalf("NodeName = %q, want empty: Hearthrack decides placement, not the provider", d.Spec.Template.Spec.NodeName)
 	}
 
 	// Ownership: the Deployment exposes the instance (it is what makes it
-	// exist at all), so it must be owner-referenced to the FrameService —
+	// exist at all), so it must be owner-referenced to the HearthService —
 	// deleting one has to garbage-collect the other.
 	owners := d.GetOwnerReferences()
-	if len(owners) != 1 || owners[0].Name != svc.Name || owners[0].Kind != frameServiceKind {
-		t.Fatalf("Deployment owner references = %v, want a single FrameService owner", owners)
+	if len(owners) != 1 || owners[0].Name != svc.Name || owners[0].Kind != hearthServiceKind {
+		t.Fatalf("Deployment owner references = %v, want a single HearthService owner", owners)
 	}
 
 	var s corev1.Service
@@ -167,8 +167,8 @@ func TestReconcileCreatesADeploymentSizedFromTheModel(t *testing.T) {
 		t.Fatalf("Service not created: %v", err)
 	}
 	svcOwners := s.GetOwnerReferences()
-	if len(svcOwners) != 1 || svcOwners[0].Name != svc.Name || svcOwners[0].Kind != frameServiceKind {
-		t.Fatalf("Service owner references = %v, want a single FrameService owner", svcOwners)
+	if len(svcOwners) != 1 || svcOwners[0].Name != svc.Name || svcOwners[0].Kind != hearthServiceKind {
+		t.Fatalf("Service owner references = %v, want a single HearthService owner", svcOwners)
 	}
 
 	// The Service has to reach the pods the Deployment actually creates: a
@@ -219,7 +219,7 @@ func TestReconcileIsIdempotent(t *testing.T) {
 // literals never set. If Reconcile replaced the whole Containers or Ports
 // slice on every pass, those defaults would be dropped every time,
 // CreateOrUpdate would see a diff and Update, and — because the controller
-// Owns() both kinds — that Update would re-trigger a FrameService reconcile,
+// Owns() both kinds — that Update would re-trigger a HearthService reconcile,
 // forever. A fake client does no such defaulting on its own, so this test
 // applies the defaults by hand between two Reconcile calls — the closest a
 // fake client gets to the real failure — and asserts they survive the second
@@ -460,8 +460,8 @@ func TestReconcileDegradesWhenModelCacheMissing(t *testing.T) {
 // branch's own Critical: any error other than NotFound while checking for
 // the model-cache PVC — Forbidden included — must degrade with its own named
 // reason instead of returning a bare error. A bare error takes
-// FrameServiceReconciler's error path, which never calls setStatus, so the
-// FrameService would be left with empty status forever: nothing for
+// HearthServiceReconciler's error path, which never calls setStatus, so the
+// HearthService would be left with empty status forever: nothing for
 // `kubectl describe` to show, indistinguishable from a resource still being
 // admitted. Every other test in this file seeds the PVC the way a cluster
 // with correct RBAC would, so none of them would catch a regression here — a
@@ -488,12 +488,12 @@ func TestReconcileDegradesWhenModelCacheCheckFails(t *testing.T) {
 	})
 
 	p := inference.New(7680, c, apiReader)
-	svc := &servicesv1beta1.FrameService{
+	svc := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "llama", Namespace: "research"},
-		Spec: servicesv1beta1.FrameServiceSpec{
+		Spec: servicesv1beta1.HearthServiceSpec{
 			Type:         "inference",
 			ServiceClass: "HIGH",
-			Parameters: map[string]framev1beta1.ParameterValue{
+			Parameters: map[string]hearthrackv1beta1.ParameterValue{
 				"model":         "llama-3.1-8b-instruct",
 				"contextLength": "8192",
 			},
@@ -581,10 +581,10 @@ func TestReconcileGeneratesAnAPIKeyWhenNoneExists(t *testing.T) {
 
 	// Ownership: the API key Secret carries a credential, so — like the
 	// Deployment and Service — it must be owner-referenced to the
-	// FrameService and garbage-collected with it.
+	// HearthService and garbage-collected with it.
 	owners := secret.GetOwnerReferences()
-	if len(owners) != 1 || owners[0].Name != svc.Name || owners[0].Kind != frameServiceKind {
-		t.Fatalf("API key Secret owner references = %v, want a single FrameService owner", owners)
+	if len(owners) != 1 || owners[0].Name != svc.Name || owners[0].Kind != hearthServiceKind {
+		t.Fatalf("API key Secret owner references = %v, want a single HearthService owner", owners)
 	}
 }
 
@@ -759,7 +759,7 @@ func TestReconcileDegradesOnCreateContainerConfigError(t *testing.T) {
 // seedFailingPod creates a Pod carrying containerStatus and returns it, so the
 // crash-loop tests below differ only in the status they are proving.
 func seedFailingPod(t *testing.T, ctx context.Context, c client.Client,
-	svc *servicesv1beta1.FrameService, name string, cs corev1.ContainerStatus) {
+	svc *servicesv1beta1.HearthService, name string, cs corev1.ContainerStatus) {
 	t.Helper()
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
@@ -785,7 +785,7 @@ func seedFailingPod(t *testing.T, ctx context.Context, c client.Client,
 // CrashLoopBackOff — it starts and dies, rather than failing to start. Before
 // this was handled, the pod-inspection loop matched only
 // CreateContainerConfigError, so a crash loop fell through to the generic
-// fallback and the FrameService sat at Degraded/RolloutInProgress forever
+// fallback and the HearthService sat at Degraded/RolloutInProgress forever
 // while the pod restarted behind it. The cause was only ever in kubectl logs.
 //
 // The specific trap this pins: CrashLoopBackOff's own Waiting.Message says
@@ -911,7 +911,7 @@ func TestReconcileStillReportsRolloutInProgressWhileStarting(t *testing.T) {
 // apiKeyDigestAnnotation, for the same reason apiKeySecretNameForTest does:
 // this file is package inference_test and can only observe what the
 // provider produces.
-const apiKeyDigestAnnotationForTest = "frame.plume-labs.io/api-key-sha256"
+const apiKeyDigestAnnotationForTest = "hearthrack.com/api-key-sha256"
 
 // TestReconcileRollsThePodOntoARegeneratedAPIKey pins the fix for a silent
 // authentication outage: deleting the API key Secret out from under a
@@ -1182,14 +1182,14 @@ func TestReconcilePreservesSecurityContextFieldsItDoesNotOwn(t *testing.T) {
 	}
 }
 
-// TestReconcileSetsPriorityClassFromServiceClass pins F10: a FrameService's
+// TestReconcileSetsPriorityClassFromServiceClass pins F10: a HearthService's
 // scheduling priority is derived from spec.serviceClass through the same
-// mapping the FrameJob controller uses, not from a field of its own.
+// mapping the HearthJob controller uses, not from a field of its own.
 func TestReconcileSetsPriorityClassFromServiceClass(t *testing.T) {
-	for serviceClass, want := range map[framev1beta1.ServiceClass]string{
-		framev1beta1.ServiceClassHigh:   "frame-high",
-		framev1beta1.ServiceClassMedium: "frame-medium",
-		framev1beta1.ServiceClassLow:    "frame-low",
+	for serviceClass, want := range map[hearthrackv1beta1.ServiceClass]string{
+		hearthrackv1beta1.ServiceClassHigh:   "hearthrack-high",
+		hearthrackv1beta1.ServiceClassMedium: "hearthrack-medium",
+		hearthrackv1beta1.ServiceClassLow:    "hearthrack-low",
 	} {
 		t.Run(string(serviceClass), func(t *testing.T) {
 			// newReconcileFixture and newFixture are the helpers this file

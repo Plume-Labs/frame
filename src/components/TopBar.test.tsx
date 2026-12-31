@@ -36,7 +36,7 @@ describe('TopBar', () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
     act(() => root.unmount())
-    for (const kind of ['frameinstalls', 'frameosdreplacements', 'frameupdates', 'vulnerabilityreports']) {
+    for (const kind of ['hearthinstalls', 'hearthosdreplacements', 'hearthupdates', 'vulnerabilityreports']) {
       expect(urls.filter((u) => u.includes(kind)), kind).toHaveLength(1)
     }
     expect(urls.filter((u) => u.includes('configauditreports'))).toEqual([])

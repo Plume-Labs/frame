@@ -1,5 +1,5 @@
 {{- if .Values.provisiond.enabled }}
-# frame-provisiond assembles per-machine Ubuntu installer images and serves
+# hearthrack-provisiond assembles per-machine Ubuntu installer images and serves
 # them to a machine's BMC — see internal/provision/server.go and
 # config/provisiond/deployment.yaml, which this mirrors field-for-field
 # (hack/helm-parity.sh's body diff compares them exactly; there is no
@@ -8,25 +8,25 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "frame.name" . }}-provisiond
+  name: {{ include "hearthrack.name" . }}-provisiond
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
     app.kubernetes.io/component: provisiond
 spec:
-  # Must stay 1. frame-provisiond keeps installer beacons in memory: the
+  # Must stay 1. hearthrack-provisiond keeps installer beacons in memory: the
   # media listener writes them and the build listener serves them back to
   # the manager, and a second replica would answer the manager's reads from
   # a process the machine never wrote to.
   replicas: 1
   selector:
     matchLabels:
-      {{- include "frame.provisiondSelectorLabels" . | nindent 6 }}
+      {{- include "hearthrack.provisiondSelectorLabels" . | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "frame.provisiondSelectorLabels" . | nindent 8 }}
-        app.kubernetes.io/part-of: frame
+        {{- include "hearthrack.provisiondSelectorLabels" . | nindent 8 }}
+        app.kubernetes.io/part-of: hearthrack
     spec:
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -47,14 +47,14 @@ spec:
           type: RuntimeDefault
       containers:
         - name: provisiond
-          image: "{{ .Values.provisiond.image.repository }}:{{ include "frame.provisiondImageTag" . }}"
+          image: "{{ .Values.provisiond.image.repository }}:{{ include "hearthrack.provisiondImageTag" . }}"
           imagePullPolicy: {{ .Values.provisiond.image.pullPolicy }}
           env:
             # Matches the volume mount below: the directory both the build
             # API writes ~4 GB images into and the media listener reads
             # them back out of.
             - name: IMAGES_DIR
-              value: /var/lib/frame/images
+              value: /var/lib/hearthrack/images
             # Same value as deployment.yaml's --provisiond-media-url flag,
             # deliberately from the same .Values.provisiond.media.url key
             # rather than a second one: it is one address seen from two
@@ -65,7 +65,7 @@ spec:
             # to start without a valid one (cmd/provisiond/main.go's
             # validateMediaURL), for the same reason the manager does.
             - name: MEDIA_URL
-              value: {{ required "provisiond.media.url is required: the base URL a machine's BMC (on the management network, not the pod network) will reach frame-provisiond's media listener at once it is exposed (provisiond.media.service.type NodePort or LoadBalancer, or your own load balancer), e.g. http://192.0.2.10:30581. provisiond will not start without it." .Values.provisiond.media.url | quote }}
+              value: {{ required "provisiond.media.url is required: the base URL a machine's BMC (on the management network, not the pod network) will reach hearthrack-provisiond's media listener at once it is exposed (provisiond.media.service.type NodePort or LoadBalancer, or your own load balancer), e.g. http://192.0.2.10:30581. provisiond will not start without it." .Values.provisiond.media.url | quote }}
           ports:
             # The build API. Reachable only through its own ClusterIP
             # Service in provisiond-service.yaml -- never through the media
@@ -104,7 +104,7 @@ spec:
             # emptyDir fails the write that filled it, not a neighboring
             # pod -- it is this Deployment's own volume, not a shared one.
             - name: images
-              mountPath: /var/lib/frame/images
+              mountPath: /var/lib/hearthrack/images
             # Remaster extracts only the two GRUB files (a few KB) under
             # os.MkdirTemp's default directory (os.TempDir(), /tmp); with
             # readOnlyRootFilesystem set, that write needs its own volume.

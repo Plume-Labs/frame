@@ -2,12 +2,12 @@
  * The UI's session.
  *
  * authd holds the real session: a passkey sign-in (`/auth/login/finish`)
- * sets an httpOnly `frame_session` cookie (12h), and `POST /auth/token` reads
+ * sets an httpOnly `hearthrack_session` cookie (12h), and `POST /auth/token` reads
  * that cookie and mints a short-lived bearer token — deliberately returned in
  * the response body, never as a cookie, so it lives in this tab's memory only
  * and a later XSS cannot lift it from storage. This module is that memory: it
  * holds the one in-flight {@link Session} and mirrors its token onto
- * `globalThis.__FRAME_TOKEN__`, which `bearerToken()` in `frame-sdk.ts` and
+ * `globalThis.__HEARTHRACK_TOKEN__`, which `bearerToken()` in `hearthrack-sdk.ts` and
  * `authHeaders()` in `k8s-watch.ts` already read.
  *
  * `globalThis`, not `window`: vitest runs this file under `environment:
@@ -15,7 +15,7 @@
  * every test. In a browser `window === globalThis`, so the two SDK
  * functions above keep working unchanged.
  *
- * Enrolment (`enrolPasskey`) rides the same `frame_session` cookie:
+ * Enrolment (`enrolPasskey`) rides the same `hearthrack_session` cookie:
  * `/auth/register/begin`+`/finish` read it to know who is enrolling. The
  * data-shape translation between authd's base64url JSON and
  * `navigator.credentials`' `ArrayBuffer`s lives in `webauthn.ts`, which is
@@ -98,9 +98,9 @@ let session: Session | undefined
 function publish(token: string | undefined): void {
   const g = globalThis as unknown as Record<string, unknown>
   if (token === undefined) {
-    delete g.__FRAME_TOKEN__
+    delete g.__HEARTHRACK_TOKEN__
   } else {
-    g.__FRAME_TOKEN__ = token
+    g.__HEARTHRACK_TOKEN__ = token
   }
 }
 
@@ -206,7 +206,7 @@ function ensurePasskeysSupported(): void {
  * `userHandle`.
  *
  * This only carries the ceremony through to `/auth/login/finish`, which
- * sets the `frame_session` cookie. It does not mint a bearer token — call
+ * sets the `hearthrack_session` cookie. It does not mint a bearer token — call
  * `currentSession()` afterwards.
  */
 export async function loginWithPasskey(): Promise<void> {
@@ -249,7 +249,7 @@ export async function loginWithPasskey(): Promise<void> {
 /**
  * Enrol an additional passkey for whoever is already signed in.
  *
- * Requires an active `frame_session` cookie: `/auth/register/begin` resolves
+ * Requires an active `hearthrack_session` cookie: `/auth/register/begin` resolves
  * the account from that cookie, never from anything this function sends
  * (see `handleRegisterBegin` in `internal/authd/server_webauthn.go`) — there
  * is no way to enrol a key for anyone but the caller. `label` is a
@@ -294,7 +294,7 @@ export async function enrolPasskey(label: string): Promise<void> {
 }
 
 /**
- * Mint a fresh token from the `frame_session` cookie and publish it.
+ * Mint a fresh token from the `hearthrack_session` cookie and publish it.
  *
  * A 401 means the cookie is gone or expired — the ordinary "not signed in"
  * state, not a failure — so it resolves to `undefined` rather than throwing.
@@ -363,15 +363,15 @@ export interface Identity {
  * Read the `email` and `groups` claims off an id_token.
  *
  * This decodes; it does not verify — and that is correct here and nowhere
- * else. The signature is checked by `frame-uiproxy` on every request the
+ * else. The signature is checked by `hearthrack-uiproxy` on every request the
  * token is sent with, and by the apiserver behind it. Nothing in the browser
  * is a security decision: hiding the Accounts screen from a non-admin is a
  * courtesy, and forging a token in devtools buys nothing, because every write
- * it would reveal is refused server-side by RBAC and by the FrameUser
+ * it would reveal is refused server-side by RBAC and by the HearthUser
  * admission webhook.
  *
  * The group is matched **unprefixed**. `GroupForRole` in
- * `internal/authd/issuer.go` mints `admins`; the `frame:` prefix is applied by
+ * `internal/authd/issuer.go` mints `admins`; the `hearthrack:` prefix is applied by
  * the proxy on the way to the apiserver, so it never appears in the claim the
  * browser holds.
  */

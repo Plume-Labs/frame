@@ -1,5 +1,5 @@
 {{- if .Values.provisiond.enabled }}
-# frame-provisiond gets two Services on purpose, mirroring its two listeners
+# hearthrack-provisiond gets two Services on purpose, mirroring its two listeners
 # (provisiond-deployment.yaml) and config/provisiond/service.yaml, which
 # this mirrors field-for-field. Collapsing them into one Service, even with
 # two ports, would put both behind whatever the Service's own exposure is --
@@ -13,15 +13,15 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "frame.name" . }}-provisiond
+  name: {{ include "hearthrack.name" . }}-provisiond
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
     app.kubernetes.io/component: provisiond
 spec:
   type: ClusterIP
   selector:
-    {{- include "frame.provisiondSelectorLabels" . | nindent 4 }}
+    {{- include "hearthrack.provisiondSelectorLabels" . | nindent 4 }}
   ports:
     - name: build
       port: 8080
@@ -72,10 +72,10 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "frame.name" . }}-provisiond-media
+  name: {{ include "hearthrack.name" . }}-provisiond-media
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
     app.kubernetes.io/component: provisiond
 spec:
   type: {{ $type }}
@@ -87,7 +87,7 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
   selector:
-    {{- include "frame.provisiondSelectorLabels" . | nindent 4 }}
+    {{- include "hearthrack.provisiondSelectorLabels" . | nindent 4 }}
   ports:
     - name: media
       port: 8081

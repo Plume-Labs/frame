@@ -1,14 +1,14 @@
 ## Append samples of your project ##
 resources:
-- frame_v1beta1_framenode.yaml
-- frame_v1beta1_framejob.yaml
-- frame_v1beta1_schedulingpolicy.yaml
-- frame_v1beta1_frameresourcequota.yaml
-- frame_v1beta1_frameuser.yaml
-- services_v1beta1_frameservice.yaml
+- hearthrack_v1beta1_hearthnode.yaml
+- hearthrack_v1beta1_hearthjob.yaml
+- hearthrack_v1beta1_schedulingpolicy.yaml
+- hearthrack_v1beta1_hearthresourcequota.yaml
+- hearthrack_v1beta1_hearthuser.yaml
+- services_v1beta1_hearthservice.yaml
 - services_v1beta1_inferencemodel.yaml
 - services_v1beta1_inferencemodel_laya.yaml
-- frame_v1beta1_framemachine.yaml
-- frame_v1beta1_storagehealthpolicy.yaml
-- frame_v1beta1_networkhealthpolicy.yaml
+- hearthrack_v1beta1_hearthmachine.yaml
+- hearthrack_v1beta1_storagehealthpolicy.yaml
+- hearthrack_v1beta1_networkhealthpolicy.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

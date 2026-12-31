@@ -11,9 +11,9 @@ import { FALCO_METRIC, parseFalcoMetrics } from '@/lib/security-groups'
 
 vi.mock('@/lib/k8s-watch', () => ({ watchPaths: () => () => {}, pollInterval: () => () => {} }))
 const fake = vi.hoisted(() => ({ metrics: '' }))
-vi.mock('@/lib/frame-sdk', () => ({
+vi.mock('@/lib/hearthrack-sdk', () => ({
   crdListPath: () => '/x',
-  createFrameClient: () => ({
+  createHearthrackClient: () => ({
     cluster: {
       security: async () => parseFalcoMetrics(fake.metrics),
       securityTimes: async () => null,

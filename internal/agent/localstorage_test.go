@@ -27,7 +27,7 @@ import (
 	"testing"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Fixtures under testdata/localstorage/. mdstat-g9.txt and pvs-empty-g9.json
@@ -209,7 +209,7 @@ func TestObserveLocalStorageOnTheHardwareNode(t *testing.T) {
 		nil,
 		map[string]string{"sdc2": "SER-SSD1", "sdd2": "SER-SSD2", "sdc": "SER-SSD1", "sdd": "SER-SSD2"},
 	)
-	if got.ZFS.State != framev1beta1.StackAbsent {
+	if got.ZFS.State != hearthrackv1beta1.StackAbsent {
 		t.Errorf("ZFS state %q, want absent", got.ZFS.State)
 	}
 	for _, c := range toolCalls(r) {
@@ -217,7 +217,7 @@ func TestObserveLocalStorageOnTheHardwareNode(t *testing.T) {
 			t.Errorf("ran %q on a node without the zfs module", c)
 		}
 	}
-	if got.MD.State != framev1beta1.StackPresent || len(got.MD.Arrays) != 1 {
+	if got.MD.State != hearthrackv1beta1.StackPresent || len(got.MD.Arrays) != 1 {
 		t.Fatalf("md = %+v", got.MD)
 	}
 	md0 := got.MD.Arrays[0]
@@ -227,7 +227,7 @@ func TestObserveLocalStorageOnTheHardwareNode(t *testing.T) {
 	if md0.Members[0].Device != "sdd2" || md0.Members[0].Serial != "SER-SSD2" || md0.Members[1].Serial != "SER-SSD1" {
 		t.Errorf("members = %+v", md0.Members)
 	}
-	if got.LVM.State != framev1beta1.StackAbsent {
+	if got.LVM.State != hearthrackv1beta1.StackAbsent {
 		t.Errorf("LVM with no PV: state %q, want absent", got.LVM.State)
 	}
 }
@@ -236,7 +236,7 @@ func TestObserveLocalStorageOnTheHardwareNode(t *testing.T) {
 func TestObserveLocalStorageOnABareNodeIsAbsentNotError(t *testing.T) {
 	r := &recordingRunner{fail: map[string]error{"pvs": exitErr(t, 127)}}
 	got := ObserveLocalStorage(sources(r, nil), nil, nil)
-	if got.ZFS.State != framev1beta1.StackAbsent || got.MD.State != framev1beta1.StackAbsent || got.LVM.State != framev1beta1.StackAbsent {
+	if got.ZFS.State != hearthrackv1beta1.StackAbsent || got.MD.State != hearthrackv1beta1.StackAbsent || got.LVM.State != hearthrackv1beta1.StackAbsent {
 		t.Fatalf("got %+v", got)
 	}
 }
@@ -244,7 +244,7 @@ func TestObserveLocalStorageOnABareNodeIsAbsentNotError(t *testing.T) {
 func TestObserveLocalStorageReportsATimeoutAsAnError(t *testing.T) {
 	r := &recordingRunner{fail: map[string]error{"zpool": exitErr(t, 124)}}
 	got := ObserveLocalStorage(sources(r, nil, "/sys/module/zfs"), nil, nil)
-	if got.ZFS.State != framev1beta1.StackError || !strings.Contains(got.ZFS.Error, "timed out") {
+	if got.ZFS.State != hearthrackv1beta1.StackError || !strings.Contains(got.ZFS.Error, "timed out") {
 		t.Fatalf("zfs = %+v", got.ZFS)
 	}
 }
@@ -252,7 +252,7 @@ func TestObserveLocalStorageReportsATimeoutAsAnError(t *testing.T) {
 func TestObserveLocalStorageZFSModuleWithoutBinaryIsAnError(t *testing.T) {
 	r := &recordingRunner{fail: map[string]error{"zpool": exitErr(t, 127)}}
 	got := ObserveLocalStorage(sources(r, nil, "/sys/module/zfs"), nil, nil)
-	if got.ZFS.State != framev1beta1.StackError {
+	if got.ZFS.State != hearthrackv1beta1.StackError {
 		t.Fatalf("zfs module loaded but no zpool: state %q, want error", got.ZFS.State)
 	}
 }
@@ -270,7 +270,7 @@ func zfsNode(t *testing.T) *recordingRunner {
 
 func TestObserveZFS(t *testing.T) {
 	got := ObserveLocalStorage(sources(zfsNode(t), nil, "/sys/module/zfs"), nil, nil).ZFS
-	if got.State != framev1beta1.StackPresent || len(got.Pools) != 2 {
+	if got.State != hearthrackv1beta1.StackPresent || len(got.Pools) != 2 {
 		t.Fatalf("zfs = %+v", got)
 	}
 	data := got.Pools[0]
@@ -348,7 +348,7 @@ func TestObserveMDDegradedRecoveryAndInactive(t *testing.T) {
 
 func TestObserveLVM(t *testing.T) {
 	got := ObserveLocalStorage(sources(zfsNode(t), nil), nil, map[string]string{"sdb2": "SER-A", "sdc": "SER-B"}).LVM
-	if got.State != framev1beta1.StackPresent || len(got.PVs) != 2 || len(got.VGs) != 1 || len(got.LVs) != 2 {
+	if got.State != hearthrackv1beta1.StackPresent || len(got.PVs) != 2 || len(got.VGs) != 1 || len(got.LVs) != 2 {
 		t.Fatalf("lvm = %+v", got)
 	}
 	if got.PVs[0].Serial != "SER-A" || got.PVs[1].Serial != "SER-B" || got.PVs[1].Attr != "a-m" {
@@ -404,10 +404,10 @@ func TestMDDegradedReasonsOneByOne(t *testing.T) {
 func TestMissingHostTimeoutIsAnExplicitError(t *testing.T) {
 	r := &recordingRunner{fail: map[string]error{"zpool": exitErr(t, 127), "pvs": exitErr(t, 127)}, probe: exitErr(t, 127)}
 	got := ObserveLocalStorage(sources(r, nil, "/sys/module/zfs"), nil, nil)
-	if got.ZFS.State != framev1beta1.StackError || !strings.Contains(got.ZFS.Error, "timeout") {
+	if got.ZFS.State != hearthrackv1beta1.StackError || !strings.Contains(got.ZFS.Error, "timeout") {
 		t.Errorf("zfs = %+v", got.ZFS)
 	}
-	if got.LVM.State != framev1beta1.StackError || !strings.Contains(got.LVM.Error, "timeout") {
+	if got.LVM.State != hearthrackv1beta1.StackError || !strings.Contains(got.LVM.Error, "timeout") {
 		t.Errorf("lvm = %+v, want an error naming the missing timeout, not absent", got.LVM)
 	}
 }
@@ -419,13 +419,13 @@ func TestLVMReadsStdoutOnlyAndKeepsStderrForErrors(t *testing.T) {
 	r := zfsNode(t)
 	r.stderr = map[string]string{"pvs --reportformat": "  WARNING: Device /dev/sdz has size of 0 sectors\n"}
 	got := ObserveLocalStorage(sources(r, nil), nil, nil).LVM
-	if got.State != framev1beta1.StackPresent || len(got.PVs) != 2 {
+	if got.State != hearthrackv1beta1.StackPresent || len(got.PVs) != 2 {
 		t.Fatalf("lvm with a stderr warning = %+v", got)
 	}
 	r.fail = map[string]error{"pvs": exitErr(t, 5)}
 	r.stderr = map[string]string{"pvs --reportformat": "  Failed to find device for physical volume\n"}
 	got = ObserveLocalStorage(sources(r, nil), nil, nil).LVM
-	if got.State != framev1beta1.StackError || !strings.Contains(got.Error, "Failed to find device") {
+	if got.State != hearthrackv1beta1.StackError || !strings.Contains(got.Error, "Failed to find device") {
 		t.Errorf("lvm error = %+v", got)
 	}
 }

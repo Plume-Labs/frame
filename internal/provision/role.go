@@ -6,7 +6,7 @@ import (
 )
 
 // rolePath is where the installed system records Spec.Role.
-const rolePath = "/etc/frame-node-role"
+const rolePath = "/etc/hearthrack-node-role"
 
 // The roles a node can be installed for. A fixed list, not free text: the
 // value is written to a file on the target and read by whatever joins the node.

@@ -43,7 +43,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/authd"
 )
 
@@ -81,7 +81,7 @@ func run() error {
 	}
 
 	scheme := clientgoscheme.Scheme
-	if err := framev1beta1.AddToScheme(scheme); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(scheme); err != nil {
 		return fmt.Errorf("registering scheme: %w", err)
 	}
 	restCfg, err := ctrl.GetConfig()
@@ -188,10 +188,10 @@ func loadEnvConfig() (envConfig, error) {
 		return envConfig{}, fmt.Errorf("TOKEN_TTL: invalid duration %q", ttlRaw)
 	}
 
-	cfg.keysDir = envOrDefault("KEYS_DIR", "/etc/frame-auth-keys")
-	cfg.tlsCertFile = envOrDefault("TLS_CERT_FILE", "/etc/frame-auth-tls/tls.crt")
-	cfg.tlsKeyFile = envOrDefault("TLS_KEY_FILE", "/etc/frame-auth-tls/tls.key")
-	cfg.bootstrapSecretName = envOrDefault("BOOTSTRAP_SECRET_NAME", "frame-auth-bootstrap")
+	cfg.keysDir = envOrDefault("KEYS_DIR", "/etc/hearthrack-auth-keys")
+	cfg.tlsCertFile = envOrDefault("TLS_CERT_FILE", "/etc/hearthrack-auth-tls/tls.crt")
+	cfg.tlsKeyFile = envOrDefault("TLS_KEY_FILE", "/etc/hearthrack-auth-tls/tls.key")
+	cfg.bootstrapSecretName = envOrDefault("BOOTSTRAP_SECRET_NAME", "hearthrack-auth-bootstrap")
 
 	cfg.userVerification, err = authd.ParseUserVerificationMode(os.Getenv("WEBAUTHN_USER_VERIFICATION"))
 	if err != nil {

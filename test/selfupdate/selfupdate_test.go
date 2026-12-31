@@ -45,8 +45,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
-	controller "github.com/hearthrack/hearthrack/internal/controller/frame"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
+	controller "github.com/hearthrack/hearthrack/internal/controller/hearthrack"
 	"github.com/hearthrack/hearthrack/internal/updater"
 )
 
@@ -64,8 +64,8 @@ func TestMain(m *testing.M) {
 	root := filepath.Join(filepath.Dir(thisFile), "..", "..")
 	env := &envtest.Environment{
 		CRDDirectoryPaths: []string{
-			filepath.Join(root, "config", "crd", "bases", "frame.plume-labs.io_frameupdates.yaml"),
-			filepath.Join(root, "config", "crd", "bases", "frame.plume-labs.io_framereleases.yaml"),
+			filepath.Join(root, "config", "crd", "bases", "hearthrack.com_hearthupdates.yaml"),
+			filepath.Join(root, "config", "crd", "bases", "hearthrack.com_hearthreleases.yaml"),
 		},
 		ErrorIfCRDPathMissing: true,
 	}
@@ -79,7 +79,7 @@ func TestMain(m *testing.M) {
 		fmt.Fprintf(os.Stderr, "envtest start failed: %v (run `make setup-envtest` or `make test`)\n", err)
 		os.Exit(1)
 	}
-	_ = framev1beta1.AddToScheme(scheme.Scheme)
+	_ = hearthrackv1beta1.AddToScheme(scheme.Scheme)
 	code := 1
 	if admin, err = client.New(cfg, client.Options{Scheme: scheme.Scheme}); err == nil {
 		code = m.Run()
@@ -96,7 +96,7 @@ type world struct {
 	t   *testing.T
 	ns  string
 	upd *updater.Reconciler
-	op  *controller.FrameUpdateUpdaterReconciler
+	op  *controller.HearthUpdateUpdaterReconciler
 
 	mu     sync.Mutex
 	broken map[string]bool // Deployments the kubelet never rolls out
@@ -110,7 +110,7 @@ func newWorld(t *testing.T, readyDeadline time.Duration) *world {
 		t.Fatal(err)
 	}
 	w.deployment("operator", "manager", image("controller", 1))
-	w.deployment("frame-updater", "updater", image("updater", 1))
+	w.deployment("hearthrack-updater", "updater", image("updater", 1))
 	w.release("1.0.0", image("controller", 1), image("updater", 1))
 	w.release("1.1.0", image("controller", 2), image("updater", 2), "1.0.0")
 
@@ -123,7 +123,7 @@ func newWorld(t *testing.T, readyDeadline time.Duration) *world {
 		Cluster: &updater.KubeCluster{Client: admin, Workloads: workloads,
 			ReadyTimeout: 20 * time.Second, PollEvery: 50 * time.Millisecond},
 	}
-	w.op = &controller.FrameUpdateUpdaterReconciler{
+	w.op = &controller.HearthUpdateUpdaterReconciler{
 		Client: admin, Namespace: w.ns,
 		ReadyDeadline: readyDeadline, StableFor: 300 * time.Millisecond, Poll: 100 * time.Millisecond,
 	}
@@ -153,9 +153,9 @@ func (w *world) deployment(name, container, img string) {
 
 func (w *world) release(version, controllerImg, updaterImg string, rollbackSafeTo ...string) {
 	w.t.Helper()
-	r := &framev1beta1.FrameRelease{
+	r := &hearthrackv1beta1.HearthRelease{
 		ObjectMeta: metav1.ObjectMeta{Namespace: w.ns, Name: "r-" + version},
-		Spec: framev1beta1.FrameReleaseSpec{Version: version, Channel: "stable",
+		Spec: hearthrackv1beta1.HearthReleaseSpec{Version: version, Channel: "stable",
 			Images: map[string]string{"controller": controllerImg, updater.UpdaterComponent: updaterImg}},
 	}
 	if len(rollbackSafeTo) > 0 {
@@ -210,13 +210,13 @@ func (w *world) breakDeployment(name string) {
 	w.broken[name] = true
 }
 
-// request creates a FrameUpdate and runs both reconcilers until it ends.
-func (w *world) request(name string, spec framev1beta1.FrameUpdateSpec) framev1beta1.FrameUpdateStatus {
+// request creates a HearthUpdate and runs both reconcilers until it ends.
+func (w *world) request(name string, spec hearthrackv1beta1.HearthUpdateSpec) hearthrackv1beta1.HearthUpdateStatus {
 	w.t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	w.waitRolledOut(ctx, "operator")
-	u := &framev1beta1.FrameUpdate{ObjectMeta: metav1.ObjectMeta{Namespace: w.ns, Name: name}, Spec: spec}
+	u := &hearthrackv1beta1.HearthUpdate{ObjectMeta: metav1.ObjectMeta{Namespace: w.ns, Name: name}, Spec: spec}
 	if err := admin.Create(ctx, u); err != nil {
 		w.t.Fatal(err)
 	}
@@ -229,19 +229,19 @@ func (w *world) request(name string, spec framev1beta1.FrameUpdateSpec) framev1b
 		if _, err := w.op.Reconcile(ctx, req); err != nil {
 			w.t.Fatalf("operator: %v", err)
 		}
-		var cur framev1beta1.FrameUpdate
+		var cur hearthrackv1beta1.HearthUpdate
 		if err := admin.Get(ctx, client.ObjectKeyFromObject(u), &cur); err != nil {
 			w.t.Fatal(err)
 		}
 		switch cur.Status.Phase {
-		case framev1beta1.UpdatePhaseSucceeded, framev1beta1.UpdatePhaseRolledBack,
-			framev1beta1.UpdatePhaseFailed, framev1beta1.UpdatePhaseRefused:
+		case hearthrackv1beta1.UpdatePhaseSucceeded, hearthrackv1beta1.UpdatePhaseRolledBack,
+			hearthrackv1beta1.UpdatePhaseFailed, hearthrackv1beta1.UpdatePhaseRefused:
 			return cur.Status
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 	w.t.Fatalf("update %s did not end", name)
-	return framev1beta1.FrameUpdateStatus{}
+	return hearthrackv1beta1.HearthUpdateStatus{}
 }
 
 // waitRolledOut waits for the stand-in kubelet to have reported a Deployment
@@ -271,41 +271,41 @@ func (w *world) image(deployment string) string {
 func TestUpdateThenRollbackLeavesTheUpdaterAlone(t *testing.T) {
 	w := newWorld(t, 15*time.Second)
 
-	st := w.request("up", framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"})
-	if st.Phase != framev1beta1.UpdatePhaseSucceeded || st.Message != "" {
+	st := w.request("up", hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"})
+	if st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || st.Message != "" {
 		t.Fatalf("update: %+v", st)
 	}
 	// Ready only after it was seen ready for the stability window, never on the
 	// first healthy read.
-	if st.Updater == nil || st.Updater.State != framev1beta1.UpdaterReady || st.Updater.ReadySince == nil {
+	if st.Updater == nil || st.Updater.State != hearthrackv1beta1.UpdaterReady || st.Updater.ReadySince == nil {
 		t.Fatalf("updater: %+v", st.Updater)
 	}
-	if w.image("operator") != image("controller", 2) || w.image("frame-updater") != image("updater", 2) {
-		t.Fatalf("images: operator %s, updater %s", w.image("operator"), w.image("frame-updater"))
+	if w.image("operator") != image("controller", 2) || w.image("hearthrack-updater") != image("updater", 2) {
+		t.Fatalf("images: operator %s, updater %s", w.image("operator"), w.image("hearthrack-updater"))
 	}
 
 	// Going back returns the components the updater applies, and leaves the
 	// updater at the newer image: the request names no version to check one
 	// against, and the newer updater reads what the older components wrote.
-	st = w.request("back", framev1beta1.FrameUpdateSpec{Rollback: true})
-	if st.Phase != framev1beta1.UpdatePhaseSucceeded || st.Updater != nil {
+	st = w.request("back", hearthrackv1beta1.HearthUpdateSpec{Rollback: true})
+	if st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || st.Updater != nil {
 		t.Fatalf("rollback: %+v", st)
 	}
-	if w.image("operator") != image("controller", 1) || w.image("frame-updater") != image("updater", 2) {
-		t.Fatalf("images: operator %s, updater %s", w.image("operator"), w.image("frame-updater"))
+	if w.image("operator") != image("controller", 1) || w.image("hearthrack-updater") != image("updater", 2) {
+		t.Fatalf("images: operator %s, updater %s", w.image("operator"), w.image("hearthrack-updater"))
 	}
 }
 
 func TestAnUpdaterThatNeverGetsReadyIsRolledBackAndTheUpdateStillEnds(t *testing.T) {
 	w := newWorld(t, 3*time.Second)
-	w.breakDeployment("frame-updater")
+	w.breakDeployment("hearthrack-updater")
 
-	st := w.request("up", framev1beta1.FrameUpdateSpec{TargetVersion: "1.1.0"})
+	st := w.request("up", hearthrackv1beta1.HearthUpdateSpec{TargetVersion: "1.1.0"})
 	// The other components are updated: that is a success, with the reason.
-	if st.Phase != framev1beta1.UpdatePhaseSucceeded || st.Message == "" {
+	if st.Phase != hearthrackv1beta1.UpdatePhaseSucceeded || st.Message == "" {
 		t.Fatalf("update: %+v", st)
 	}
-	if st.Updater == nil || st.Updater.State != framev1beta1.UpdaterRolledBack {
+	if st.Updater == nil || st.Updater.State != hearthrackv1beta1.UpdaterRolledBack {
 		t.Fatalf("updater: %+v", st.Updater)
 	}
 	// FinishedAt has a one second resolution: allow for it.
@@ -315,8 +315,8 @@ func TestAnUpdaterThatNeverGetsReadyIsRolledBackAndTheUpdateStillEnds(t *testing
 	if w.image("operator") != image("controller", 2) {
 		t.Fatalf("the operator should have been updated: %s", w.image("operator"))
 	}
-	if w.image("frame-updater") != image("updater", 1) {
-		t.Fatalf("the previous updater should be back: %s", w.image("frame-updater"))
+	if w.image("hearthrack-updater") != image("updater", 1) {
+		t.Fatalf("the previous updater should be back: %s", w.image("hearthrack-updater"))
 	}
 }
 
@@ -336,15 +336,15 @@ func TestAnImageNoVerifiedReleaseNamesIsNeverInstalled(t *testing.T) {
 		"unnamed":    {"1.1.0", image("updater", 99)},
 	} {
 		// Someone with the updater's token writes a request for an image of their own.
-		u := &framev1beta1.FrameUpdate{
+		u := &hearthrackv1beta1.HearthUpdate{
 			ObjectMeta: metav1.ObjectMeta{Namespace: w.ns, Name: name},
-			Spec:       framev1beta1.FrameUpdateSpec{TargetVersion: c.version},
+			Spec:       hearthrackv1beta1.HearthUpdateSpec{TargetVersion: c.version},
 		}
 		if err := admin.Create(ctx, u); err != nil {
 			t.Fatal(err)
 		}
-		u.Status.Phase = framev1beta1.UpdatePhaseApplying
-		u.Status.Updater = &framev1beta1.UpdaterStatus{To: c.to, State: framev1beta1.UpdaterPending}
+		u.Status.Phase = hearthrackv1beta1.UpdatePhaseApplying
+		u.Status.Updater = &hearthrackv1beta1.UpdaterStatus{To: c.to, State: hearthrackv1beta1.UpdaterPending}
 		if err := admin.Status().Update(ctx, u); err != nil {
 			t.Fatal(err)
 		}
@@ -353,16 +353,16 @@ func TestAnImageNoVerifiedReleaseNamesIsNeverInstalled(t *testing.T) {
 		if _, err := w.op.Reconcile(ctx, req); err != nil {
 			t.Fatal(err)
 		}
-		var cur framev1beta1.FrameUpdate
+		var cur hearthrackv1beta1.HearthUpdate
 		if err := admin.Get(ctx, client.ObjectKeyFromObject(u), &cur); err != nil {
 			t.Fatal(err)
 		}
 		got := cur.Status.Updater
-		if got.State != framev1beta1.UpdaterFailed || !strings.Contains(got.Message, "verified release") {
+		if got.State != hearthrackv1beta1.UpdaterFailed || !strings.Contains(got.Message, "verified release") {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if w.image("frame-updater") != image("updater", 1) {
-			t.Fatalf("%s: updater image %s", name, w.image("frame-updater"))
+		if w.image("hearthrack-updater") != image("updater", 1) {
+			t.Fatalf("%s: updater image %s", name, w.image("hearthrack-updater"))
 		}
 	}
 }
@@ -385,9 +385,9 @@ func (w *world) revoke(version string) {
 	}
 }
 
-func (w *world) getRelease(version string) *framev1beta1.FrameRelease {
+func (w *world) getRelease(version string) *hearthrackv1beta1.HearthRelease {
 	w.t.Helper()
-	var r framev1beta1.FrameRelease
+	var r hearthrackv1beta1.HearthRelease
 	if err := admin.Get(context.Background(), client.ObjectKey{Namespace: w.ns, Name: "r-" + version}, &r); err != nil {
 		w.t.Fatal(err)
 	}

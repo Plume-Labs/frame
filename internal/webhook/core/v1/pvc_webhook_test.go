@@ -14,13 +14,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func validatorWith(entries ...*framev1beta1.FrameStorage) *PVCCustomValidator {
+func validatorWith(entries ...*hearthrackv1beta1.HearthStorage) *PVCCustomValidator {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
-	_ = framev1beta1.AddToScheme(s)
+	_ = hearthrackv1beta1.AddToScheme(s)
 	b := fake.NewClientBuilder().WithScheme(s)
 	for _, e := range entries {
 		b = b.WithObjects(e)
@@ -28,12 +28,12 @@ func validatorWith(entries ...*framev1beta1.FrameStorage) *PVCCustomValidator {
 	return &PVCCustomValidator{Client: b.Build()}
 }
 
-// storageEntry is the "models" FrameStorage entry, backed by the ceph-rbd
+// storageEntry is the "models" HearthStorage entry, backed by the ceph-rbd
 // class, that the validator resolves a PVC's class against.
-func storageEntry(content ...string) *framev1beta1.FrameStorage {
-	return &framev1beta1.FrameStorage{
+func storageEntry(content ...string) *hearthrackv1beta1.HearthStorage {
+	return &hearthrackv1beta1.HearthStorage{
 		ObjectMeta: metav1.ObjectMeta{Name: "models"},
-		Spec: framev1beta1.FrameStorageSpec{
+		Spec: hearthrackv1beta1.HearthStorageSpec{
 			Type: "ceph-rbd", Content: content, StorageClassName: "ceph-rbd",
 		},
 	}
@@ -48,7 +48,7 @@ func pvc(class string, labels map[string]string) *corev1.PersistentVolumeClaim {
 
 func TestRefusesAContentTypeTheEntryDoesNotDeclare(t *testing.T) {
 	v := validatorWith(storageEntry("model", "artifact"))
-	_, err := v.ValidateCreate(context.Background(), pvc("ceph-rbd", map[string]string{framev1beta1.UsageLabel: "backup"}))
+	_, err := v.ValidateCreate(context.Background(), pvc("ceph-rbd", map[string]string{hearthrackv1beta1.UsageLabel: "backup"}))
 	if err == nil {
 		t.Fatal("want a refusal: the entry does not declare backup")
 	}
@@ -64,7 +64,7 @@ func TestRefusesAContentTypeTheEntryDoesNotDeclare(t *testing.T) {
 
 func TestAcceptsADeclaredContentType(t *testing.T) {
 	v := validatorWith(storageEntry("model", "artifact"))
-	if _, err := v.ValidateCreate(context.Background(), pvc("ceph-rbd", map[string]string{framev1beta1.UsageLabel: "model"})); err != nil {
+	if _, err := v.ValidateCreate(context.Background(), pvc("ceph-rbd", map[string]string{hearthrackv1beta1.UsageLabel: "model"})); err != nil {
 		t.Fatalf("want acceptance: %v", err)
 	}
 }
@@ -81,13 +81,13 @@ func TestAcceptsAnUnlabelledClaim(t *testing.T) {
 	}
 }
 
-// TestAcceptsAClassNoEntryDescribes: a class Frame knows nothing about is
-// not Frame's to police. local-path is the cluster's default class and
+// TestAcceptsAClassNoEntryDescribes: a class Hearthrack knows nothing about is
+// not Hearthrack's to police. local-path is the cluster's default class and
 // three PVCs use it today.
 func TestAcceptsAClassNoEntryDescribes(t *testing.T) {
 	v := validatorWith(storageEntry("model"))
-	if _, err := v.ValidateCreate(context.Background(), pvc("local-path", map[string]string{framev1beta1.UsageLabel: "scratch"})); err != nil {
-		t.Fatalf("a class with no FrameStorage entry must pass: %v", err)
+	if _, err := v.ValidateCreate(context.Background(), pvc("local-path", map[string]string{hearthrackv1beta1.UsageLabel: "scratch"})); err != nil {
+		t.Fatalf("a class with no HearthStorage entry must pass: %v", err)
 	}
 }
 
@@ -95,7 +95,7 @@ func TestAcceptsAClaimWithNoStorageClass(t *testing.T) {
 	v := validatorWith(storageEntry("model"))
 	p := &corev1.PersistentVolumeClaim{
 		ObjectMeta: metav1.ObjectMeta{Name: "v", Namespace: "default",
-			Labels: map[string]string{framev1beta1.UsageLabel: "model"}},
+			Labels: map[string]string{hearthrackv1beta1.UsageLabel: "model"}},
 	}
 	if _, err := v.ValidateCreate(context.Background(), p); err != nil {
 		t.Fatalf("a PVC with no class named yet must pass: %v", err)
@@ -105,7 +105,7 @@ func TestAcceptsAClaimWithNoStorageClass(t *testing.T) {
 // TestAcceptsWhenTheEntryListCannotBeRead is the final review's item 10.
 // failurePolicy: Ignore covers a webhook the API server cannot REACH; it
 // does not cover a webhook that is reached and answers "deny". A manager
-// that is up but cannot list FrameStorage entries — RBAC withdrawn,
+// that is up but cannot list HearthStorage entries — RBAC withdrawn,
 // informer not synced, apiserver refusing the read — used to return that
 // error, which the API server renders as a refusal and which would stop
 // volume creation cluster-wide with every failure-tolerance setting still
@@ -114,7 +114,7 @@ func TestAcceptsAClaimWithNoStorageClass(t *testing.T) {
 func TestAcceptsWhenTheEntryListCannotBeRead(t *testing.T) {
 	s := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(s)
-	_ = framev1beta1.AddToScheme(s)
+	_ = hearthrackv1beta1.AddToScheme(s)
 	c := fake.NewClientBuilder().
 		WithScheme(s).
 		WithObjects(storageEntry("model")).
@@ -132,7 +132,7 @@ func TestAcceptsWhenTheEntryListCannotBeRead(t *testing.T) {
 	// only because the answer here must be "accept" for a claim that is
 	// otherwise refusable.
 	if _, err := v.ValidateCreate(context.Background(),
-		pvc("ceph-rbd", map[string]string{framev1beta1.UsageLabel: "backup"})); err != nil {
+		pvc("ceph-rbd", map[string]string{hearthrackv1beta1.UsageLabel: "backup"})); err != nil {
 		t.Fatalf("a policy that cannot be evaluated must not stop the cluster: %v", err)
 	}
 }

@@ -28,27 +28,27 @@ spec:
     gc:
       enable: true
     extraLabelNs:
-      - frame.plume-labs.io
+      - hearthrack.com
     worker:
       enable: true
       config:
         sources:
           custom:
-            - name: frame-rdma
+            - name: hearthrack-rdma
               labels:
                 rdma: "true"
               matchOn:
                 - pciId:
                     class: "0207"
-            - name: frame-nvme
+            - name: hearthrack-nvme
               labels:
-                frame.plume-labs.io/nvme: "true"
+                hearthrack.com/nvme: "true"
               matchOn:
                 - pciId:
                     class: "0108"
-            - name: frame-hugepages
+            - name: hearthrack-hugepages
               labels:
-                frame.plume-labs.io/hugepages: "true"
+                hearthrack.com/hugepages: "true"
               matchOn:
                 - loadedKMod:
                     - hugetlbfs

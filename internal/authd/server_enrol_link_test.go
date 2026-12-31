@@ -12,12 +12,12 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // mintEnrolLink has u's session ask for a link, with a body and a Host that
 // try to name someone and somewhere else, and returns the token it carries.
-func mintEnrolLink(t *testing.T, srv *Server, u *framev1beta1.FrameUser) string {
+func mintEnrolLink(t *testing.T, srv *Server, u *hearthrackv1beta1.HearthUser) string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodPost, "/auth/enrol-link",
 		strings.NewReader(`{"email":"bob@example.com","origin":"https://evil.example"}`))
@@ -48,7 +48,7 @@ func acceptEnrolLink(t *testing.T, srv *Server, token string) *httptest.Response
 	return do(t, srv, http.MethodPost, "/auth/enrol-link/accept", `{"token":"`+token+`"}`)
 }
 
-func getAlice(t *testing.T, c client.Client) *framev1beta1.FrameUser {
+func getAlice(t *testing.T, c client.Client) *hearthrackv1beta1.HearthUser {
 	t.Helper()
 	u, err := NewStore(c, "cluster-control").ByEmail(context.Background(), "alice@example.com")
 	if err != nil {
@@ -58,7 +58,7 @@ func getAlice(t *testing.T, c client.Client) *framev1beta1.FrameUser {
 }
 
 func TestEnrolLinkNeedsAFullSession(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleViewer, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
 	if rec := do(t, srv, http.MethodPost, "/auth/enrol-link", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("enrol-link with no session = %d, want 401", rec.Code)
@@ -73,8 +73,8 @@ func TestEnrolLinkNeedsAFullSession(t *testing.T) {
 // Any role may make a link, and only for its own account: the body naming
 // bob is ignored.
 func TestEnrolLinkIsForTheCallersOwnAccountOnly(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleViewer, key("a", "laptop"))
-	bob := fixture("bob", "bob@example.com", framev1beta1.RoleAdmin, key("b", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer, key("a", "laptop"))
+	bob := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleAdmin, key("b", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice, bob)
 
 	payload, err := testCodec().Open(PurposeEnrolLink, mintEnrolLink(t, srv, alice))
@@ -87,7 +87,7 @@ func TestEnrolLinkIsForTheCallersOwnAccountOnly(t *testing.T) {
 }
 
 func TestEnrolLinkGrantsAnEnrolmentWindowNeverASession(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
 	token := mintEnrolLink(t, srv, alice)
 
@@ -131,7 +131,7 @@ func TestEnrolLinkGrantsAnEnrolmentWindowNeverASession(t *testing.T) {
 // Single-use without storage: once a key is enrolled, both the link and the
 // cookie it granted are dead.
 func TestEnrolLinkAndItsCookieDieOnceAKeyIsEnrolled(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop"))
 	srv, c := bootstrapServer(t, false, alice)
 	token := mintEnrolLink(t, srv, alice)
 	enrol := sessionCookieFrom(t, acceptEnrolLink(t, srv, token))
@@ -156,7 +156,7 @@ func TestEnrolLinkAndItsCookieDieOnceAKeyIsEnrolled(t *testing.T) {
 // The version never goes back: enrolling a key through the link and revoking
 // it again restores the key set, and must not revive the link or its cookie.
 func TestEnrolLinkStaysDeadAfterTheEnrolledKeyIsRevoked(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop"))
 	srv, c := bootstrapServer(t, false, alice)
 	token := mintEnrolLink(t, srv, alice)
 	enrol := sessionCookieFrom(t, acceptEnrolLink(t, srv, token))
@@ -179,7 +179,7 @@ func TestEnrolLinkStaysDeadAfterTheEnrolledKeyIsRevoked(t *testing.T) {
 // The enrolment cookie reaches register/finish too, not only begin: 400 means
 // it was admitted and only the (garbage) ceremony failed.
 func TestEnrolLinkCookieCanReachRegisterFinish(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
 	enrol := sessionCookieFrom(t, acceptEnrolLink(t, srv, mintEnrolLink(t, srv, alice)))
 
@@ -204,12 +204,12 @@ func TestEnrolLinkCookieCanReachRegisterFinish(t *testing.T) {
 }
 
 func TestEnrolLinkAcceptPathRefusesADisabledAccount(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop"))
 	srv, c := bootstrapServer(t, false, alice)
 	token := mintEnrolLink(t, srv, alice)
 
 	u := getAlice(t, c)
-	u.Spec.State = framev1beta1.StateDisabled
+	u.Spec.State = hearthrackv1beta1.StateDisabled
 	if err := c.Update(context.Background(), u); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
@@ -226,7 +226,7 @@ func TestEnrolLinkAcceptPathRefusesADisabledAccount(t *testing.T) {
 }
 
 func TestEnrolLinkAcceptRefusesExpiredForgedAndForeignTokens(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
 	payload := append(accountVersionDigest(alice), "alice@example.com"...)
 
@@ -255,7 +255,7 @@ func TestEnrolLinkAcceptRefusesExpiredForgedAndForeignTokens(t *testing.T) {
 // A cross-site form posts text/plain without a preflight; neither accept
 // route may answer it with a cookie.
 func TestAcceptRoutesRefuseABodyThatIsNotJSON(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
 	link := mintEnrolLink(t, srv, alice)
 	invite := inviteBob(t, srv, alice)
@@ -278,7 +278,7 @@ func TestAcceptRoutesRefuseABodyThatIsNotJSON(t *testing.T) {
 // sessionUserFor before either writes. The write is pinned to the version
 // that was read, so the one holding a stale object is refused, not retried.
 func TestPinnedCredentialWriteRefusesAStaleObject(t *testing.T) {
-	store := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop")))
+	store := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop")))
 	ctx := context.Background()
 	first, _ := store.ByEmail(ctx, "alice@example.com")
 	second, _ := store.ByEmail(ctx, "alice@example.com")
@@ -298,12 +298,12 @@ func TestPinnedCredentialWriteRefusesAStaleObject(t *testing.T) {
 // handleRegisterFinish pins the write for an enrolment-link cookie, and only
 // for it: an ordinary session keeps the retrying write.
 func TestRegisterFinishPinsTheWriteOnlyForAnEnrolmentLinkCookie(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleOperator, key("a", "laptop"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleOperator, key("a", "laptop"))
 	srv, _ := bootstrapServer(t, false, alice)
 	var pinned []bool
 	orig := finishRegistration
 	t.Cleanup(func() { finishRegistration = orig })
-	finishRegistration = func(_ *Authenticator, _ context.Context, _ *framev1beta1.FrameUser, _ string, _ []byte, _ string, p bool) error {
+	finishRegistration = func(_ *Authenticator, _ context.Context, _ *hearthrackv1beta1.HearthUser, _ string, _ []byte, _ string, p bool) error {
 		pinned = append(pinned, p)
 		return nil
 	}

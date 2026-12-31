@@ -1,4 +1,4 @@
-import { GpuInfo, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
+import { GpuInfo, MetricSeries, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
@@ -10,7 +10,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const WINDOW_HOURS = 3
 
@@ -37,9 +37,9 @@ export function MpsView() {
   // DCGM's own /metrics, not a Kubernetes object — nothing to watch.
   // Utilisation is exactly the kind of second-to-second gauge that earns a
   // fast rate rather than the 30s+ most screens use.
-  const { state, reload } = useLiveResource<GpuInfo[]>(() => frame.cluster.gpus(), [], [], 10_000)
+  const { state, reload } = useLiveResource<GpuInfo[]>(() => hearthrack.cluster.gpus(), [], [], 10_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

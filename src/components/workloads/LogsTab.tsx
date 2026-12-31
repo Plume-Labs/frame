@@ -11,12 +11,12 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { pumpLogLines } from '@/lib/pod-logs'
 import type { WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /** How many lines to keep in the pane. A followed log is unbounded; the DOM is not. */
 const MAX_LINES = 5_000
@@ -30,7 +30,7 @@ const MAX_LINES = 5_000
  * default view says so.
  *
  * Nothing here is recorded. A log read is a read, the recorder ignores reads by
- * design, and so there will be no FrameTask saying anyone opened this — which
+ * design, and so there will be no HearthTask saying anyone opened this — which
  * is worth knowing, because a log is a likely place for a secret to be printed.
  * The `pods/log` grant starts at the operator tier for that reason.
  */
@@ -61,7 +61,7 @@ export function LogsTab({ pod }: { pod: WorkloadPod }) {
   // starts the read is still running.
   const read = useCallback(
     (signal: AbortSignal) =>
-      frame.workloads
+      hearthrack.workloads
         .logs(
           {
             namespace: pod.namespace,

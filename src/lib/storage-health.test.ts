@@ -130,7 +130,7 @@ describe('heldDevices', () => {
   const alert = (over: Partial<RegistryAlert>, labels: Record<string, string> = {}): RegistryAlert => ({
     name: 'fa', fingerprint: 'f', alertName: 'StorageDegraded', severity: 'critical', namespace: '', state: 'Firing',
     startsAt: '', endsAt: '', lastReceivedAt: '', deliveries: [],
-    labels: { source: 'frame-storage-health', machine: 'm', machine_namespace: 'd', device: 'tank', ...labels },
+    labels: { source: 'hearthrack-storage-health', machine: 'm', machine_namespace: 'd', device: 'tank', ...labels },
     ...over,
   })
   const m = () => {

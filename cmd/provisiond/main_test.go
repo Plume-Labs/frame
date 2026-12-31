@@ -9,7 +9,7 @@ func TestValidateMediaURLAcceptsAWellFormedHTTPURL(t *testing.T) {
 }
 
 func TestValidateMediaURLAcceptsAWellFormedHTTPSURL(t *testing.T) {
-	if err := validateMediaURL("https://media.frame.internal"); err != nil {
+	if err := validateMediaURL("https://media.hearthrack.internal"); err != nil {
 		t.Errorf("want no error, got %v", err)
 	}
 }
@@ -46,7 +46,7 @@ func TestValidateMediaURLRefusesAnHTTPURLWithNoHost(t *testing.T) {
 // empty. This is the case a presence-only check (cfg.MediaURL == "") could
 // never catch, because the value is not empty.
 func TestValidateMediaURLRefusesASchemelessValue(t *testing.T) {
-	err := validateMediaURL("media.frame.internal:8081")
+	err := validateMediaURL("media.hearthrack.internal:8081")
 	if err == nil {
 		t.Fatal("want an error for a value with no scheme, got nil")
 	}
@@ -87,7 +87,7 @@ func TestValidateMediaURLRefusesWhatTheSeedURLShapeRefuses(t *testing.T) {
 func TestValidateMediaURLAcceptsTheShippedPlaceholderAndAPath(t *testing.T) {
 	for _, raw := range []string{
 		"http://ci-placeholder.invalid:30581",
-		"http://frame-provisiond.frame-system.svc:8081/media/",
+		"http://hearthrack-provisiond.hearthrack-system.svc:8081/media/",
 	} {
 		if err := validateMediaURL(raw); err != nil {
 			t.Errorf("%s: want no error, got %v", raw, err)

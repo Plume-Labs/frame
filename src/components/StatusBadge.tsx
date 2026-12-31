@@ -15,7 +15,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import type { InstallPhase } from '@/lib/installs'
 import { TONE_TEXT, type Tone } from '@/lib/thresholds'
-import type { TaskRecord } from '@/lib/frame-sdk'
+import type { TaskRecord } from '@/lib/hearthrack-sdk'
 
 /** The phases of each domain, as its CRD (or the core Pod) enumerates them. */
 interface Phases {

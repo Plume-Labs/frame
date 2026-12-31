@@ -21,8 +21,8 @@ kind: Namespace
 metadata:
   name: acme-batch
   labels:
-    frame.plume-labs.io/service-class: MEDIUM   # lpar-batch-medium = MEDIUM tier
-    frame.plume-labs.io/managed: "true"
+    hearthrack.com/service-class: MEDIUM   # lpar-batch-medium = MEDIUM tier
+    hearthrack.com/managed: "true"
 ---
 # ── Pool: lpar-inference-high (maps to acme-high, non-reclaimable) ──────────
 apiVersion: scheduling.volcano.sh/v1beta1
@@ -30,8 +30,8 @@ kind: Queue
 metadata:
   name: lpar-inference-high
   labels:
-    frame.plume-labs.io/service-class: HIGH
-    frame.plume-labs.io/pool-type: elastic-lpar
+    hearthrack.com/service-class: HIGH
+    hearthrack.com/pool-type: elastic-lpar
 spec:
   weight: 100
   # Elastic bounds — min guaranteed; max hard cap
@@ -52,7 +52,7 @@ metadata:
   name: lpar-inference-high-quota
   namespace: acme-inference
   labels:
-    frame.plume-labs.io/pool: lpar-inference-high
+    hearthrack.com/pool: lpar-inference-high
 spec:
   hard:
     requests.cpu: "256"
@@ -71,8 +71,8 @@ kind: Queue
 metadata:
   name: lpar-training-low
   labels:
-    frame.plume-labs.io/service-class: LOW
-    frame.plume-labs.io/pool-type: elastic-lpar
+    hearthrack.com/service-class: LOW
+    hearthrack.com/pool-type: elastic-lpar
 spec:
   weight: 10
   capability:
@@ -92,7 +92,7 @@ metadata:
   name: lpar-training-low-quota
   namespace: acme-training
   labels:
-    frame.plume-labs.io/pool: lpar-training-low
+    hearthrack.com/pool: lpar-training-low
 spec:
   hard:
     requests.cpu: "512"
@@ -111,8 +111,8 @@ kind: Queue
 metadata:
   name: lpar-batch-medium
   labels:
-    frame.plume-labs.io/service-class: MEDIUM
-    frame.plume-labs.io/pool-type: elastic-lpar
+    hearthrack.com/service-class: MEDIUM
+    hearthrack.com/pool-type: elastic-lpar
 spec:
   weight: 50
   capability:
@@ -132,7 +132,7 @@ metadata:
   name: lpar-batch-medium-quota
   namespace: acme-batch
   labels:
-    frame.plume-labs.io/pool: lpar-batch-medium
+    hearthrack.com/pool: lpar-batch-medium
 spec:
   hard:
     requests.cpu: "128"
@@ -151,8 +151,8 @@ kind: Queue
 metadata:
   name: lpar-eval
   labels:
-    frame.plume-labs.io/service-class: LOW
-    frame.plume-labs.io/pool-type: elastic-lpar
+    hearthrack.com/service-class: LOW
+    hearthrack.com/pool-type: elastic-lpar
 spec:
   weight: 5
   capability:

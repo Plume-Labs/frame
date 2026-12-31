@@ -24,20 +24,20 @@ import (
 )
 
 var (
-	descPending = prometheus.NewDesc("frame_node_update_pending",
+	descPending = prometheus.NewDesc("hearthrack_node_update_pending",
 		"An installed package with a newer candidate (1 per package).",
 		[]string{"node", "package", "installed", "candidate", "security"}, nil)
-	descHeld = prometheus.NewDesc("frame_node_update_held",
+	descHeld = prometheus.NewDesc("hearthrack_node_update_held",
 		"A package on hold in dpkg (1 per package).", []string{"node", "package"}, nil)
-	descInstalled = prometheus.NewDesc("frame_node_package_installed",
+	descInstalled = prometheus.NewDesc("hearthrack_node_package_installed",
 		"Installed version of a watched package (1 per package).", []string{"node", "package", "version"}, nil)
-	descWatched = prometheus.NewDesc("frame_node_package_watched",
+	descWatched = prometheus.NewDesc("hearthrack_node_package_watched",
 		"A package of the watched list this reading looked up, installed or not (1 per package).", []string{"node", "package"}, nil)
-	descReboot = prometheus.NewDesc("frame_node_reboot_required",
+	descReboot = prometheus.NewDesc("hearthrack_node_reboot_required",
 		"1 when the node needs a reboot: a newer kernel installed, or libc6, dbus, a microcode or a kernel image upgraded since boot.", []string{"node"}, nil)
-	descListsAge = prometheus.NewDesc("frame_node_apt_lists_age_seconds",
+	descListsAge = prometheus.NewDesc("hearthrack_node_apt_lists_age_seconds",
 		"Age of the oldest security index on the node, from its publication.", []string{"node"}, nil)
-	descSuccess = prometheus.NewDesc("frame_node_updates_read_success",
+	descSuccess = prometheus.NewDesc("hearthrack_node_updates_read_success",
 		"1 when the last reading of pending updates succeeded, 0 otherwise.", []string{"node"}, nil)
 )
 

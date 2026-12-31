@@ -40,12 +40,12 @@ set_images() {
   done
 }
 set_images config/manager controller=controller
-set_images config/provisiond frame-provisiond=provisiond
+set_images config/provisiond hearthrack-provisiond=provisiond
 set_images deploy/kubernetes/overlays/production \
-  cluster-control=ui frame-uiproxy=uiproxy frame-agent=agent frame-node-updates=node-updates
+  cluster-control=ui hearthrack-uiproxy=uiproxy hearthrack-agent=agent hearthrack-node-updates=node-updates
 set_images deploy/kubernetes/authd cluster-control-auth=authd
-set_images deploy/kubernetes/updater frame-updater=updater
-set_images deploy/kubernetes/release-sync frame-updater=updater
+set_images deploy/kubernetes/updater hearthrack-updater=updater
+set_images deploy/kubernetes/release-sync hearthrack-updater=updater
 
 # CRDs and the operator first: the rest names their kinds.
 first=1

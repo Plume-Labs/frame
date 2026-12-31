@@ -69,7 +69,7 @@ spec:
 # lookback would make the series vanish from instant queries between scrapes.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
-metadata: { name: frame-node-updates, namespace: kube-system, labels: { release: kps } }
+metadata: { name: hearthrack-node-updates, namespace: kube-system, labels: { release: kps } }
 spec:
-  selector: { matchLabels: { app: frame-node-updates } }
+  selector: { matchLabels: { app: hearthrack-node-updates } }
   podMetricsEndpoints: [{ port: metrics, path: /metrics, interval: 30s }]

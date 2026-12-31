@@ -23,7 +23,7 @@ func goodSpec() Spec {
 			{ByID: "/dev/disk/by-id/scsi-aaa", SizeBytes: 300 << 30},
 			{ByID: "/dev/disk/by-id/scsi-bbb", SizeBytes: 300 << 30},
 		}},
-		SSHPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILsytToxkJ2CiWuiv8BZ3hYpu7tFXn7Rwz+kc2gjbPSy frame-test-fixture",
+		SSHPublicKey: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILsytToxkJ2CiWuiv8BZ3hYpu7tFXn7Rwz+kc2gjbPSy hearthrack-test-fixture",
 		Cluster:      ClusterTarget{Mode: ClusterInit, K3sVersion: "v1.33.4+k3s1"},
 	}
 }
@@ -88,7 +88,7 @@ func TestRenderAutoinstallIsUnattendedAndOffTheArchiveDefaultsItNames(t *testing
 
 func TestRenderAutoinstallCarriesTheStaticNetwork(t *testing.T) {
 	ai := parsed(t, goodSpec(), "")
-	eth := ai["network"].(map[string]any)["ethernets"].(map[string]any)["frame0"].(map[string]any)
+	eth := ai["network"].(map[string]any)["ethernets"].(map[string]any)["hearthrack0"].(map[string]any)
 	if eth["match"].(map[string]any)["name"] != "en*" || eth["optional"] != true || eth["dhcp4"] != false {
 		t.Errorf("stanza must match every en* port, optional, no DHCP: %v", eth)
 	}
@@ -108,7 +108,7 @@ func TestRenderAutoinstallCarriesTheStaticNetwork(t *testing.T) {
 // spelling the spec used for it.
 func TestRenderAutoinstallKeepsTheHostAddressNotTheNetwork(t *testing.T) {
 	ai := parsed(t, goodSpec(), "")
-	eth := ai["network"].(map[string]any)["ethernets"].(map[string]any)["frame0"].(map[string]any)
+	eth := ai["network"].(map[string]any)["ethernets"].(map[string]any)["hearthrack0"].(map[string]any)
 	if got := eth["addresses"].([]any)[0]; got != "192.0.2.210/24" {
 		t.Errorf("address = %v, want the host address, not 192.0.2.0/24", got)
 	}
@@ -135,7 +135,7 @@ func TestRenderAutoinstallLogsInByKeyOnly(t *testing.T) {
 // The four facts the controller and join.go depend on: sudo without a
 // password, the install marker, the hostname, and a hosts entry for it (sudo
 // prints "unable to resolve host" without one).
-func TestRenderAutoinstallWritesWhatFrameChecksAfterReboot(t *testing.T) {
+func TestRenderAutoinstallWritesWhatHearthrackChecksAfterReboot(t *testing.T) {
 	late := strings.Join(commands(t, parsed(t, goodSpec(), ""), "late-commands"), "\n")
 	for _, want := range []string{
 		"echo 'hearthrack ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/hearthrack",
