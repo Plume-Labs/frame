@@ -37,7 +37,7 @@ func TestCopyCarriesStatusAndDropsIdentity(t *testing.T) {
 	if got.GetUID() != "" || got.GetResourceVersion() != "" || len(got.GetFinalizers()) != 0 || got.Object["status"] != nil {
 		t.Errorf("the copy keeps something of the old object's identity: %v", got.Object)
 	}
-	if want := map[string]string{"hearthrack.com/note": "v", markAnnotation: markPending}; !reflect.DeepEqual(got.GetAnnotations(), want) {
+	if want := map[string]string{"hearthrack.com/note": "v", markAnnotation: markPending, contentAnnotation: content(old)}; !reflect.DeepEqual(got.GetAnnotations(), want) {
 		t.Errorf("annotations = %v, want %v", got.GetAnnotations(), want)
 	}
 	// A renamed class follows; a queue somebody named keeps its name.
@@ -122,7 +122,13 @@ func TestTwinsNeverCopyARequest(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("twins = %v, want %v", got, want)
 	}
-	if again := (converter{}).twins(map[string]string{"frame.plume-labs.io/rack": "a", "hearthrack.com/rack": "b"}); len(again) != 0 {
-		t.Errorf("a twin that exists was written over: %v", again)
+	same := map[string]string{"frame.plume-labs.io/rack": "a", "hearthrack.com/rack": "a"}
+	if again := (converter{}).twins(same); len(again) != 0 {
+		t.Errorf("twins = %v for a key that has its twin", again)
+	}
+	// An approval left by a first try names generation 1, which every copy is at.
+	left := (converter{}).twins(map[string]string{"hearthrack.com/tuning-approved": "1"})
+	if v, there := left["hearthrack.com/tuning-approved"]; !there || v != nil {
+		t.Errorf("twins = %v, want the approval removed", left)
 	}
 }

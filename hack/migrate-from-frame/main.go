@@ -2,10 +2,10 @@
 // to the hearthrack.com API groups, without deleting a workload or a volume.
 //
 //	go run ./hack/migrate-from-frame -backup DIR move             # says what it would do
-//	go run ./hack/migrate-from-frame -backup DIR -apply move      # copies, adds keys, moves owners
+//	go run ./hack/migrate-from-frame -backup DIR -context NAME -apply move      # copies, adds keys, moves owners
 //	... install the new version, check it ...
-//	go run ./hack/migrate-from-frame -backup DIR -apply rollback  # back to the old version
-//	go run ./hack/migrate-from-frame -backup DIR -apply cleanup   # deletes the old objects: no way back
+//	go run ./hack/migrate-from-frame -backup DIR -context NAME -apply rollback  # back to the old version
+//	go run ./hack/migrate-from-frame -backup DIR -context NAME -apply cleanup   # deletes the old objects: no way back
 //
 // docs/upgrading.md, "Coming from Frame", is the procedure. Every step can be
 // run again: it reads the cluster and skips what is done.
@@ -38,6 +38,7 @@ import (
 var (
 	secrets         = schema.GroupVersionResource{Version: "v1", Resource: "secrets"}
 	nodes           = schema.GroupVersionResource{Version: "v1", Resource: "nodes"}
+	jobs            = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
 	pods            = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
 	namespaces      = schema.GroupVersionResource{Version: "v1", Resource: "namespaces"}
 	quotas          = schema.GroupVersionResource{Version: "v1", Resource: "resourcequotas"}
@@ -45,12 +46,15 @@ var (
 	daemonsets      = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}
 	priorityClasses = schema.GroupVersionResource{Group: "scheduling.k8s.io", Version: "v1", Resource: "priorityclasses"}
 	crds            = schema.GroupVersionResource{Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions"}
-	clusterBindings = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "clusterrolebindings"}
-	roles           = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "roles"}
-	roleBindings    = schema.GroupVersionResource{Group: "rbac.authorization.k8s.io", Version: "v1", Resource: "rolebindings"}
+	clusterBindings = schema.GroupVersionResource{Group: rbacGroup, Version: "v1", Resource: "clusterrolebindings"}
+	clusterRoles    = schema.GroupVersionResource{Group: rbacGroup, Version: "v1", Resource: "clusterroles"}
+	roles           = schema.GroupVersionResource{Group: rbacGroup, Version: "v1", Resource: "roles"}
+	roleBindings    = schema.GroupVersionResource{Group: rbacGroup, Version: "v1", Resource: "rolebindings"}
 	mutating        = schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "mutatingwebhookconfigurations"}
 	validating      = schema.GroupVersionResource{Group: "admissionregistration.k8s.io", Version: "v1", Resource: "validatingwebhookconfigurations"}
 )
+
+const rbacGroup = "rbac.authorization.k8s.io"
 
 // stoppedKey records, on a Deployment this tool stopped, how many replicas it
 // had. On a DaemonSet it is the node label no node has.
@@ -96,18 +100,26 @@ type tool struct {
 	kinds  []kind
 	old    map[string][]unstructured.Unstructured // by kind
 	conv   converter
+	quiet  bool // a rehearsal: only its errors matter
+}
+
+func (t *tool) say(format string, a ...any) {
+	if !t.quiet {
+		fmt.Printf(format+"\n", a...)
+	}
 }
 
 func main() {
 	apply := flag.Bool("apply", false, "write; without it, only say what would be written")
 	backup := flag.String("backup", "", "directory the old objects are saved to (required)")
 	kubeconfig := flag.String("kubeconfig", "", "path to the kubeconfig (default: KUBECONFIG, then ~/.kube/config)")
-	kubeContext := flag.String("context", "", "kubeconfig context")
+	kubeContext := flag.String("context", "", "kubeconfig context (required with -apply)")
 	flag.Parse()
 	steps := map[string]func(*tool, context.Context) error{"move": (*tool).move, "rollback": (*tool).rollback, "cleanup": (*tool).cleanup}
 	step, ok := steps[flag.Arg(0)]
-	if !ok || *backup == "" || flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "usage: migrate-from-frame -backup DIR [-apply] move|rollback|cleanup")
+	if !ok || *backup == "" || flag.NArg() != 1 || (*apply && *kubeContext == "") {
+		fmt.Fprintln(os.Stderr, "usage: migrate-from-frame -backup DIR [-context NAME] move|rollback|cleanup\n"+
+			"       migrate-from-frame -backup DIR -context NAME -apply move|rollback|cleanup")
 		os.Exit(2)
 	}
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
@@ -140,10 +152,10 @@ func check(err error) {
 // do says what is written, and writes it when asked to.
 func (t *tool) do(what string, write func() error) error {
 	if !t.apply {
-		fmt.Println("would", what)
+		t.say("would %s", what)
 		return nil
 	}
-	fmt.Println("-", what)
+	t.say("- %s", what)
 	if err := write(); err != nil {
 		return fmt.Errorf("%s: %w", what, err)
 	}
@@ -287,7 +299,24 @@ func (t *tool) refusals(ctx context.Context) ([]string, error) {
 			out = append(out, fmt.Sprintf("%s has work in progress: annotation %s", ref(&ns[i]), key))
 		}
 	}
+	js, err := t.list(ctx, jobs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range js {
+		if _, download := js[i].GetLabels()["services.plume-labs.io/model-files"]; download && !ended(&js[i]) {
+			out = append(out, ref(&js[i])+" is downloading a model: let it end")
+		}
+	}
 	return out, nil
+}
+
+func ended(job *unstructured.Unstructured) bool {
+	conditions, _, _ := unstructured.NestedSlice(job.Object, "status", "conditions")
+	return slices.ContainsFunc(conditions, func(c any) bool {
+		m, _ := c.(map[string]any)
+		return (m["type"] == "Complete" || m["type"] == "Failed") && m["status"] == "True"
+	})
 }
 
 // every calls f on each object of each kind the cluster can list, but not the
@@ -323,7 +352,7 @@ func (t *tool) every(ctx context.Context, f func(schema.GroupVersionResource, *u
 				if items[i].GetKind() == "" {
 					items[i].SetKind(r.Kind)
 				}
-				if gv.Group == "rbac.authorization.k8s.io" && strings.HasPrefix(items[i].GetName(), "frame-") {
+				if gv.Group == rbacGroup && strings.HasPrefix(items[i].GetName(), "frame-") {
 					continue // the old version's own: a new key would add its rules to the new roles
 				}
 				if err := f(gvr, &items[i]); err != nil {
@@ -461,13 +490,15 @@ func (t *tool) running(ctx context.Context, ws []workload) (string, error) {
 	return "", nil
 }
 
-func (t *tool) start(ctx context.Context, ws []workload) error {
+// start brings back what stop stopped. The console and the sign-in only when
+// asked: another version's manifests may have replaced them since.
+func (t *tool) start(ctx context.Context, ws []workload, console bool) error {
 	for _, w := range ws {
 		o, err := t.get(ctx, w.gvr, w.ns, w.name)
 		if err != nil {
 			return err
 		}
-		if o == nil || w == consoleAuth || w == consoleUI {
+		if o == nil || (!console && (w == consoleAuth || w == consoleUI)) {
 			continue
 		}
 		body := map[string]any{"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"nodeSelector": map[string]any{stoppedKey: nil}}}}}
@@ -485,14 +516,80 @@ func (t *tool) start(ctx context.Context, ws []workload) error {
 	return nil
 }
 
-// save writes objects to the backup directory, readable by its owner alone:
-// accounts carry their password hash. An existing file is kept: a second run
-// must not replace the state before the first.
-func (t *tool) save(name string, items []unstructured.Unstructured) error {
-	path := filepath.Join(t.backup, name+".json")
-	if _, err := os.Stat(path); err == nil {
-		return nil
+// clusterFile holds the UID of the cluster a backup is of.
+const clusterFile = "cluster"
+
+// ownBackup refuses the backup of another cluster. With create, an empty
+// directory becomes this one's.
+func (t *tool) ownBackup(ctx context.Context, create bool) error {
+	ks, err := t.get(ctx, namespaces, "", "kube-system")
+	if err != nil {
+		return err
 	}
+	if ks == nil {
+		return errors.New("no namespace kube-system: cannot tell which cluster this is")
+	}
+	path := filepath.Join(t.backup, clusterFile)
+	b, err := os.ReadFile(path)
+	switch {
+	case err == nil && string(b) == string(ks.GetUID()):
+		return nil
+	case err == nil:
+		return fmt.Errorf("%s is the backup of another cluster", t.backup)
+	case !errors.Is(err, os.ErrNotExist):
+		return err
+	case !create:
+		return fmt.Errorf("%s is not a backup made by move", t.backup)
+	}
+	if files, err := os.ReadDir(t.backup); err == nil && len(files) > 0 {
+		return fmt.Errorf("%s is not empty and is not a backup of this cluster: name a fresh directory", t.backup)
+	}
+	return t.do("make the backup directory "+t.backup, func() error {
+		if err := os.MkdirAll(t.backup, 0o700); err != nil {
+			return err
+		}
+		return os.WriteFile(path, []byte(ks.GetUID()), 0o600)
+	})
+}
+
+func (t *tool) saved(name string) ([]unstructured.Unstructured, error) {
+	b, err := os.ReadFile(filepath.Join(t.backup, name+".json"))
+	if err != nil {
+		return nil, err
+	}
+	var l unstructured.UnstructuredList
+	if err := json.Unmarshal(b, &l); err != nil {
+		return nil, fmt.Errorf("reading the backup %s: %w", name, err)
+	}
+	return l.Items, nil
+}
+
+// covered says whether the backup name holds each of items as it is now.
+func (t *tool) covered(name string, items []unstructured.Unstructured) error {
+	have, err := t.saved(name)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		if !slices.ContainsFunc(have, func(h unstructured.Unstructured) bool {
+			return h.GetUID() == items[i].GetUID() && content(&h) == content(&items[i])
+		}) {
+			return fmt.Errorf("the backup %s does not hold %s as it is now", filepath.Join(t.backup, name+".json"), ref(&items[i]))
+		}
+	}
+	return nil
+}
+
+// save writes objects to the backup directory, readable by its owner alone:
+// accounts carry their password hash. A file from a run cut short is kept, if it
+// still says what the cluster does.
+func (t *tool) save(name string, items []unstructured.Unstructured) error {
+	if err := t.covered(name, items); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("%w: name a fresh directory", err)
+	}
+	path := filepath.Join(t.backup, name+".json")
 	return t.do(fmt.Sprintf("save %d object(s) to %s", len(items), path), func() error {
 		if err := os.MkdirAll(t.backup, 0o700); err != nil {
 			return err
@@ -506,9 +603,14 @@ func (t *tool) save(name string, items []unstructured.Unstructured) error {
 		if err := os.WriteFile(tmp, b, 0o600); err != nil {
 			return err
 		}
-		return os.Rename(tmp, path)
+		if err := os.Rename(tmp, path); err != nil {
+			return err
+		}
+		return t.covered(name, items) // read back: it is what a deletion will rest on
 	})
 }
+
+func backupName(k kind) string { return k.old.Resource + "." + k.old.Group }
 
 func (t *tool) webhooks(ctx context.Context, prefix string) (map[schema.GroupVersionResource]*unstructured.Unstructured, error) {
 	out := map[schema.GroupVersionResource]*unstructured.Unstructured{}
@@ -535,37 +637,69 @@ func (t *tool) unhook(ctx context.Context, hooks map[schema.GroupVersionResource
 	return nil
 }
 
-// nolint:gocyclo // one step after another, in the order that loses nothing
+// refuse prints why a step cannot start; with -apply, that ends it.
+func (t *tool) refuse(why []string) error {
+	if len(why) == 0 {
+		return nil
+	}
+	fmt.Println("Not possible yet:\n -", strings.Join(why, "\n - "))
+	if t.apply {
+		return errors.New("nothing was written")
+	}
+	return nil
+}
+
 func (t *tool) move(ctx context.Context) error {
-	why, err := t.refusals(ctx)
-	if err != nil {
-		return err
-	}
-	if len(why) > 0 {
-		fmt.Println("Not possible yet:\n -", strings.Join(why, "\n - "))
-		if t.apply {
-			return errors.New("nothing was written")
-		}
-	}
 	if o, err := t.get(ctx, deployments, newNS, "hearthrack-controller-manager"); err != nil {
 		return err
 	} else if n, _, _ := unstructured.NestedInt64(mapOf(o), "spec", "replicas"); n > 0 {
 		return errors.New("the new manager already runs: its copies are live, and a move would write over them")
+	}
+	why, err := t.refusals(ctx)
+	if err != nil {
+		return err
+	}
+	if err := t.refuse(why); err != nil {
+		return err
+	}
+	if t.apply {
+		// A rehearsal, so that a conflict is found while the old version still runs.
+		t.apply, t.quiet = false, true
+		err := t.carry(ctx)
+		t.apply, t.quiet = true, false
+		if err != nil {
+			return fmt.Errorf("nothing was written: %w", err)
+		}
+	}
+	if err := t.ownBackup(ctx, true); err != nil {
+		return err
 	}
 
 	fmt.Println("\n# Stop what writes")
 	if err := t.stop(ctx, oldWriters); err != nil {
 		return err
 	}
-	// What the writers stored last is what must be copied.
+	// What the writers stored last is what must be copied, and what they began last must be over.
 	t.kinds = nil
 	if err := t.load(ctx); err != nil {
 		return err
 	}
+	if t.apply {
+		if why, err = t.refusals(ctx); err != nil {
+			return err
+		}
+		if len(why) > 0 {
+			fmt.Println("Begun while it was stopping:\n -", strings.Join(why, "\n - "))
+			if err := t.start(ctx, oldWriters, true); err != nil {
+				return err
+			}
+			return errors.New("nothing was copied, and the old version runs again")
+		}
+	}
 
 	fmt.Println("\n# Save")
 	for _, k := range t.kinds {
-		if err := t.save(k.old.Resource+"."+k.old.Group, t.old[k.name]); err != nil {
+		if err := t.save(backupName(k), t.old[k.name]); err != nil {
 			return err
 		}
 	}
@@ -581,8 +715,15 @@ func (t *tool) move(ctx context.Context) error {
 	if err := t.unhook(ctx, hooks); err != nil {
 		return err
 	}
+	if err := t.carry(ctx); err != nil {
+		return err
+	}
+	return t.leftovers(ctx)
+}
 
-	fmt.Println("\n# Copy")
+// carry copies the objects, then gives the copies what the old ones own.
+func (t *tool) carry(ctx context.Context) error {
+	t.say("\n# Copy")
 	if o, err := t.get(ctx, namespaces, "", newNS); err != nil {
 		return err
 	} else if o == nil {
@@ -601,23 +742,28 @@ func (t *tool) move(ctx context.Context) error {
 			}
 		}
 	}
-	for _, step := range []func(context.Context) error{t.copySecrets, t.copyPriorityClasses, t.copyBindings} {
+	for _, step := range []func(context.Context) error{t.copySecrets, t.copyPriorityClasses, t.copyBindings, t.reportRoles} {
 		if err := step(ctx); err != nil {
 			return err
 		}
 	}
 
-	fmt.Println("\n# Keys and owners")
+	t.say("\n# Keys and owners")
 	return t.every(ctx, func(gvr schema.GroupVersionResource, o *unstructured.Unstructured) error {
 		if o.GetNamespace() == oldNS || o.GetNamespace() == newNS || (gvr == namespaces && o.GetName() == oldNS) {
 			return nil
 		}
 		meta, what := map[string]any{}, []string{}
-		if m := t.conv.twins(o.GetLabels()); len(m) > 0 {
-			meta["labels"], what = m, append(what, fmt.Sprintf("labels %v", keys(m)))
-		}
-		if m := t.conv.twins(o.GetAnnotations()); len(m) > 0 {
-			meta["annotations"], what = m, append(what, fmt.Sprintf("annotations %v", keys(m)))
+		for field, in := range map[string]map[string]string{"labels": o.GetLabels(), "annotations": o.GetAnnotations()} {
+			m := t.conv.twins(in)
+			if len(m) > 0 {
+				meta[field], what = m, append(what, fmt.Sprintf("%s %v", field, keys(m)))
+			}
+			for _, k := range alone(in) {
+				if _, handled := m[k]; !handled {
+					t.say("note: %s has %s=%s and no old key beside it: left as it is", ref(o), k, in[k])
+				}
+			}
 		}
 		refs, changed, err := t.owners(ctx, o, false)
 		if err != nil {
@@ -630,9 +776,23 @@ func (t *tool) move(ctx context.Context) error {
 		if len(what) == 0 {
 			return nil
 		}
+		slices.Sort(what)
 		return t.do(fmt.Sprintf("update %s: %s", ref(o), strings.Join(what, ", ")), func() error {
 			return t.patch(ctx, gvr, o, map[string]any{"metadata": meta})
 		})
+	})
+}
+
+// leftovers lists what stays in the old namespace and goes with it: all but the
+// copied Secrets and what Kubernetes puts in every namespace.
+func (t *tool) leftovers(ctx context.Context) error {
+	fmt.Printf("\n# In %s, copied nowhere: deleting the namespace deletes them\n", oldNS)
+	return t.every(ctx, func(gvr schema.GroupVersionResource, o *unstructured.Unstructured) error {
+		standard := o.GetName() == "kube-root-ca.crt" || (o.GetKind() == "ServiceAccount" && o.GetName() == "default")
+		if o.GetNamespace() == oldNS && !standard && (gvr != secrets || !copied(o)) {
+			fmt.Println(" ", ref(o))
+		}
+		return nil
 	})
 }
 
@@ -654,7 +814,7 @@ func keys(m map[string]any) []string {
 
 func (t *tool) copyCR(ctx context.Context, k kind, old *unstructured.Unstructured) error {
 	if why := skipped[k.name]; why != "" {
-		fmt.Printf("skip %s: %s\n", ref(old), why)
+		t.say("skip %s: %s", ref(old), why)
 		return nil
 	}
 	want, status := t.conv.copyOf(old)
@@ -666,7 +826,10 @@ func (t *tool) copyCR(ctx context.Context, k kind, old *unstructured.Unstructure
 	if have != nil {
 		switch have.GetAnnotations()[markAnnotation] {
 		case string(old.GetUID()):
-			return nil
+			if was := have.GetAnnotations()[contentAnnotation]; was != "" && was != content(old) {
+				return fmt.Errorf("%s has changed since it was copied: run rollback, then move again", ref(old))
+			}
+			return t.markMoved(ctx, k, old, have)
 		case markPending:
 		default:
 			return fmt.Errorf("%s exists and is not a copy of %s", ref(have), ref(old))
@@ -684,8 +847,19 @@ func (t *tool) copyCR(ctx context.Context, k kind, old *unstructured.Unstructure
 				return fmt.Errorf("writing its status: %w", err)
 			}
 		}
-		return t.patch(ctx, k.new, have, map[string]any{"metadata": map[string]any{"annotations": map[string]any{markAnnotation: string(old.GetUID())}}})
+		if err := t.patch(ctx, k.new, have, map[string]any{"metadata": map[string]any{"annotations": map[string]any{
+			markAnnotation: string(old.GetUID()), contentAnnotation: content(old)}}}); err != nil {
+			return err
+		}
+		return t.markMoved(ctx, k, old, have)
 	})
+}
+
+func (t *tool) markMoved(ctx context.Context, k kind, old, made *unstructured.Unstructured) error {
+	if !t.apply || old.GetAnnotations()[movedAnnotation] == string(made.GetUID()) {
+		return nil
+	}
+	return t.patch(ctx, k.old, old, map[string]any{"metadata": map[string]any{"annotations": map[string]any{movedAnnotation: string(made.GetUID())}}})
 }
 
 func (t *tool) copySecrets(ctx context.Context) error {
@@ -702,7 +876,9 @@ func (t *tool) copySecrets(ctx context.Context) error {
 		c.SetNamespace(newNamespace(s.GetNamespace()))
 		c.SetName(newName(s.GetName()))
 		c.SetLabels(t.conv.meta(s.GetLabels()))
-		c.SetAnnotations(t.conv.meta(s.GetAnnotations()))
+		annotations := t.conv.meta(s.GetAnnotations())
+		annotations[markAnnotation] = string(s.GetUID())
+		c.SetAnnotations(annotations)
 		refs, _, err := t.ownersOfCopy(ctx, s)
 		if err != nil {
 			return err
@@ -725,12 +901,25 @@ func (t *tool) ownersOfCopy(ctx context.Context, s *unstructured.Unstructured) (
 	return refs, changed, err
 }
 
-// createOnce leaves an object that exists alone: a first run made it, or the
-// new version's manifests did.
+// createOnce leaves an object that exists alone if it says the same. If not, a
+// Secret or a class ends the move: the new version would run on the wrong one. A
+// binding is the site's to settle, and is only said.
 func (t *tool) createOnce(ctx context.Context, gvr schema.GroupVersionResource, o *unstructured.Unstructured, owners []any) error {
 	have, err := t.get(ctx, gvr, o.GetNamespace(), o.GetName())
-	if err != nil || have != nil {
+	if err != nil {
 		return err
+	}
+	if have != nil {
+		for _, f := range []string{"type", "data", "value", "subjects", "roleRef", "rules"} {
+			if a, b := asJSON(have.Object[f]), asJSON(o.Object[f]); a != b {
+				if gvr.Group == rbacGroup {
+					t.say("note: %s exists with other %s than the old one: left as it is", ref(have), f)
+					return nil
+				}
+				return fmt.Errorf("%s exists, and its %s is not that of the one it replaces: delete it if it is stale", ref(have), f)
+			}
+		}
+		return nil
 	}
 	if len(owners) > 0 {
 		if err := unstructured.SetNestedSlice(o.Object, owners, "metadata", "ownerReferences"); err != nil {
@@ -741,6 +930,11 @@ func (t *tool) createOnce(ctx context.Context, gvr schema.GroupVersionResource, 
 		_, err := t.dyn.Resource(gvr).Namespace(o.GetNamespace()).Create(ctx, o, metav1.CreateOptions{})
 		return err
 	})
+}
+
+func asJSON(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // copyPriorityClasses makes the new classes. The old ones stay: a pod template
@@ -769,34 +963,12 @@ func (t *tool) copyPriorityClasses(ctx context.Context) error {
 	return nil
 }
 
-// copyBindings gives the new manager what a site gave the old one, in every
-// namespace but the operator's, whose own manifests bring theirs.
+// copyBindings gives the new manager and the new groups of people what a site
+// gave the old ones, in every namespace but the operator's, whose own manifests
+// bring theirs.
 func (t *tool) copyBindings(ctx context.Context) error {
-	convert := func(v any) any {
-		var walk func(any) any
-		walk = func(v any) any {
-			switch v := v.(type) {
-			case string:
-				return newName(t.conv.str(v))
-			case []any:
-				out := make([]any, len(v))
-				for i := range v {
-					out[i] = walk(v[i])
-				}
-				return out
-			case map[string]any:
-				out := map[string]any{}
-				for k, e := range v {
-					out[k] = walk(e)
-				}
-				return out
-			}
-			return v
-		}
-		return walk(v)
-	}
-	wanted := map[string]bool{}
-	for _, gvr := range []schema.GroupVersionResource{clusterBindings, roleBindings, roles} {
+	wanted := map[string]bool{} // the Roles that go with a copied binding
+	for _, gvr := range []schema.GroupVersionResource{clusterBindings, roleBindings} {
 		items, err := t.list(ctx, gvr)
 		if err != nil {
 			return err
@@ -807,15 +979,29 @@ func (t *tool) copyBindings(ctx context.Context) error {
 				continue
 			}
 			subjects, _, _ := unstructured.NestedSlice(o.Object, "subjects")
-			old := slices.DeleteFunc(slices.Clone(subjects), func(s any) bool { return s.(map[string]any)["namespace"] != oldNS })
-			if !strings.HasPrefix(o.GetName(), "frame-") {
-				// A site's own binding keeps its name, so the new account joins the old one in it.
-				var missing []any
-				for _, s := range old {
-					if c := convert(s); !slices.ContainsFunc(subjects, func(h any) bool { return reflect.DeepEqual(h, c) }) {
-						missing = append(missing, c)
-					}
+			var all, missing []any
+			moved := false
+			for _, s := range subjects {
+				n, changed := newSubject(s.(map[string]any))
+				all, moved = append(all, n), moved || changed
+				if changed && !slices.ContainsFunc(subjects, func(h any) bool { return reflect.DeepEqual(h, any(n)) }) {
+					missing = append(missing, n)
 				}
+			}
+			if !moved {
+				continue
+			}
+			roleRef, _ := o.Object["roleRef"].(map[string]any)
+			role := fmt.Sprint(roleRef["name"])
+			ours := strings.HasPrefix(o.GetName(), "frame-")
+			if gvr == clusterBindings && ours {
+				if o.GetLabels()["app.kubernetes.io/name"] != "frame" {
+					t.say("note: %s is left to the new version's manifests; if it is yours, make its twin", ref(o))
+				}
+				continue
+			}
+			if !ours && !strings.HasPrefix(role, "frame-") {
+				// The role is the site's: the new accounts join the old ones in the binding.
 				if len(missing) == 0 {
 					continue
 				}
@@ -826,37 +1012,175 @@ func (t *tool) copyBindings(ctx context.Context) error {
 				}
 				continue
 			}
-			if gvr == clusterBindings {
-				continue // the new version's manifests bring theirs
-			}
-			c := &unstructured.Unstructured{Object: map[string]any{"apiVersion": o.GetAPIVersion(), "kind": o.GetKind()}}
-			c.SetName(newName(o.GetName()))
+			// A binding cannot change role, and the old role knows only the old kinds.
+			c := &unstructured.Unstructured{Object: map[string]any{"apiVersion": o.GetAPIVersion(), "kind": o.GetKind(), "subjects": all,
+				"roleRef": map[string]any{"apiGroup": roleRef["apiGroup"], "kind": roleRef["kind"], "name": newRole(role)}}}
 			c.SetNamespace(o.GetNamespace())
+			c.SetName(newRole(o.GetName()))
+			if !ours {
+				c.SetName(o.GetName() + "-hearthrack")
+			}
 			c.SetLabels(t.conv.meta(o.GetLabels()))
-			if gvr == roleBindings {
-				if len(old) == 0 {
-					continue
-				}
-				c.Object["subjects"], c.Object["roleRef"] = convert(subjects), convert(o.Object["roleRef"])
-				roleRef, _ := o.Object["roleRef"].(map[string]any)
-				wanted[o.GetNamespace()+"/"+fmt.Sprint(roleRef["name"])] = roleRef["kind"] == "Role"
-			} else {
-				if !wanted[o.GetNamespace()+"/"+o.GetName()] {
-					continue
-				}
-				// resourceNames are the site's Secrets: they keep their name.
-				rules, _ := t.conv.value(o.Object["rules"]).([]any)
-				c.Object["rules"] = rules
+			if roleRef["kind"] == "Role" {
+				wanted[o.GetNamespace()+"/"+role] = true
 			}
 			if err := t.createOnce(ctx, gvr, c, nil); err != nil {
 				return err
 			}
 		}
 	}
+	items, err := t.list(ctx, roles)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		o := &items[i]
+		if !strings.HasPrefix(o.GetName(), "frame-") || !wanted[o.GetNamespace()+"/"+o.GetName()] {
+			continue
+		}
+		c := &unstructured.Unstructured{Object: map[string]any{"apiVersion": o.GetAPIVersion(), "kind": o.GetKind(), "rules": t.newRules(o)}}
+		c.SetNamespace(o.GetNamespace())
+		c.SetName(newRole(o.GetName()))
+		c.SetLabels(t.conv.meta(o.GetLabels()))
+		if err := t.createOnce(ctx, roles, c, nil); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
+// newRules turn the kinds a role is on. Its resourceNames are the site's: only
+// those this tool renames change.
+func (t *tool) newRules(o *unstructured.Unstructured) any {
+	rules, _ := t.conv.value(o.Object["rules"]).([]any)
+	for _, r := range rules {
+		m, _ := r.(map[string]any)
+		if groupsOf, _ := m["apiGroups"].([]any); slices.ContainsFunc(groupsOf, func(g any) bool { return isNewKey(fmt.Sprint(g)) }) {
+			resources, _ := m["resources"].([]any)
+			for i := range resources {
+				resources[i] = newResource(fmt.Sprint(resources[i]))
+			}
+		}
+	}
+	return rules
+}
+
+// reportRoles says which of a site's own roles name the old kinds: only the site
+// knows who should have the new ones.
+func (t *tool) reportRoles(ctx context.Context) error {
+	for _, gvr := range []schema.GroupVersionResource{clusterRoles, roles} {
+		items, err := t.list(ctx, gvr)
+		if err != nil {
+			return err
+		}
+		for i := range items {
+			if o := &items[i]; o.GetNamespace() != oldNS && !strings.HasPrefix(o.GetName(), "frame-") && isOld(asJSON(o.Object["rules"])) &&
+				!strings.Contains(asJSON(o.Object["rules"]), "hearthrack.com") {
+				t.say("note: %s gives rights on the old kinds: give it the new ones too", ref(o))
+			}
+		}
+	}
+	return nil
+}
+
+// orphans are the copies whose old object is gone: a cleanup has begun, and they
+// are all that is left.
+func (t *tool) orphans(ctx context.Context) ([]string, error) {
+	var out []string
+	for oldGroup, newGroup := range groups {
+		rl, err := t.disco.ServerResourcesForGroupVersion(newGroup + "/v1beta1")
+		served := []string{}
+		if err == nil {
+			for _, r := range rl.APIResources {
+				if !strings.Contains(r.Name, "/") {
+					served = append(served, r.Name)
+				}
+			}
+		} else if !apierrors.IsNotFound(err) {
+			return nil, err
+		}
+		for _, k := range t.kinds {
+			if k.new.Group == newGroup && !slices.Contains(served, k.new.Resource) {
+				served = append(served, k.new.Resource)
+			}
+		}
+		for _, resource := range served {
+			items, err := t.list(ctx, schema.GroupVersionResource{Group: newGroup, Version: "v1beta1", Resource: resource})
+			if apierrors.IsNotFound(err) {
+				continue
+			} else if err != nil {
+				return nil, err
+			}
+			from := schema.GroupVersionResource{Group: oldGroup, Version: "v1beta1", Resource: resource}
+			if rest, ok := strings.CutPrefix(resource, "hearth"); ok {
+				from.Resource = "frame" + rest
+			}
+			for i := range items {
+				mark := items[i].GetAnnotations()[markAnnotation]
+				if mark == "" {
+					continue
+				}
+				old, err := t.source(ctx, from, &items[i])
+				if err != nil {
+					return nil, err
+				}
+				if old == nil || (mark != markPending && string(old.GetUID()) != mark) {
+					out = append(out, ref(&items[i])+" is all that is left: the object it was copied from is gone")
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+// source is the object of the same name in the old group, nil without one.
+func (t *tool) source(ctx context.Context, gvr schema.GroupVersionResource, made *unstructured.Unstructured) (*unstructured.Unstructured, error) {
+	for _, ns := range []string{made.GetNamespace(), oldNS} {
+		if ns == newNS || (ns == oldNS && made.GetNamespace() != newNS) {
+			continue
+		}
+		return t.get(ctx, gvr, ns, made.GetName())
+	}
+	return nil, nil
+}
+
+// copiedSecrets are the Secrets move made whose original is still there.
+func (t *tool) copiedSecrets(ctx context.Context) (made []unstructured.Unstructured, orphans []string, err error) {
+	ss, err := t.list(ctx, secrets)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range ss {
+		mark := ss[i].GetAnnotations()[markAnnotation]
+		if mark == "" {
+			continue
+		}
+		if slices.ContainsFunc(ss, func(s unstructured.Unstructured) bool { return string(s.GetUID()) == mark }) {
+			made = append(made, ss[i])
+		} else {
+			orphans = append(orphans, ref(&ss[i])+" is all that is left: the Secret it was copied from is gone")
+		}
+	}
+	return made, orphans, nil
+}
+
+// nolint:gocyclo // every refusal first, then the way back, in the order that loses nothing
 func (t *tool) rollback(ctx context.Context) error {
+	why, err := t.orphans(ctx)
+	if err != nil {
+		return err
+	}
+	made, alone, err := t.copiedSecrets(ctx)
+	if err != nil {
+		return err
+	}
+	if err := t.refuse(append(why, alone...)); err != nil {
+		return fmt.Errorf("a cleanup has begun, there is no way back: %w", err)
+	}
+	if err := t.ownBackup(ctx, false); err != nil {
+		return err
+	}
+
 	fmt.Println("\n# Stop what writes")
 	if err := t.stop(ctx, newWriters); err != nil {
 		return err
@@ -892,6 +1216,16 @@ func (t *tool) rollback(ctx context.Context) error {
 		if skipped[k.name] != "" {
 			continue
 		}
+		// First: an old object that says it moved, with no copy, passes for one deleted on purpose.
+		for i := range t.old[k.name] {
+			o := &t.old[k.name][i]
+			if o.GetAnnotations()[movedAnnotation] == "" || !t.apply {
+				continue
+			}
+			if err := t.patch(ctx, k.old, o, map[string]any{"metadata": map[string]any{"annotations": map[string]any{movedAnnotation: nil}}}); err != nil {
+				return err
+			}
+		}
 		items, err := t.list(ctx, k.new)
 		if err != nil {
 			return err
@@ -907,30 +1241,37 @@ func (t *tool) rollback(ctx context.Context) error {
 		}
 	}
 
+	for i := range made {
+		if err := t.do("delete "+ref(&made[i])+", a copy", func() error {
+			uid := made[i].GetUID()
+			return t.dyn.Resource(secrets).Namespace(made[i].GetNamespace()).Delete(ctx, made[i].GetName(),
+				metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &uid}})
+		}); err != nil {
+			return err
+		}
+	}
+
 	fmt.Println("\n# Bring the old version back")
 	for _, gvr := range []schema.GroupVersionResource{mutating, validating} {
-		b, err := os.ReadFile(filepath.Join(t.backup, gvr.Resource+".json"))
+		hooks, err := t.saved(gvr.Resource)
 		if errors.Is(err, os.ErrNotExist) {
+			fmt.Printf("note: no %s in the backup: the old version's manifests bring them back\n", gvr.Resource)
 			continue
 		} else if err != nil {
 			return err
 		}
-		var l unstructured.UnstructuredList
-		if err := json.Unmarshal(b, &l); err != nil {
-			return err
-		}
-		for i := range l.Items {
-			o := l.Items[i].DeepCopy()
+		for i := range hooks {
+			o := hooks[i].DeepCopy()
 			delete(o.Object, "metadata")
-			o.SetName(l.Items[i].GetName())
-			o.SetLabels(l.Items[i].GetLabels())
-			o.SetAnnotations(l.Items[i].GetAnnotations())
+			o.SetName(hooks[i].GetName())
+			o.SetLabels(hooks[i].GetLabels())
+			o.SetAnnotations(hooks[i].GetAnnotations())
 			if err := t.createOnce(ctx, gvr, o, nil); err != nil {
 				return err
 			}
 		}
 	}
-	if err := t.start(ctx, oldWriters); err != nil {
+	if err := t.start(ctx, oldWriters, false); err != nil {
 		return err
 	}
 	if err := t.do("rename "+t.backup+": another move needs a fresh one", func() error {
@@ -969,9 +1310,18 @@ func (t *tool) cleanup(ctx context.Context) error {
 	if n, _, _ := unstructured.NestedInt64(mapOf(o), "status", "availableReplicas"); n == 0 {
 		return errors.New("the new manager is not running: install the new version and check it first")
 	}
+	if err := t.ownBackup(ctx, false); err != nil {
+		return err
+	}
+
+	// Everything that is not safe to delete, or still held by the old names, before the first deletion.
+	var held []string
 	for _, k := range t.kinds {
 		for i := range t.old[k.name] {
 			old := &t.old[k.name][i]
+			if err := t.covered(backupName(k), []unstructured.Unstructured{*old}); err != nil {
+				held = append(held, err.Error())
+			}
 			if skipped[k.name] != "" {
 				continue
 			}
@@ -979,18 +1329,16 @@ func (t *tool) cleanup(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			// A copy deleted since is a deletion somebody asked for; one never made is not.
-			if c != nil && c.GetAnnotations()[markAnnotation] != string(old.GetUID()) {
-				return fmt.Errorf("%s has no finished copy: run move again", ref(old))
-			}
-			if c == nil {
-				fmt.Printf("note: the copy of %s is gone\n", ref(old))
+			switch {
+			case c == nil && old.GetAnnotations()[movedAnnotation] == "":
+				held = append(held, ref(old)+" was never copied: made since the move?")
+			case c == nil:
+				fmt.Printf("note: the copy of %s was deleted since\n", ref(old))
+			case c.GetAnnotations()[markAnnotation] != string(old.GetUID()) && old.GetAnnotations()[movedAnnotation] == "":
+				held = append(held, ref(old)+" has no finished copy")
 			}
 		}
 	}
-
-	// Everything still held by the old names, before the first deletion.
-	var held []string
 	type edit struct {
 		gvr  schema.GroupVersionResource
 		o    *unstructured.Unstructured
@@ -1007,7 +1355,7 @@ func (t *tool) cleanup(ctx context.Context) error {
 			}
 		}
 		// What is finished makes no more pods, and what goes with the old version may name it.
-		if gvr.Group != "rbac.authorization.k8s.io" && !slices.Contains([]string{"jobs", "workflows", "podgroups"}, gvr.Resource) &&
+		if gvr.Group != rbacGroup && !slices.Contains([]string{"jobs", "workflows", "podgroups"}, gvr.Resource) &&
 			(gvr != quotas || !slices.Contains(oldQuotas, o.GetName())) {
 			// An annotation on a pod template selects nothing, and taking it off would restart the pods.
 			unstructured.RemoveNestedField(o.Object, "spec", "template", "metadata", "annotations")
@@ -1035,11 +1383,8 @@ func (t *tool) cleanup(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	if len(held) > 0 {
-		fmt.Println("Not possible yet:\n -", strings.Join(held, "\n - "))
-		if t.apply {
-			return errors.New("nothing was written")
-		}
+	if err := t.refuse(held); err != nil {
+		return err
 	}
 
 	// First: a run cut short once the kinds are gone could not be taken up again.
@@ -1090,13 +1435,16 @@ func (t *tool) cleanup(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := t.leftovers(ctx); err != nil {
+		return err
+	}
 	fmt.Print(`
 Left to you, once nothing needs them:
   kubectl get clusterrole,clusterrolebinding,priorityclass -o name | grep /frame-
   kubectl get role,rolebinding -A | grep frame-
   kubectl -n kube-system delete daemonset frame-node-tuning-agent frame-node-updates --ignore-not-found
   kubectl -n cluster-control get secret,certificate,issuer -o name | grep /frame-
-  kubectl get all,pvc,secret,configmap -n frame-system   # then: kubectl delete namespace frame-system
+  kubectl delete namespace frame-system   # with everything listed above
 `)
 	return nil
 }

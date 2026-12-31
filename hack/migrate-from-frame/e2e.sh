@@ -169,6 +169,17 @@ metadata: {name: frame-auth-keys, namespace: cluster-control}
 stringData: {signing-key: not-a-real-key}
 ---
 apiVersion: v1
+kind: ConfigMap
+metadata: {name: site-settings, namespace: frame-system}
+data: {a: b}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: team, namespace: apps}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: frame-framejob-viewer-role}
+subjects: [{apiGroup: rbac.authorization.k8s.io, kind: Group, name: "frame:viewers"}]
+---
+apiVersion: v1
 kind: Secret
 metadata: {name: bmc-a, namespace: frame-system}
 stringData: {username: u, password: p}
@@ -269,7 +280,17 @@ same() {
   diff -u "$tmp/before" "$tmp/now" || fail "something was recreated or restarted: $1"
   echo "same $(wc -l <"$tmp/now") objects after: $1"
 }
-migrate() { "$tmp/migrate" -backup "$tmp/backup" "$@"; }
+migrate() { "$tmp/migrate" -backup "$tmp/backup" -context "kind-$CLUSTER" "$@"; }
+# cut_at LINE: kill the move as it writes what LINE says, and be sure it was killed.
+cut_at() {
+  "$tmp/migrate" -backup "$tmp/backup" -context "kind-$CLUSTER" -apply move >"$tmp/cut" 2>&1 &
+  local pid=$! status=0
+  until grep -q -- "^- $1" "$tmp/cut"; do kill -0 "$pid" 2>/dev/null || break; done
+  kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || status=$?
+  [ "$status" = 137 ] || { cat "$tmp/cut"; fail "the move ended with $status before it could be cut at: $1"; }
+  echo "cut at: $(grep '^- ' "$tmp/cut" | tail -1)"
+}
 
 log "Unfinished work is refused"
 k apply -k config/crd >/dev/null
@@ -289,9 +310,10 @@ grep -q 'would create HearthUser cluster-control/ada-example-test' "$tmp/dry" ||
 if k get namespace hearthrack-system >/dev/null 2>&1 || [ -e "$tmp/backup" ] || [ "$(k get hearthnodes,hearthusers -A -o name | wc -l)" != 0 ]; then fail "the dry run wrote something"; fi
 
 log "Moving, cut short, then taken up again"
-timeout -s KILL 12 "$tmp/migrate" -backup "$tmp/backup" -apply move >"$tmp/cut" 2>&1 || true
-tail -1 "$tmp/cut"
-migrate -apply move | tail -3
+for at in 'stop Deployment frame-system/frame-controller-manager' 'create HearthNode' 'create SchedulingPolicy' 'create Secret' 'update .*: .*owner'; do cut_at "$at"; done
+migrate -apply move >"$tmp/resumed"
+grep -q '^- update .*owner' "$tmp/resumed" || { cat "$tmp/resumed"; fail "nothing was left to do after the cuts: they proved nothing"; }
+grep -q 'ConfigMap frame-system/site-settings' "$tmp/resumed" || { cat "$tmp/resumed"; fail "what stays in the old namespace is not listed"; }
 migrate -apply move | grep '^- ' && fail "a finished move still writes"
 same "the move"
 if k get pods -n frame-system -l control-plane=controller-manager -o name | grep -q .; then fail "the old manager still runs"; fi
@@ -310,11 +332,14 @@ moved() { # what must be true of the copies
     [ "$(k -n "${a%/*}" get secret "${a#*/}" -o jsonpath='{.data}')" = "$(k -n "${b%/*}" get secret "${b#*/}" -o jsonpath='{.data}')" ] || fail "Secret $a is not $b"
   done
 }
+# A site's own binding works under the new names, once the new roles are there.
+team_reads() { [ "$(k auth can-i list hearthjobs.hearthrack.com -n apps --as=x --as-group=hearthrack:viewers)" = yes ]; }
 settled() { # the new version, once it has looked at everything
   wait_for "node Online" reason hearthnode "$node" hearthrack-system Online
   for p in critical high medium low; do wait_for "policy demo-$p applied" ready schedulingpolicy.hearthrack.com "demo-$p" hearthrack-system; done
   wait_for "the new nodeSelector on the owned Deployment" sh -c "kubectl -n apps get deployment owned -o jsonpath='{.spec.template.spec.nodeSelector}' | grep -q hearthrack.com/service-class"
   wait_for "the database's service" sh -c "kubectl -n apps get hearthservice demo-db -o jsonpath='{.status.conditions[0].reason}' | grep -qE 'NotRunning|Running'"
+  wait_for "the team's rights" team_reads
   sleep 20 # a controller that disagreed would have acted by now
 }
 moved
@@ -340,12 +365,26 @@ spec: {email: ada@example.test, role: viewer}
 YAML
 same "the rollback"
 
-log "Moving again, for good"
+log "Moving again, for good, with what changed in between"
+k -n frame-system patch secret bmc-a --type=merge -p '{"stringData":{"password":"changed"}}' >/dev/null
+k -n cluster-control patch frameuser ada-example-test --subresource=status --type=merge -p '{"status":{"credentials":[{"id":"Y3JlZA","publicKey":"cHVi","signCount":7,"label":"renamed","addedAt":"2026-01-01T00:00:00Z"}]}}' >/dev/null
 migrate -apply move >/dev/null
 new_up
 settled
 moved
 same "the second move"
+[ "$(k -n cluster-control get hearthuser ada-example-test -o jsonpath='{.status.credentials[0].label}')" = renamed ] || fail "the second move carried the first one's account"
+
+log "An object made since under the old name stops the cleanup"
+k apply -f - >/dev/null <<'YAML'
+apiVersion: frame.plume-labs.io/v1beta1
+kind: FrameTask
+metadata: {name: late, namespace: frame-system}
+spec: {user: ada@example.test, verb: patch, target: {resource: nodes, name: node-a}}
+YAML
+if migrate -apply cleanup >"$tmp/late"; then fail "the cleanup deleted an object that was never copied"; fi
+grep -q 'FrameTask frame-system/late was never copied' "$tmp/late" || { cat "$tmp/late"; fail "stopped for another reason"; }
+k -n frame-system delete frametask late >/dev/null
 
 log "What still belongs to the old names stops the cleanup"
 k apply -f - >/dev/null <<YAML

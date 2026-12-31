@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -17,6 +19,11 @@ const (
 	// markPending until its status is written too.
 	markAnnotation = "hearthrack.com/migrated-from"
 	markPending    = "pending"
+	// contentAnnotation, on the copy, is a hash of what was copied.
+	contentAnnotation = "hearthrack.com/migrated-content"
+	// movedAnnotation, on the old object, is its finished copy's UID. It is what
+	// tells a copy somebody deleted since from one never made.
+	movedAnnotation = "hearthrack.com/migrated-to"
 )
 
 var groups = map[string]string{
@@ -33,6 +40,12 @@ var domains = strings.NewReplacer(
 )
 
 func isOld(s string) bool { return domains.Replace(s) != s }
+
+// isNewKey says whether a label or annotation key is under the new name.
+func isNewKey(key string) bool {
+	domain, _, _ := strings.Cut(key, "/")
+	return slices.Contains([]string{"hearthrack.com", "services.hearthrack.com", "rbac.hearthrack.com"}, domain)
+}
 
 func newKind(kind string) string {
 	if rest, ok := strings.CutPrefix(kind, "Frame"); ok {
@@ -53,6 +66,47 @@ func newName(name string) string {
 		return "hearthrack-" + rest
 	}
 	return name
+}
+
+// newRole follows the kind in a role's name too: frame-framejob-viewer-role.
+func newRole(name string) string {
+	if !strings.HasPrefix(name, "frame-") {
+		return name
+	}
+	return strings.ReplaceAll(newName(name), "-frame", "-hearth")
+}
+
+// newSubject is who a binding's subject is under the new name, and whether that
+// is somebody else: the operator's accounts and the sign-in's groups are.
+func newSubject(s map[string]any) (map[string]any, bool) {
+	out := maps.Clone(s)
+	name, _ := s["name"].(string)
+	switch group, isGroup := strings.CutPrefix(name, "frame:"); {
+	case s["kind"] == "Group" && isGroup:
+		out["name"] = "hearthrack:" + group
+	case s["namespace"] == oldNS:
+		out["namespace"], out["name"] = newNS, newName(name)
+	default:
+		return s, false
+	}
+	return out, true
+}
+
+// content is what of an object is worth comparing: not what the apiserver or
+// this tool writes on it.
+func content(o *unstructured.Unstructured) string {
+	c := o.DeepCopy()
+	for _, f := range []string{"resourceVersion", "managedFields", "finalizers", "generation", "deletionTimestamp", "deletionGracePeriodSeconds"} {
+		unstructured.RemoveNestedField(c.Object, "metadata", f)
+	}
+	annotations := c.GetAnnotations()
+	delete(annotations, movedAnnotation)
+	c.SetAnnotations(annotations)
+	if len(annotations) == 0 { // as one that never had any
+		unstructured.RemoveNestedField(c.Object, "metadata", "annotations")
+	}
+	b, _ := json.Marshal(c.Object)
+	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
 func newNamespace(ns string) string {
@@ -170,7 +224,8 @@ func (c converter) copyOf(old *unstructured.Unstructured) (*unstructured.Unstruc
 	out.SetNamespace(newNamespace(old.GetNamespace()))
 	out.SetLabels(c.meta(old.GetLabels()))
 	annotations := c.meta(old.GetAnnotations())
-	annotations[markAnnotation] = markPending
+	delete(annotations, movedAnnotation)
+	annotations[markAnnotation], annotations[contentAnnotation] = markPending, content(old)
 	out.SetAnnotations(annotations)
 	if spec, ok := old.Object["spec"]; ok {
 		out.Object["spec"] = c.value(spec)
@@ -227,7 +282,7 @@ func isRequest(key string) bool {
 // busyNode names the request in progress on a Node, "" when there is none.
 func busyNode(annotations map[string]string) string {
 	for _, k := range slices.Sorted(maps.Keys(annotations)) {
-		if _, name, _ := strings.Cut(k, "/"); isOld(k) && slices.Contains([]string{
+		if _, name, _ := strings.Cut(k, "/"); (isOld(k) || isNewKey(k)) && slices.Contains([]string{
 			"tuning-rollout-started", "disk-wipe-request", "zfs-scrub-requested", "zfs-scrub-unsettled"}, name) {
 			return k
 		}
@@ -235,14 +290,37 @@ func busyNode(annotations map[string]string) string {
 	return ""
 }
 
-// twins are the new keys to add beside the old ones of in.
+// alone are the new keys of in with no old one beside them.
+func alone(in map[string]string) []string {
+	paired := map[string]bool{stoppedKey: true, movedAnnotation: true, markAnnotation: true}
+	for k := range in {
+		if isOld(k) {
+			paired[domains.Replace(k)] = true
+		}
+	}
+	var out []string
+	for k := range in {
+		if isNewKey(k) && !paired[k] {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// twins are the new keys to write beside the old ones of in: those missing, those
+// that say something else, and, as nil, a request left by a first try. An approval
+// names a generation, and every copy starts at 1 again.
 func (c converter) twins(in map[string]string) map[string]any {
 	out := map[string]any{}
 	for k, v := range in {
 		if twin := domains.Replace(k); twin != k && !isRequest(k) {
-			if _, there := in[twin]; !there {
+			if have, there := in[twin]; !there || have != c.str(v) {
 				out[twin] = c.str(v)
 			}
+		}
+		if isNewKey(k) && isRequest(k) {
+			out[k] = nil
 		}
 	}
 	return out

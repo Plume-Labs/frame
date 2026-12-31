@@ -304,10 +304,11 @@ tool: its StatefulSet cannot be relabelled.
 3. Install the new kinds, and only them: `kubectl apply -k config/crd`.
 4. Move. The tool stops the old version, saves every object to the backup directory (it holds
    password hashes: keep it private), copies, then changes owners. It can be run again after an
-   interruption.
+   interruption, with the same directory; after a rollback, name a fresh one. Read its notes: it
+   says which of your own roles still name the old kinds, and what stays in `frame-system`.
 
    ```bash
-   go run ./hack/migrate-from-frame -backup ~/frame-backup -apply move
+   go run ./hack/migrate-from-frame -backup ~/frame-backup -context <name> -apply move
    ```
 
 5. Install this version as on a new cluster ([deployment.md](deployment.md)); with Helm, add
@@ -315,14 +316,15 @@ tool: its StatefulSet cannot be relabelled.
    machine and instance is `Ready`. Point Alertmanager at
    `hearthrack-alert-receiver.hearthrack-system.svc`, and your own manifests, dashboards
    (`hearthrack_*` metrics) and clients at the new names.
-6. **To go back**, before step 7: `-apply rollback`, then apply the old version's manifests.
+6. **To go back**, before step 7: `rollback` instead of `move`, then apply the old version's manifests.
    What was created or changed since step 5 is lost. Never delete a new object by hand to go
    back: it would take the workload it owns with it.
 7. When satisfied, delete the old objects. **There is no way back from here.** The tool refuses
-   while anything still belongs to an old object or names an old label.
+   while anything still belongs to an old object or names an old label, and unless every object
+   is both copied and in the backup. It never deletes `frame-system`: it lists what is in it.
 
    ```bash
-   go run ./hack/migrate-from-frame -backup ~/frame-backup -apply cleanup
+   go run ./hack/migrate-from-frame -backup ~/frame-backup -context <name> -apply cleanup
    ```
 
 `hack/migrate-from-frame/e2e.sh` rehearses all of this on a throwaway Kind cluster, and CI runs
