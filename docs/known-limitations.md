@@ -10,8 +10,6 @@ issue).
 
 - **The console terminal** (interactive shell) has never been opened end to end
   against a cluster. Treat it as experimental.
-- **The `v1alpha1` → `v1beta1` storage migration** (`hack/migrate-storage-version.sh`)
-  has been rehearsed on a throwaway Kind cluster only, never on a long-lived one.
 
 ## The demo (`make demo`)
 
@@ -22,7 +20,7 @@ issue).
   and labelled `hearthrack.demo/seeded` (`kubectl get -A -l hearthrack.demo/seeded`):
   three container jobs (one completes, one runs, one fails on purpose) on Kind's
   workers, two local-path volumes, two firing alerts with fictional content, and the
-  four `frame-*` priority tiers. Argo pipelines and Rook/Ceph storage are **not**
+  four `hearthrack-*` priority tiers. Argo pipelines and Rook/Ceph storage are **not**
   in the demo, so the pipeline-job and Ceph screens stay empty.
 
   Argo Workflows is optional: without its

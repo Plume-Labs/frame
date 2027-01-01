@@ -11,7 +11,7 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 func testIssuer(t *testing.T) *Issuer {
@@ -20,7 +20,7 @@ func testIssuer(t *testing.T) *Issuer {
 	if err != nil {
 		t.Fatalf("key: %v", err)
 	}
-	iss, err := NewIssuer("https://auth.example.svc", "frame-ui", key)
+	iss, err := NewIssuer("https://auth.example.svc", "hearthrack-ui", key)
 	if err != nil {
 		t.Fatalf("issuer: %v", err)
 	}
@@ -29,7 +29,7 @@ func testIssuer(t *testing.T) *Issuer {
 
 func TestMintCarriesEmailAndGroup(t *testing.T) {
 	iss := testIssuer(t)
-	raw, err := iss.Mint("alice@example.com", framev1beta1.RoleOperator, 15*time.Minute)
+	raw, err := iss.Mint("alice@example.com", hearthrackv1beta1.RoleOperator, 15*time.Minute)
 	if err != nil {
 		t.Fatalf("mint: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestMintCarriesEmailAndGroup(t *testing.T) {
 	if claims.Issuer != "https://auth.example.svc" {
 		t.Fatalf("iss = %q", claims.Issuer)
 	}
-	if len(claims.Audience) != 1 || claims.Audience[0] != "frame-ui" {
+	if len(claims.Audience) != 1 || claims.Audience[0] != "hearthrack-ui" {
 		t.Fatalf("aud = %v", claims.Audience)
 	}
 }

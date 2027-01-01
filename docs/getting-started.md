@@ -44,7 +44,7 @@ npm install
 npm run dev   # → http://localhost:5173
 ```
 
-Vite proxies `/api/*` and `/apis/*` to the local API proxy and `/auth/*` to authd, so the UI reads and writes real `FrameJob`, `FrameNode`, and `SchedulingPolicy` CRs. The full three-terminal loop, with its caveats, is in [development.md](development.md#dev-loop).
+Vite proxies `/api/*` and `/apis/*` to the local API proxy and `/auth/*` to authd, so the UI reads and writes real `HearthJob`, `HearthNode`, and `SchedulingPolicy` CRs. The full three-terminal loop, with its caveats, is in [development.md](development.md#dev-loop).
 
 To also run the operator locally:
 
@@ -77,7 +77,7 @@ For developing or testing the Go operator without a real cluster:
 make test
 
 # Or bring up a Kind cluster and install everything
-make setup-test-e2e   # creates a Kind cluster named frame-test-e2e
+make setup-test-e2e   # creates a Kind cluster named hearthrack-test-e2e
 kubectl apply -k config/default
 ```
 
@@ -89,7 +89,7 @@ See [deployment.md](deployment.md) for the full walkthrough. The short version:
 
 ```bash
 # 1. Build and push the UI image
-make docker-build docker-push IMG=<your-registry>/frame-ui:dev
+make docker-build docker-push IMG=<your-registry>/hearthrack-ui:dev
 
 # 2. Install CRDs + operator
 kubectl apply -k config/default
@@ -104,14 +104,14 @@ kustomize build deploy/kubernetes/overlays/development | kubectl apply -f -
 
 1. **Check the operator is running:**
    ```bash
-   kubectl -n frame-system get pods
-   kubectl -n frame-system logs deploy/frame-controller-manager
+   kubectl -n hearthrack-system get pods
+   kubectl -n hearthrack-system logs deploy/hearthrack-controller-manager
    ```
 
 2. **Apply a sample CR:**
    ```bash
-   kubectl apply -f config/samples/frame_v1beta1_framejob.yaml
-   kubectl describe framejob <name>   # see conditions + events
+   kubectl apply -f config/samples/hearthrack_v1beta1_hearthjob.yaml
+   kubectl describe hearthjob <name>   # see conditions + events
    ```
 
 3. **Open the UI** at the ingress or port-forward:
@@ -122,16 +122,16 @@ kustomize build deploy/kubernetes/overlays/development | kubectl apply -f -
 
 4. **Submit a job from the SDK:**
    ```typescript
-   import { FrameClient } from '@/lib/frame-sdk'
-   const frame = new FrameClient()
-   const job = await frame.jobs.submit({ name: 'test-job', pipeline: 'training', gpuCount: 1 })
+   import { HearthrackClient } from '@/lib/hearthrack-sdk'
+   const hearthrack = new HearthrackClient()
+   const job = await hearthrack.jobs.submit({ name: 'test-job', pipeline: 'training', gpuCount: 1 })
    ```
 
 ---
 
 ## Troubleshooting
 
-**`/apis/frame.plume-labs.io` returns 404**
+**`/apis/hearthrack.com` returns 404**
 → CRDs not installed. Run `kubectl apply -k config/crd/bases`.
 
 **UI shows "degraded" status**
@@ -141,4 +141,4 @@ kustomize build deploy/kubernetes/overlays/development | kubectl apply -f -
 → cert-manager not installed or not ready. Check `kubectl -n cert-manager get pods`.
 
 **Operator CrashLoopBackOff**
-→ Check RBAC: `kubectl -n frame-system logs deploy/frame-controller-manager` and verify `ClusterRole` binding is applied (`kubectl apply -k config/rbac`).
+→ Check RBAC: `kubectl -n hearthrack-system logs deploy/hearthrack-controller-manager` and verify `ClusterRole` binding is applied (`kubectl apply -k config/rbac`).

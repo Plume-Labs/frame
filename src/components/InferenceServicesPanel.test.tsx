@@ -6,15 +6,15 @@ import { InferenceServicesPanel } from './InferenceServicesPanel'
 import { NavigationContext } from '@/hooks/useNavigation'
 import { translate } from '@/i18n'
 import { INFERENCE_SERVICES, addedDef } from '@/lib/inference-services'
-import type { InferenceServiceView } from '@/lib/frame-sdk'
+import type { InferenceServiceView } from '@/lib/hearthrack-sdk'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 vi.mock('@/lib/k8s-watch', () => ({ watchPaths: () => () => {}, pollInterval: () => () => {} }))
 
 const fake = vi.hoisted(() => ({ views: [] as unknown[] }))
-vi.mock('@/lib/frame-sdk', () => ({
-  createFrameClient: () => ({
+vi.mock('@/lib/hearthrack-sdk', () => ({
+  createHearthrackClient: () => ({
     inference: { list: async () => fake.views, instances: async () => [], instancesPath: () => '/i' },
     inferenceModels: { list: async () => [], watchPath: () => '/m' },
     tasks: { list: async () => [] },

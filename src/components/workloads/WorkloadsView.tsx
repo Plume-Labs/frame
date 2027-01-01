@@ -14,13 +14,13 @@ import { PodDetailPanel, type PodSelection } from '@/components/workloads/PodDet
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useSession } from '@/hooks/useSession'
 import { StatusBadge } from '@/components/StatusBadge'
-import { createFrameClient, workloadWatchPaths } from '@/lib/frame-sdk'
+import { createHearthrackClient, workloadWatchPaths } from '@/lib/hearthrack-sdk'
 import { resolveSelection, type NamespaceNode, type WorkloadPod } from '@/lib/workloads'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
 import { useListWindow } from '@/components/ListWindow'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /**
  * Every workload on the cluster: namespace → controller → pods, with a detail
@@ -35,7 +35,7 @@ const frame = createFrameClient()
 export function WorkloadsView() {
   const { t, tn } = useI18n()
   const { state, reload } = useLiveResource<NamespaceNode[]>(
-    () => frame.workloads.tree(),
+    () => hearthrack.workloads.tree(),
     [],
     workloadWatchPaths(),
   )

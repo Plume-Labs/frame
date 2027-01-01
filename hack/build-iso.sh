@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds an unattended Ubuntu 24.04 installer ISO for ONE machine, to burn on a
-# USB key. Runs outside any cluster: it starts frame-provisiond, asks it for an
+# USB key. Runs outside any cluster: it starts hearthrack-provisiond, asks it for an
 # image, and leaves it serving the autoinstall seed the image fetches at boot.
 #
 # The machine needs DHCP while it installs (the live system fetches its seed
@@ -17,14 +17,14 @@
 # --u2f-keys FILE (from hack/enroll-yubikey.sh) enables a YubiKey + PIN login on the
 # local console. Two --disk arguments make a RAID 1 mirror. Find the disk with hack/list-disks.sh.
 #
-# Environment: MEDIA_BIND (listen address, default --media-ip), OUT (default ./iso-out), FRAME_PROVISIOND_BIN (a provisiond
+# Environment: MEDIA_BIND (listen address, default --media-ip), OUT (default ./iso-out), HEARTHRACK_PROVISIOND_BIN (a provisiond
 # binary to run directly; default: podman build + run of Dockerfile.provisiond),
-# FRAME_BASE_ISO_URL is NOT honoured here (provisiond fetches the pinned base).
+# HEARTHRACK_BASE_ISO_URL is NOT honoured here (provisiond fetches the pinned base).
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
 OUT=${OUT:-$PWD/iso-out}
-NAME=frame-provisiond-iso
+NAME=hearthrack-provisiond-iso
 die() { echo "build-iso: $*" >&2; exit 1; }
 
 stop() {
@@ -94,15 +94,15 @@ spec=$(jq -nc --arg uid "$uid" --arg host "$hostname" --arg mode "$mode" --arg k
 bind=${MEDIA_BIND:-$media_ip}   # where provisiond listens; differs from --media-ip only behind NAT (QEMU bench)
 mkdir -p "$OUT/images"
 stop >/dev/null
-if [ -n "${FRAME_PROVISIOND_BIN:-}" ]; then
+if [ -n "${HEARTHRACK_PROVISIOND_BIN:-}" ]; then
   MEDIA_URL="http://$media_ip:$media_port" IMAGES_DIR="$OUT/images" BUILD_ADDR="127.0.0.1:$build_port" MEDIA_ADDR="$bind:$media_port" \
-    nohup "$FRAME_PROVISIOND_BIN" >"$OUT/provisiond.log" 2>&1 &
+    nohup "$HEARTHRACK_PROVISIOND_BIN" >"$OUT/provisiond.log" 2>&1 &
   echo $! >"$OUT/provisiond.pid"
 else
-  podman build -q -f "$here/Dockerfile.provisiond" -t frame-provisiond:iso "$here" >/dev/null
+  podman build -q -f "$here/Dockerfile.provisiond" -t hearthrack-provisiond:iso "$here" >/dev/null
   podman run -d --name "$NAME" --userns=keep-id:uid=65532,gid=65532 \
     -p "127.0.0.1:$build_port:8080" -p "$bind:$media_port:8081" \
-    -e MEDIA_URL="http://$media_ip:$media_port" -v "$OUT/images:/var/lib/frame/images:Z" frame-provisiond:iso >/dev/null
+    -e MEDIA_URL="http://$media_ip:$media_port" -v "$OUT/images:/var/lib/hearthrack/images:Z" hearthrack-provisiond:iso >/dev/null
 fi
 for _ in $(seq 30); do curl -fsS "http://$bind:$media_port/healthz" >/dev/null 2>&1 && break; sleep 1; done
 curl -fsS "http://$bind:$media_port/healthz" >/dev/null || die "provisiond did not come up (see $OUT/provisiond.log or podman logs $NAME)"
@@ -122,7 +122,7 @@ cp "$OUT/images/$token.iso" "$iso"
 cat <<MSG
 
 ISO ready: $iso
-  install UID: $uid  (the installed system's /etc/frame-install-uid must say this)
+  install UID: $uid  (the installed system's /etc/hearthrack-install-uid must say this)
   console key login: $([ -n "$u2f_file" ] && echo "YubiKey + PIN ($(jq length <<<"$u2f_json") key(s))" || echo "none")
   mode: $mode, disks: ${#disks[@]} ($kind), network: $([ $dhcp = 1 ] && echo DHCP || echo "$address")
 Burn it:   sudo dd if=$iso of=/dev/sdX bs=4M status=progress conv=fsync   (sdX = the USB key)

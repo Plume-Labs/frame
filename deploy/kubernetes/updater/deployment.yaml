@@ -1,11 +1,11 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: frame-updater
-  namespace: frame-system
+  name: hearthrack-updater
+  namespace: hearthrack-system
   labels:
-    app.kubernetes.io/name: frame-updater
-    app.kubernetes.io/part-of: frame
+    app.kubernetes.io/name: hearthrack-updater
+    app.kubernetes.io/part-of: hearthrack
     app.kubernetes.io/component: updater
 spec:
   # One is enough: leader election lets a second replica wait, never act. Two
@@ -13,14 +13,14 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: frame-updater
+      app.kubernetes.io/name: hearthrack-updater
   template:
     metadata:
       labels:
-        app.kubernetes.io/name: frame-updater
-        app.kubernetes.io/part-of: frame
+        app.kubernetes.io/name: hearthrack-updater
+        app.kubernetes.io/part-of: hearthrack
     spec:
-      serviceAccountName: frame-updater
+      serviceAccountName: hearthrack-updater
       # A stop waits for a revert in progress (cmd/updater's 15 minute grace);
       # killing it earlier leaves a half-reverted platform for a person to sort out.
       terminationGracePeriodSeconds: 960
@@ -32,7 +32,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: updater
-          image: frame-updater:latest
+          image: hearthrack-updater:latest
           imagePullPolicy: IfNotPresent
           args:
             - --namespace=$(NAMESPACE)

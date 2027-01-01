@@ -25,7 +25,7 @@ import type { MessageKey } from '@/i18n'
 import { useSession } from '@/hooks/useSession'
 import { useNavigation } from '@/hooks/useNavigation'
 import { usePhaseText } from '@/components/StatusBadge'
-import { createFrameClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/frame-sdk'
+import { createHearthrackClient, type ClusterNodeInfo, type GpuInfo, type InferenceServiceView, type TaskRecord } from '@/lib/hearthrack-sdk'
 import { addedTitle, blockedBy, bySpace, downloaded, formatAmount, gauge, gpuOf, isAdded, type Gauge, type InferenceInstanceCR, type Room, type Server } from '@/lib/inference-manager'
 import type { InferenceModel } from '@/lib/inference-models'
 import {
@@ -51,10 +51,10 @@ import {
   type Permissions,
 } from '@/lib/inference-services'
 import { MAX_ACTION_LENGTH } from '@/lib/manifest-diff'
-import { config } from '@/lib/frame-config'
+import { config } from '@/lib/hearthrack-config'
 import { canOperateWorkloads } from '@/lib/workloads'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const ENGINES: Record<InferenceServiceDef['engine'] | 'strata', string> = { llamacpp: 'llama.cpp', strata: 'Strata', tei: 'TEI', whisper: 'Whisper', piper: 'Piper' }
 const ICON: Record<ActionKind, typeof Play> = { restart: ArrowClockwise, stop: Stop, start: Play }
@@ -73,15 +73,15 @@ const REST_COLOR = '#4a617a'
  */
 export function InferenceServicesPanel({ inFlight }: { inFlight?: number }) {
   const { t, tm } = useI18n()
-  const { state, reload } = useLiveResource<InferenceServiceView[]>(() => frame.inference.list(), [], [], 10_000)
-  const { state: taskState } = useLiveResource<TaskRecord[]>(() => frame.tasks.list(100), [], [], 30_000)
-  const { state: nodeState } = useLiveResource<ClusterNodeInfo[]>(() => frame.cluster.nodes(), [], [], 15_000)
-  const { state: gpuState } = useLiveResource<GpuInfo[]>(() => frame.cluster.gpus(), [], [], 10_000)
+  const { state, reload } = useLiveResource<InferenceServiceView[]>(() => hearthrack.inference.list(), [], [], 10_000)
+  const { state: taskState } = useLiveResource<TaskRecord[]>(() => hearthrack.tasks.list(100), [], [], 30_000)
+  const { state: nodeState } = useLiveResource<ClusterNodeInfo[]>(() => hearthrack.cluster.nodes(), [], [], 15_000)
+  const { state: gpuState } = useLiveResource<GpuInfo[]>(() => hearthrack.cluster.gpus(), [], [], 10_000)
   const { state: instanceState } = useLiveResource<InferenceInstanceCR[]>(
-    () => frame.inference.instances(), [], [frame.inference.instancesPath()],
+    () => hearthrack.inference.instances(), [], [hearthrack.inference.instancesPath()],
   )
   const { state: catalogState } = useLiveResource<InferenceModel[]>(
-    () => frame.inferenceModels.list(), [], [frame.inferenceModels.watchPath()],
+    () => hearthrack.inferenceModels.list(), [], [hearthrack.inferenceModels.watchPath()],
   )
   const tasks = taskState.phase === 'ready' ? taskState.data : []
   const gpus = gpuState.phase === 'ready' ? gpuState.data : []
@@ -301,7 +301,7 @@ function usePermissions(namespace: string, name: string | undefined): [Permissio
     if (!name || notGranted) return
     let live = true
     const probe = (what: 'patch' | 'scale', verb: string) =>
-      frame.workloads.probeWrite(namespace, name, what).then(
+      hearthrack.workloads.probeWrite(namespace, name, what).then(
         (): Permission => ({ state: 'allowed' }),
         (e): Permission => permissionFromError(e, verb, namespace),
       )
@@ -377,8 +377,8 @@ function ServiceCard({
     setBusy(true)
     const what = t('inf.done', { service: t(def.label), action: t(LABEL[a]).toLowerCase() })
     try {
-      if (a === 'restart') await frame.workloads.restart('Deployment', namespace, deployment)
-      else await frame.workloads.scale('Deployment', namespace, deployment, replicasFor(def, a), a === 'stop' ? why : undefined)
+      if (a === 'restart') await hearthrack.workloads.restart('Deployment', namespace, deployment)
+      else await hearthrack.workloads.scale('Deployment', namespace, deployment, replicasFor(def, a), a === 'stop' ? why : undefined)
       toast.success(what)
       onChanged()
     } catch (e) {
@@ -394,7 +394,7 @@ function ServiceCard({
 
   const amount = (n: number | undefined, unit: MessageKey) =>
     n === undefined ? t('mgr.unmeasured') : `${formatAmount(n, locale)} ${t(unit)}`
-  // Strata has no Prometheus: its load is what the manager read and put in the FrameService's status.
+  // Strata has no Prometheus: its load is what the manager read and put in the HearthService's status.
   const load = view.engine === 'strata' ? engineLoad((instance ?? view.added ?? view.other)?.status?.metrics, now) : undefined
   const gpuText = load?.gpu
     ? `${formatAmount(load.gpu.usedGiB, locale)} / ${formatAmount(load.gpu.totalGiB, locale)} ${t('mgr.unit.gib')}`
@@ -509,7 +509,7 @@ function ServiceCard({
         {added && admin && (
           <>
             {stopped && ro?.pending && (
-              <Button variant="outline" className="min-h-11" disabled={busy || stale} onClick={() => void act(frame.inference.patch(added, { acceptChanges: ro.pending!.code }))}>
+              <Button variant="outline" className="min-h-11" disabled={busy || stale} onClick={() => void act(hearthrack.inference.patch(added, { acceptChanges: ro.pending!.code }))}>
                 {t('mgr.added.retry')}
               </Button>
             )}
@@ -556,7 +556,7 @@ function ServiceCard({
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
-              <AlertDialogAction disabled={stale} onClick={() => void act(frame.inference.remove(added))}>{t('mgr.added.delete')}</AlertDialogAction>
+              <AlertDialogAction disabled={stale} onClick={() => void act(hearthrack.inference.remove(added))}>{t('mgr.added.delete')}</AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

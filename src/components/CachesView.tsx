@@ -20,10 +20,10 @@ import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { Cache, CacheSettings, changed, changeWarnings, settingsProblem } from '@/lib/caches'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 function CacheCard({ cache, onSaved, stale }: { cache: Cache; onSaved: () => void; stale: boolean }) {
   const { t, tm } = useI18n()
@@ -34,7 +34,7 @@ function CacheCard({ cache, onSaved, stale }: { cache: Cache; onSaved: () => voi
   async function save() {
     setConfirming(false)
     try {
-      await frame.caches.save(cache, draft)
+      await hearthrack.caches.save(cache, draft)
       toast.success(t('svc.saved', { name: cache.name }))
       onSaved()
     } catch (e) {
@@ -116,13 +116,13 @@ function CacheCard({ cache, onSaved, stale }: { cache: Cache; onSaved: () => voi
   )
 }
 
-/** Valkey instances run through FrameService, and the settings that can move. */
+/** Valkey instances run through HearthService, and the settings that can move. */
 export function CachesView() {
   const { t } = useI18n()
-  const { state, reload } = useLiveResource<Cache[]>(() => frame.caches.list(), [], [frame.caches.watchPath()])
+  const { state, reload } = useLiveResource<Cache[]>(() => hearthrack.caches.list(), [], [hearthrack.caches.watchPath()])
   return (
     <div className="space-y-4">
-      <LiveStates state={state} emptyLabel={t('cache.empty')} technical="FrameService (type: cache)" />
+      <LiveStates state={state} emptyLabel={t('cache.empty')} technical="HearthService (type: cache)" />
       {state.phase === 'ready' &&
         state.data.map((c) => (
           // Keyed on the saved values: a change from elsewhere replaces the form.

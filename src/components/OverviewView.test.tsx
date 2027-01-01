@@ -120,10 +120,10 @@ describe('OverviewView', () => {
     return text
   }
 
-  it('names the models served by a FrameService, in any namespace', async () => {
+  it('names the models served by a HearthService, in any namespace', async () => {
     const names = ['chat-a', 'chat-b']
     const text = await renderWith((path) => {
-      if (path.endsWith('/frameservices')) {
+      if (path.endsWith('/hearthservices')) {
         return { items: names.map((name) => ({ metadata: { name, namespace: `ns-${name}` }, spec: { type: 'inference', parameters: { model: name } } })) }
       }
       const name = names.find((n) => path.includes(`/namespaces/ns-${n}/`))
@@ -141,7 +141,7 @@ describe('OverviewView', () => {
 
   it('says no model is running only once the servers were read', async () => {
     expect(await renderWith(() => ({ items: [] }))).toContain(translate('en', 'mgr.none'))
-    const unread = await renderWith((path) => (path.endsWith('/frameservices') ? undefined : { items: [] }))
+    const unread = await renderWith((path) => (path.endsWith('/hearthservices') ? undefined : { items: [] }))
     expect(unread).not.toContain(translate('en', 'mgr.none'))
     expect(unread).toContain(translate('en', 'ov.serving.error'))
   })

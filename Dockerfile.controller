@@ -1,4 +1,4 @@
-# Dockerfile for the Frame controller-manager (kubebuilder operator).
+# Dockerfile for the Hearthrack controller-manager (kubebuilder operator).
 # Kept separate from the root Dockerfile, which builds the Cluster Control UI —
 # `make docker-build` used to point at that one by mistake, silently tagging
 # the UI image as `controller:latest`. See Makefile's docker-build target.

@@ -7,12 +7,12 @@ import {
   newReplacementError,
   REPLACEMENT_STEPS,
   shownPath,
-  type FrameOSDReplacementCR,
+  type HearthOSDReplacementCR,
 } from './osd-replacement'
 
-function cr(status: FrameOSDReplacementCR['status'], spec: FrameOSDReplacementCR['spec'] = {}): FrameOSDReplacementCR {
+function cr(status: HearthOSDReplacementCR['status'], spec: HearthOSDReplacementCR['spec'] = {}): HearthOSDReplacementCR {
   return {
-    metadata: { name: 'osd-8-x', namespace: 'frame-system', creationTimestamp: '2026-11-13T18:00:00Z' },
+    metadata: { name: 'osd-8-x', namespace: 'hearthrack-system', creationTimestamp: '2026-11-13T18:00:00Z' },
     spec: { osdID: 8, serial: 'Z2AW5NWA', ...spec },
     status,
   }
@@ -76,7 +76,7 @@ describe('osd replacement projection', () => {
   })
 
   it('builds a valid object name and trims the serial', () => {
-    const b = newReplacementBody('frame-system', 8, '  Z2AW5NWA ', new Date('2026-11-13T18:04:05.123Z'))
+    const b = newReplacementBody('hearthrack-system', 8, '  Z2AW5NWA ', new Date('2026-11-13T18:04:05.123Z'))
     expect(b.metadata.name).toBe('osd-8-20261113-180405')
     expect(b.metadata.name).toMatch(/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/)
     expect(b.spec).toEqual({ osdID: 8, serial: 'Z2AW5NWA' })

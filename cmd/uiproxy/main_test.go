@@ -8,7 +8,7 @@ func TestConfigFromEnvRejectsAMissingIssuer(t *testing.T) {
 		case "JWKS_URL":
 			return "https://authd/keys"
 		case "OIDC_CLIENT_ID":
-			return "frame-ui"
+			return "hearthrack-ui"
 		}
 		return ""
 	})
@@ -25,9 +25,9 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 		case "OIDC_ISSUER_URL":
 			return "https://authd"
 		case "OIDC_CLIENT_ID":
-			return "frame-ui"
+			return "hearthrack-ui"
 		case "JWKS_CA_FILE":
-			return "/etc/frame-auth-ca/ca.crt"
+			return "/etc/hearthrack-auth-ca/ca.crt"
 		}
 		return ""
 	})
@@ -37,10 +37,10 @@ func TestConfigFromEnvDefaults(t *testing.T) {
 	if cfg.Listen != "127.0.0.1:8001" {
 		t.Fatalf("Listen = %q", cfg.Listen)
 	}
-	if cfg.GroupPrefix != "frame:" {
+	if cfg.GroupPrefix != "hearthrack:" {
 		t.Fatalf("GroupPrefix = %q", cfg.GroupPrefix)
 	}
-	if cfg.TaskNamespace != "frame-system" {
+	if cfg.TaskNamespace != "hearthrack-system" {
 		t.Fatalf("TaskNamespace = %q", cfg.TaskNamespace)
 	}
 	if cfg.Retention.Hours() != 168 {
@@ -62,7 +62,7 @@ func TestConfigFromEnvRequiresAJWKSCA(t *testing.T) {
 		case "OIDC_ISSUER_URL":
 			return "https://authd"
 		case "OIDC_CLIENT_ID":
-			return "frame-ui"
+			return "hearthrack-ui"
 		}
 		return ""
 	})

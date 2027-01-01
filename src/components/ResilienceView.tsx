@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { BackupStatus, Resilience, createFrameClient, coreListPath, crdListPath } from '@/lib/frame-sdk'
-import { config } from '@/lib/frame-config'
+import { BackupStatus, Resilience, createHearthrackClient, coreListPath, crdListPath } from '@/lib/hearthrack-sdk'
+import { config } from '@/lib/hearthrack-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -11,7 +11,7 @@ import { Stat, PageHeader } from '@/components/Primitives'
 import { Database, ShieldCheck, Archive, Play } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 export function ResilienceView() {
   const { t, tn, locale } = useI18n()
@@ -21,7 +21,7 @@ export function ResilienceView() {
   // — via ceph() — the CephCluster/CephBlockPool CRs. All real objects; the
   // cluster-wide Pod watch already covers the osd/mon pods ceph() also reads.
   const { state, reload } = useLiveResource<Resilience>(
-    () => frame.cluster.resilience(),
+    () => hearthrack.cluster.resilience(),
     [],
     [
       crdListPath('policy', 'v1', 'poddisruptionbudgets'),
@@ -32,7 +32,7 @@ export function ResilienceView() {
   )
   const r = state.phase === 'ready' ? state.data : null
   const { state: bkState, reload: reloadBk } = useLiveResource<BackupStatus | null>(
-    () => frame.cluster.backups(),
+    () => hearthrack.cluster.backups(),
     [],
     [
       crdListPath('velero.io', 'v1', 'backups', veleroNs),
@@ -46,7 +46,7 @@ export function ResilienceView() {
   async function doBackup() {
     setTriggering(true)
     try {
-      const { name } = await frame.cluster.triggerBackup()
+      const { name } = await hearthrack.cluster.triggerBackup()
       toast.success(t('res.backup.started', { name }))
       reloadBk()
     } catch (e) {

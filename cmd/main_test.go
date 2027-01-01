@@ -15,17 +15,17 @@ func TestValidateProvisiondMediaURLAcceptsAWellFormedHTTPURL(t *testing.T) {
 }
 
 func TestValidateProvisiondMediaURLAcceptsAWellFormedHTTPSURL(t *testing.T) {
-	if err := validateProvisiondMediaURL("https://media.frame.internal"); err != nil {
+	if err := validateProvisiondMediaURL("https://media.hearthrack.internal"); err != nil {
 		t.Errorf("want no error, got %v", err)
 	}
 }
 
 // An unset value must NOT stop the manager. It used to, which made a flag
-// only the FrameInstall controller uses a hard start-up gate for every
-// controller in the binary: a cluster running Frame that will never
-// provision a machine could not upgrade. Unset is refused at FrameInstall
-// reconciliation instead (internal/controller/frame's
-// TestFrameInstallRefusesWhenNoProvisiondMediaURLIsConfigured), where the
+// only the HearthInstall controller uses a hard start-up gate for every
+// controller in the binary: a cluster running Hearthrack that will never
+// provision a machine could not upgrade. Unset is refused at HearthInstall
+// reconciliation instead (internal/controller/hearthrack's
+// TestHearthInstallRefusesWhenNoProvisiondMediaURLIsConfigured), where the
 // refusal reaches the operator who asked for the install.
 func TestValidateProvisiondMediaURLAcceptsAnEmptyValueRatherThanStoppingTheManager(t *testing.T) {
 	if err := validateProvisiondMediaURL(""); err != nil {
@@ -51,7 +51,7 @@ func TestValidateProvisiondMediaURLRefusesAnHTTPURLWithNoHost(t *testing.T) {
 // lands in Path, and Scheme and Host both come back empty. A presence-only
 // check (raw == "") could never catch this, because the value is not empty.
 func TestValidateProvisiondMediaURLRefusesASchemelessValue(t *testing.T) {
-	if err := validateProvisiondMediaURL("media.frame.internal:30581"); err == nil {
+	if err := validateProvisiondMediaURL("media.hearthrack.internal:30581"); err == nil {
 		t.Fatal("want an error for a value with no scheme, got nil")
 	}
 }
@@ -67,9 +67,9 @@ func TestValidateProvisiondMediaURLRefusesAValueURLParseItselfRejects(t *testing
 // The manager must keep starting on the placeholder both shipped manifests
 // carry, or `kubectl apply -k config/default` CrashLoops it -- which is the
 // boot gate removed for a flag only one controller uses, reintroduced by a
-// different route. The placeholder is refused at FrameInstall
-// reconciliation instead (internal/controller/frame's
-// TestFrameInstallRefusesWhenNoProvisiondMediaURLIsConfigured), where the
+// different route. The placeholder is refused at HearthInstall
+// reconciliation instead (internal/controller/hearthrack's
+// TestHearthInstallRefusesWhenNoProvisiondMediaURLIsConfigured), where the
 // refusal lands on the object and names itself.
 func TestValidateProvisiondMediaURLAcceptsTheShippedPlaceholder(t *testing.T) {
 	if err := validateProvisiondMediaURL("http://ci-placeholder.invalid:30581"); err != nil {

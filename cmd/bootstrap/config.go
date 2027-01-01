@@ -34,7 +34,7 @@ import (
 	"github.com/hearthrack/hearthrack/internal/provision"
 )
 
-// Config is the flat file that stands in for a FrameInstall when there is no
+// Config is the flat file that stands in for a HearthInstall when there is no
 // apiserver to hold one. hearthrack bootstrap reads it once, from a laptop, to
 // install node zero -- the one machine no operator running inside a cluster
 // could ever have installed, because the cluster it would run in does not
@@ -83,7 +83,7 @@ type Config struct {
 	// default, see defaultPhaseTimeouts). A Go duration: "90m", "1h30m".
 	// Zero or absent keeps the default. It is the one budget worth tuning
 	// per machine: it covers the virtual-media read and `updates: security`,
-	// both of which depend on the BMC and the archive mirror, not on Frame.
+	// both of which depend on the BMC and the archive mirror, not on Hearthrack.
 	InstallTimeout time.Duration `yaml:"installTimeout"`
 
 	// existingKubeconfig is the content of Kubeconfig, read once at load
@@ -94,7 +94,7 @@ type Config struct {
 }
 
 // ClusterConfig is provision.ClusterTarget plus the one field a file on a
-// laptop needs that a FrameInstall does not: where to read the join token
+// laptop needs that a HearthInstall does not: where to read the join token
 // from. The controller reads it from a Secret (joinTokenRef); this command
 // has no Secret to read, so it reads a file.
 type ClusterConfig struct {
@@ -297,7 +297,7 @@ func LoadConfig(path string) (Config, error) {
 func validateMediaBaseURL(raw string) error {
 	if raw == "" {
 		return fmt.Errorf(
-			"mediaBaseURL is not set: every built image bakes this address into its own boot arguments, so frame " +
+			"mediaBaseURL is not set: every built image bakes this address into its own boot arguments, so hearthrack " +
 				"bootstrap refuses to start rather than build an image that fetches its autoinstall seed from nowhere")
 	}
 	u, err := url.Parse(raw)

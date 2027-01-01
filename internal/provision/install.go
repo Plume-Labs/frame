@@ -240,9 +240,9 @@ func Install(ctx context.Context, d Deps, s Spec, o Options) (res Result, err er
 	res.Kubeconfig = kubeconfig
 
 	// Ready, checked against the target cluster -- which for a new cluster
-	// is not the one Frame is running in. For ClusterJoin, kubeconfig is
+	// is not the one Hearthrack is running in. For ClusterJoin, kubeconfig is
 	// nil (Join produces none for an agent joining an existing cluster);
-	// NodeChecker's contract is that nil means "check Frame's own cluster".
+	// NodeChecker's contract is that nil means "check Hearthrack's own cluster".
 	readyCtx, cancelReady := context.WithTimeout(ctx, o.PhaseTimeout[PhaseReady])
 	defer cancelReady()
 	res.NodeName = s.Hostname

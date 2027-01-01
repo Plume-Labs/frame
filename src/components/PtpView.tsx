@@ -1,4 +1,4 @@
-import { PtpNode, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
+import { PtpNode, MetricSeries, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
@@ -8,7 +8,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const usFmt = (s: number) => `${fixed(s * 1e6, 2)} µs`
 
@@ -39,9 +39,9 @@ export function PtpView() {
   const { t } = useI18n()
   // Both read node-exporter/Prometheus metrics, not Kubernetes objects — there
   // is nothing to watch. Clock offset drifts over minutes, not seconds.
-  const { state, reload } = useLiveResource<PtpNode[]>(() => frame.cluster.ptp(), [], [], 30_000)
+  const { state, reload } = useLiveResource<PtpNode[]>(() => hearthrack.cluster.ptp(), [], [], 30_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

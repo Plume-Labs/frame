@@ -5,9 +5,9 @@
 apiVersion: v1
 kind: Secret
 metadata:
-  name: ceph-dashboard-state  # namePrefix "frame-" (config/default) makes it frame-ceph-dashboard-state
+  name: ceph-dashboard-state  # namePrefix "hearthrack-" (config/default) makes it hearthrack-ceph-dashboard-state
   namespace: system
   labels:
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
     app.kubernetes.io/managed-by: kustomize
 type: Opaque

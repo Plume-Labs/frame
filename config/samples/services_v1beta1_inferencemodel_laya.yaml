@@ -1,7 +1,7 @@
 # A decision model: one probability per option, no generated text. llama.cpp serves it on
 # /v1/systemone from b11382 on (the pinned image is the CPU one). Place it beside the chat model with
 # parameters.placement: cpu. The multilingual Laya has no GGUF of its own yet; this is the base one.
-apiVersion: services.plume-labs.io/v1beta1
+apiVersion: services.hearthrack.com/v1beta1
 kind: InferenceModel
 metadata:
   name: laya

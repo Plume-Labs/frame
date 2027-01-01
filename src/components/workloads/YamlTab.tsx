@@ -17,10 +17,10 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { FrameAPIError, createFrameClient } from '@/lib/frame-sdk'
+import { HearthrackAPIError, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { canEditManifest, ownershipWarning, type EditableKind } from '@/lib/workloads'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /**
  * The resource as stored, editable.
@@ -41,8 +41,8 @@ const frame = createFrameClient()
  *
  * It is also bounded by tier, and that bound is not optional either
  * (whole-branch review Important 3): the grant behind Apply is
- * `cluster-control-workload-admin`, bound only to `frame:admins`
- * (test/manifests/rbac_workload_operator_test.go asserts `frame:operators` is
+ * `cluster-control-workload-admin`, bound only to `hearthrack:admins`
+ * (test/manifests/rbac_workload_operator_test.go asserts `hearthrack:operators` is
  * not a subject). `canOperateWorkloads(namespace)` alone is the *operator*
  * predicate — restart and scale's grant, not this one — so gating Apply on it
  * by itself would enable the button for an operator, who then 403s after
@@ -95,13 +95,13 @@ export function YamlTab({
   // until the next one succeeds.
   const load = useCallback(
     () =>
-      frame.workloads
+      hearthrack.workloads
         .object(kind, namespace, name)
         .then(async (object) => {
           // Sequential, not Promise.all: both are GETs on the same path, and
           // reading them one after the other keeps the SDK's in-flight
           // de-duplication out of the question entirely.
-          const yaml = await frame.workloads.manifest(kind, namespace, name)
+          const yaml = await hearthrack.workloads.manifest(kind, namespace, name)
           setBefore(object)
           setText(yaml)
           const meta = (object.metadata ?? {}) as {
@@ -125,12 +125,12 @@ export function YamlTab({
     setConfirming(false)
     setBusy(true)
     try {
-      await frame.workloads.applyManifest({ kind, namespace, name, before, yaml: text })
+      await hearthrack.workloads.applyManifest({ kind, namespace, name, before, yaml: text })
       toast.success(t('wl.yaml.updated', { name }))
       onSaved()
       await load()
     } catch (e) {
-      if (e instanceof FrameAPIError && e.statusCode === 409) {
+      if (e instanceof HearthrackAPIError && e.statusCode === 409) {
         // The reason the resourceVersion travels with the edit. Say what
         // happened rather than reporting a status code: the person's text is
         // still on screen and still valid, against a version that no longer

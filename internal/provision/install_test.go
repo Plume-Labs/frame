@@ -430,12 +430,12 @@ func TestInstallFailsIfInsertMediaFails(t *testing.T) {
 	}
 }
 
-// I6. Ruling: nil kubeconfig means "check the cluster Frame itself is in",
+// I6. Ruling: nil kubeconfig means "check the cluster Hearthrack itself is in",
 // documented on NodeChecker. goodSpec() is ClusterInit throughout this file,
 // so nothing else exercises the ClusterJoin path Install itself must
 // support: Join returns (nil, nil) for it, and this proves that nil reaches
 // NodeReady rather than being refused or fabricated into something else.
-func TestInstallClusterJoinChecksReadinessAgainstFramesOwnCluster(t *testing.T) {
+func TestInstallClusterJoinChecksReadinessAgainstHearthracksOwnCluster(t *testing.T) {
 	d, _, _ := happyDeps()
 	nodes := &fakeNodes{ready: true}
 	d.Nodes = nodes
@@ -451,7 +451,7 @@ func TestInstallClusterJoinChecksReadinessAgainstFramesOwnCluster(t *testing.T) 
 		t.Fatal("NodeReady was never called")
 	}
 	if nodes.gotKubeconfig != nil {
-		t.Errorf("NodeReady was called with a %d-byte kubeconfig for a ClusterJoin install; want nil, meaning check Frame's own cluster", len(nodes.gotKubeconfig))
+		t.Errorf("NodeReady was called with a %d-byte kubeconfig for a ClusterJoin install; want nil, meaning check Hearthrack's own cluster", len(nodes.gotKubeconfig))
 	}
 	if len(res.Kubeconfig) != 0 {
 		t.Errorf("Result.Kubeconfig = %d bytes for a ClusterJoin install; want none, since Join produced none", len(res.Kubeconfig))

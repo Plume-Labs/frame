@@ -13,7 +13,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import {
   CONFIRM_SERIAL_HINT,
   CONFIRM_SERIAL_LABEL,
@@ -27,7 +27,7 @@ import {
 import type { Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 type LayoutKind = 'single-disk' | 'mirror'
 type ClusterMode = 'init' | 'join'
@@ -45,11 +45,11 @@ function diskCountFor(kind: LayoutKind): number {
 }
 
 /**
- * Starts a `FrameInstall`: picks the machine, names the node, chooses the
+ * Starts a `HearthInstall`: picks the machine, names the node, chooses the
  * disk layout and cluster role, and requires the machine's own serial typed
  * back before the button unlocks.
  *
- * Only an inventoried `FrameMachine` is offered — one the operator has
+ * Only an inventoried `HearthMachine` is offered — one the operator has
  * already registered and the controller has successfully probed over
  * Redfish — because `confirmationMatches` needs a real serial to check
  * against, and a machine nobody has ever read a serial from cannot be
@@ -68,12 +68,12 @@ function diskCountFor(kind: LayoutKind): number {
  * them carries it.
  *
  * Disk `byID` fields are free text, not read off the machine's inventory:
- * `FrameMachine.status.inventory.drives[].name` is a Redfish drive name
+ * `HearthMachine.status.inventory.drives[].name` is a Redfish drive name
  * (physical drives sit under HPE's OEM SmartStorage tree, which nothing in
  * this codebase walks — `internal/redfish` leaves `Drives` nil), and
  * `InstallDisk.byID` is CEL-forced to a `/dev/disk/by-id/...` path. The two
  * are different namespaces a BMC has no way to reconcile (see
- * `frameinstall_controller.go`'s comment on the removed `checkDisksKnown`
+ * `hearthinstall_controller.go`'s comment on the removed `checkDisksKnown`
  * guard) — an operator reads the real by-id name from the machine itself
  * (`lsblk -d -o NAME,SIZE,MODEL,WWN`, on a rescue boot or a prior OS), the
  * same way the deployment runbook does.
@@ -223,7 +223,7 @@ export function InstallDialog({
         bootMode,
         sshKeyRef: sshKeyRef.trim(),
       }
-      const created = await frame.installs.create(hostname.trim(), spec)
+      const created = await hearthrack.installs.create(hostname.trim(), spec)
       toast.success(t('inst.created', { name: created, machine: selectedMachine.name }))
       onOpenChange(false)
       onCreated()
@@ -283,7 +283,7 @@ export function InstallDialog({
                 id="install-ssh-key-ref"
                 value={sshKeyRef}
                 onChange={(e) => setSshKeyRef(e.target.value)}
-                placeholder="frame-install-ssh"
+                placeholder="hearthrack-install-ssh"
               />
             </div>
           </div>
@@ -425,7 +425,7 @@ export function InstallDialog({
                   id="install-join-token-ref"
                   value={joinTokenRef}
                   onChange={(e) => setJoinTokenRef(e.target.value)}
-                  placeholder="frame-k3s-join-token"
+                  placeholder="hearthrack-k3s-join-token"
                 />
               </div>
             </div>

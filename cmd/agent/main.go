@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command agent is the Frame node agent: a privileged, hostPID DaemonSet pod
+// Command agent is the Hearthrack node agent: a privileged, hostPID DaemonSet pod
 // that applies and reports the node's tuning state, and services the
 // controller's restart requests.
 //
@@ -25,21 +25,21 @@ limitations under the License.
 //     (agent.Apply — the systemd drop-in, the KSM scanner knobs, the tuned
 //     profile, the recorded MIG profile);
 //  2. projects the recorded MIG profile onto the node label the NVIDIA GPU
-//     operator watches, which is the one setting Frame declares but does not
+//     operator watches, which is the one setting Hearthrack declares but does not
 //     itself apply;
 //  3. publishes the systemd unit it detected and that unit's
 //     ActiveEnterTimestamp as Node annotations — the agent's half of the
-//     restart protocol in internal/controller/frame/nodetuning_rollout.go;
+//     restart protocol in internal/controller/hearthrack/nodetuning_rollout.go;
 //  4. services a restart request from the controller by scheduling a
 //     *detached* restart, never an inline one;
 //  5. measures what the node actually reports (agent.Observe) and patches it
 //     into status.nodes[].observed on every NodeTuning that selects it;
 //  6. reads the node's own block devices (agent.ObserveDisks) and publishes
-//     them, joined against the BMC's drive list, onto the FrameMachine whose
+//     them, joined against the BMC's drive list, onto the HearthMachine whose
 //     spec.nodeRef names this node (found once, then read by name: see
-//     agent.OwnMachine). A node no FrameMachine claims is logged
+//     agent.OwnMachine). A node no HearthMachine claims is logged
 //     and skipped: the tuning half of this loop (steps 1-5) must keep
-//     working on a cluster where FrameMachine is not used at all.
+//     working on a cluster where HearthMachine is not used at all.
 //
 // It never writes status.nodes[].phase — that is the controller's, computed
 // by diffing spec against what this agent reports.
@@ -61,7 +61,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/agent"
 )
 
@@ -72,7 +72,7 @@ import (
 const observeInterval = 30 * time.Second
 
 // migConfigLabel is the node label the NVIDIA GPU operator's mig-manager
-// watches. Frame declares which MIG profile a node runs and then hands the
+// watches. Hearthrack declares which MIG profile a node runs and then hands the
 // work to the operator, which already owns draining GPU clients, toggling MIG
 // mode and re-creating the instances. Reimplementing that here would be a
 // second writer on the same hardware.
@@ -89,11 +89,11 @@ const migConfigLabel = "nvidia.com/mig.config"
 // restarting — and then a third. Under /run, so it is tmpfs on the node and a
 // full node reboot forgets it, which is correct: after a reboot the unit's
 // ActiveEnterTimestamp has already moved past the controller's baseline.
-const restartRequestCachePath = "run/frame-agent/restart-request"
+const restartRequestCachePath = "run/hearthrack-agent/restart-request"
 
 func main() {
 	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "frame-agent:", err)
+		fmt.Fprintln(os.Stderr, "hearthrack-agent:", err)
 		os.Exit(1)
 	}
 }
@@ -103,10 +103,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	root := envOrDefault("FRAME_AGENT_ROOT", "/host")
+	root := envOrDefault("HEARTHRACK_AGENT_ROOT", "/host")
 
 	scheme := clientgoscheme.Scheme
-	if err := framev1beta1.AddToScheme(scheme); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(scheme); err != nil {
 		return fmt.Errorf("registering scheme: %w", err)
 	}
 	restCfg, err := ctrl.GetConfig()
@@ -134,11 +134,11 @@ func run() error {
 	scrub := agent.NewHostStorageExecutor()
 	// The disk wipe of an OSD replacement: its own executor too.
 	wipe := agent.NewHostStorageExecutor()
-	// The node's FrameMachine, found once and then read by name.
+	// The node's HearthMachine, found once and then read by name.
 	own := &agent.OwnMachine{Client: kc, Node: nodeName}
 
 	ctx := ctrl.SetupSignalHandler()
-	slog.Info("frame-agent starting", "node", nodeName, "root", root, "interval", observeInterval)
+	slog.Info("hearthrack-agent starting", "node", nodeName, "root", root, "interval", observeInterval)
 
 	// Tick once immediately rather than waiting out the first interval, so a
 	// freshly (re)started agent reports current state right away instead of
@@ -182,7 +182,7 @@ func tick(
 		return
 	}
 
-	var list framev1beta1.NodeTuningList
+	var list hearthrackv1beta1.NodeTuningList
 	if err := kc.List(ctx, &list); err != nil {
 		slog.Error("listing NodeTunings", "error", err)
 		return
@@ -231,11 +231,11 @@ func tick(
 	}
 
 	// 6. reads the node's own block devices and publishes them, with the
-	//    divergences against the BMC's list, onto the FrameMachine that
-	//    names this node. A node no FrameMachine claims is logged and moves
+	//    divergences against the BMC's list, onto the HearthMachine that
+	//    names this node. A node no HearthMachine claims is logged and moves
 	//    on, deliberately not treated as fatal to the rest of the tick: the
 	//    tuning half above (steps 1-5) must keep running on a cluster where
-	//    FrameMachine is not used at all. It does not share a return path
+	//    HearthMachine is not used at all. It does not share a return path
 	//    with step 5 above for the same reason — a failure reading the
 	//    node's tuning state must not silently suppress publishing its
 	//    disks, or vice versa.
@@ -249,7 +249,7 @@ func tick(
 	if disks, serialOf, err := agent.ObserveDisksIndexed(runner); err != nil {
 		slog.Error("reading node disks", "error", err)
 	} else {
-		var local *framev1beta1.LocalStorage
+		var local *hearthrackv1beta1.LocalStorage
 		if localStorage != nil {
 			local = localStorage.Latest(serialOf, localStorageWait)
 		}
@@ -334,8 +334,8 @@ func reportOnce(last *string, err error, msg string, args ...any) {
 // node's labels. An object with an unparsable selector is logged and skipped
 // rather than aborting the tick: one broken object must not stop the agent
 // reporting on every other one.
-func selecting(items []framev1beta1.NodeTuning, nodeLabels map[string]string) []*framev1beta1.NodeTuning {
-	var matching []*framev1beta1.NodeTuning
+func selecting(items []hearthrackv1beta1.NodeTuning, nodeLabels map[string]string) []*hearthrackv1beta1.NodeTuning {
+	var matching []*hearthrackv1beta1.NodeTuning
 	for i := range items {
 		nt := &items[i]
 		matches, err := selectorMatches(nt.Spec.NodeSelector, nodeLabels)
@@ -359,7 +359,7 @@ func selecting(items []framev1beta1.NodeTuning, nodeLabels map[string]string) []
 // would let two specs take turns writing the same drop-in every 30 seconds,
 // with the node's effective configuration decided by whichever object the API
 // server happened to list last.
-func applyMatched(root, unit string, matching []*framev1beta1.NodeTuning, runner agent.CommandRunner) {
+func applyMatched(root, unit string, matching []*hearthrackv1beta1.NodeTuning, runner agent.CommandRunner) {
 	if len(matching) > 1 {
 		names := make([]string, 0, len(matching))
 		for _, nt := range matching {
@@ -376,7 +376,7 @@ func applyMatched(root, unit string, matching []*framev1beta1.NodeTuning, runner
 	// needsRestart is deliberately discarded here. The agent never decides
 	// when a restart happens — it writes the state and answers when asked;
 	// the controller owns approval, cordon, drain and the request (see
-	// internal/controller/frame/nodetuning_rollout.go).
+	// internal/controller/hearthrack/nodetuning_rollout.go).
 	//
 	// The runner is passed through because tuned runs on the node, not in
 	// this container (see agent.Apply): a `tuned-adm` that lands inside the
@@ -433,13 +433,13 @@ func setNodeState(node *corev1.Node, unit string, activeEnter time.Time, migProf
 	if node.Annotations == nil {
 		node.Annotations = map[string]string{}
 	}
-	node.Annotations[framev1beta1.TuningUnitAnnotation] = unit
+	node.Annotations[hearthrackv1beta1.TuningUnitAnnotation] = unit
 	if !activeEnter.IsZero() {
-		node.Annotations[framev1beta1.TuningUnitActiveEnterAnnotation] = activeEnter.UTC().Format(time.RFC3339Nano)
+		node.Annotations[hearthrackv1beta1.TuningUnitActiveEnterAnnotation] = activeEnter.UTC().Format(time.RFC3339Nano)
 	}
 
 	// Only ever set, never cleared: removing the label would tell the GPU
-	// operator to leave MIG at whatever it currently is, but Frame no longer
+	// operator to leave MIG at whatever it currently is, but Hearthrack no longer
 	// declaring a profile is not the same statement as "revert", and guessing
 	// which one was meant would reconfigure GPUs nobody asked to touch.
 	if migProfile != "" {
@@ -496,7 +496,7 @@ func equalStringMaps(a, b map[string]string) bool {
 // ceremony rather than authority. The boundary that matters is *which* unit
 // may be restarted, and that one is compiled in.
 func serviceRestartRequest(node *corev1.Node, root, unit string, runner agent.CommandRunner) {
-	requested := node.Annotations[framev1beta1.TuningRestartRequestedAnnotation]
+	requested := node.Annotations[hearthrackv1beta1.TuningRestartRequestedAnnotation]
 	if requested == "" {
 		return
 	}

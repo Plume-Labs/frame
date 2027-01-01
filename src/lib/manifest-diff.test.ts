@@ -56,7 +56,7 @@ describe('changedFieldPaths', () => {
     const after = structuredClone(base) as Edited
     after.metadata.resourceVersion = '2'
     after.metadata.generation = 4
-    after.metadata.managedFields = [{ manager: 'frame-uiproxy' }]
+    after.metadata.managedFields = [{ manager: 'hearthrack-uiproxy' }]
     after.status.readyReplicas = 0
     expect(changedFieldPaths(base, after)).toEqual([])
   })
@@ -100,7 +100,7 @@ describe('editActionLabel', () => {
   })
 
   // The cap the CRD enforces. Over 200 characters the apiserver refuses the
-  // FrameTask create outright; the recorder logs it and the edit goes through
+  // HearthTask create outright; the recorder logs it and the edit goes through
   // anyway, so the whole edit is missing from the Tasks screen with nothing
   // anywhere saying why. A `paths.join(', ')` implementation produces ~600
   // characters here and passes every other test in this file.

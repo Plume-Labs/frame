@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/hooks/useSession', () => ({ useSession: () => ({ admin: true }) }))
-vi.mock('@/lib/frame-sdk', () => ({ createFrameClient: () => ({ osdReplacements: { ...api, watchPath: () => '' } }) }))
+vi.mock('@/lib/hearthrack-sdk', () => ({ createHearthrackClient: () => ({ osdReplacements: { ...api, watchPath: () => '' } }) }))
 vi.mock('@/hooks/useLiveResource', async (original) => ({
   ...(await original<object>()),
   useLiveResource: () => ({

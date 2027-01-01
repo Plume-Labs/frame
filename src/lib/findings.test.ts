@@ -3,11 +3,11 @@ import { collectFindings, collectOperations, fresh, held, unreadSources, BACKUP_
 import type { Install } from './installs'
 import type { OSDReplacement } from './osd-replacement'
 import type { InferenceInstanceCR } from './inference-manager'
-import type { ReleaseView, UpdateRequestView } from './frame-sdk'
+import type { ReleaseView, UpdateRequestView } from './hearthrack-sdk'
 import type { RegistryAlert } from './alert-registry'
 import { isTarget } from './nav'
 import { translate, type Message } from '@/i18n'
-import type { BackupStatus, CephStatus, ClusterNodeInfo } from './frame-sdk'
+import type { BackupStatus, CephStatus, ClusterNodeInfo } from './hearthrack-sdk'
 
 const NOW = 1_700_000_000_000
 
@@ -262,7 +262,7 @@ describe('collectFindings: alert registry', () => {
     fingerprint: 'c'.repeat(32),
     alertName: 'DiskFull',
     severity: 'critical',
-    namespace: 'frame-system',
+    namespace: 'hearthrack-system',
     state: 'Firing',
     startsAt: '2026-11-18T00:00:00Z',
     endsAt: '',
@@ -282,7 +282,7 @@ describe('collectFindings: alert registry', () => {
     const f = collectFindings(
       {
         alerts: {
-          alerts: [{ fingerprint: 'c'.repeat(32), name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }],
+          alerts: [{ fingerprint: 'c'.repeat(32), name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'hearthrack-system', startsAt: 'x', labels: {} }],
         },
         registry: [reg()],
       },
@@ -343,7 +343,7 @@ describe('collectFindings: alert registry', () => {
   it('keeps an alert of the same rule on another object', () => {
     const f = collectFindings(
       {
-        alerts: { alerts: [{ fingerprint: 'def', name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'frame-system', startsAt: 'x', labels: {} }] },
+        alerts: { alerts: [{ fingerprint: 'def', name: 'DiskFull', severity: 'critical', state: 'active', summary: '', namespace: 'hearthrack-system', startsAt: 'x', labels: {} }] },
         registry: [reg()],
       },
       NOW,

@@ -113,7 +113,7 @@ function byPoolId(samples: PromSample[] | undefined): Map<string, number> {
 
 /**
  * `placement` (pool name → min_size, CRUSH rule) comes from the ceph-mgr
- * dashboard through the FrameStorage status; a pool it does not cover keeps
+ * dashboard through the HearthStorage status; a pool it does not cover keeps
  * null for both.
  */
 export function buildPoolRows(

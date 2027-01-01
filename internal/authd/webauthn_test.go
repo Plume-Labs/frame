@@ -13,10 +13,10 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func testAuthenticator(t *testing.T, users ...*framev1beta1.FrameUser) *Authenticator {
+func testAuthenticator(t *testing.T, users ...*hearthrackv1beta1.HearthUser) *Authenticator {
 	t.Helper()
 	a, err := NewAuthenticator("example.com", "https://example.com", storeWith(t, users...), testCodec())
 	if err != nil {
@@ -26,8 +26,8 @@ func testAuthenticator(t *testing.T, users ...*framev1beta1.FrameUser) *Authenti
 }
 
 func TestBeginLoginIsUsernameless(t *testing.T) {
-	a := testAuthenticator(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin,
-		framev1beta1.WebAuthnCredential{ID: "cred-1", PublicKey: "pk"}))
+	a := testAuthenticator(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin,
+		hearthrackv1beta1.WebAuthnCredential{ID: "cred-1", PublicKey: "pk"}))
 
 	opts, sealed, err := a.BeginLogin(context.Background())
 	if err != nil {
@@ -56,7 +56,7 @@ func TestBeginLoginIsUsernameless(t *testing.T) {
 }
 
 func TestFinishLoginRejectsForgedChallenge(t *testing.T) {
-	a := testAuthenticator(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	a := testAuthenticator(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	_, _, err := a.FinishLogin(context.Background(), "forged.challenge", []byte(`{}`))
 	if err == nil {
 		t.Fatal("a forged sealed challenge was accepted")
@@ -64,7 +64,7 @@ func TestFinishLoginRejectsForgedChallenge(t *testing.T) {
 }
 
 func TestFinishLoginRejectsExpiredChallenge(t *testing.T) {
-	a := testAuthenticator(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	a := testAuthenticator(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	expired, _ := testCodec().Seal(PurposeChallenge, []byte(`{"challenge":"x"}`), -1)
 	if _, _, err := a.FinishLogin(context.Background(), expired, []byte(`{}`)); err == nil {
 		t.Fatal("an expired challenge was accepted")
@@ -72,7 +72,7 @@ func TestFinishLoginRejectsExpiredChallenge(t *testing.T) {
 }
 
 func TestBeginRegistrationSealsChallenge(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin)
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin)
 	a := testAuthenticator(t, u)
 	opts, sealed, err := a.BeginRegistration(context.Background(), u)
 	if err != nil {
@@ -117,8 +117,8 @@ func TestCounterRegressionIsDistinguishable(t *testing.T) {
 func TestRecordLoginCounterRefusesOnCloneWarningWithoutTouchingStore(t *testing.T) {
 	rawID := []byte("clone-warning-credential")
 	credID := base64.RawURLEncoding.EncodeToString(rawID)
-	stored := framev1beta1.WebAuthnCredential{ID: credID, PublicKey: "pk", SignCount: 7}
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, stored)
+	stored := hearthrackv1beta1.WebAuthnCredential{ID: credID, PublicKey: "pk", SignCount: 7}
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, stored)
 	a := testAuthenticator(t, u)
 
 	// SignCount is deliberately different from the stored value (7): if the
@@ -153,8 +153,8 @@ func TestRecordLoginCounterRefusesOnCloneWarningWithoutTouchingStore(t *testing.
 func TestRecordLoginCounterRotatesSignCountWhenClean(t *testing.T) {
 	rawID := []byte("clean-credential")
 	credID := base64.RawURLEncoding.EncodeToString(rawID)
-	stored := framev1beta1.WebAuthnCredential{ID: credID, PublicKey: "pk", SignCount: 7}
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, stored)
+	stored := hearthrackv1beta1.WebAuthnCredential{ID: credID, PublicKey: "pk", SignCount: 7}
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, stored)
 	a := testAuthenticator(t, u)
 
 	result := &webauthn.Credential{
@@ -185,7 +185,7 @@ func TestRecordLoginCounterRotatesSignCountWhenClean(t *testing.T) {
 // with nothing to act on.
 //
 // WebAuthnID() returns the object name verbatim, and that name is
-// frameUserNameForEmail's output: sanitize(lower(email)) with "@" spelled
+// hearthUserNameForEmail's output: sanitize(lower(email)) with "@" spelled
 // "-at-" (+3) plus this branch's "-" and 8 hex characters (+9). So every
 // address over 52 characters used to derive a handle past the cap. The
 // 253-byte RFC 1123 bound is still the outer limit on a Kubernetes object
@@ -198,9 +198,9 @@ func TestDerivedNamesAreValidWebAuthnHandles(t *testing.T) {
 	// 60 characters before the "@", so the address is well past 52 and the
 	// pre-cap derivation would land at 60+12+11 = 83 bytes.
 	long := strings.Repeat("a", 60) + "@really-long-department.example.com"
-	name := frameUserNameForEmail(long)
+	name := hearthUserNameForEmail(long)
 
-	handle := webauthnUser{u: &framev1beta1.FrameUser{
+	handle := webauthnUser{u: &hearthrackv1beta1.HearthUser{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 	}}.WebAuthnID()
 
@@ -227,12 +227,12 @@ func TestDerivedNamesAreValidWebAuthnHandles(t *testing.T) {
 	// survives truncation is shared, so only the hash can still tell them
 	// apart.
 	other := strings.Repeat("a", 60) + "@really-long-department.example.org"
-	if got := frameUserNameForEmail(other); got == name {
+	if got := hearthUserNameForEmail(other); got == name {
 		t.Fatalf("two distinct addresses derived the same name %q", got)
 	}
 
 	// The cap must not cost anything for an ordinary address.
-	if got := frameUserNameForEmail("bob@example.com"); !strings.HasPrefix(got, "bob-at-example.com-") {
+	if got := hearthUserNameForEmail("bob@example.com"); !strings.HasPrefix(got, "bob-at-example.com-") {
 		t.Fatalf("a short address lost its readable prefix: %q", got)
 	}
 }

@@ -51,6 +51,10 @@ linters:
           - dupl
           - lll
         path: internal/*
+      # A one-use tool, deleted once the one cluster it is for has moved.
+      - linters:
+          - lll
+        path: hack/migrate-from-frame/
       # Tests state their expected values literally ("Resolved", "firing",
       # "alice@example.com"): an assertion reads as the contract it pins, and
       # routing it through a shared constant would let a typo in the

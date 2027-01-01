@@ -22,9 +22,9 @@
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "frame.name" . }}-manager-role
+  name: {{ include "hearthrack.name" . }}-manager-role
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 rules:
 - apiGroups:
   - ""
@@ -83,7 +83,7 @@ rules:
   - watch
 # No rule on Secrets here: nothing on them is granted cluster-wide. The
 # manager's own namespace gets the Role below; any other namespace gets
-# frame-manager-secret-reader or -writer only where a RoleBinding (values
+# hearthrack-manager-secret-reader or -writer only where a RoleBinding (values
 # rbac.managerSecretAccess) puts it. See docs/deployment.md, "Manager access
 # to Secrets".
 - apiGroups:
@@ -166,9 +166,9 @@ rules:
   - get
   - patch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts
+  - hearthalerts
   verbs:
   - create
   - delete
@@ -177,21 +177,21 @@ rules:
   - patch
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealerts/status
-  - framealertsubscriptions/status
-  - framecephactions/status
-  - framediskclaims/status
-  - frameinstalls/status
-  - framejobs/status
-  - framemachines/status
-  - framenodes/status
-  - frameosdreplacements/status
-  - frameresourcequotas/status
-  - framestorages/status
-  - frametasks/status
-  - frameupdates/status
+  - hearthalerts/status
+  - hearthalertsubscriptions/status
+  - hearthcephactions/status
+  - hearthdiskclaims/status
+  - hearthinstalls/status
+  - hearthjobs/status
+  - hearthmachines/status
+  - hearthnodes/status
+  - hearthosdreplacements/status
+  - hearthresourcequotas/status
+  - hearthstorages/status
+  - hearthtasks/status
+  - hearthupdates/status
   - nodetunings/status
   - schedulingpolicies/status
   verbs:
@@ -199,12 +199,12 @@ rules:
   - patch
   - update
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framealertsubscriptions
-  - framereleases
-  - frameupdates
-  - frameusers
+  - hearthalertsubscriptions
+  - hearthreleases
+  - hearthupdates
+  - hearthusers
   - networkhealthpolicies
   - storagehealthpolicies
   verbs:
@@ -212,13 +212,13 @@ rules:
   - list
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framecephactions
-  - framediskclaims
-  - frameinstalls
-  - framemachines
-  - frameosdreplacements
+  - hearthcephactions
+  - hearthdiskclaims
+  - hearthinstalls
+  - hearthmachines
+  - hearthosdreplacements
   verbs:
   - get
   - list
@@ -226,27 +226,27 @@ rules:
   - update
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framecephactions/finalizers
-  - framediskclaims/finalizers
-  - frameinstalls/finalizers
-  - framejobs/finalizers
-  - framemachines/finalizers
-  - framenodes/finalizers
-  - frameosdreplacements/finalizers
-  - frameresourcequotas/finalizers
-  - framestorages/finalizers
+  - hearthcephactions/finalizers
+  - hearthdiskclaims/finalizers
+  - hearthinstalls/finalizers
+  - hearthjobs/finalizers
+  - hearthmachines/finalizers
+  - hearthnodes/finalizers
+  - hearthosdreplacements/finalizers
+  - hearthresourcequotas/finalizers
+  - hearthstorages/finalizers
   - nodetunings/finalizers
   - schedulingpolicies/finalizers
   verbs:
   - update
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framejobs
-  - framenodes
-  - frameresourcequotas
+  - hearthjobs
+  - hearthnodes
+  - hearthresourcequotas
   - nodetunings
   - schedulingpolicies
   verbs:
@@ -257,15 +257,15 @@ rules:
   - patch
   - update
   - watch
-# The controller creates a FrameStorage entry's StorageClass and may adopt an
+# The controller creates a HearthStorage entry's StorageClass and may adopt an
 # existing one (see storageclasses below), but never deletes either -- an
 # entry describes where volumes may live, and removing the description must
 # never remove the volumes. No delete verb here, unlike every other
-# frame.plume-labs.io resource in this file.
+# hearthrack.com resource in this file.
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - framestorages
+  - hearthstorages
   verbs:
   - create
   - get
@@ -273,15 +273,15 @@ rules:
   - patch
   - update
   - watch
-# FrameInstallReconciler writes exactly one FrameTask per creation and one
-# per terminal phase (frameinstall_controller.go's recordTask) -- an audit
+# HearthInstallReconciler writes exactly one HearthTask per creation and one
+# per terminal phase (hearthinstall_controller.go's recordTask) -- an audit
 # trail this manager never reads back, so create is the only verb on the
-# collection itself; frametasks/status above still needs get/patch/update to
+# collection itself; hearthtasks/status above still needs get/patch/update to
 # set each entry's own outcome after creating it.
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
-  - frametasks
+  - hearthtasks
   verbs:
   - create
 - apiGroups:
@@ -330,9 +330,9 @@ rules:
   - update
   - watch
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
-  - frameservices
+  - hearthservices
   verbs:
   - create
   - delete
@@ -342,26 +342,26 @@ rules:
   - update
   - watch
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
-  - frameservices/finalizers
+  - hearthservices/finalizers
   verbs:
   - update
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
-  - frameservices/status
+  - hearthservices/status
   verbs:
   - get
   - patch
   - update
-# The FrameStorage admission webhook and controller both read a
+# The HearthStorage admission webhook and controller both read a
 # StorageClass by name to decide whether an entry is adopting one that
 # already exists; the controller additionally creates the class for an
 # entry that owns one. No delete here either, for the same reason as
-# framestorages above.
+# hearthstorages above.
 - apiGroups:
-  - services.plume-labs.io
+  - services.hearthrack.com
   resources:
   - inferencemodels
   verbs:
@@ -381,29 +381,29 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: {{ include "frame.name" . }}-manager-rolebinding
+  name: {{ include "hearthrack.name" . }}-manager-rolebinding
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "frame.name" . }}-manager-role
+  name: {{ include "hearthrack.name" . }}-manager-role
 subjects:
 - kind: ServiceAccount
-  name: {{ include "frame.name" . }}-controller-manager
+  name: {{ include "hearthrack.name" . }}-controller-manager
   namespace: {{ .Release.Namespace }}
 ---
 # The manager's own namespace (config/rbac/role.yaml's Role, generated from
-# the namespace=frame-system markers): alert tokens and a FrameInstall's
+# the namespace=hearthrack-system markers): alert tokens and a HearthInstall's
 # kubeconfig (get, create), the ceph-mgr account (get) and its state Secret
 # (get, update by name).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: {{ include "frame.name" . }}-manager-role
+  name: {{ include "hearthrack.name" . }}-manager-role
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 rules:
 - apiGroups:
   - ""
@@ -415,7 +415,7 @@ rules:
 - apiGroups:
   - ""
   resourceNames:
-  - frame-ceph-dashboard-state
+  - hearthrack-ceph-dashboard-state
   resources:
   - secrets
   verbs:
@@ -425,28 +425,28 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "frame.name" . }}-manager-rolebinding
+  name: {{ include "hearthrack.name" . }}-manager-rolebinding
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: {{ include "frame.name" . }}-manager-role
+  name: {{ include "hearthrack.name" . }}-manager-role
 subjects:
 - kind: ServiceAccount
-  name: {{ include "frame.name" . }}-controller-manager
+  name: {{ include "hearthrack.name" . }}-controller-manager
   namespace: {{ .Release.Namespace }}
 ---
 # Secrets outside the manager's namespace (config/rbac/secret_access_roles.yaml):
 # written once as ClusterRoles, granted only through the per-namespace
-# RoleBindings below. reader: FrameMachine / FrameInstall credentials (get).
+# RoleBindings below. reader: HearthMachine / HearthInstall credentials (get).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "frame.name" . }}-manager-secret-reader
+  name: {{ include "hearthrack.name" . }}-manager-secret-reader
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 rules:
 - apiGroups:
   - ""
@@ -455,14 +455,14 @@ rules:
   verbs:
   - get
 ---
-# writer: FrameService Secrets (own namespace and projectTo targets), and a
-# FrameInstall's kubeconfig when the manager has no POD_NAMESPACE.
+# writer: HearthService Secrets (own namespace and projectTo targets), and a
+# HearthInstall's kubeconfig when the manager has no POD_NAMESPACE.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "frame.name" . }}-manager-secret-writer
+  name: {{ include "hearthrack.name" . }}-manager-secret-writer
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 rules:
 - apiGroups:
   - ""
@@ -479,9 +479,9 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: {{ include "frame.name" . }}-manager-models
+  name: {{ include "hearthrack.name" . }}-manager-models
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 rules:
 - apiGroups:
   - ""
@@ -495,17 +495,17 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: {{ include "frame.name" $ }}-manager-secret-{{ $access }}
+  name: {{ include "hearthrack.name" $ }}-manager-secret-{{ $access }}
   namespace: {{ . }}
   labels:
-    {{- include "frame.chartLabels" $ | nindent 4 }}
+    {{- include "hearthrack.chartLabels" $ | nindent 4 }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: {{ include "frame.name" $ }}-manager-secret-{{ $access }}
+  name: {{ include "hearthrack.name" $ }}-manager-secret-{{ $access }}
 subjects:
 - kind: ServiceAccount
-  name: {{ include "frame.name" $ }}-controller-manager
+  name: {{ include "hearthrack.name" $ }}-controller-manager
   namespace: {{ $.Release.Namespace }}
 {{- end }}
 {{- end }}

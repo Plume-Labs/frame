@@ -28,7 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // ClusterActivity counts what the Updates screen counts (src/lib/updates.ts):
@@ -40,7 +40,7 @@ func ClusterActivity(c client.Reader) func(ctx context.Context) (Activity, error
 	return func(ctx context.Context) (Activity, error) {
 		var a Activity
 
-		var jobs framev1beta1.FrameJobList
+		var jobs hearthrackv1beta1.HearthJobList
 		if err := c.List(ctx, &jobs); err != nil {
 			return a, err
 		}
@@ -50,7 +50,7 @@ func ClusterActivity(c client.Reader) func(ctx context.Context) (Activity, error
 			}
 		}
 
-		var installs framev1beta1.FrameInstallList
+		var installs hearthrackv1beta1.HearthInstallList
 		if err := c.List(ctx, &installs); err != nil {
 			return a, err
 		}
@@ -60,7 +60,7 @@ func ClusterActivity(c client.Reader) func(ctx context.Context) (Activity, error
 			}
 		}
 
-		var repl framev1beta1.FrameOSDReplacementList
+		var repl hearthrackv1beta1.HearthOSDReplacementList
 		if err := c.List(ctx, &repl); err != nil {
 			return a, err
 		}
@@ -112,8 +112,8 @@ func cephNotHealthy(ctx context.Context, c client.Reader) (string, error) {
 	return strings.Join(bad, ", "), nil
 }
 
-// jobRunning is a FrameJob whose Ready condition says it is running (the console counts the same).
-func jobRunning(j *framev1beta1.FrameJob) bool {
+// jobRunning is a HearthJob whose Ready condition says it is running (the console counts the same).
+func jobRunning(j *hearthrackv1beta1.HearthJob) bool {
 	c := meta.FindStatusCondition(j.Status.Conditions, "Ready")
 	return c != nil && c.Reason == "Running"
 }

@@ -30,7 +30,7 @@ type BeaconState struct {
 //
 // In memory, and therefore lost on restart -- which is why the controller
 // reports Unknown rather than NeverSeen when it cannot tell the two apart,
-// and why frame-provisiond stays at replicas: 1. Both are stated in the
+// and why hearthrack-provisiond stays at replicas: 1. Both are stated in the
 // design; neither is an accident.
 type BeaconStore struct {
 	mu       sync.Mutex

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Crée le compte « opérateur » du tableau de bord Ceph et le Secret
-# frame-system/frame-ceph-operator dont dépend l'assistant « Remplacer un OSD »
+# hearthrack-system/hearthrack-ceph-operator dont dépend l'assistant « Remplacer un OSD »
 # (docs/osd-replacement.md, « The operator account »).
 #
 # À lancer par une personne, depuis une machine qui a le kubeconfig du cluster
@@ -10,24 +10,24 @@
 #   hack/ceph-operator-account.sh --rotate   change aussi le mot de passe et réécrit le Secret
 #
 # Ce que le script écrit, et rien d'autre :
-#   - Ceph : le rôle frame-osd-operator (osd: read, update, create ; pool: read)
+#   - Ceph : le rôle hearthrack-osd-operator (osd: read, update, create ; pool: read)
 #            et le compte du même nom, mot de passe tiré au hasard ;
-#   - Kubernetes : le Secret frame-ceph-operator dans frame-system.
+#   - Kubernetes : le Secret hearthrack-ceph-operator dans hearthrack-system.
 # Le mot de passe vit dans un fichier temporaire 0600, effacé à la sortie ; il
 # n'est jamais affiché. Le CA et le nom de serveur viennent du Secret du compte
-# de lecture (frame-ceph-dashboard), déjà en place pour l'écran Stockage.
+# de lecture (hearthrack-ceph-dashboard), déjà en place pour l'écran Stockage.
 #
-# Variables : CEPH_NAMESPACE (rook-ceph), FRAME_NAMESPACE (frame-system),
+# Variables : CEPH_NAMESPACE (rook-ceph), HEARTHRACK_NAMESPACE (hearthrack-system),
 # DASHBOARD_SERVICE (rook-ceph-mgr-dashboard), DASHBOARD_PORT (8443).
 set -euo pipefail
 
 CEPH_NS="${CEPH_NAMESPACE:-rook-ceph}"
-FRAME_NS="${FRAME_NAMESPACE:-frame-system}"
+HEARTHRACK_NS="${HEARTHRACK_NAMESPACE:-hearthrack-system}"
 SVC_NAME="${DASHBOARD_SERVICE:-rook-ceph-mgr-dashboard}"
 PORT="${DASHBOARD_PORT:-8443}"
-ACCOUNT=frame-osd-operator
-SECRET=frame-ceph-operator
-READ_SECRET=frame-ceph-dashboard
+ACCOUNT=hearthrack-osd-operator
+SECRET=hearthrack-ceph-operator
+READ_SECRET=hearthrack-ceph-dashboard
 
 ROTATE=0
 case "${1:-}" in
@@ -48,22 +48,22 @@ TOOLS=(kubectl -n "$CEPH_NS" exec deploy/rook-ceph-tools --)
   || die "le toolbox de Ceph ne répond pas (deploy/rook-ceph-tools dans $CEPH_NS) ou le tableau de bord n'est pas activé"
 
 SECRET_EXISTS=0
-if OUT=$(kubectl -n "$FRAME_NS" get secret "$SECRET" -o name 2>&1); then
+if OUT=$(kubectl -n "$HEARTHRACK_NS" get secret "$SECRET" -o name 2>&1); then
   SECRET_EXISTS=1
 elif ! grep -q NotFound <<<"$OUT"; then
-  die "lecture du Secret $FRAME_NS/$SECRET impossible : $OUT"
+  die "lecture du Secret $HEARTHRACK_NS/$SECRET impossible : $OUT"
 fi
 if [ "$SECRET_EXISTS" = 1 ] && [ "$ROTATE" = 0 ]; then
-  echo "Le Secret $FRAME_NS/$SECRET existe déjà : rien à faire."
+  echo "Le Secret $HEARTHRACK_NS/$SECRET existe déjà : rien à faire."
   echo "(Il ne marche pas ? --rotate refait le mot de passe ; voir aussi docs/storage-mgr-account.md pour un login refusé.)"
   exit 0
 fi
 
-kubectl -n "$FRAME_NS" get secret "$READ_SECRET" >/dev/null 2>&1 \
-  || die "le Secret $FRAME_NS/$READ_SECRET (compte de lecture de l'écran Stockage) manque : le CA du tableau de bord en vient. Voir docs/storage-mgr-account.md"
+kubectl -n "$HEARTHRACK_NS" get secret "$READ_SECRET" >/dev/null 2>&1 \
+  || die "le Secret $HEARTHRACK_NS/$READ_SECRET (compte de lecture de l'écran Stockage) manque : le CA du tableau de bord en vient. Voir docs/storage-mgr-account.md"
 
 WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"; "${TOOLS[@]}" rm -f /tmp/frame-osd.pass >/dev/null 2>&1 || true' EXIT
+trap 'rm -rf "$WORK"; "${TOOLS[@]}" rm -f /tmp/hearthrack-osd.pass >/dev/null 2>&1 || true' EXIT
 umask 077
 
 step "1. Rôle $ACCOUNT"
@@ -78,21 +78,21 @@ fi
 
 step "2. Compte $ACCOUNT"
 openssl rand -base64 32 | tr -d '\n' >"$WORK/pass"
-kubectl -n "$CEPH_NS" exec -i deploy/rook-ceph-tools -- sh -c 'umask 077; cat >/tmp/frame-osd.pass' <"$WORK/pass"
+kubectl -n "$CEPH_NS" exec -i deploy/rook-ceph-tools -- sh -c 'umask 077; cat >/tmp/hearthrack-osd.pass' <"$WORK/pass"
 if "${TOOLS[@]}" ceph dashboard ac-user-show "$ACCOUNT" >/dev/null 2>&1; then
   echo "le compte existe : nouveau mot de passe"
-  "${TOOLS[@]}" ceph dashboard ac-user-set-password "$ACCOUNT" -i /tmp/frame-osd.pass --force-password >/dev/null
+  "${TOOLS[@]}" ceph dashboard ac-user-set-password "$ACCOUNT" -i /tmp/hearthrack-osd.pass --force-password >/dev/null
   "${TOOLS[@]}" ceph dashboard ac-user-set-roles "$ACCOUNT" "$ACCOUNT" >/dev/null
 else
-  "${TOOLS[@]}" ceph dashboard ac-user-create "$ACCOUNT" -i /tmp/frame-osd.pass "$ACCOUNT" >/dev/null
+  "${TOOLS[@]}" ceph dashboard ac-user-create "$ACCOUNT" -i /tmp/hearthrack-osd.pass "$ACCOUNT" >/dev/null
 fi
-"${TOOLS[@]}" rm -f /tmp/frame-osd.pass
+"${TOOLS[@]}" rm -f /tmp/hearthrack-osd.pass
 
-step "3. Secret $FRAME_NS/$SECRET"
-kubectl -n "$FRAME_NS" get secret "$READ_SECRET" -o jsonpath='{.data.ca\.crt}' | base64 -d >"$WORK/ca.crt"
+step "3. Secret $HEARTHRACK_NS/$SECRET"
+kubectl -n "$HEARTHRACK_NS" get secret "$READ_SECRET" -o jsonpath='{.data.ca\.crt}' | base64 -d >"$WORK/ca.crt"
 [ -s "$WORK/ca.crt" ] || die "le Secret $READ_SECRET n'a pas de clé ca.crt"
 SVC="$SVC_NAME.$CEPH_NS.svc"
-kubectl -n "$FRAME_NS" create secret generic "$SECRET" \
+kubectl -n "$HEARTHRACK_NS" create secret generic "$SECRET" \
   --from-literal=url="https://$SVC:$PORT" \
   --from-literal=username="$ACCOUNT" \
   --from-file=password="$WORK/pass" \

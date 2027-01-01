@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install cluster prerequisites for Frame.
+# Install cluster prerequisites for Hearthrack.
 # Run once against a fresh cluster before: kubectl apply -k config/default
 #
 # Usage: ./bootstrap-prereqs.sh [--skip-volcano]

@@ -9,7 +9,7 @@ os.chdir(APP + "/terminal")  # where the image's Python modules and tools are
 
 def fail(why):
     try:
-        with open("/dev/termination-log", "w") as f:  # the FrameService's status shows it
+        with open("/dev/termination-log", "w") as f:  # the HearthService's status shows it
             f.write(why)
     except OSError:
         pass

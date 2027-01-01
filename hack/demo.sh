@@ -23,7 +23,7 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
 CLUSTER="${DEMO_CLUSTER:-hearthrack-demo}"
-# Node names are <cluster>-control-plane etc., used as FrameNode spec.hostname
+# Node names are <cluster>-control-plane etc., used as HearthNode spec.hostname
 # (a DNS-1123 label, 63 characters at most).
 case "$CLUSTER" in
   *[!a-z0-9-]*|-*|*-|"") echo "demo: DEMO_CLUSTER must be lowercase letters, digits and '-'" >&2; exit 2 ;;
@@ -39,12 +39,12 @@ export KUBECONFIG="$STATE_DIR/kubeconfig"
 tmp=""
 trap '[ -z "$tmp" ] || rm -rf "$tmp"' EXIT
 
-IMG_CONTROLLER="frame-controller:demo"
+IMG_CONTROLLER="hearthrack-controller:demo"
 IMG_UI="cluster-control:demo"
-IMG_UIPROXY="frame-uiproxy:demo"
+IMG_UIPROXY="hearthrack-uiproxy:demo"
 IMG_AUTHD="cluster-control-auth:demo"
 # config/provisiond names this tag and IfNotPresent: it must be in the node.
-IMG_PROVISIOND="frame-provisiond:latest"
+IMG_PROVISIOND="hearthrack-provisiond:latest"
 
 k() { kubectl "$@"; }
 log() { printf '\n==> %s\n' "$*"; }
@@ -96,7 +96,7 @@ install_operator() {
   # work; pipeline jobs report ArgoWorkflowsMissing).
   # make deploy reads KUBECONFIG, exported above: it can only reach this cluster.
   make deploy DEPLOY_DEFAULT=1 IMG="$IMG_CONTROLLER"
-  k -n frame-system rollout status deployment/frame-controller-manager --timeout=180s
+  k -n hearthrack-system rollout status deployment/hearthrack-controller-manager --timeout=180s
 }
 
 # Classify the demo cluster's nodes (hack/demo/seed.yaml) and wait until the
@@ -120,12 +120,12 @@ seed() {
     exit 1
   fi
   for _ in $(seq 1 60); do
-    n="$(k -n frame-system get framenodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}{end}' 2>/dev/null | grep -c '^Online$' || true)"
+    n="$(k -n hearthrack-system get hearthnodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}{end}' 2>/dev/null | grep -c '^Online$' || true)"
     [ "$n" = "4" ] && return
     sleep 2
   done
   echo "demo: the four demo nodes did not all reach Online:" >&2
-  k -n frame-system get framenodes >&2 || true
+  k -n hearthrack-system get hearthnodes >&2 || true
   exit 1
 }
 
@@ -138,7 +138,7 @@ seed_workloads() {
   k apply -f hack/demo/workloads.yaml
   # A pod naming a PriorityClass that does not exist is rejected, so the
   # operator must have reconciled the four tiers before any job is submitted.
-  for pc in frame-critical frame-high frame-medium frame-low; do
+  for pc in hearthrack-critical hearthrack-high hearthrack-medium hearthrack-low; do
     wait_for "PriorityClass $pc" k get priorityclass "$pc"
   done
   k apply -f hack/demo/jobs.yaml
@@ -148,7 +148,7 @@ seed_workloads() {
   # and Resolved entries (a seeded Resolved one was gone within seconds in CI, so only
   # firing alerts are seeded). Patch it the way the receiver would.
   for a in demo-alert-disk-pressure demo-alert-pump-flow; do
-    k -n frame-system patch framealert "$a" --subresource=status --type=merge -p '{"status":{"state":"Firing"}}'
+    k -n hearthrack-system patch hearthalert "$a" --subresource=status --type=merge -p '{"status":{"state":"Firing"}}'
   done
   wait_for "job demo-nightly-report Completed" job_phase demo-nightly-report Completed
   wait_for "job demo-training-run Running" job_phase demo-training-run Running
@@ -165,13 +165,13 @@ wait_for() {
     sleep 2
   done
   echo "demo: timed out waiting for ${what}:" >&2
-  k -n frame-system get framejobs >&2 || true
+  k -n hearthrack-system get hearthjobs >&2 || true
   k -n demo-workloads get pvc,pods >&2 || true
   exit 1
 }
 
 job_phase() {
-  [ "$(k -n frame-system get framejob "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" = "$2" ]
+  [ "$(k -n hearthrack-system get hearthjob "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" = "$2" ]
 }
 
 volumes_bound() {
@@ -183,7 +183,7 @@ volumes_bound() {
 # anti-affinity), more than a demo needs.
 render() {
   sed -e "s#image: cluster-control:latest#image: ${IMG_UI}#" \
-    -e "s#image: frame-uiproxy:latest#image: ${IMG_UIPROXY}#" \
+    -e "s#image: hearthrack-uiproxy:latest#image: ${IMG_UIPROXY}#" \
     -e "s#image: cluster-control-auth:latest#image: ${IMG_AUTHD}#" \
     -e 's#value: REPLACE_HOSTNAME#value: localhost#' \
     -e 's#value: https://REPLACE_HOSTNAME#value: http://localhost:'"${PORT}"'#' \
@@ -196,11 +196,11 @@ install_console() {
   k apply -f deploy/kubernetes/base/rbac.yaml
   k apply -f deploy/kubernetes/base/rbac-tier-bindings.yaml
   k apply -f deploy/kubernetes/base/service.yaml
-  # The console looks for Frame resources in `frameNamespace` (default:
+  # The console looks for Hearthrack resources in `hearthrackNamespace` (default:
   # `default`), which is where the demo does not put them. Its config ConfigMap
-  # (src/lib/frame-config.ts) says where they are: here, `frame-system`.
+  # (src/lib/hearthrack-config.ts) says where they are: here, `hearthrack-system`.
   k -n cluster-control create configmap cluster-control-config \
-    --from-literal=config.json='{"frameNamespace":"frame-system"}' --dry-run=client -o yaml | k apply -f -
+    --from-literal=config.json='{"hearthrackNamespace":"hearthrack-system"}' --dry-run=client -o yaml | k apply -f -
   # Empty until an admin saves it: the console may patch it, never create it.
   k -n cluster-control create configmap cluster-control-security --dry-run=client -o yaml | k apply -f -
 
@@ -215,13 +215,13 @@ install_console() {
     openssl ecparam -genkey -name prime256v1 -noout -out "$STATE_DIR/signing.pem"
     openssl rand -hex 32 >"$STATE_DIR/challenge-hmac"
   fi
-  k -n cluster-control create secret generic frame-auth-keys \
+  k -n cluster-control create secret generic hearthrack-auth-keys \
     --from-file=signing.pem="$STATE_DIR/signing.pem" \
     --from-file=challenge-hmac="$STATE_DIR/challenge-hmac" --dry-run=client -o yaml | k apply -f -
   # The bootstrap Secret is deleted by authd once the first admin exists: only
   # put it back while there is none, or it would outlive its purpose.
-  if [ -z "$(k get frameusers -A -o name 2>/dev/null)" ]; then
-    k -n cluster-control create secret generic frame-auth-bootstrap \
+  if [ -z "$(k get hearthusers -A -o name 2>/dev/null)" ]; then
+    k -n cluster-control create secret generic hearthrack-auth-bootstrap \
       --from-file=token="$STATE_DIR/bootstrap-token" --dry-run=client -o yaml | k apply -f -
   fi
 
@@ -232,7 +232,7 @@ install_console() {
   render deploy/kubernetes/authd/deployment.yaml >"$tmp/authd/deployment.yaml"
   k apply -k "$tmp/authd"
   rm -rf "$tmp"
-  k -n cluster-control wait --for=condition=Ready certificate/frame-auth-tls --timeout=180s
+  k -n cluster-control wait --for=condition=Ready certificate/hearthrack-auth-tls --timeout=180s
   # New keys or token on a kept cluster: authd only reads them at start.
   if [ "$fresh" = 1 ]; then k -n cluster-control rollout restart deployment/cluster-control-auth; fi
   k -n cluster-control rollout status deployment/cluster-control-auth --timeout=180s
@@ -296,16 +296,16 @@ verify() {
   jwt="$(printf '%s' "$body" | sed -E 's/.*"id_token":"([^"]+)".*/\1/')"
   [ -n "$jwt" ] && [ "$jwt" != "$body" ] || { echo "demo: /auth/token returned no id_token" >&2; exit 1; }
 
-  code="$(curl -sS -o "$STATE_DIR/framenodes.json" -w '%{http_code}' \
-    -H "Authorization: Bearer $jwt" "$base/apis/frame.plume-labs.io/v1beta1/framenodes")"
-  [ "$code" = "200" ] || { echo "demo: reading FrameNodes through the console answered HTTP $code" >&2; cat "$STATE_DIR/framenodes.json" >&2; exit 1; }
-  grep -q '"kind": *"FrameNodeList"' "$STATE_DIR/framenodes.json" || { echo "demo: unexpected answer from the console" >&2; exit 1; }
-  [ "$(grep -o '"rack": *"rack-[ab]"' "$STATE_DIR/framenodes.json" | wc -l)" = "4" ] && [ "$(grep -o '"reason": *"Online"' "$STATE_DIR/framenodes.json" | wc -l)" = "4" ] || { echo "demo: the console does not list the four demo nodes, classified and Online" >&2; exit 1; }
+  code="$(curl -sS -o "$STATE_DIR/hearthnodes.json" -w '%{http_code}' \
+    -H "Authorization: Bearer $jwt" "$base/apis/hearthrack.com/v1beta1/hearthnodes")"
+  [ "$code" = "200" ] || { echo "demo: reading HearthNodes through the console answered HTTP $code" >&2; cat "$STATE_DIR/hearthnodes.json" >&2; exit 1; }
+  grep -q '"kind": *"HearthNodeList"' "$STATE_DIR/hearthnodes.json" || { echo "demo: unexpected answer from the console" >&2; exit 1; }
+  [ "$(grep -o '"rack": *"rack-[ab]"' "$STATE_DIR/hearthnodes.json" | wc -l)" = "4" ] && [ "$(grep -o '"reason": *"Online"' "$STATE_DIR/hearthnodes.json" | wc -l)" = "4" ] || { echo "demo: the console does not list the four demo nodes, classified and Online" >&2; exit 1; }
   # The screens' own data path: the seeded jobs and alerts come back through
   # the console proxy too, not only through kubectl.
-  for kind in framejobs:3 framealerts:2; do
+  for kind in hearthjobs:3 hearthalerts:2; do
     code="$(curl -sS -o "$STATE_DIR/${kind%%:*}.json" -w '%{http_code}' \
-      -H "Authorization: Bearer $jwt" "$base/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/${kind%%:*}")"
+      -H "Authorization: Bearer $jwt" "$base/apis/hearthrack.com/v1beta1/namespaces/hearthrack-system/${kind%%:*}")"
     [ "$code" = "200" ] || { echo "demo: reading ${kind%%:*} through the console answered HTTP $code" >&2; exit 1; }
     found="$(grep -o '"hearthrack.demo/seeded": *"true"' "$STATE_DIR/${kind%%:*}.json" | wc -l)"
     [ "$found" = "${kind##*:}" ] || { echo "demo: the console lists $found seeded ${kind%%:*}, expected ${kind##*:}:" >&2; grep -o '"name": *"demo-[a-z-]*"' "$STATE_DIR/${kind%%:*}.json" >&2 || true; exit 1; }
@@ -313,7 +313,7 @@ verify() {
   code="$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $jwt" \
     "$base/api/v1/namespaces/cluster-control/configmaps/cluster-control-config")"
   [ "$code" = "200" ] || { echo "demo: the console cannot read its config ConfigMap (HTTP $code)" >&2; exit 1; }
-  echo "OK: signed in as ${ADMIN_EMAIL}; read the four demo FrameNodes, three jobs and two alerts through the console."
+  echo "OK: signed in as ${ADMIN_EMAIL}; read the four demo HearthNodes, three jobs and two alerts through the console."
 }
 
 up() {

@@ -215,7 +215,7 @@ func ClusterRoleBindings(t *testing.T, paths ...string) map[string]rbacv1.Cluste
 }
 
 // TierLabel is the key the three aggregated ClusterRoles select on.
-const TierLabel = "rbac.frame.plume-labs.io/tier"
+const TierLabel = "rbac.hearthrack.com/tier"
 
 // TiersFor returns the tier labels an aggregated role of the given tier
 // selects, mirroring rbac-tier-bindings.yaml: each tier selects its own and
@@ -269,7 +269,7 @@ func matches(have []string, want string) bool {
 
 // AggregatedRules returns the union of the rules of every ClusterRole in
 // `roles` whose tier label is one the given tier selects — that is, what the
-// controller-manager will fill `frame-<tier>` with.
+// controller-manager will fill `hearthrack-<tier>` with.
 func AggregatedRules(roles map[string]rbacv1.ClusterRole, tier string) []rbacv1.PolicyRule {
 	want := map[string]bool{}
 	for _, t := range TiersFor(tier) {

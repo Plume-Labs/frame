@@ -63,7 +63,7 @@ type Running struct {
 	Image     string // reference as running
 }
 
-// Request is the decision input from a FrameUpdate's spec.
+// Request is the decision input from a HearthUpdate's spec.
 type Request struct {
 	TargetVersion string
 	Rollback      bool

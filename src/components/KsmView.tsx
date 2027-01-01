@@ -1,4 +1,4 @@
-import { KsmStats, MetricSeries, createFrameClient } from '@/lib/frame-sdk'
+import { KsmStats, MetricSeries, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
 import { TuningDashboard, EntityTile } from '@/components/TuningDashboard'
@@ -9,7 +9,7 @@ import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const WINDOW_HOURS = 3
 
@@ -32,9 +32,9 @@ export function KsmView() {
   const { t, tn, locale } = useI18n()
   // node-exporter metrics (Prometheus, else each exporter), not a Kubernetes object — nothing to watch.
   // Page-sharing counts move slowly, so this stays at the default 30s cadence.
-  const { state, reload } = useLiveResource<KsmStats>(() => frame.cluster.ksm(), [], [], 30_000)
+  const { state, reload } = useLiveResource<KsmStats>(() => hearthrack.cluster.ksm(), [], [], 30_000)
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

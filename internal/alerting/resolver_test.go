@@ -16,7 +16,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 var resolverNow = time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)
@@ -26,12 +26,12 @@ const (
 	still = "00000000000000bb"
 )
 
-func openAlert(fingerprint string, unheard time.Duration) *framev1beta1.FrameAlert {
+func openAlert(fingerprint string, unheard time.Duration) *hearthrackv1beta1.HearthAlert {
 	at := metav1.NewTime(resolverNow.Add(-unheard))
-	return &framev1beta1.FrameAlert{
+	return &hearthrackv1beta1.HearthAlert{
 		ObjectMeta: metav1.ObjectMeta{Name: AlertObjectName(fingerprint), Namespace: ns},
-		Spec:       framev1beta1.FrameAlertSpec{Fingerprint: fingerprint, AlertName: "A", StartsAt: at},
-		Status:     framev1beta1.FrameAlertStatus{State: framev1beta1.AlertStateFiring, LastReceivedAt: &at},
+		Spec:       hearthrackv1beta1.HearthAlertSpec{Fingerprint: fingerprint, AlertName: "A", StartsAt: at},
+		Status:     hearthrackv1beta1.HearthAlertStatus{State: hearthrackv1beta1.AlertStateFiring, LastReceivedAt: &at},
 	}
 }
 
@@ -58,7 +58,7 @@ func listing(state string, fingerprints ...string) string {
 func newResolver(t *testing.T, replicas []*answers, objs ...client.Object) (*StaleResolver, client.Client) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlert{}).WithObjects(objs...).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlert{}).WithObjects(objs...).Build()
 	addrs := make([]string, 0, len(replicas))
 	port := "0"
 	for i, a := range replicas {
@@ -105,13 +105,13 @@ func passes(t *testing.T, r *StaleResolver, n int) {
 	}
 }
 
-func isOpen(fa *framev1beta1.FrameAlert) bool {
-	return fa.Status.State == framev1beta1.AlertStateFiring && fa.Spec.EndsAt == nil
+func isOpen(fa *hearthrackv1beta1.HearthAlert) bool {
+	return fa.Status.State == hearthrackv1beta1.AlertStateFiring && fa.Spec.EndsAt == nil
 }
 
-func alertByPrint(t *testing.T, c client.Client, fingerprint string) *framev1beta1.FrameAlert {
+func alertByPrint(t *testing.T, c client.Client, fingerprint string) *hearthrackv1beta1.HearthAlert {
 	t.Helper()
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: AlertObjectName(fingerprint)}, &fa); err != nil {
 		t.Fatal(err)
 	}
@@ -124,10 +124,10 @@ func TestResolverClosesOnlyWhatAlertmanagerNoLongerHolds(t *testing.T) {
 	r, c := newResolver(t, []*answers{{alerts: listing("suppressed", still), up: time.Hour}},
 		openAlert(gone, 24*time.Hour), openAlert(still, 24*time.Hour), openAlert(own, 24*time.Hour), openAlert(recent, time.Minute))
 	passes(t, r, 2)
-	if fa := alertByPrint(t, c, gone); fa.Status.State != framev1beta1.AlertStateResolved || fa.Spec.EndsAt == nil {
+	if fa := alertByPrint(t, c, gone); fa.Status.State != hearthrackv1beta1.AlertStateResolved || fa.Spec.EndsAt == nil {
 		t.Errorf("stale alert not closed: state=%s endsAt=%v", fa.Status.State, fa.Spec.EndsAt)
 	}
-	for name, f := range map[string]string{"held by Alertmanager": still, "raised by Frame": own, "just received": recent} {
+	for name, f := range map[string]string{"held by Alertmanager": still, "raised by Hearthrack": own, "just received": recent} {
 		if !isOpen(alertByPrint(t, c, f)) {
 			t.Errorf("%s: closed", name)
 		}

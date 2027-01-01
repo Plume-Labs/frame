@@ -1,10 +1,10 @@
 /**
- * Console projection of the alert registry (FrameAlert) and of subscription
- * health (FrameAlertSubscription). Pure, so the screen's reading of the
+ * Console projection of the alert registry (HearthAlert) and of subscription
+ * health (HearthAlertSubscription). Pure, so the screen's reading of the
  * objects is testable without an apiserver.
  */
 
-import type { AlertsStatus } from './frame-sdk'
+import type { AlertsStatus } from './hearthrack-sdk'
 
 /** Alertmanager's own plumbing: always firing, never a problem. Hidden from both sources. */
 export const META_ALERTS = ['Watchdog', 'InfoInhibitor']

@@ -48,7 +48,7 @@ func TestVeleroBacksUpEveryHearthrackKind(t *testing.T) {
 			s.Metadata.Namespace != "velero" || s.Spec.Schedule == "" {
 			t.Errorf("unexpected document %q: want a velero Schedule with a cron expression", s.Metadata.Name)
 		}
-		// Cluster-scoped kinds (framestorages, inferencemodels...) are only
+		// Cluster-scoped kinds (hearthstorages, inferencemodels...) are only
 		// backed up when every namespace is included.
 		if !Has(s.Spec.Template.IncludedNamespaces, "*") {
 			t.Errorf("%s must include namespace \"*\" so namespaced and cluster-scoped kinds are both saved",

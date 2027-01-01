@@ -2,7 +2,7 @@
  * Falco's counters, made readable: identical detections in one group, expected
  * platform activity set apart with its reason, and who acted when the source says.
  */
-import type { ExpectedActivity } from './frame-config'
+import type { ExpectedActivity } from './hearthrack-config'
 
 export const FALCO_METRIC = 'falcosecurity_falcosidekick_falco_events_total'
 

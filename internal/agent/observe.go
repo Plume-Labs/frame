@@ -14,8 +14,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package agent implements the Frame node agent's observe half: reading back
-// what the node actually reports, never what Frame last wrote. See
+// Package agent implements the Hearthrack node agent's observe half: reading back
+// what the node actually reports, never what Hearthrack last wrote. See
 // docs/superpowers/specs/2026-08-16-frame-node-tuning-operator-design.md for
 // the founding bug (a drop-in on disk with systemd still reporting the old
 // value) that this package exists to never reproduce.
@@ -28,7 +28,7 @@ import (
 	"strconv"
 	"strings"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // memoryKSMCachePath is where the agent's apply half (Task 3) caches the
@@ -36,7 +36,7 @@ import (
 // and restart cycle. Observe reads this cache, never the systemd drop-in
 // file: the drop-in only says what was asked for, and the whole point of this
 // design is to report what took effect instead.
-const memoryKSMCachePath = "run/frame-agent/memory-ksm"
+const memoryKSMCachePath = "run/hearthrack-agent/memory-ksm"
 
 const (
 	ksmGeneralProfitPath   = "sys/kernel/mm/ksm/general_profit"
@@ -50,26 +50,26 @@ const (
 // unconfigured node — the normal case for ksm.enabled=false — is not a
 // broken one. A file that exists but cannot be parsed is reported as an
 // error, since that does indicate something is actually wrong on the node.
-func Observe(root string) (framev1beta1.ObservedTuning, error) {
+func Observe(root string) (hearthrackv1beta1.ObservedTuning, error) {
 	memoryKSM, err := readBool(filepath.Join(root, memoryKSMCachePath))
 	if err != nil {
-		return framev1beta1.ObservedTuning{}, fmt.Errorf("reading MemoryKSM cache: %w", err)
+		return hearthrackv1beta1.ObservedTuning{}, fmt.Errorf("reading MemoryKSM cache: %w", err)
 	}
 	generalProfit, err := readInt64(filepath.Join(root, ksmGeneralProfitPath))
 	if err != nil {
-		return framev1beta1.ObservedTuning{}, fmt.Errorf("reading KSM general_profit: %w", err)
+		return hearthrackv1beta1.ObservedTuning{}, fmt.Errorf("reading KSM general_profit: %w", err)
 	}
 	pagesSharing, err := readInt64(filepath.Join(root, ksmPagesSharingPath))
 	if err != nil {
-		return framev1beta1.ObservedTuning{}, fmt.Errorf("reading KSM pages_sharing: %w", err)
+		return hearthrackv1beta1.ObservedTuning{}, fmt.Errorf("reading KSM pages_sharing: %w", err)
 	}
 	tunedProfile, err := readString(filepath.Join(root, tunedActiveProfilePath))
 	if err != nil {
-		return framev1beta1.ObservedTuning{}, fmt.Errorf("reading tuned active profile: %w", err)
+		return hearthrackv1beta1.ObservedTuning{}, fmt.Errorf("reading tuned active profile: %w", err)
 	}
 
-	return framev1beta1.ObservedTuning{
-		KSM: &framev1beta1.ObservedKSM{
+	return hearthrackv1beta1.ObservedTuning{
+		KSM: &hearthrackv1beta1.ObservedKSM{
 			MemoryKSM:     memoryKSM,
 			GeneralProfit: generalProfit,
 			PagesSharing:  pagesSharing,

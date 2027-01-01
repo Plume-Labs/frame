@@ -88,43 +88,43 @@ spec:
             - name: nginx-run
               mountPath: /var/run
             # nginx's `location /auth/` proxies to authd over TLS and verifies
-            # its certificate, which the in-cluster `frame-auth-ca` Issuer
+            # its certificate, which the in-cluster `hearthrack-auth-ca` Issuer
             # signs — no public root chains to it. Projected from the leaf
             # Secret with `items`, so only `ca.crt` lands in the container and
             # authd's serving private key never does.
-            - name: frame-auth-ca
-              mountPath: /etc/frame-auth-ca
+            - name: hearthrack-auth-ca
+              mountPath: /etc/hearthrack-auth-ca
               readOnly: true
         # Authenticates the UI's requests against authd and impersonates the
         # person they name. Replaces `kubectl proxy`, which authenticated
         # every request — reads and writes alike — as the pod ServiceAccount.
         - name: uiproxy
-          image: frame-uiproxy:latest
+          image: hearthrack-uiproxy:latest
           # Same as the ui container above, and for the same reason. Without
           # it `:latest` defaults to Always, so the kubelet resolves the bare
-          # name to `docker.io/library/frame-uiproxy:latest` and
+          # name to `docker.io/library/hearthrack-uiproxy:latest` and
           # ImagePullBackOffs — with the ServiceAccount's direct RBAC already
           # removed by the same apply. Retag it first: `make
-          # set-image-uiproxy IMG_UIPROXY=<registry>/frame-uiproxy:<tag>`.
+          # set-image-uiproxy IMG_UIPROXY=<registry>/hearthrack-uiproxy:<tag>`.
           imagePullPolicy: IfNotPresent
           env:
             - name: JWKS_URL
               value: https://cluster-control-auth.cluster-control.svc/keys
             # authd's serving certificate is issued by the in-cluster
-            # `frame-auth-ca` Issuer and this image is distroless/static, so
+            # `hearthrack-auth-ca` Issuer and this image is distroless/static, so
             # the system pool cannot verify it: without this the JWKS fetch
             # fails `x509: certificate signed by unknown authority` and the
             # proxy 401s every request in the cluster. The variable is
             # required — the container refuses to start without it rather
             # than refusing everyone.
             - name: JWKS_CA_FILE
-              value: /etc/frame-auth-ca/ca.crt
+              value: /etc/hearthrack-auth-ca/ca.crt
             - name: OIDC_ISSUER_URL
               value: https://cluster-control-auth.cluster-control.svc
             - name: OIDC_CLIENT_ID
-              value: frame-ui
+              value: hearthrack-ui
             - name: TASK_NAMESPACE
-              value: frame-system
+              value: hearthrack-system
           ports:
             - name: kube-api
               containerPort: 8001
@@ -137,8 +137,8 @@ spec:
           volumeMounts:
             # Same projection as the ui container above: only `ca.crt`, never
             # authd's serving private key.
-            - name: frame-auth-ca
-              mountPath: /etc/frame-auth-ca
+            - name: hearthrack-auth-ca
+              mountPath: /etc/hearthrack-auth-ca
               readOnly: true
           securityContext:
             runAsNonRoot: true
@@ -150,11 +150,11 @@ spec:
       volumes:
         # Created by cert-manager from deploy/kubernetes/authd/certificate.yaml,
         # which is a separate kustomization applied first (Stage 1). `ca.crt`
-        # is the frame-auth-ca certificate cert-manager copies into every leaf
+        # is the hearthrack-auth-ca certificate cert-manager copies into every leaf
         # Secret it issues from that CA Issuer.
-        - name: frame-auth-ca
+        - name: hearthrack-auth-ca
           secret:
-            secretName: frame-auth-tls
+            secretName: hearthrack-auth-tls
             items:
               - key: ca.crt
                 path: ca.crt

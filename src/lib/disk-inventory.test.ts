@@ -110,7 +110,7 @@ describe('divers', () => {
     expect(agentFreshness(null, NOW)).toEqual({ ageS: null, stale: true })
   })
 
-  it('liste les OSD des nœuds sans FrameMachine', () => {
+  it('liste les OSD des nœuds sans HearthMachine', () => {
     const osds = buildOsdRows({ prom: healthyProm(), pods: healthyPods(), machines: [hwMachine()], now: NOW })
     expect(osdsWithoutMachine(osds, [hwMachine()]).map((o) => o.id)).toEqual([0, 1, 2])
   })

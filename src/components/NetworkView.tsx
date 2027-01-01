@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { NetNode, createFrameClient } from '@/lib/frame-sdk'
+import { NetNode, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,7 +16,7 @@ import type { Machine } from '@/lib/machines'
 import { percentLabel, rankLinks, rateLabel } from '@/lib/network-bottlenecks'
 import { speedLabel, type NetworkExpectations } from '@/lib/network-health'
 import { checkVerdicts, NETWORK_CHECKS } from '@/lib/storage-health'
-import { config } from '@/lib/frame-config'
+import { config } from '@/lib/hearthrack-config'
 import { cn } from '@/lib/utils'
 import { useListWindow } from '@/components/ListWindow'
 import {
@@ -37,7 +37,7 @@ import {
   type PromStatus,
 } from '@/lib/network-interfaces'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const PERIODS = [1, 24, 168] as const
 type Period = (typeof PERIODS)[number]
@@ -59,9 +59,9 @@ interface NodeView extends NetNode {
 /** The reads the overview and the Interfaces tab share. */
 function useNetwork() {
   // node-exporter metrics (Prometheus, else each exporter), not a Kubernetes object — nothing to watch.
-  const net = useLiveResource<NetNode[]>(() => frame.cluster.network(), [], [], 30_000)
-  const machines = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
-  const traffic = useLiveResource<Map<string, IfaceSeries> | null>(() => frame.cluster.networkTraffic(1), [], [], 30_000)
+  const net = useLiveResource<NetNode[]>(() => hearthrack.cluster.network(), [], [], 30_000)
+  const machines = useLiveResource<Machine[]>(() => hearthrack.machines.list(), [], [hearthrack.machines.watchPath()], 30_000)
+  const traffic = useLiveResource<Map<string, IfaceSeries> | null>(() => hearthrack.cluster.networkTraffic(1), [], [], 30_000)
   const now = useNow(60_000)
   const machineList = machines.state.phase === 'ready' ? machines.state.data : null
   const nodes = net.state.phase === 'ready' ? net.state.data : []
@@ -92,9 +92,9 @@ export function NetworkView() {
   const { net, machines, machineList, traffic, views, series, prom, sources } = useNetwork()
   const { navigate } = useNavigation()
   const policy = useLiveResource<NetworkExpectations>(
-    () => frame.networkHealthPolicy.get(),
+    () => hearthrack.networkHealthPolicy.get(),
     [],
-    [frame.networkHealthPolicy.watchPath()],
+    [hearthrack.networkHealthPolicy.watchPath()],
   )
   const expectations = policy.state.phase === 'ready' ? policy.state.data : null
   const now = useNow(60_000)
@@ -117,7 +117,7 @@ export function NetworkView() {
         <>
           <ToSee rows={rows} />
           <StaleNotice state={traffic.state} label="Prometheus" />
-          <StaleNotice state={machines.state} label="FrameMachine" />
+          <StaleNotice state={machines.state} label="HearthMachine" />
           <StaleNotice state={policy.state} label="NetworkHealthPolicy" />
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {views.map((v) => (
@@ -167,7 +167,7 @@ export function NetworkInterfacesView() {
         </p>
       ))}
       <StaleNotice state={traffic.state} label="Prometheus" />
-      <StaleNotice state={machines.state} label="FrameMachine" />
+      <StaleNotice state={machines.state} label="HearthMachine" />
       {net.state.phase === 'ready' && (
         <>
           <InterfacesCard views={views} series={series} />
@@ -393,16 +393,16 @@ function HeavyPoints({
   const [period, setPeriod] = useState<Period>(1)
   const [podsNow, setPodsNow] = useState(false)
   const wide = useLiveResource<Map<string, IfaceSeries> | null>(
-    () => (period === 1 ? Promise.resolve(null) : frame.cluster.networkTraffic(period)),
+    () => (period === 1 ? Promise.resolve(null) : hearthrack.cluster.networkTraffic(period)),
     [period],
     [],
     WIDE_POLL_MS,
     true,
   )
-  const avg = useLiveResource(() => frame.cluster.networkAverages(period), [period], [], WIDE_POLL_MS, true)
+  const avg = useLiveResource(() => hearthrack.cluster.networkAverages(period), [period], [], WIDE_POLL_MS, true)
   // The pods moving the most right now, over 5 minutes: what an hour's average can hide.
   const nowPods = period === 1 && podsNow
-  const recent = useLiveResource(() => (nowPods ? frame.cluster.networkPods('5m') : Promise.resolve(null)), [nowPods], [], 30_000, true)
+  const recent = useLiveResource(() => (nowPods ? hearthrack.cluster.networkPods('5m') : Promise.resolve(null)), [nowPods], [], 30_000, true)
   const status = period === 1 ? prom1h : promStatus(wide.state, views)
   const series = period === 1 ? series1h : status === 'ok' && wide.state.phase === 'ready' ? wide.state.data : null
   const links = series ? heaviestLinks(views, series).slice(0, 5) : null

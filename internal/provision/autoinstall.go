@@ -14,13 +14,13 @@ import (
 )
 
 // markerPath is where the installed system records which installation produced
-// it. Frame reads it over SSH before believing the machine is its own.
-const markerPath = "/etc/frame-install-uid"
+// it. Hearthrack reads it over SSH before believing the machine is its own.
+const markerPath = "/etc/hearthrack-install-uid"
 
 // lockedPasswordHash is the NodeUser account's password as subiquity's identity
 // section requires one: a crypt(3) hash "conforming to what passwd requires".
 // It is the SHA-512 hash of 48 random bytes that were discarded the moment it
-// was computed, so no password opens it. Frame logs in with its key only;
+// was computed, so no password opens it. Hearthrack logs in with its key only;
 // `ssh.allow-pw` is off.
 //
 // The hash is what keeps the account shut, not the lock -- or not the
@@ -45,9 +45,9 @@ const lockedPasswordHash = "$6$RqkZHWLekUnwUvem$NpQkV0V.Whw0jxqSQxY/D2/HstLVk8T.
 // /autoinstall.yaml -- which subiquity re-reads after early-commands, as its
 // reference documents -- with `readlink -f` of each by-id path.
 //
-// Distinct letters, not indexes: /dev/frame-disk-1 is a prefix of
-// /dev/frame-disk-10, and a sed rewriting the first would corrupt the second.
-var diskPlaceholders = []string{"/dev/frame-disk-a", "/dev/frame-disk-b"}
+// Distinct letters, not indexes: /dev/hearthrack-disk-1 is a prefix of
+// /dev/hearthrack-disk-10, and a sed rewriting the first would corrupt the second.
+var diskPlaceholders = []string{"/dev/hearthrack-disk-a", "/dev/hearthrack-disk-b"}
 
 // The two boot modes Options.BootMode accepts (install.go's validateOptions)
 // and the renderer lays disks out for.
@@ -310,7 +310,7 @@ func RenderAutoinstall(s Spec, beaconBase, token string) (string, error) {
 	late := []string{
 		"echo '" + NodeUser + " ALL=(ALL) NOPASSWD:ALL' > /target/etc/sudoers.d/" + NodeUser + " && chmod 440 /target/etc/sudoers.d/" + NodeUser,
 		fmt.Sprintf("echo '%s' > /target%s && chmod 444 /target%s", s.UID, markerPath, markerPath),
-		// Written by Frame, not left to subiquity: join.go reads the new
+		// Written by Hearthrack, not left to subiquity: join.go reads the new
 		// cluster's kubeconfig over sudo, and without a 127.0.1.1 line for the
 		// machine's own name every sudo prints "unable to resolve host".
 		fmt.Sprintf("echo '%[1]s' > /target/etc/hostname && (grep -qx '127.0.1.1 %[1]s' /target/etc/hosts || echo '127.0.1.1 %[1]s' >> /target/etc/hosts)", s.Hostname),
@@ -401,7 +401,7 @@ const liveMedium = "/cdrom"
 // NodeZeroBundle is where the guided-installer medium carries the node-zero
 // bundle, and nodeZeroInstalled where the installed system keeps it.
 const (
-	NodeZeroBundle    = "/frame/node-zero"
+	NodeZeroBundle    = "/hearthrack/node-zero"
 	nodeZeroInstalled = "/opt/hearthrack/node-zero"
 )
 
@@ -422,7 +422,7 @@ func nodeZeroCommand(medium, target string) string {
 }
 
 // writeFileCommand writes content to path, world-readable (0644): everything
-// Frame writes this way is configuration, never a secret. The content
+// Hearthrack writes this way is configuration, never a secret. The content
 // travels base64-encoded: the alphabet has no quote, no backslash, no $ and
 // no newline, so whatever the content holds it cannot leave the single-quoted
 // shell word it sits in. base64 is coreutils, present in the live system.
@@ -443,7 +443,7 @@ func relockCommand(target string) string {
 	if err != nil {
 		panic(err) // a constant map; cannot fail
 	}
-	return writeFileCommand(target+"/etc/cloud/cloud.cfg.d/99-zz-frame-lock.cfg", string(b))
+	return writeFileCommand(target+"/etc/cloud/cloud.cfg.d/99-zz-hearthrack-lock.cfg", string(b))
 }
 
 // quoted marshals as a double-quoted YAML scalar. The MAC placeholder needs
@@ -459,8 +459,8 @@ func (q quoted) MarshalYAML() (any, error) {
 // any other part of the document: everything else in it is an IP address or
 // a fixed key.
 const (
-	macPlaceholder = "FRAME_PIN_MAC"
-	devPlaceholder = "FRAME_PIN_DEV"
+	macPlaceholder = "HEARTHRACK_PIN_MAC"
+	devPlaceholder = "HEARTHRACK_PIN_DEV"
 )
 
 type pinnedEthernet struct {
@@ -501,7 +501,7 @@ type pinnedEthernet struct {
 func netplanPin(v validated, s Spec, target, sysClassNet string) string {
 	doc := map[string]any{"network": map[string]any{
 		"version": 2,
-		"ethernets": map[string]pinnedEthernet{"frame0": {
+		"ethernets": map[string]pinnedEthernet{"hearthrack0": {
 			Match:       map[string]quoted{"macaddress": macPlaceholder},
 			SetName:     devPlaceholder,
 			DHCP4:       false,
@@ -514,7 +514,7 @@ func netplanPin(v validated, s Spec, target, sysClassNet string) string {
 	if err != nil {
 		panic(err) // plain maps, strings and bools; cannot fail
 	}
-	pinned := target + "/etc/netplan/60-frame.yaml"
+	pinned := target + "/etc/netplan/60-hearthrack.yaml"
 	refuse := func(why string) string {
 		return fmt.Sprintf("echo 'HEARTHRACK: %s, refusing' > /dev/console; exit 1", why)
 	}
@@ -535,7 +535,7 @@ func netplanPin(v validated, s Spec, target, sysClassNet string) string {
 		fmt.Sprintf("rm -f '%s/etc/netplan/'*.yaml '%s' && echo '%s' | base64 -d | sed \"s/%s/$mac/; s/%s/$dev/\" > '%s' && chmod 600 '%s' && %s",
 			target, target+"/etc/cloud/cloud.cfg.d/90-installer-network.cfg",
 			base64.StdEncoding.EncodeToString(b), macPlaceholder, devPlaceholder, pinned, pinned,
-			writeFileCommand(target+"/etc/cloud/cloud.cfg.d/99-zz-frame-network.cfg", "network: {config: disabled}\n")),
+			writeFileCommand(target+"/etc/cloud/cloud.cfg.d/99-zz-hearthrack-network.cfg", "network: {config: disabled}\n")),
 	}, "; ")
 }
 

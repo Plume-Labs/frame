@@ -78,7 +78,7 @@ describe('base64UrlToBuffer / bufferToBase64Url', () => {
 describe('toCredentialCreationOptions', () => {
   const json: CredentialCreationOptionsJSON = {
     publicKey: {
-      rp: { id: 'example.test', name: 'Frame Cluster Control' },
+      rp: { id: 'example.test', name: 'Hearthrack Cluster Control' },
       user: { id: 'dXNlci1pZA', name: 'admin@example.test', displayName: 'admin@example.test' },
       challenge: '_w', // [0xff]
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
@@ -100,7 +100,7 @@ describe('toCredentialCreationOptions', () => {
 
   it('passes rp, user.name/displayName, pubKeyCredParams, authenticatorSelection, attestation and extensions through unchanged', () => {
     const opts = toCredentialCreationOptions(json)
-    expect(opts.rp).toEqual({ id: 'example.test', name: 'Frame Cluster Control' })
+    expect(opts.rp).toEqual({ id: 'example.test', name: 'Hearthrack Cluster Control' })
     expect(opts.user.name).toBe('admin@example.test')
     expect(opts.user.displayName).toBe('admin@example.test')
     expect(opts.pubKeyCredParams).toEqual([{ type: 'public-key', alg: -7 }])

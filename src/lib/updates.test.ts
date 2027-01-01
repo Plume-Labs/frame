@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildPreparation, cephDisturbance, cephRefusal, countUnready, disturbances, isCommitId, isVersionRef, parseImage, summarizeVersions } from './updates'
-import type { RunningComponent } from './frame-sdk'
+import type { RunningComponent } from './hearthrack-sdk'
 
 const comp = (name: string, image: string, ready = 1, desired = 1): RunningComponent => ({
   name, kind: 'Deployment', image, readyReplicas: ready, desiredReplicas: desired,
@@ -8,10 +8,10 @@ const comp = (name: string, image: string, ready = 1, desired = 1): RunningCompo
 
 describe('parseImage', () => {
   it('keeps a registry port out of the tag', () => {
-    expect(parseImage('192.0.2.201:30500/frame-ui:c59cbeb')).toEqual({
-      repository: '192.0.2.201:30500/frame-ui', version: 'c59cbeb',
+    expect(parseImage('192.0.2.201:30500/hearthrack-ui:c59cbeb')).toEqual({
+      repository: '192.0.2.201:30500/hearthrack-ui', version: 'c59cbeb',
     })
-    expect(parseImage('registry:5000/frame-ui')).toEqual({ repository: 'registry:5000/frame-ui', version: '' })
+    expect(parseImage('registry:5000/hearthrack-ui')).toEqual({ repository: 'registry:5000/hearthrack-ui', version: '' })
   })
   it('shortens a digest', () => {
     expect(parseImage('ghcr.io/x/y@sha256:0123456789abcdef0123').version).toBe('0123456789ab')
@@ -80,7 +80,7 @@ describe('countUnready', () => {
 
 describe('buildPreparation', () => {
   const base = {
-    components: [comp('frame-ui', 'r/frame-ui:abc1234')],
+    components: [comp('hearthrack-ui', 'r/hearthrack-ui:abc1234')],
     reasons: [],
     template: 'git checkout {sha}\n# was {current}',
     gitopsUrl: 'https://example.test/gitops',
@@ -130,7 +130,7 @@ describe('another application', () => {
 })
 
 import { activeRequest, availableRelease, compareVersions, currentVersion, rollbackTarget } from './updates'
-import type { ReleaseView, UpdateRequestView } from './frame-sdk'
+import type { ReleaseView, UpdateRequestView } from './hearthrack-sdk'
 
 const rel = (version: string, over: Partial<ReleaseView> = {}): ReleaseView => ({
   name: `r-${version}`, version, channel: version.includes('-') ? 'beta' : 'stable', images: { ui: `ui@${version}` },

@@ -7,9 +7,9 @@
 #
 # Usage: hack/render-overlay.sh <dir under config/> <image> [provisiond-image]
 #   e.g. hack/render-overlay.sh overlays/production \
-#          registry.example/frame-controller:v1.2.0 registry.example/frame-provisiond:v1.2.0
-# Without provisiond-image, frame-provisiond keeps config/provisiond's
-# frame-provisiond:latest (a locally built image: dev/e2e clusters only).
+#          registry.example/hearthrack-controller:v1.2.0 registry.example/hearthrack-provisiond:v1.2.0
+# Without provisiond-image, hearthrack-provisiond keeps config/provisiond's
+# hearthrack-provisiond:latest (a locally built image: dev/e2e clusters only).
 # Env: KUSTOMIZE (default bin/kustomize).
 set -euo pipefail
 
@@ -30,6 +30,6 @@ trap 'rm -rf "$tmp"' EXIT
 cp -r "$root/config" "$tmp/config"
 (cd "$tmp/config/manager" && "$kustomize" edit set image "controller=$img")
 if [ -n "$img_provisiond" ]; then
-  (cd "$tmp/config/provisiond" && "$kustomize" edit set image "frame-provisiond=$img_provisiond")
+  (cd "$tmp/config/provisiond" && "$kustomize" edit set image "hearthrack-provisiond=$img_provisiond")
 fi
 "$kustomize" build "$tmp/config/$dir"

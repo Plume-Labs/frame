@@ -1,4 +1,4 @@
-import { NodePlacement, coreListPath, createFrameClient } from '@/lib/frame-sdk'
+import { NodePlacement, coreListPath, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -6,7 +6,7 @@ import { LiveStates } from '@/components/LiveStates'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const phaseTone = (p: string) =>
   p === 'Running' ? 'text-accent' : p === 'Pending' ? 'text-warning' : 'text-destructive'
@@ -14,7 +14,7 @@ const phaseTone = (p: string) =>
 export function WorkloadPlacementView() {
   const { t } = useI18n()
   const { state, reload } = useLiveResource<NodePlacement[]>(
-    () => frame.cluster.placement(),
+    () => hearthrack.cluster.placement(),
     [],
     [coreListPath('pods')],
   )

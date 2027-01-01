@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import type { RegistryAlert } from '@/lib/alert-registry'
 import { useSession } from '@/hooks/useSession'
-import { alertRegistryPath, createFrameClient } from '@/lib/frame-sdk'
+import { alertRegistryPath, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import type { Machine } from '@/lib/machines'
 import { checkVerdicts, heldDevices, mirrorRows, readingNotes, StorageThresholds, toneRank, validThreshold, VERDICT_WORD } from '@/lib/storage-health'
 import { useI18n } from '@/i18n/context'
@@ -20,15 +20,15 @@ import { LiveStates, StaleNotice } from '@/components/LiveStates'
 import { useNow } from '@/hooks/useNow'
 import { Heartbeat } from '@phosphor-icons/react'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /** The two numbers of the StorageHealthPolicy. A save lands on every machine at its next pass. */
 function ThresholdsCard() {
   const { t } = useI18n()
   const { state, reload } = useLiveResource<StorageThresholds>(
-    () => frame.storageHealthPolicy.get(),
+    () => hearthrack.storageHealthPolicy.get(),
     [],
-    [frame.storageHealthPolicy.watchPath()],
+    [hearthrack.storageHealthPolicy.watchPath()],
   )
   const saved = state.phase === 'ready' ? state.data : null
   const [draft, setDraft] = useState<StorageThresholds | null>(null)
@@ -54,7 +54,7 @@ function ThresholdsCard() {
     if (!draft) return
     setBusy(true)
     try {
-      await frame.storageHealthPolicy.save(draft)
+      await hearthrack.storageHealthPolicy.save(draft)
       toast.success(t('hlt.saved'))
       reload()
     } catch (e) {
@@ -109,7 +109,7 @@ function ReleaseDevice({ machine, device, checks, stale }: { machine: Machine; d
   const [confirming, setConfirming] = useState(false)
   async function release() {
     try {
-      await frame.machines.releaseAlert(machine, device)
+      await hearthrack.machines.releaseAlert(machine, device)
       toast.success(t('hlt.released', { device }))
     } catch (e) {
       toast.error(t('hlt.releaseFailed', { device }), { description: e instanceof Error ? e.message : String(e) })
@@ -186,8 +186,8 @@ function MachineHealthCard({ machine, alerts, admin, stale }: { machine: Machine
 /** Storage health per machine and per mirror, and the thresholds that alert on it. */
 export function StorageHealthView() {
   const { t } = useI18n()
-  const { state } = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
-  const { state: alertState } = useLiveResource<RegistryAlert[]>(() => frame.cluster.alertRegistry(), [], [alertRegistryPath()])
+  const { state } = useLiveResource<Machine[]>(() => hearthrack.machines.list(), [], [hearthrack.machines.watchPath()], 30_000)
+  const { state: alertState } = useLiveResource<RegistryAlert[]>(() => hearthrack.cluster.alertRegistry(), [], [alertRegistryPath()])
   const alerts = alertState.phase === 'ready' ? alertState.data : []
   const { admin } = useSession()
   const list = useListWindow(state.phase === 'ready' ? state.data : [], {
@@ -198,7 +198,7 @@ export function StorageHealthView() {
   return (
     <div className="space-y-6">
       <ThresholdsCard />
-      <LiveStates state={state} emptyLabel={t('hlt.noMachines')} technical="FrameMachine" />
+      <LiveStates state={state} emptyLabel={t('hlt.noMachines')} technical="HearthMachine" />
       <StaleNotice state={alertState} />
       {state.phase === 'ready' && (
         <>

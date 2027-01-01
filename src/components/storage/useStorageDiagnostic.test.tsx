@@ -7,9 +7,9 @@ import { useStorageDiagnostic } from './useStorageDiagnostic'
 import type { AttentionItem } from '@/lib/storage-attention'
 
 const list = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/frame-sdk', async (original) => ({
+vi.mock('@/lib/hearthrack-sdk', async (original) => ({
   ...(await original<object>()),
-  createFrameClient: () => ({
+  createHearthrackClient: () => ({
     cluster: { cephDiagnostic: async () => ({ prom: {}, pods: [], health: 'HEALTH_OK', healthDetails: {}, cephDevices: [] }) },
     machines: { list, watchPath: () => '' },
   }),

@@ -20,10 +20,10 @@ import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { changed, changeWarnings, Database, DatabaseSettings, settingsProblem } from '@/lib/databases'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 function DatabaseCard({ db, onSaved, stale }: { db: Database; onSaved: () => void; stale: boolean }) {
   const { t, tm } = useI18n()
@@ -34,7 +34,7 @@ function DatabaseCard({ db, onSaved, stale }: { db: Database; onSaved: () => voi
   async function save() {
     setConfirming(false)
     try {
-      await frame.databases.save(db, draft)
+      await hearthrack.databases.save(db, draft)
       toast.success(t('svc.saved', { name: db.name }))
       onSaved()
     } catch (e) {
@@ -115,13 +115,13 @@ function DatabaseCard({ db, onSaved, stale }: { db: Database; onSaved: () => voi
   )
 }
 
-/** Postgres clusters run through FrameService, and the settings that can move. */
+/** Postgres clusters run through HearthService, and the settings that can move. */
 export function DatabasesView() {
   const { t } = useI18n()
-  const { state, reload } = useLiveResource<Database[]>(() => frame.databases.list(), [], [frame.databases.watchPath()])
+  const { state, reload } = useLiveResource<Database[]>(() => hearthrack.databases.list(), [], [hearthrack.databases.watchPath()])
   return (
     <div className="space-y-4">
-      <LiveStates state={state} emptyLabel={t('db.empty')} technical="FrameService (type: postgres)" />
+      <LiveStates state={state} emptyLabel={t('db.empty')} technical="HearthService (type: postgres)" />
       {state.phase === 'ready' &&
         state.data.map((db) => (
           // Keyed on the saved values: a change from elsewhere replaces the form.

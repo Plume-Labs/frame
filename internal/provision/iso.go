@@ -23,11 +23,11 @@ import (
 //   - noprompt: the medium is still attached at reboot (ejected only at
 //     cleanup); without it casper can stop on "remove the installation medium,
 //     then press ENTER".
-//   - frame=1 is our own marker. It is what addBootArgs checks to avoid
+//   - hearthrack=1 is our own marker. It is what addBootArgs checks to avoid
 //     rewriting a line twice.
-const bootArgsFixed = "frame=1 autoinstall ip=dhcp noprompt"
+const bootArgsFixed = "hearthrack=1 autoinstall ip=dhcp noprompt"
 
-const alreadyRewritten = "frame=1"
+const alreadyRewritten = "hearthrack=1"
 
 // bootArgs adds the NoCloud datasource. The `;` is escaped: unescaped, GRUB
 // ends the `linux` command there and the seed URL never reaches the kernel.
@@ -66,7 +66,7 @@ func Remaster(ctx context.Context, baseISO string, s Spec, seedURL, out string) 
 		return fmt.Errorf("seedURL %q: only letters, digits and : / . _ - are allowed; it is written onto a GRUB kernel line", seedURL)
 	}
 
-	work, err := os.MkdirTemp("", "frame-remaster-")
+	work, err := os.MkdirTemp("", "hearthrack-remaster-")
 	if err != nil {
 		return err
 	}
@@ -140,7 +140,7 @@ func checkBootRecords(ctx context.Context, iso string) error {
 
 // seedURLShape is every character a seed URL may hold: enough for a scheme,
 // a host name or IPv4 address, a port and a path of tokens. No percent
-// encoding, no query, no IPv6 brackets: nothing Frame builds needs them.
+// encoding, no query, no IPv6 brackets: nothing Hearthrack builds needs them.
 var seedURLShape = regexp.MustCompile(`^[A-Za-z0-9:/._-]+$`)
 
 // ValidateSeedBase refuses a media URL whose seed addresses Remaster would
@@ -163,7 +163,7 @@ var casperKernelLine = regexp.MustCompile(`(?m)^\s*linux\s+/casper/`)
 // (/install.amd/vmlinuz, the base before 2026-09-29) would sit on its first
 // question, on a machine reachable only by its BMC. The checksum pin already
 // refuses such an image for the default base; this covers a base given by
-// URL and checksum (FRAME_BASE_ISO_URL), whose checksum proves only that the
+// URL and checksum (HEARTHRACK_BASE_ISO_URL), whose checksum proves only that the
 // download is the file its operator meant.
 func requireLiveServer(grubCfg, baseISO string) error {
 	b, err := os.ReadFile(grubCfg)

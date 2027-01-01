@@ -24,7 +24,7 @@ import (
 	"strconv"
 	"strings"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Apply writes node-local state under root (normally "/", or a fixture tree
@@ -77,7 +77,7 @@ const (
 	// job here is to record the desired value; the agent's Kubernetes-facing
 	// loop reads it back with RecordedMIGProfile and writes the label (see
 	// setNodeState in cmd/agent/main.go).
-	migProfileCachePath = "run/frame-agent/mig-profile"
+	migProfileCachePath = "run/hearthrack-agent/mig-profile"
 )
 
 // Apply writes spec's node-local settings under root and reports whether any
@@ -100,7 +100,7 @@ const (
 // failing one is silently not applied. Losing the MIG label because tuned
 // could not reach the node would strand a GPU node on the wrong profile with
 // nothing in the error to say so.
-func Apply(root, unit string, spec framev1beta1.NodeTuningSpec, run CommandRunner) (needsRestart bool, err error) {
+func Apply(root, unit string, spec hearthrackv1beta1.NodeTuningSpec, run CommandRunner) (needsRestart bool, err error) {
 	if spec.MIGProfile != "" {
 		if err := recordMIGProfile(root, spec.MIGProfile); err != nil {
 			return false, err
@@ -129,7 +129,7 @@ func Apply(root, unit string, spec framev1beta1.NodeTuningSpec, run CommandRunne
 // applyKSM writes the MemoryKSM= drop-in (restart-gated) and the sysfs
 // scanner knobs (live) for ksm. It reports changed=true only for the
 // drop-in: the scanner knobs never gate a restart, per the package doc.
-func applyKSM(root, unit string, ksm *framev1beta1.KSMSpec) (changed bool, err error) {
+func applyKSM(root, unit string, ksm *hearthrackv1beta1.KSMSpec) (changed bool, err error) {
 	if unit == "" {
 		return false, errors.New("applying KSM: no active k3s or k3s-agent unit detected on this node")
 	}

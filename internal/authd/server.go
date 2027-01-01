@@ -8,17 +8,17 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-const sessionCookie = "frame_session"
+const sessionCookie = "hearthrack_session"
 
 // ServerConfig wires the HTTP surface to the pieces built in Tasks 3-7.
 //
 // Client and BootstrapSecretName exist only for /auth/bootstrap's two
 // side effects that Store cannot perform on its own: Store is "authd's view
-// of the FrameUser resources" (see store.go) and deliberately knows nothing
+// of the HearthUser resources" (see store.go) and deliberately knows nothing
 // about Secrets, so deleting the one-shot bootstrap Secret needs a raw
-// client.Client rather than a new Store method. Creating the FrameUser itself
+// client.Client rather than a new Store method. Creating the HearthUser itself
 // does go through Store (a new Store.Create, alongside its existing
-// AddCredential/UpdateSignCount/RemoveCredential) so every FrameUser write
+// AddCredential/UpdateSignCount/RemoveCredential) so every HearthUser write
 // stays in one place.
 type ServerConfig struct {
 	Store  *Store
@@ -41,7 +41,7 @@ type ServerConfig struct {
 	TokenTTL   time.Duration
 	SessionTTL time.Duration
 	// ConsoleOrigin is the browser origin an invitation link points at, e.g.
-	// "https://frame.example". cmd/authd feeds it RP_ORIGIN — the value
+	// "https://hearthrack.example". cmd/authd feeds it RP_ORIGIN — the value
 	// WebAuthn already requires to be the console's exact origin — so this
 	// adds no environment variable and cannot drift from the origin the
 	// browser will actually be on.

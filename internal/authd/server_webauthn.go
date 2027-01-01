@@ -7,7 +7,7 @@ import (
 	"net/http"
 )
 
-const challengeCookie = "frame_challenge"
+const challengeCookie = "hearthrack_challenge"
 
 // finishLogin is an indirection over Authenticator.FinishLogin, so a test can
 // exercise handleLoginFinish's post-ceremony half — which is where the state
@@ -95,7 +95,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	// One line per successful passkey sign-in, saying whether the
 	// authenticator verified the user. In the default "log" mode this is how
 	// an operator finds the keys that "required" would refuse before
-	// switching. The role is logged, the account is not: FrameUser names are
+	// switching. The role is logged, the account is not: HearthUser names are
 	// derived from the email address, and no other authd log line carries
 	// one. The credential is a fingerprint (credentialFingerprint), not its ID.
 	slog.Info("Signed in with passkey",

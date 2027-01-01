@@ -82,7 +82,7 @@ func TestWaitForOurSystemKeepsTryingUntilTheMachineAnswers(t *testing.T) {
 	f := &fakeSSH{failUntil: 3, session: &fakeSession{hostKey: "ssh-ed25519 AAAAhost", marker: "the-uid"}}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	hk, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "frame", nil, "the-uid", time.Millisecond)
+	hk, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "hearthrack", nil, "the-uid", time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +101,7 @@ func TestWaitForOurSystemRefusesAMachineThatIsNotOurs(t *testing.T) {
 	f := &fakeSSH{session: &fakeSession{hostKey: "ssh-ed25519 AAAAhost", marker: "a-different-installation"}}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	if _, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "frame", nil, "the-uid", time.Millisecond); err == nil {
+	if _, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "hearthrack", nil, "the-uid", time.Millisecond); err == nil {
 		t.Fatal("a machine carrying someone else's UID was accepted as ours")
 	}
 }
@@ -118,7 +118,7 @@ func TestWaitForOurSystemRefusesASystemWithNoMarker(t *testing.T) {
 	f := &fakeSSH{session: &fakeSession{hostKey: "ssh-ed25519 AAAAhost", marker: ""}}
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
-	_, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "frame", nil, "the-uid", time.Millisecond)
+	_, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "hearthrack", nil, "the-uid", time.Millisecond)
 	if err == nil {
 		t.Fatal("a system with no marker was accepted as ours")
 	}
@@ -140,7 +140,7 @@ func TestWaitForOurSystemRefusesAnEmptyUID(t *testing.T) {
 	f := &fakeSSH{session: &fakeSession{hostKey: "ssh-ed25519 AAAAhost", marker: ""}}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "frame", nil, "", time.Millisecond)
+	_, err := WaitForOurSystem(ctx, f, "192.0.2.210:22", "hearthrack", nil, "", time.Millisecond)
 	if err == nil {
 		t.Fatal("an empty UID was accepted as something to check a machine against")
 	}
@@ -154,7 +154,7 @@ func TestWaitForOurSystemStopsWhenTheContextExpires(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
 	defer cancel()
 	start := time.Now()
-	if _, err := WaitForOurSystem(ctx, f, "a:22", "frame", nil, "u", time.Millisecond); err == nil {
+	if _, err := WaitForOurSystem(ctx, f, "a:22", "hearthrack", nil, "u", time.Millisecond); err == nil {
 		t.Fatal("want an error when the deadline passes")
 	}
 	if time.Since(start) > 2*time.Second {
@@ -237,7 +237,7 @@ func TestNewSSHClientCapturesTheHostKeyItConnectedTo(t *testing.T) {
 	addr := newTestSSHServer(t, hostSigner)
 	clientKey := newTestClientKeyPEM(t)
 
-	sess, err := NewSSHClient().Dial(context.Background(), addr, "frame", clientKey, "")
+	sess, err := NewSSHClient().Dial(context.Background(), addr, "hearthrack", clientKey, "")
 	if err != nil {
 		t.Fatalf("the handshake did not complete: %v", err)
 	}
@@ -265,7 +265,7 @@ func TestDialRefusesAHostKeyThatDoesNotMatchExpected(t *testing.T) {
 	otherSigner := newTestED25519Signer(t)
 	wrongExpected := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(otherSigner.PublicKey())))
 
-	if _, err := NewSSHClient().Dial(context.Background(), addr, "frame", clientKey, wrongExpected); err == nil {
+	if _, err := NewSSHClient().Dial(context.Background(), addr, "hearthrack", clientKey, wrongExpected); err == nil {
 		t.Fatal("a server presenting a host key other than the expected one was accepted")
 	}
 }
@@ -280,7 +280,7 @@ func TestDialAcceptsAHostKeyThatMatchesExpected(t *testing.T) {
 
 	expected := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hostSigner.PublicKey())))
 
-	sess, err := NewSSHClient().Dial(context.Background(), addr, "frame", clientKey, expected)
+	sess, err := NewSSHClient().Dial(context.Background(), addr, "hearthrack", clientKey, expected)
 	if err != nil {
 		t.Fatalf("a server presenting exactly the expected host key was refused: %v", err)
 	}
@@ -344,7 +344,7 @@ func newEchoSSHServer(t *testing.T, hostSigner ssh.Signer) string {
 
 func TestSSHSessionRunWithInputDeliversItOnStdin(t *testing.T) {
 	addr := newEchoSSHServer(t, newTestED25519Signer(t))
-	sess, err := NewSSHClient().Dial(context.Background(), addr, "frame", newTestClientKeyPEM(t), "")
+	sess, err := NewSSHClient().Dial(context.Background(), addr, "hearthrack", newTestClientKeyPEM(t), "")
 	if err != nil {
 		t.Fatal(err)
 	}

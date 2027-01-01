@@ -30,7 +30,7 @@ import (
 // that did are put back: once, because the failed ones are remembered and not tried
 // again until someone approves them. All of it is in status, which a restart of the
 // manager keeps and only the manager may write: an annotation would let whoever may
-// edit a FrameService choose the image and arguments to "put back".
+// edit a HearthService choose the image and arguments to "put back".
 
 const (
 	startMinutesParam   = "startMinutes"
@@ -54,7 +54,7 @@ const (
 type settings = servicesv1beta1.RolloutSettings
 
 // newSettings are what svc's parameters rendered to.
-func newSettings(svc *servicesv1beta1.FrameService, image string, args []string, sizing provider.Sizing) settings {
+func newSettings(svc *servicesv1beta1.HearthService, image string, args []string, sizing provider.Sizing) settings {
 	params := provider.Params(svc.Spec.Parameters)
 	delete(params, acceptChangesParam)
 	return settings{Image: image, Args: args, CPU: sizing.CPU, Memory: sizing.Memory, Parameters: params}
@@ -79,7 +79,7 @@ func shortHash(format string, a ...any) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func rolloutOf(svc *servicesv1beta1.FrameService) *servicesv1beta1.Rollout {
+func rolloutOf(svc *servicesv1beta1.HearthService) *servicesv1beta1.Rollout {
 	if svc.Status.Rollout == nil {
 		svc.Status.Rollout = &servicesv1beta1.Rollout{}
 	}
@@ -91,14 +91,14 @@ func tried(a *servicesv1beta1.RolloutAttempt, fp string) bool { return a != nil 
 // begin puts settings on trial. It is stored before anything is written, so that a
 // manager that stops in between knows there is something to undo. With nothing to go
 // back to there is nothing to lose, and the end of the pass stores it.
-func (p *Provider) begin(ctx context.Context, svc *servicesv1beta1.FrameService, fp string) error {
+func (p *Provider) begin(ctx context.Context, svc *servicesv1beta1.HearthService, fp string) error {
 	ro := rolloutOf(svc)
 	ro.Trying = &servicesv1beta1.RolloutAttempt{Settings: fp, Since: metav1.Now()}
 	ro.Failed, ro.Pending = nil, nil
 	return p.store(ctx, svc)
 }
 
-func (p *Provider) store(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+func (p *Provider) store(ctx context.Context, svc *servicesv1beta1.HearthService) error {
 	if svc.Status.Rollout.LastGood == nil {
 		return nil
 	}
@@ -110,7 +110,7 @@ func (p *Provider) store(ctx context.Context, svc *servicesv1beta1.FrameService)
 
 // choose says which settings an instance of our own runs: those it asks for, or the
 // last good ones if those already failed.
-func (p *Provider) choose(ctx context.Context, svc *servicesv1beta1.FrameService, want settings) (settings, error) {
+func (p *Provider) choose(ctx context.Context, svc *servicesv1beta1.HearthService, want settings) (settings, error) {
 	ro, fp := rolloutOf(svc), fingerprint(svc.UID, &want)
 	if ro.LastGood != nil && fingerprint(svc.UID, ro.LastGood) == fp {
 		ro.LastGood, ro.Trying, ro.Failed, ro.Pending = &want, nil, nil, nil
@@ -157,7 +157,7 @@ func changesBetween(from, to *settings) []string {
 
 // judge closes a trial, one way or the other, from what the Deployment does.
 func (p *Provider) judge(
-	ctx context.Context, svc *servicesv1beta1.FrameService, fp string, want settings, rolledBack bool,
+	ctx context.Context, svc *servicesv1beta1.HearthService, fp string, want settings, rolledBack bool,
 	labels map[string]string, apiKey string, result provider.Result,
 ) (provider.Result, error) {
 	ro := rolloutOf(svc)
@@ -244,7 +244,7 @@ func (p *Provider) judge(
 }
 
 // succeed records settings that answered.
-func (p *Provider) succeed(svc *servicesv1beta1.FrameService, good settings) {
+func (p *Provider) succeed(svc *servicesv1beta1.HearthService, good settings) {
 	ro := rolloutOf(svc)
 	ro.LastGood, ro.Trying, ro.Failed, ro.Pending = &good, nil, nil, nil
 	if name := good.Parameters["model"]; name != "" && !slices.Contains(ro.Served, name) {
@@ -255,7 +255,7 @@ func (p *Provider) succeed(svc *servicesv1beta1.FrameService, good settings) {
 
 // startLimit is how long new settings may take: parameters.startMinutes, or what loading
 // takes, after the download of a model that has not served here yet.
-func (p *Provider) startLimit(svc *servicesv1beta1.FrameService) time.Duration {
+func (p *Provider) startLimit(svc *servicesv1beta1.HearthService) time.Duration {
 	params := provider.Params(svc.Spec.Parameters)
 	if minutes, err := strconv.Atoi(params[startMinutesParam]); err == nil && minutes > 0 {
 		return time.Duration(minutes) * time.Minute
@@ -279,7 +279,7 @@ type watch struct {
 
 // watchedFrom is when the trial's clock starts: not while no manager was there to see
 // the server start.
-func (p *Provider) watchedFrom(svc *servicesv1beta1.FrameService, a *servicesv1beta1.RolloutAttempt) time.Time {
+func (p *Provider) watchedFrom(svc *servicesv1beta1.HearthService, a *servicesv1beta1.RolloutAttempt) time.Time {
 	seen, ok := p.watches.Load(svc.UID)
 	w, _ := seen.(watch)
 	if !ok || w.settings != a.Settings {
@@ -295,7 +295,7 @@ func (p *Provider) watchedFrom(svc *servicesv1beta1.FrameService, a *servicesv1b
 // trial asks a ready pod for one token. A pod's own address, not the Service's: that
 // one could lead out of the cluster, and to a pod of the old settings.
 func (p *Provider) trial(
-	ctx context.Context, svc *servicesv1beta1.FrameService, labels map[string]string, apiKey string,
+	ctx context.Context, svc *servicesv1beta1.HearthService, labels map[string]string, apiKey string,
 	ask func(ctx context.Context, ip, apiKey string) error,
 ) error {
 	ip, err := p.readyPodIP(ctx, svc, labels)
@@ -310,7 +310,7 @@ func (p *Provider) trial(
 }
 
 // readyPodIP is the address of a ready pod of the instance.
-func (p *Provider) readyPodIP(ctx context.Context, svc *servicesv1beta1.FrameService, labels map[string]string) (string, error) {
+func (p *Provider) readyPodIP(ctx context.Context, svc *servicesv1beta1.HearthService, labels map[string]string) (string, error) {
 	var pods corev1.PodList
 	if err := p.client.List(ctx, &pods, client.InNamespace(svc.Namespace), client.MatchingLabels(labels)); err != nil {
 		return "", fmt.Errorf("%w: listing pods: %w", errUnreachable, err)
@@ -339,7 +339,7 @@ var trialClient = &http.Client{
 }
 
 // askAs is ask, or the question a decision model answers when the instance serves one.
-func (p *Provider) askAs(svc *servicesv1beta1.FrameService, ask func(context.Context, string, string) error) func(context.Context, string, string) error {
+func (p *Provider) askAs(svc *servicesv1beta1.HearthService, ask func(context.Context, string, string) error) func(context.Context, string, string) error {
 	if m, err := p.lookup(provider.Params(svc.Spec.Parameters)["model"]); err == nil && m.Decision {
 		return p.askDecision
 	}

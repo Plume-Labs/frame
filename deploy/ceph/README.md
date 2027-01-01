@@ -143,7 +143,7 @@ data:
 Application data lives on Ceph: the default class is a Ceph class (the site picks which, e.g. `ceph-rbd-retain` to keep volumes when a claim is deleted), new clusters
 start k3s with `--disable local-storage`, and `no-local-path.yaml` refuses new
 `local-path` claims. A namespace that needs one opts out with
-`kubectl label ns <ns> frame.plume-labs.io/local-storage=allowed`.
+`kubectl label ns <ns> hearthrack.com/local-storage=allowed`.
 
 **Upgrading:** `inference-up.sh` now creates its cache on `ceph-rbd`. On a site
 whose claim is `local-path`, set `INFER_CACHE_CLAIM` to a new name and copy the

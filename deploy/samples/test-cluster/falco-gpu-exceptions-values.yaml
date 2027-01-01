@@ -1,4 +1,4 @@
-# Falco (syscall source) — narrow exception for the GPU stack Frame deploys.
+# Falco (syscall source) — narrow exception for the GPU stack Hearthrack deploys.
 # nvidia-mps (deploy/kubernetes/base/nvidia-mps.yaml) runs nvidia-cuda-mps-control
 # from a writable layer every 30 s, and the GPU operator compiles and loads its
 # driver in-pod: "Drop and execute new binary in container" fires Critical on

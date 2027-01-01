@@ -1,7 +1,7 @@
 import { ReactNode, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import type { GpuInfo } from '@/lib/frame-sdk'
+import type { GpuInfo } from '@/lib/hearthrack-sdk'
 import { groupGpus } from '@/lib/gpus'
 import { useI18n } from '@/i18n/context'
 

@@ -2,8 +2,8 @@ import {
   InferenceServiceView,
   InferenceStatus,
   MetricSeries,
-  createFrameClient,
-} from '@/lib/frame-sdk'
+  createHearthrackClient,
+} from '@/lib/hearthrack-sdk'
 import type { InferenceInstanceCR } from '@/lib/inference-manager'
 import { formatRate } from '@/lib/inference-rates'
 import { POD_LABEL, serverTitle, splitServers } from '@/lib/inference-services'
@@ -41,7 +41,7 @@ import {
   WarningOctagon,
 } from '@phosphor-icons/react'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const WINDOW_HOURS = 3
 
@@ -100,10 +100,10 @@ export function OverviewView() {
   const { t } = useI18n()
   const sources = useFindingSources()
   // Every model server, as the Inference screen lists them; the figures below are llama.cpp's alone.
-  const servers = useLiveResource<InferenceServiceView[]>(() => frame.inference.list(), [], [], 30_000, true)
-  const inference = useLiveResource<InferenceStatus | null>(() => frame.cluster.inference(), [], [], 10_000)
+  const servers = useLiveResource<InferenceServiceView[]>(() => hearthrack.inference.list(), [], [], 30_000, true)
+  const inference = useLiveResource<InferenceStatus | null>(() => hearthrack.cluster.inference(), [], [], 10_000)
   const trendState = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,

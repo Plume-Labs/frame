@@ -15,7 +15,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // challengeTTL bounds how long a ceremony may take. Long enough to find the
@@ -78,7 +78,7 @@ func ParseUserVerificationMode(s string) (UserVerificationMode, error) {
 		s, UserVerificationLog, UserVerificationRequired)
 }
 
-// Authenticator runs the two WebAuthn ceremonies against the FrameUser store.
+// Authenticator runs the two WebAuthn ceremonies against the HearthUser store.
 type Authenticator struct {
 	web    *webauthn.WebAuthn
 	store  *Store
@@ -154,8 +154,8 @@ func credentialFingerprint(rawID []byte) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// webauthnUser adapts a FrameUser to the library's interface.
-type webauthnUser struct{ u *framev1beta1.FrameUser }
+// webauthnUser adapts a HearthUser to the library's interface.
+type webauthnUser struct{ u *hearthrackv1beta1.HearthUser }
 
 func (w webauthnUser) WebAuthnID() []byte          { return []byte(w.u.Name) }
 func (w webauthnUser) WebAuthnName() string        { return w.u.Spec.Email }
@@ -181,7 +181,7 @@ func (w webauthnUser) WebAuthnCredentials() []webauthn.Credential {
 	return creds
 }
 
-func (a *Authenticator) BeginRegistration(_ context.Context, u *framev1beta1.FrameUser) ([]byte, string, error) {
+func (a *Authenticator) BeginRegistration(_ context.Context, u *hearthrackv1beta1.HearthUser) ([]byte, string, error) {
 	opts := []webauthn.RegistrationOption{
 		webauthn.WithResidentKeyRequirement(protocol.ResidentKeyRequirementRequired),
 	}
@@ -202,7 +202,7 @@ func (a *Authenticator) BeginRegistration(_ context.Context, u *framev1beta1.Fra
 // FinishRegistration verifies the attestation and stores the key. pinned
 // stores it only if u is still the stored version (Store.AddCredentialAt);
 // otherwise the write retries against whatever is stored (AddCredential).
-func (a *Authenticator) FinishRegistration(ctx context.Context, u *framev1beta1.FrameUser, sealed string, response []byte, label string, pinned bool) error {
+func (a *Authenticator) FinishRegistration(ctx context.Context, u *hearthrackv1beta1.HearthUser, sealed string, response []byte, label string, pinned bool) error {
 	session, err := a.openSession(sealed)
 	if err != nil {
 		return err
@@ -226,7 +226,7 @@ func (a *Authenticator) FinishRegistration(ctx context.Context, u *framev1beta1.
 	if pinned {
 		add = a.store.AddCredentialAt
 	}
-	return add(ctx, u, framev1beta1.WebAuthnCredential{
+	return add(ctx, u, hearthrackv1beta1.WebAuthnCredential{
 		ID:        base64.RawURLEncoding.EncodeToString(cred.ID),
 		PublicKey: base64.RawStdEncoding.EncodeToString(cred.PublicKey),
 		SignCount: cred.Authenticator.SignCount,
@@ -264,7 +264,7 @@ func (a *Authenticator) BeginLogin(_ context.Context) ([]byte, string, error) {
 // expired challenge or a wrong origin keeps its own error, and the refusal
 // cannot be produced by a caller who does not hold an enrolled key. The same
 // check covers a ceremony opened before the switch to required.
-func (a *Authenticator) FinishLogin(ctx context.Context, sealed string, response []byte) (*framev1beta1.FrameUser, LoginResult, error) {
+func (a *Authenticator) FinishLogin(ctx context.Context, sealed string, response []byte) (*hearthrackv1beta1.HearthUser, LoginResult, error) {
 	session, err := a.openSession(sealed)
 	if err != nil {
 		return nil, LoginResult{}, err
@@ -274,7 +274,7 @@ func (a *Authenticator) FinishLogin(ctx context.Context, sealed string, response
 		return nil, LoginResult{}, fmt.Errorf("parsing assertion: %w", err)
 	}
 
-	var matched *framev1beta1.FrameUser
+	var matched *hearthrackv1beta1.HearthUser
 	lookup := func(rawID, _ []byte) (webauthn.User, error) {
 		u, err := a.store.ByCredentialID(ctx, base64.RawURLEncoding.EncodeToString(rawID))
 		if err != nil {
@@ -314,7 +314,7 @@ func (a *Authenticator) FinishLogin(ctx context.Context, sealed string, response
 // On a regression the login is refused (ErrCounterRegression) and the store
 // is deliberately left untouched: no UpdateSignCount, no credential removal.
 // Only a clean counter reaches the write that rotates it forward.
-func (a *Authenticator) recordLoginCounter(ctx context.Context, u *framev1beta1.FrameUser, cred *webauthn.Credential) error {
+func (a *Authenticator) recordLoginCounter(ctx context.Context, u *hearthrackv1beta1.HearthUser, cred *webauthn.Credential) error {
 	if cred.Authenticator.CloneWarning {
 		return fmt.Errorf("%w: authenticator reported counter %d", ErrCounterRegression, cred.Authenticator.SignCount)
 	}

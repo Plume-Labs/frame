@@ -10,7 +10,7 @@ import (
 // The receiver is only reachable if three files agree on one port: the
 // manager's flag, the container port the Service targets, and the
 // NetworkPolicy that lets Alertmanager in. And a policy that selects the
-// manager pod isolates it for every port — the conversion webhook (9443),
+// manager pod isolates it for every port — the admission webhooks (9443),
 // metrics (8443) and probes (8081) must stay explicitly open or every CRD
 // read in the cluster fails.
 func TestAlertReceiverPortAgreesAcrossManifests(t *testing.T) {
@@ -24,7 +24,7 @@ func TestAlertReceiverPortAgreesAcrossManifests(t *testing.T) {
 	}
 	manager := read("config/manager/manager.yaml")
 	service := read("config/manager/alert_receiver_service.yaml")
-	policy := read("deploy/kubernetes/containment/networkpolicy-frame-alert-receiver.yaml")
+	policy := read("deploy/kubernetes/containment/networkpolicy-hearthrack-alert-receiver.yaml")
 
 	for name, want := range map[string]string{
 		"manager flag":         "--alert-receiver-bind-address=:8445",

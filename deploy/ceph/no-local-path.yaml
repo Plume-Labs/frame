@@ -4,11 +4,11 @@
 #
 # Refuses new claims of class local-path. Existing claims are untouched (CREATE
 # only). A namespace that really needs node-local storage opts out explicitly:
-#   kubectl label ns <ns> frame.plume-labs.io/local-storage=allowed
+#   kubectl label ns <ns> hearthrack.com/local-storage=allowed
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: frame-no-local-path
+  name: hearthrack-no-local-path
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -25,25 +25,25 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: frame-no-local-path
+  name: hearthrack-no-local-path
 spec:
-  policyName: frame-no-local-path
+  policyName: hearthrack-no-local-path
   validationActions: ["Deny"]
   matchResources:
     namespaceSelector:
       matchExpressions:
-        - key: frame.plume-labs.io/local-storage
+        - key: hearthrack.com/local-storage
           operator: NotIn
           values: ["allowed"]
 ---
-# The same disk under another class name (a FrameStorage of type local-path,
+# The same disk under another class name (a HearthStorage of type local-path,
 # for instance) would pass the check above. Only the class k3s itself ships
 # may use that provisioner; to allow another, label the StorageClass
-# frame.plume-labs.io/local-storage=allowed.
+# hearthrack.com/local-storage=allowed.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: frame-no-local-path-alias
+  name: hearthrack-no-local-path-alias
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -59,13 +59,13 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: frame-no-local-path-alias
+  name: hearthrack-no-local-path-alias
 spec:
-  policyName: frame-no-local-path-alias
+  policyName: hearthrack-no-local-path-alias
   validationActions: ["Deny"]
   matchResources:
     objectSelector:
       matchExpressions:
-        - key: frame.plume-labs.io/local-storage
+        - key: hearthrack.com/local-storage
           operator: NotIn
           values: ["allowed"]

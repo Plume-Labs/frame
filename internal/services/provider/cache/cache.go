@@ -1,5 +1,5 @@
-// Package cache provides FrameService type "cache": one Valkey server, run by
-// Frame itself as a single-replica StatefulSet. docs/superpowers/specs/
+// Package cache provides HearthService type "cache": one Valkey server, run by
+// Hearthrack itself as a single-replica StatefulSet. docs/superpowers/specs/
 // 2026-11-07-frameservice-cache-valkey-design.md says why no operator.
 //
 // Two profiles, fixed at creation:
@@ -12,16 +12,16 @@
 // The rules follow from a queue being data:
 //
 //   - Nothing is taken over. A StatefulSet, Service, Secret or volume under
-//     these names that this FrameService did not create degrades with
+//     these names that this HearthService did not create degrades with
 //     NotOwned, and nothing is written.
 //   - A queue that lost its volume says so, and stays degraded until a person
-//     does (InstanceLost). Frame cannot always prevent the empty start: with its
+//     does (InstanceLost). Hearthrack cannot always prevent the empty start: with its
 //     pod gone, the StatefulSet controller makes a new claim under the same name
 //     on its own. So the volume's UID is recorded on the StatefulSet, and a
 //     different one is what gives it away.
 //   - The volume carries no owner reference and is not in status.provisioned,
 //     and the manager has no delete verb on volumes or StatefulSets, so
-//     deletionPolicy never reaches it. A FrameService recreated under the same
+//     deletionPolicy never reaches it. A HearthService recreated under the same
 //     name finds its data.
 package cache
 
@@ -56,7 +56,7 @@ import (
 )
 
 // No delete on statefulsets: garbage collection removes them through the owner
-// reference, and a grant cannot tell Frame's from anyone else's.
+// reference, and a grant cannot tell Hearthrack's from anyone else's.
 // +kubebuilder:rbac:groups=apps,resources=statefulsets,verbs=get;list;watch;create;update
 // patch grows a queue's volume. Only this code keeps that to volumes labelled as
 // the instance's: the grant itself is cluster-wide.
@@ -69,21 +69,21 @@ const (
 
 	// OwnerLabel selects the instance's pods, and marks its volume: the
 	// StatefulSet controller copies the selector onto the claims it creates.
-	OwnerLabel = "services.plume-labs.io/frameservice"
+	OwnerLabel = "services.hearthrack.com/hearthservice"
 	// profileAnnotation records the profile a StatefulSet was created with.
-	profileAnnotation = "services.plume-labs.io/cache-profile"
+	profileAnnotation = "services.hearthrack.com/cache-profile"
 	// volumeUIDAnnotation is the UID of the volume a queue first ran on.
-	volumeUIDAnnotation = "services.plume-labs.io/volume-uid"
+	volumeUIDAnnotation = "services.hearthrack.com/volume-uid"
 	// templateHashAnnotation is the hash of the pod template this provider
 	// last wrote. Comparing it rather than the live template is what keeps a
 	// field the apiserver defaulted from reading as a difference on every pass.
-	templateHashAnnotation = "services.plume-labs.io/template-hash"
+	templateHashAnnotation = "services.hearthrack.com/template-hash"
 	// authDigestAnnotation rides on the pod template so a new password is a
 	// new template: a pod never rereads its environment.
-	authDigestAnnotation = "services.plume-labs.io/auth-digest"
-	serviceClassLabel    = "frame.plume-labs.io/service-class"
+	authDigestAnnotation = "services.hearthrack.com/auth-digest"
+	serviceClassLabel    = "hearthrack.com/service-class"
 
-	// ponytail: one image per Frame release, upgraded with it. Add a parameter
+	// ponytail: one image per Hearthrack release, upgraded with it. Add a parameter
 	// the day two instances need different versions.
 	image         = "docker.io/valkey/valkey:9.1.3-alpine"
 	containerName = "valkey"
@@ -108,7 +108,7 @@ const (
 	// Memory a server needs besides its dataset: clients, buffers, the process.
 	overheadMiB = 64
 	cpuRequest  = "100m"
-	// A FrameResourceQuota with maxCPU refuses a pod without a CPU limit. Two
+	// A HearthResourceQuota with maxCPU refuses a pod without a CPU limit. Two
 	// cores never throttle a server whose commands run on one thread.
 	cpuLimit = "2"
 	// The controller-revision-hash label is the pod's name and 11 characters more.
@@ -222,7 +222,7 @@ func volumeName(svc string) string { return dataVolume + "-" + svc + "-0" }
 
 // Reconcile converges the instance, or says why it will not. A write that lost
 // to the cached read it was based on is no failure: the next pass reads again.
-func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
+func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Result, error) {
 	res, err := p.converge(ctx, svc)
 	if apierrors.IsAlreadyExists(err) || apierrors.IsConflict(err) {
 		return degraded(ReasonProvisioning, "%s changed during this pass, reading it again", svc.Name), nil
@@ -230,8 +230,8 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	return res, err
 }
 
-func (p *Provider) converge(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
-	// The Service needs a DNS-1035 label, which a FrameService's name need not be.
+func (p *Provider) converge(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Result, error) {
+	// The Service needs a DNS-1035 label, which a HearthService's name need not be.
 	if errs := validation.IsDNS1035Label(svc.Name); len(errs) > 0 || len(svc.Name) > maxNameLength {
 		return degraded(ReasonInvalidName, "%q cannot name this instance: at most %d characters, a DNS label starting with a letter",
 			svc.Name, maxNameLength), nil
@@ -308,7 +308,7 @@ func (p *Provider) converge(ctx context.Context, svc *servicesv1beta1.FrameServi
 // rollOut writes a template that moved, or a replica count someone moved, and
 // otherwise reads where the instance stands.
 func (p *Provider) rollOut(
-	ctx context.Context, sts *appsv1.StatefulSet, svc *servicesv1beta1.FrameService, params map[string]string,
+	ctx context.Context, sts *appsv1.StatefulSet, svc *servicesv1beta1.HearthService, params map[string]string,
 	template corev1.PodTemplateSpec, hash string,
 ) (provider.Result, error) {
 	if sts.Annotations[templateHashAnnotation] == hash && sts.Spec.Replicas != nil && *sts.Spec.Replicas == 1 {
@@ -325,7 +325,7 @@ func (p *Provider) rollOut(
 
 // readiness reads the StatefulSet. A pod the apiserver refuses, for a quota say,
 // leaves only a FailedCreate event: the StatefulSet writes no condition for it.
-func readiness(sts *appsv1.StatefulSet, svc *servicesv1beta1.FrameService, params map[string]string) provider.Result {
+func readiness(sts *appsv1.StatefulSet, svc *servicesv1beta1.HearthService, params map[string]string) provider.Result {
 	if sts.Status.ObservedGeneration >= sts.Generation && sts.Status.ReadyReplicas >= 1 && sts.Status.UpdatedReplicas >= 1 {
 		return provider.Result{Ready: true, Reason: ReasonRunning, Message: fmt.Sprintf("%s running, profile %s", svc.Name, params["profile"])}
 	}
@@ -333,9 +333,9 @@ func readiness(sts *appsv1.StatefulSet, svc *servicesv1beta1.FrameService, param
 }
 
 // findOwned reads the object named after the instance, and stops on one this
-// FrameService does not control.
+// HearthService does not control.
 func (p *Provider) findOwned(
-	ctx context.Context, svc *servicesv1beta1.FrameService, obj client.Object, kind string,
+	ctx context.Context, svc *servicesv1beta1.HearthService, obj client.Object, kind string,
 ) (bool, provider.Result, bool, error) {
 	err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), obj)
 	switch {
@@ -344,7 +344,7 @@ func (p *Provider) findOwned(
 	case err != nil:
 		return false, provider.Result{}, false, fmt.Errorf("reading the %s: %w", kind, err)
 	case !metav1.IsControlledBy(obj, svc):
-		return true, degraded(ReasonNotOwned, "a %s %s exists and this FrameService did not create it: nothing written", kind, svc.Name), true, nil
+		return true, degraded(ReasonNotOwned, "a %s %s exists and this HearthService did not create it: nothing written", kind, svc.Name), true, nil
 	}
 	return true, provider.Result{}, false, nil
 }
@@ -372,7 +372,7 @@ func driftOf(sts *appsv1.StatefulSet, params map[string]string) string {
 // checkVolume is the queue's guard on its data. A nil volume that does not stop
 // means there is none yet, and none was expected.
 func (p *Provider) checkVolume(
-	ctx context.Context, svc *servicesv1beta1.FrameService, params map[string]string,
+	ctx context.Context, svc *servicesv1beta1.HearthService, params map[string]string,
 ) (*corev1.PersistentVolumeClaim, provider.Result, bool, error) {
 	var pvc corev1.PersistentVolumeClaim
 	err := p.apiReader.Get(ctx, client.ObjectKey{Namespace: svc.Namespace, Name: volumeName(svc.Name)}, &pvc)
@@ -389,7 +389,7 @@ func (p *Provider) checkVolume(
 		return nil, provider.Result{}, false, fmt.Errorf("reading the volume: %w", err)
 	}
 	if pvc.Labels[OwnerLabel] != svc.Name {
-		return nil, degraded(ReasonNotOwned, "a volume %s exists and is not labelled as this FrameService's: nothing written", pvc.Name), true, nil
+		return nil, degraded(ReasonNotOwned, "a volume %s exists and is not labelled as this HearthService's: nothing written", pvc.Name), true, nil
 	}
 	// A retained volume is not rewritten: the template's class would say otherwise.
 	if want := params["storageClass"]; want != "" && pvc.Spec.StorageClassName != nil && want != *pvc.Spec.StorageClassName {
@@ -461,7 +461,7 @@ func (p *Provider) growVolume(ctx context.Context, pvc *corev1.PersistentVolumeC
 // binding Secret: the controller writes that one only after Ready, which a pod
 // waiting on it would never reach. Valkey takes the password from auth.conf, so
 // it appears in no argument and no pod spec.
-func (p *Provider) ensureAuth(ctx context.Context, svc *servicesv1beta1.FrameService) (string, provider.Result, bool, error) {
+func (p *Provider) ensureAuth(ctx context.Context, svc *servicesv1beta1.HearthService) (string, provider.Result, bool, error) {
 	name := authSecretName(svc.Name)
 	forbidden := func(action string) (string, provider.Result, bool, error) {
 		return "", provider.Result{
@@ -475,7 +475,7 @@ func (p *Provider) ensureAuth(ctx context.Context, svc *servicesv1beta1.FrameSer
 	switch {
 	case err == nil:
 		if !metav1.IsControlledBy(&secret, svc) {
-			return "", degraded(ReasonNotOwned, "a Secret %s exists and this FrameService did not create it: nothing written", name), true, nil
+			return "", degraded(ReasonNotOwned, "a Secret %s exists and this HearthService did not create it: nothing written", name), true, nil
 		}
 		password := string(secret.Data[passwordKey])
 		if password == "" {
@@ -555,7 +555,7 @@ func authDigest(salt []byte, password string) string {
 
 func authConf(password string) []byte { return fmt.Appendf(nil, "requirepass %q\n", password) }
 
-func (p *Provider) createService(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+func (p *Provider) createService(ctx context.Context, svc *servicesv1beta1.HearthService) error {
 	service := corev1.Service{
 		ObjectMeta: metav1.ObjectMeta{Name: svc.Name, Namespace: svc.Namespace},
 		Spec: corev1.ServiceSpec{
@@ -573,7 +573,7 @@ func (p *Provider) createService(ctx context.Context, svc *servicesv1beta1.Frame
 }
 
 func (p *Provider) createStatefulSet(
-	ctx context.Context, svc *servicesv1beta1.FrameService, params map[string]string,
+	ctx context.Context, svc *servicesv1beta1.HearthService, params map[string]string,
 	template corev1.PodTemplateSpec, hash string,
 ) error {
 	sts := appsv1.StatefulSet{
@@ -640,7 +640,7 @@ func serverArgs(params map[string]string) ([]string, error) {
 }
 
 func podTemplate(
-	svc *servicesv1beta1.FrameService, params map[string]string, sizing provider.Sizing, digest string,
+	svc *servicesv1beta1.HearthService, params map[string]string, sizing provider.Sizing, digest string,
 ) (corev1.PodTemplateSpec, error) {
 	args, err := serverArgs(params)
 	if err != nil {
@@ -740,7 +740,7 @@ func hashOf(template corev1.PodTemplateSpec) (string, error) {
 }
 
 // Bind hands consumers the address and the password.
-func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
+func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Binding, error) {
 	var secret corev1.Secret
 	key := client.ObjectKey{Namespace: svc.Namespace, Name: authSecretName(svc.Name)}
 	if err := p.client.Get(ctx, key, &secret); err != nil {

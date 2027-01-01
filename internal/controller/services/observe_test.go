@@ -27,7 +27,7 @@ type observingProvisioner struct {
 	calls   int
 }
 
-func (o *observingProvisioner) Observe(context.Context, *servicesv1beta1.FrameService) (*servicesv1beta1.ServiceMetrics, error) {
+func (o *observingProvisioner) Observe(context.Context, *servicesv1beta1.HearthService) (*servicesv1beta1.ServiceMetrics, error) {
 	o.calls++
 	if o.metrics == nil {
 		return nil, o.err
@@ -37,7 +37,7 @@ func (o *observingProvisioner) Observe(context.Context, *servicesv1beta1.FrameSe
 	return m, o.err
 }
 
-var _ = Describe("FrameService load (status.metrics)", func() {
+var _ = Describe("HearthService load (status.metrics)", func() {
 	const name = "metrics-svc"
 	const ns = "default"
 	key := types.NamespacedName{Name: name, Namespace: ns}
@@ -56,14 +56,14 @@ var _ = Describe("FrameService load (status.metrics)", func() {
 			},
 			metrics: &servicesv1beta1.ServiceMetrics{GPUUtilPercent: new(int32(99)), Queued: new(int32(0))},
 		}
-		Expect(k8sClient.Create(ctx, &servicesv1beta1.FrameService{
+		Expect(k8sClient.Create(ctx, &servicesv1beta1.HearthService{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-			Spec:       servicesv1beta1.FrameServiceSpec{Type: "fake", DeletionPolicy: "Retain"},
+			Spec:       servicesv1beta1.HearthServiceSpec{Type: "fake", DeletionPolicy: "Retain"},
 		})).To(Succeed())
 	})
 
 	AfterEach(func() {
-		fresh := &servicesv1beta1.FrameService{}
+		fresh := &servicesv1beta1.HearthService{}
 		if err := k8sClient.Get(ctx, key, fresh); err == nil {
 			fresh.Finalizers = nil
 			_ = k8sClient.Update(ctx, fresh)
@@ -73,14 +73,14 @@ var _ = Describe("FrameService load (status.metrics)", func() {
 	})
 
 	reconcileOnce := func() reconcile.Result {
-		r := &FrameServiceReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(),
+		r := &HearthServiceReconciler{Client: k8sClient, Scheme: k8sClient.Scheme(),
 			Recorder: record.NewFakeRecorder(100), Registry: provider.NewRegistry(obs)}
 		res, err := r.Reconcile(ctx, req)
 		Expect(err).NotTo(HaveOccurred())
 		return res
 	}
-	get := func() *servicesv1beta1.FrameService {
-		svc := &servicesv1beta1.FrameService{}
+	get := func() *servicesv1beta1.HearthService {
+		svc := &servicesv1beta1.HearthService{}
 		Expect(k8sClient.Get(ctx, key, svc)).To(Succeed())
 		return svc
 	}

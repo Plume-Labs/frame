@@ -34,7 +34,7 @@ type Cluster interface {
 }
 
 // Journal records progress where a restarted updater can read it (the
-// FrameUpdate status). Record is called before a step starts and after it
+// HearthUpdate status). Record is called before a step starts and after it
 // ends, so the journal never claims more than was done.
 type Journal interface {
 	Record(ctx context.Context, s State) error

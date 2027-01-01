@@ -15,13 +15,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
 )
 
-// Deleting a FrameService that adopted a server leaves the server, its Service and
+// Deleting a HearthService that adopted a server leaves the server, its Service and
 // its weights, even under deletionPolicy Delete.
 func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	ctx := context.Background()
@@ -33,11 +33,11 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	const image = "ghcr.io/ggml-org/llama.cpp@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
 	at := metav1.ObjectMeta{Name: "chat", Namespace: "models"}
 	app := map[string]string{"app": "chat"}
-	svc := &servicesv1beta1.FrameService{
+	svc := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models", UID: "uid-1"},
-		Spec: servicesv1beta1.FrameServiceSpec{
+		Spec: servicesv1beta1.HearthServiceSpec{
 			Type: "inference", DeletionPolicy: "Delete",
-			Parameters: map[string]framev1beta1.ParameterValue{
+			Parameters: map[string]hearthrackv1beta1.ParameterValue{
 				"model": "m", "modelCache": "weights", "adopt": "true",
 			},
 		},
@@ -46,7 +46,7 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		&appsv1.Deployment{
 			ObjectMeta: metav1.ObjectMeta{
 				Name: "chat", Namespace: "models",
-				Annotations: map[string]string{"services.plume-labs.io/allow-adoption": "true"},
+				Annotations: map[string]string{"services.hearthrack.com/allow-adoption": "true"},
 			},
 			Spec: appsv1.DeploymentSpec{
 				Selector: &metav1.LabelSelector{MatchLabels: app},
@@ -76,13 +76,13 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 		{APIVersion: "v1", Kind: "Service", Name: "chat", Namespace: "models"},
 	}
 	early := svc.DeepCopy()
-	early.Finalizers = []string{frameServiceFinalizer}
+	early.Finalizers = []string{hearthServiceFinalizer}
 	c := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(svc).WithObjects(server...).WithObjects(svc,
 		&servicesv1beta1.InferenceModel{
 			ObjectMeta: metav1.ObjectMeta{Name: "m"},
 			Spec:       servicesv1beta1.InferenceModelSpec{WeightsMiB: 1, Layers: 1, KVHeads: 1, HeadDim: 1, Image: image},
 		}).Build()
-	r := &FrameServiceReconciler{
+	r := &HearthServiceReconciler{
 		Client: c, Scheme: sch, Recorder: record.NewFakeRecorder(10),
 		Registry: provider.NewRegistry(inference.New(7680, c, c)),
 	}
@@ -95,7 +95,7 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	}
 
 	// Deleted before a pass could clear that list.
-	if _, err := (&FrameServiceReconciler{Client: c, Scheme: sch}).reconcileDelete(ctx, early); err != nil {
+	if _, err := (&HearthServiceReconciler{Client: c, Scheme: sch}).reconcileDelete(ctx, early); err != nil {
 		t.Logf("releasing a finalizer that is not stored: %v", err)
 	}
 	for _, o := range server {
@@ -106,7 +106,7 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 
 	pass()
 	pass()
-	var got servicesv1beta1.FrameService
+	var got servicesv1beta1.HearthService
 	if err := c.Get(ctx, key, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +125,7 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 	}
 	pass()
 	if err := c.Get(ctx, key, &got); !apierrors.IsNotFound(err) {
-		t.Fatalf("the FrameService is still there: %v", err)
+		t.Fatalf("the HearthService is still there: %v", err)
 	}
 	for _, o := range server {
 		if err := c.Get(ctx, client.ObjectKeyFromObject(o), o); err != nil {
@@ -139,15 +139,15 @@ func TestDeletingAnAdoptionLeavesTheServerRunning(t *testing.T) {
 func TestAnEditMadeDuringAPassIsNotReportedAsSeen(t *testing.T) {
 	ctx, sch := context.Background(), runtime.NewScheme()
 	_ = servicesv1beta1.AddToScheme(sch)
-	stored := &servicesv1beta1.FrameService{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models", Generation: 2}}
+	stored := &servicesv1beta1.HearthService{ObjectMeta: metav1.ObjectMeta{Name: "chat", Namespace: "models", Generation: 2}}
 	c := fake.NewClientBuilder().WithScheme(sch).WithStatusSubresource(stored).WithObjects(stored).Build()
 	read := stored.DeepCopy()
 	read.Generation = 1
-	r := &FrameServiceReconciler{Client: c, Scheme: sch}
+	r := &HearthServiceReconciler{Client: c, Scheme: sch}
 	if err := r.setStatus(ctx, read, metav1.ConditionTrue, "Adopted", "", nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	var got servicesv1beta1.FrameService
+	var got servicesv1beta1.HearthService
 	if err := c.Get(ctx, client.ObjectKeyFromObject(stored), &got); err != nil {
 		t.Fatal(err)
 	}

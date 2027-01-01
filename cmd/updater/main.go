@@ -14,13 +14,13 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Command updater applies FrameUpdate requests: it moves Hearthrack's own
-// components to a signed FrameRelease, checks that each comes up healthy, and
+// Command updater applies HearthUpdate requests: it moves Hearthrack's own
+// components to a signed HearthRelease, checks that each comes up healthy, and
 // puts them back if one does not (docs/specs/2026-11-24-mise-a-jour-en-un-clic.md).
 //
 // Its write surface is the fixed table in internal/updater.DefaultWorkloads:
 // the image of named containers, nothing else. It never creates or deletes a
-// workload and never writes FrameRelease.status.verified, which belongs to
+// workload and never writes HearthRelease.status.verified, which belongs to
 // whatever creates releases after checking their signature.
 package main
 
@@ -40,7 +40,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/updater"
 )
 
@@ -49,7 +49,7 @@ var scheme = runtime.NewScheme()
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 	utilruntime.Must(appsv1.AddToScheme(scheme))
-	utilruntime.Must(framev1beta1.AddToScheme(scheme))
+	utilruntime.Must(hearthrackv1beta1.AddToScheme(scheme))
 }
 
 func main() {
@@ -63,7 +63,8 @@ func main() {
 		metricsAddr string
 		leaderElect bool
 	)
-	flag.StringVar(&namespace, "namespace", "frame-system", "Namespace of the FrameUpdate and FrameRelease objects.")
+	flag.StringVar(&namespace, "namespace", "hearthrack-system",
+		"Namespace of the HearthUpdate and HearthRelease objects.")
 	flag.StringVar(&probeAddr, "health-probe-bind-address", ":8081", "Address the probe endpoint binds to.")
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "Address the metrics endpoint binds to; 0 disables it.")
 	flag.BoolVar(&leaderElect, "leader-elect", true, "Only one updater may act at a time.")
@@ -77,12 +78,12 @@ func main() {
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: metricsAddr},
 		HealthProbeBindAddress: probeAddr,
-		// Only the updater's own namespace is watched: its RBAC for FrameUpdate is
+		// Only the updater's own namespace is watched: its RBAC for HearthUpdate is
 		// a Role there, and a request in another namespace is not its business.
 		Cache:                   cache.Options{DefaultNamespaces: map[string]cache.Config{namespace: {}}},
 		GracefulShutdownTimeout: &shutdownGrace,
 		LeaderElection:          leaderElect,
-		LeaderElectionID:        "frame-updater.plume-labs.io",
+		LeaderElectionID:        "hearthrack-updater.hearthrack.com",
 		LeaderElectionNamespace: namespace,
 	})
 	if err != nil {

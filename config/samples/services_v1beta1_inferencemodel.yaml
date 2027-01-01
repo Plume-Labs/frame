@@ -1,4 +1,4 @@
-apiVersion: services.plume-labs.io/v1beta1
+apiVersion: services.hearthrack.com/v1beta1
 kind: InferenceModel
 metadata:
   name: qwen3-30b-a3b

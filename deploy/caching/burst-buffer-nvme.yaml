@@ -19,7 +19,7 @@ kind: Namespace
 metadata:
   name: alluxio
   labels:
-    frame.plume-labs.io/managed: "true"
+    hearthrack.com/managed: "true"
 ---
 # ── Alluxio worker configuration (tiered NVMe → Ceph) ────────────────────────
 apiVersion: v1
@@ -28,7 +28,7 @@ metadata:
   name: alluxio-worker-config
   namespace: alluxio
   labels:
-    frame.plume-labs.io/optimization: burst-buffer-nvme
+    hearthrack.com/optimization: burst-buffer-nvme
 data:
   alluxio-site.properties: |
     # Tier 0: local NVMe (burst buffer)
@@ -69,7 +69,7 @@ metadata:
   namespace: alluxio
   labels:
     app: alluxio-worker
-    frame.plume-labs.io/optimization: burst-buffer-nvme
+    hearthrack.com/optimization: burst-buffer-nvme
 spec:
   selector:
     matchLabels:
@@ -142,7 +142,7 @@ kind: StorageClass
 metadata:
   name: alluxio-burst-buffer
   labels:
-    frame.plume-labs.io/optimization: burst-buffer-nvme
+    hearthrack.com/optimization: burst-buffer-nvme
 provisioner: alluxio-csi
 parameters:
   alluxioPath: /ray-checkpoints

@@ -6,7 +6,7 @@ import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
 import { catalogues, fixed, setNumberLocale, translate } from '@/i18n'
-import type { ReleaseView } from '@/lib/frame-sdk'
+import type { ReleaseView } from '@/lib/hearthrack-sdk'
 import { canOfferPowerOn, postStateLabel, powerStateLabel } from '@/lib/machines'
 
 const release: ReleaseView = {

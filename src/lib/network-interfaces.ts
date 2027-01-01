@@ -112,7 +112,7 @@ export function missingWanted(ifaces: readonly NetIface[], wanted: readonly stri
 
 /**
  * Port → bond. node-exporter's own label first, then the node's agent
- * (FrameMachine status). Null when neither names any member.
+ * (HearthMachine status). Null when neither names any member.
  */
 export function bondMembership(ifaces: readonly NetIface[], machine: Machine | undefined): Map<string, string> | null {
   const out = new Map<string, string>()

@@ -69,7 +69,7 @@ interface ListResponse {
 
 function authHeaders(): Record<string, string> {
   if (typeof window === 'undefined') return {}
-  const token = (window as unknown as Record<string, string>).__FRAME_TOKEN__
+  const token = (window as unknown as Record<string, string>).__HEARTHRACK_TOKEN__
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
 
@@ -77,7 +77,7 @@ function authHeaders(): Record<string, string> {
  * Watch several list paths and call `onChange` when any of them changes.
  *
  * Each path is a Kubernetes list endpoint, e.g.
- * `/apis/frame.plume-labs.io/v1beta1/namespaces/frame-system/framejobs` or
+ * `/apis/hearthrack.com/v1beta1/namespaces/hearthrack-system/hearthjobs` or
  * `/api/v1/nodes`. Returns a function that stops every stream it started.
  */
 export function watchPaths(paths: string[], onChange: () => void): () => void {

@@ -13,9 +13,9 @@
  */
 
 /**
- * FrameTaskSpec.Action's CRD cap.
+ * HearthTaskSpec.Action's CRD cap.
  *
- * Not advisory. A longer value makes the apiserver refuse the FrameTask
+ * Not advisory. A longer value makes the apiserver refuse the HearthTask
  * create; `TaskRecorder.Start` logs the error and returns "", and the user's
  * edit proceeds. So an over-long label does not produce a truncated record —
  * it produces no record, on exactly the large edits that most deserve one.
@@ -80,7 +80,7 @@ const SEPARATOR = ': '
  * The minimum characters guaranteed to "what changed", once truncation is
  * needed.
  *
- * `FrameTask.ObjectRef` already carries kind, namespace and name as
+ * `HearthTask.ObjectRef` already carries kind, namespace and name as
  * structured fields independently of `Action` — the head is the redundant
  * half of the label. "What changed" exists nowhere else, so when the two
  * can't both fit, the head gives way, not the body.
@@ -88,7 +88,7 @@ const SEPARATOR = ': '
 const BODY_FLOOR = 60
 
 /**
- * The `X-Frame-Action` label for an edit.
+ * The `X-Hearthrack-Action` label for an edit.
  *
  * Three paths then a count: three is what fits alongside a namespaced name
  * inside the cap in the common case, and the count is more honest than a

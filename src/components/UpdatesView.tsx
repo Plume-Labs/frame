@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { CheckCircle, Copy, Warning } from '@phosphor-icons/react'
 import { toast } from 'sonner'
-import { config, type UpdateApp } from '@/lib/frame-config'
+import { config, type UpdateApp } from '@/lib/hearthrack-config'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,14 +9,14 @@ import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useI18n } from '@/i18n/context'
 import {
-  FRAME_SYSTEM_NAMESPACE,
+  HEARTHRACK_SYSTEM_NAMESPACE,
   UPDATE_WATCH_PATHS,
-  createFrameClient,
-  FrameAPIError,
+  createHearthrackClient,
+  HearthrackAPIError,
   type ReleaseView,
   type RunningComponent,
   type UpdateRequestView,
-} from '@/lib/frame-sdk'
+} from '@/lib/hearthrack-sdk'
 import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
 import { NodeUpdatesCard } from '@/components/NodeUpdatesCard'
 import type { NodeUpdateRow } from '@/lib/node-updates'
@@ -36,7 +36,7 @@ import {
 } from '@/lib/updates'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /** One extra application: its workloads, or why they could not be read. */
 interface AppReading {
@@ -61,7 +61,7 @@ interface UpdatesData {
 
 async function readApp(app: UpdateApp): Promise<AppReading> {
   try {
-    return { app, components: await frame.updates.running(app.namespace) }
+    return { app, components: await hearthrack.updates.running(app.namespace) }
   } catch (e) {
     // One namespace the console may not read must not blank the whole screen.
     return { app, components: [], error: e instanceof Error ? e.message : String(e) }
@@ -71,24 +71,24 @@ async function readApp(app: UpdateApp): Promise<AppReading> {
 /** An install that predates the update CRDs answers 404: no releases, no error. Anything else is shown. */
 async function readUpdateCRs(): Promise<{ releases: ReleaseView[]; requests: UpdateRequestView[]; error: string }> {
   try {
-    const [releases, requests] = await Promise.all([frame.updates.releases(), frame.updates.requests()])
+    const [releases, requests] = await Promise.all([hearthrack.updates.releases(), hearthrack.updates.requests()])
     return { releases, requests, error: '' }
   } catch (e) {
-    if (e instanceof FrameAPIError && e.statusCode === 404) return { releases: [], requests: [], error: '' }
+    if (e instanceof HearthrackAPIError && e.statusCode === 404) return { releases: [], requests: [], error: '' }
     return { releases: [], requests: [], error: e instanceof Error ? e.message : String(e) }
   }
 }
 
 async function load(): Promise<UpdatesData> {
   const [components, jobs, installs, replacements, apps, cr, cephHealths, nodeUpdates] = await Promise.all([
-    frame.updates.running(),
-    frame.jobs.list(),
-    frame.installs.list(),
-    frame.osdReplacements.list(),
+    hearthrack.updates.running(),
+    hearthrack.jobs.list(),
+    hearthrack.installs.list(),
+    hearthrack.osdReplacements.list(),
     Promise.all(config().updates.apps.map(readApp)),
     readUpdateCRs(),
-    frame.updates.cephHealths(),
-    frame.cluster.nodeUpdates(),
+    hearthrack.updates.cephHealths(),
+    hearthrack.cluster.nodeUpdates(),
   ])
   return {
     components,
@@ -114,7 +114,7 @@ export function UpdatesView() {
   const { t } = useI18n()
   const appNamespaces = config().updates.apps.map((a) => a.namespace).join(',')
   const { state, reload } = useLiveResource<UpdatesData>(load, [appNamespaces], [...UPDATE_WATCH_PATHS], 30000)
-  const ns = FRAME_SYSTEM_NAMESPACE
+  const ns = HEARTHRACK_SYSTEM_NAMESPACE
 
   return (
     <div className="space-y-6">

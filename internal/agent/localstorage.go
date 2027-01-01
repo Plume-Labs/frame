@@ -27,7 +27,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Reading the node's local storage stacks — ZFS, mdadm, LVM — read-only.
@@ -196,34 +196,34 @@ const lvmInterval = 5 * time.Minute
 // prev is the last result (nil at first): a busy stack keeps its lists, and
 // LVM is reused until lvmInterval has passed. serialOf maps kernel names
 // (sdc, sdc2) to disk serials — see ObserveDisksIndexed.
-func ObserveLocalStorage(src LocalSources, prev *framev1beta1.LocalStorage, serialOf map[string]string) *framev1beta1.LocalStorage {
+func ObserveLocalStorage(src LocalSources, prev *hearthrackv1beta1.LocalStorage, serialOf map[string]string) *hearthrackv1beta1.LocalStorage {
 	now := metav1.NewTime(src.Now())
-	out := &framev1beta1.LocalStorage{
+	out := &hearthrackv1beta1.LocalStorage{
 		ZFS: observeZFS(src, now),
 		MD:  observeMD(src, serialOf, now),
 	}
-	if prev != nil && prev.LVM.ReadAt != nil && src.Now().Sub(prev.LVM.ReadAt.Time) < lvmInterval && prev.LVM.State != framev1beta1.StackBusy {
+	if prev != nil && prev.LVM.ReadAt != nil && src.Now().Sub(prev.LVM.ReadAt.Time) < lvmInterval && prev.LVM.State != hearthrackv1beta1.StackBusy {
 		out.LVM = *prev.LVM.DeepCopy()
 	} else {
 		out.LVM = observeLVM(src, serialOf, now)
 	}
 	if prev != nil {
-		if out.ZFS.State == framev1beta1.StackBusy {
+		if out.ZFS.State == hearthrackv1beta1.StackBusy {
 			keepZFS(&out.ZFS, prev.ZFS)
 		}
-		if out.LVM.State == framev1beta1.StackBusy {
+		if out.LVM.State == hearthrackv1beta1.StackBusy {
 			keepLVM(&out.LVM, prev.LVM)
 		}
 	}
 	return out
 }
 
-func keepZFS(cur *framev1beta1.ZFSStatus, prev framev1beta1.ZFSStatus) {
+func keepZFS(cur *hearthrackv1beta1.ZFSStatus, prev hearthrackv1beta1.ZFSStatus) {
 	p := prev.DeepCopy()
 	cur.Pools, cur.PoolsOmitted, cur.Datasets, cur.DatasetsOmitted, cur.ReadAt = p.Pools, p.PoolsOmitted, p.Datasets, p.DatasetsOmitted, p.ReadAt
 }
 
-func keepLVM(cur *framev1beta1.LVMStatus, prev framev1beta1.LVMStatus) {
+func keepLVM(cur *hearthrackv1beta1.LVMStatus, prev hearthrackv1beta1.LVMStatus) {
 	p := prev.DeepCopy()
 	cur.PVs, cur.VGs, cur.LVs, cur.Omitted, cur.ReadAt = p.PVs, p.VGs, p.LVs, p.Omitted, p.ReadAt
 }
@@ -232,31 +232,31 @@ func errorText(err error) string {
 	return clipRunes(err.Error(), 256)
 }
 
-func stackFailure(err error) (framev1beta1.StackState, string) {
+func stackFailure(err error) (hearthrackv1beta1.StackState, string) {
 	if errors.Is(err, errBusy) {
-		return framev1beta1.StackBusy, errorText(err)
+		return hearthrackv1beta1.StackBusy, errorText(err)
 	}
-	return framev1beta1.StackError, errorText(err)
+	return hearthrackv1beta1.StackError, errorText(err)
 }
 
-func observeZFS(src LocalSources, now metav1.Time) framev1beta1.ZFSStatus {
+func observeZFS(src LocalSources, now metav1.Time) hearthrackv1beta1.ZFSStatus {
 	// No module, no pool: nothing is run on a node without ZFS.
 	if !src.PathExist("/sys/module/zfs") {
-		return framev1beta1.ZFSStatus{State: framev1beta1.StackAbsent}
+		return hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackAbsent}
 	}
 	var outs [3]string
 	for i := range outs {
 		out, err := runStorage(src.Exec, storageCommands[i])
 		if errors.Is(err, errToolAbsent) {
-			return framev1beta1.ZFSStatus{State: framev1beta1.StackError, Error: "zfs module loaded but no " + storageCommands[i][0] + " binary on the node"}
+			return hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackError, Error: "zfs module loaded but no " + storageCommands[i][0] + " binary on the node"}
 		}
 		if err != nil {
 			st, msg := stackFailure(err)
-			return framev1beta1.ZFSStatus{State: st, Error: msg}
+			return hearthrackv1beta1.ZFSStatus{State: st, Error: msg}
 		}
 		outs[i] = out
 	}
-	out := framev1beta1.ZFSStatus{State: framev1beta1.StackPresent, ReadAt: &now}
+	out := hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackPresent, ReadAt: &now}
 	pools := parseZpoolList(outs[0])
 	mergeZpoolStatus(pools, parseZpoolStatus(outs[1]))
 	out.Pools, out.PoolsOmitted = capList(pools, maxZPools)
@@ -264,54 +264,54 @@ func observeZFS(src LocalSources, now metav1.Time) framev1beta1.ZFSStatus {
 	return out
 }
 
-func observeMD(src LocalSources, serialOf map[string]string, now metav1.Time) framev1beta1.MDStatus {
+func observeMD(src LocalSources, serialOf map[string]string, now metav1.Time) hearthrackv1beta1.MDStatus {
 	data, err := src.ReadFile("/proc/mdstat")
 	if errors.Is(err, os.ErrNotExist) {
 		// md_mod not loaded.
-		return framev1beta1.MDStatus{State: framev1beta1.StackAbsent}
+		return hearthrackv1beta1.MDStatus{State: hearthrackv1beta1.StackAbsent}
 	}
 	if err != nil {
-		return framev1beta1.MDStatus{State: framev1beta1.StackError, Error: errorText(err)}
+		return hearthrackv1beta1.MDStatus{State: hearthrackv1beta1.StackError, Error: errorText(err)}
 	}
 	arrays := parseMdstat(string(data))
 	if len(arrays) == 0 {
-		return framev1beta1.MDStatus{State: framev1beta1.StackAbsent}
+		return hearthrackv1beta1.MDStatus{State: hearthrackv1beta1.StackAbsent}
 	}
 	for i := range arrays {
 		for j := range arrays[i].Members {
 			arrays[i].Members[j].Serial = clipRunes(serialOf[arrays[i].Members[j].Device], 128)
 		}
 	}
-	out := framev1beta1.MDStatus{State: framev1beta1.StackPresent, ReadAt: &now}
+	out := hearthrackv1beta1.MDStatus{State: hearthrackv1beta1.StackPresent, ReadAt: &now}
 	out.Arrays, out.ArraysOmitted = capList(arrays, maxMDArrays)
 	return out
 }
 
-func observeLVM(src LocalSources, serialOf map[string]string, now metav1.Time) framev1beta1.LVMStatus {
+func observeLVM(src LocalSources, serialOf map[string]string, now metav1.Time) hearthrackv1beta1.LVMStatus {
 	var outs [3]string
 	for i := range outs {
 		out, err := runStorage(src.Exec, storageCommands[3+i])
 		if errors.Is(err, errToolAbsent) {
-			return framev1beta1.LVMStatus{State: framev1beta1.StackAbsent, ReadAt: &now}
+			return hearthrackv1beta1.LVMStatus{State: hearthrackv1beta1.StackAbsent, ReadAt: &now}
 		}
 		if err != nil {
 			st, msg := stackFailure(err)
-			return framev1beta1.LVMStatus{State: st, Error: msg}
+			return hearthrackv1beta1.LVMStatus{State: st, Error: msg}
 		}
 		outs[i] = out
 	}
 	pvs, vgs, lvs, err := parseLVM(outs[0], outs[1], outs[2])
 	if err != nil {
-		return framev1beta1.LVMStatus{State: framev1beta1.StackError, Error: errorText(err)}
+		return hearthrackv1beta1.LVMStatus{State: hearthrackv1beta1.StackError, Error: errorText(err)}
 	}
 	// Installed tools, no PV: LVM is not in use here.
 	if len(pvs) == 0 && len(vgs) == 0 {
-		return framev1beta1.LVMStatus{State: framev1beta1.StackAbsent, ReadAt: &now}
+		return hearthrackv1beta1.LVMStatus{State: hearthrackv1beta1.StackAbsent, ReadAt: &now}
 	}
 	for i := range pvs {
 		pvs[i].Serial = clipRunes(serialOf[strings.TrimPrefix(pvs[i].Name, "/dev/")], 128)
 	}
-	out := framev1beta1.LVMStatus{State: framev1beta1.StackPresent, ReadAt: &now}
+	out := hearthrackv1beta1.LVMStatus{State: hearthrackv1beta1.StackPresent, ReadAt: &now}
 	var o1, o2, o3 int32
 	out.PVs, o1 = capList(pvs, maxLVMPVs)
 	out.VGs, o2 = capList(vgs, maxLVMVGs)
@@ -320,7 +320,7 @@ func observeLVM(src LocalSources, serialOf map[string]string, now metav1.Time) f
 	return out
 }
 
-// Bounds mirrored from api/frame/v1beta1/localstorage_types.go.
+// Bounds mirrored from api/hearthrack/v1beta1/localstorage_types.go.
 const (
 	maxZPools      = 16
 	maxZFSDatasets = 64
@@ -349,7 +349,7 @@ type LocalCollector struct {
 
 	mu      sync.Mutex
 	running chan struct{} // closed when the current collection ends; nil when idle
-	last    *framev1beta1.LocalStorage
+	last    *hearthrackv1beta1.LocalStorage
 }
 
 // NewLocalCollector returns a collector reading from src.
@@ -360,7 +360,7 @@ func NewLocalCollector(src LocalSources) *LocalCollector {
 // Latest returns the newest result, waiting at most wait for a collection
 // started now (or already running) to finish. nil only before the first
 // collection has ever completed.
-func (c *LocalCollector) Latest(serialOf map[string]string, wait time.Duration) *framev1beta1.LocalStorage {
+func (c *LocalCollector) Latest(serialOf map[string]string, wait time.Duration) *hearthrackv1beta1.LocalStorage {
 	c.mu.Lock()
 	done := c.running
 	if done == nil {

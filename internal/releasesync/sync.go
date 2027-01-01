@@ -15,7 +15,7 @@ limitations under the License.
 */
 
 // Package releasesync turns signed release manifests found in a registry into
-// FrameRelease objects, and is the only code that may say a release is
+// HearthRelease objects, and is the only code that may say a release is
 // verified. The updater (internal/updater) reads that word and never writes it:
 // the two run under different ServiceAccounts, so a compromised updater cannot
 // declare a release trustworthy, and a compromised syncer cannot move a
@@ -44,7 +44,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/updater"
 )
 
@@ -104,17 +104,17 @@ var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // Labels and annotations the syncer owns.
 const (
 	managedByLabel = "app.kubernetes.io/managed-by"
-	managedByValue = "frame-release-sync"
+	managedByValue = "hearthrack-release-sync"
 	// QuarantineAnnotation, once set on a release, stops the syncer from ever
 	// verifying it again. Only a person removes it.
-	QuarantineAnnotation = "frame.plume-labs.io/quarantined"
+	QuarantineAnnotation = "hearthrack.com/quarantined"
 	// maxFuturePublication bounds how far ahead a signed publishedAt may lie.
 	maxFuturePublication = 24 * time.Hour
 )
 
 var nonName = regexp.MustCompile(`[^a-z0-9-]+`)
 
-// ObjectName is the FrameRelease name for a version.
+// ObjectName is the HearthRelease name for a version.
 func ObjectName(version string) string {
 	return "release-" + strings.Trim(nonName.ReplaceAllString(strings.ToLower(version), "-"), "-")
 }
@@ -145,7 +145,7 @@ func (s *Syncer) Sync(ctx context.Context) (Result, error) {
 
 func (s *Syncer) one(ctx context.Context, version string, res *Result) error {
 	key := client.ObjectKey{Namespace: s.Namespace, Name: ObjectName(version)}
-	var cur framev1beta1.FrameRelease
+	var cur hearthrackv1beta1.HearthRelease
 	err := s.Client.Get(ctx, key, &cur)
 	exists := err == nil
 	if err != nil && !apierrors.IsNotFound(err) {
@@ -212,7 +212,7 @@ func (s *Syncer) one(ctx context.Context, version string, res *Result) error {
 	}
 
 	if !exists {
-		cur = framev1beta1.FrameRelease{
+		cur = hearthrackv1beta1.HearthRelease{
 			ObjectMeta: metav1.ObjectMeta{
 				Namespace: s.Namespace, Name: key.Name,
 				Labels:            map[string]string{managedByLabel: managedByValue},
@@ -253,7 +253,7 @@ func (s *Syncer) one(ctx context.Context, version string, res *Result) error {
 // markUnverified takes a release back and quarantines it: the syncer will not
 // verify it again, even if the registry goes back to the original content,
 // until a person has looked and removed the annotation.
-func (s *Syncer) markUnverified(ctx context.Context, r *framev1beta1.FrameRelease, msg string) error {
+func (s *Syncer) markUnverified(ctx context.Context, r *hearthrackv1beta1.HearthRelease, msg string) error {
 	if r.Annotations == nil {
 		r.Annotations = map[string]string{}
 	}
@@ -284,10 +284,10 @@ func samePublication(a, b *metav1.Time) bool {
 	return a.Time.UTC().Truncate(time.Second).Equal(b.Time.UTC().Truncate(time.Second))
 }
 
-// specFrom copies a parsed manifest into the FrameRelease spec. Notes and
+// specFrom copies a parsed manifest into the HearthRelease spec. Notes and
 // Revoked are not in the manifest: a release enters unrevoked and without notes.
-func specFrom(m updater.Manifest) framev1beta1.FrameReleaseSpec {
-	sp := framev1beta1.FrameReleaseSpec{Version: m.Version, Channel: m.Channel, Images: m.Images}
+func specFrom(m updater.Manifest) hearthrackv1beta1.HearthReleaseSpec {
+	sp := hearthrackv1beta1.HearthReleaseSpec{Version: m.Version, Channel: m.Channel, Images: m.Images}
 	if m.MinFrom != nil {
 		sp.MinFrom = *m.MinFrom
 	}
@@ -312,7 +312,7 @@ func publishedAt(m updater.Manifest) time.Time {
 
 // comparable drops what the syncer does not own or that an operator may set
 // afterwards (notes, revocation), so only the signed content is compared.
-func comparable(sp framev1beta1.FrameReleaseSpec) map[string]any {
+func comparable(sp hearthrackv1beta1.HearthReleaseSpec) map[string]any {
 	b, _ := json.Marshal(struct {
 		Version, Channel, MinFrom, RollbackSafeTo string
 		Images                                    map[string]string

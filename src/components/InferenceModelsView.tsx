@@ -18,14 +18,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import {
   changed, EMPTY_SETTINGS, InferenceModel, KV_CACHE_TYPES, ModelSettings, nameProblem, settingsProblem,
 } from '@/lib/inference-models'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 type Translate = ReturnType<typeof useI18n>['t']
 
@@ -119,8 +119,8 @@ function ModelCard({ model, onSaved, stale }: { model: InferenceModel; onSaved: 
                 const action = confirm
                 setConfirm(null)
                 void (action === 'delete'
-                  ? attempt(t, name, t('infm.deleted'), () => frame.inferenceModels.remove(name), onSaved)
-                  : attempt(t, name, t('infm.saved'), () => frame.inferenceModels.save(name, draft), onSaved))
+                  ? attempt(t, name, t('infm.deleted'), () => hearthrack.inferenceModels.remove(name), onSaved)
+                  : attempt(t, name, t('infm.saved'), () => hearthrack.inferenceModels.save(name, draft), onSaved))
               }}
             >
               {confirm === 'delete' ? t('infm.delete') : t('infm.apply')}
@@ -153,7 +153,7 @@ function NewModelCard({ onSaved, stale }: { onSaved: () => void; stale: boolean 
         <Button
           disabled={!name || problem !== null || stale}
           onClick={() =>
-            void attempt(t, name, t('infm.added'), () => frame.inferenceModels.create(name, draft), () => {
+            void attempt(t, name, t('infm.added'), () => hearthrack.inferenceModels.create(name, draft), () => {
               setName('')
               setDraft(EMPTY_SETTINGS)
               onSaved()
@@ -167,10 +167,10 @@ function NewModelCard({ onSaved, stale }: { onSaved: () => void; stale: boolean 
   )
 }
 
-/** The catalog FrameServices of type inference choose from. */
+/** The catalog HearthServices of type inference choose from. */
 export function InferenceModelsView() {
   const { t } = useI18n()
-  const { state, reload } = useLiveResource<InferenceModel[]>(() => frame.inferenceModels.list(), [], [frame.inferenceModels.watchPath()])
+  const { state, reload } = useLiveResource<InferenceModel[]>(() => hearthrack.inferenceModels.list(), [], [hearthrack.inferenceModels.watchPath()])
   return (
     <div className="space-y-4">
       <LiveStates state={state} emptyLabel={t('infm.empty')} />

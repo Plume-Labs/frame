@@ -1,4 +1,4 @@
-# What frame-updater may change on the workloads it patches: the image of a
+# What hearthrack-updater may change on the workloads it patches: the image of a
 # container, nothing else, and only to a digest.
 #
 # RBAC cannot say that (a `patch` is not bounded to a field, see rbac.yaml), so
@@ -35,7 +35,7 @@
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: frame-updater-image-only
+  name: hearthrack-updater-image-only
 spec:
   failurePolicy: Fail
   matchConstraints:
@@ -46,7 +46,7 @@ spec:
         resources: [deployments, daemonsets]
   matchConditions:
     - name: is-the-updater
-      expression: "request.userInfo.username == 'system:serviceaccount:frame-system:frame-updater'"
+      expression: "request.userInfo.username == 'system:serviceaccount:hearthrack-system:hearthrack-updater'"
   variables:
     - name: oldWorkload
       expression: "dyn(oldObject.spec)"
@@ -163,7 +163,7 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding
 metadata:
-  name: frame-updater-image-only
+  name: hearthrack-updater-image-only
 spec:
-  policyName: frame-updater-image-only
+  policyName: hearthrack-updater-image-only
   validationActions: [Deny]

@@ -186,7 +186,7 @@ export function generateClusterNodes(count: number = 32): ClusterNode[] {
       storage: generateStorageInfo(),
       hardware,
       // Local clusters have no availability zones — every node sits in the one
-      // local topology. `zone` stays on the model because the FrameNode CRD
+      // local topology. `zone` stays on the model because the HearthNode CRD
       // carries an optional `spec.zone`; racks are a flat list.
       zone: LOCAL_ZONE,
       rackId: `rack-${String(rackIndex + 1).padStart(2, '0')}`,

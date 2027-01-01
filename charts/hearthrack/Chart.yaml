@@ -1,7 +1,7 @@
 apiVersion: v2
 name: hearthrack
 description: |
-  Hearthrack (formerly Frame) Kubernetes platform operator: node classification, hardware over
+  Hearthrack Kubernetes platform operator: node classification, hardware over
   Redfish, Debian provisioning, workload scheduling, resource quotas, and
   service provisioning, driven by CRDs with validating/defaulting webhooks. Packages the operator only — the React
   control-plane UI and authd are out of scope for this chart.
@@ -13,7 +13,7 @@ home: https://github.com/hearthrack/hearthrack
 sources:
   - https://github.com/hearthrack/hearthrack
 keywords:
-  - frame
+  - hearthrack
   - kubebuilder
   - operator
   - kubernetes

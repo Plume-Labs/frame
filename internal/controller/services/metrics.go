@@ -6,21 +6,21 @@ import (
 )
 
 var (
-	frameServiceReady = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "frame_frameservice_ready_total",
-		Help: "Total number of FrameService reconciles that reached Ready.",
+	hearthServiceReady = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "hearthrack_service_ready_total",
+		Help: "Total number of HearthService reconciles that reached Ready.",
 	})
-	frameServiceProvisionFailed = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "frame_frameservice_provision_failed_total",
-		Help: "Total number of FrameService provisioning attempts that returned an error.",
+	hearthServiceProvisionFailed = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "hearthrack_service_provision_failed_total",
+		Help: "Total number of HearthService provisioning attempts that returned an error.",
 	})
-	frameServiceUnknownType = prometheus.NewCounter(prometheus.CounterOpts{
-		Name: "frame_frameservice_unknown_type_total",
-		Help: "Total number of FrameService reconciles for a type no provider answers to.",
+	hearthServiceUnknownType = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "hearthrack_service_unknown_type_total",
+		Help: "Total number of HearthService reconciles for a type no provider answers to.",
 	})
 )
 
 func init() {
 	metrics.Registry.MustRegister(
-		frameServiceReady, frameServiceProvisionFailed, frameServiceUnknownType)
+		hearthServiceReady, hearthServiceProvisionFailed, hearthServiceUnknownType)
 }

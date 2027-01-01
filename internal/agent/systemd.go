@@ -184,7 +184,7 @@ var activeEnterLayouts = []string{
 
 // UnitActiveEnterTimestamp asks systemd when unit last entered the active
 // state. This is the only evidence the controller accepts that a restart
-// actually happened (see internal/controller/frame/nodetuning_rollout.go): a
+// actually happened (see internal/controller/hearthrack/nodetuning_rollout.go): a
 // node going NotReady is not evidence, because a healthy k3s restart usually
 // never flaps the node at all.
 //
@@ -221,7 +221,7 @@ const (
 	// restartTransientUnit names the transient unit systemd-run creates. Fixed
 	// per target unit so a second request reuses the same name instead of
 	// littering the node with one transient unit per restart it ever did.
-	restartTransientUnit = "frame-agent-restart-%s"
+	restartTransientUnit = "hearthrack-agent-restart-%s"
 
 	// defaultRestartDelay is how long systemd waits before running the
 	// restart. It only has to outlive this process's own tick — the point of

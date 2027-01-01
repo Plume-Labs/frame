@@ -244,7 +244,7 @@ out: %s
 // scratch directory, rather than a t.TempDir() tied to whichever test calls
 // it, so it can be reused as a plain value builder.
 func validConfig(mutate func(*Config)) Config {
-	dir, err := os.MkdirTemp("", "frame-bootstrap-cfg-")
+	dir, err := os.MkdirTemp("", "hearthrack-bootstrap-cfg-")
 	if err != nil {
 		panic(err)
 	}

@@ -131,7 +131,7 @@ limit: a compromised agent, or anyone who can patch Nodes, can ask any node to
 wipe its free disks.
 
 **Ceph.** The manager holds a second dashboard account, used only by the OSD
-replacement (`frame-ceph-operator` Secret, docs/osd-replacement.md), with
+replacement (`hearthrack-ceph-operator` Secret, docs/osd-replacement.md), with
 `read`, `update` and `create` on the dashboard's `osd` scope and `read` on
 `pool`. The routes it sends are fixed in `internal/cephmgr/operator.go`: out,
 in, purge of one OSD, and reads. What a stolen copy of that account allows is
@@ -146,7 +146,7 @@ label. An approval written before its step is cleared when the step starts
 and does not count. **A path by which the manager purges an OSD, or the agent
 wipes a disk, without the matching serial retyped at its step is a
 vulnerability.** The same account sends the everyday gestures of
-`FrameCephAction` (in, out, restart, scrub, a flag for a while): out and
+`HearthCephAction` (in, out, restart, scrub, a flag for a while): out and
 restart only when every PG is active+clean and every OSD up and in, and a
 flag is unset at the end of its duration; **an out or a restart sent while
 that check fails, or a flag left set past its end by Hearthrack, is a bug to

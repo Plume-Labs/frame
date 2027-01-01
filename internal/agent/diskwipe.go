@@ -34,13 +34,13 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Wiping a new disk for an OSD replacement: the agent's one destructive
 // storage act. Its boundary, each point with a test:
 //
-//   - the request (framev1beta1.DiskWipeRequest, on the Node) names a by-id
+//   - the request (hearthrackv1beta1.DiskWipeRequest, on the Node) names a by-id
 //     path and a serial; the agent acts only when its own lsblk of the same
 //     tick reports exactly one whole disk at that path, with that serial,
 //     and that disk is "free" (occupancyOf: no signature, no partition, no
@@ -75,7 +75,7 @@ import (
 const wipeRequestMaxAge = 5 * time.Minute
 
 // wipeRecordPath is the host file holding every request id acted on.
-const wipeRecordPath = "var/lib/frame-agent/disk-wipe-acted"
+const wipeRecordPath = "var/lib/hearthrack-agent/disk-wipe-acted"
 
 // wipeByIDPath is the shape of a path the agent will wipe.
 var wipeByIDPath = regexp.MustCompile(`^/dev/disk/by-id/(wwn-0x[0-9a-fA-F]{8,64}|nvme-(eui|nvme)\.[0-9a-zA-Z._-]{4,96})$`)
@@ -182,21 +182,21 @@ func DefaultWipeEnv(root string) WipeEnv {
 // ServiceWipeRequest answers the Node's wipe request, if one is pending.
 // disks is this tick's lsblk read.
 func ServiceWipeRequest(ctx context.Context, c client.Client, nodeName string,
-	disks []framev1beta1.ObservedDisk, x StorageExecutor, env WipeEnv) error {
+	disks []hearthrackv1beta1.ObservedDisk, x StorageExecutor, env WipeEnv) error {
 	var node corev1.Node
 	if err := c.Get(ctx, client.ObjectKey{Name: nodeName}, &node); err != nil {
 		return fmt.Errorf("reading node %s: %w", nodeName, err)
 	}
-	raw := node.Annotations[framev1beta1.DiskWipeRequestAnnotation]
+	raw := node.Annotations[hearthrackv1beta1.DiskWipeRequestAnnotation]
 	if raw == "" {
 		return nil
 	}
-	var req framev1beta1.DiskWipeRequest
+	var req hearthrackv1beta1.DiskWipeRequest
 	if err := json.Unmarshal([]byte(raw), &req); err != nil || !wipeRequestID.MatchString(req.ID) {
 		return fmt.Errorf("disk wipe request on %s is unreadable; ignored", nodeName)
 	}
-	if prev, ok := node.Annotations[framev1beta1.DiskWipeResultAnnotation]; ok {
-		var res framev1beta1.DiskWipeResult
+	if prev, ok := node.Annotations[hearthrackv1beta1.DiskWipeResultAnnotation]; ok {
+		var res hearthrackv1beta1.DiskWipeResult
 		if json.Unmarshal([]byte(prev), &res) == nil && res.ID == req.ID {
 			return nil // answered
 		}
@@ -216,7 +216,7 @@ func ServiceWipeRequest(ctx context.Context, c client.Client, nodeName string,
 		if node.Annotations == nil {
 			node.Annotations = map[string]string{}
 		}
-		node.Annotations[framev1beta1.DiskWipeResultAnnotation] = string(out)
+		node.Annotations[hearthrackv1beta1.DiskWipeResultAnnotation] = string(out)
 		if err = c.Patch(ctx, &node, client.MergeFromWithOptions(base, client.MergeFromWithOptimisticLock{})); !apierrors.IsConflict(err) {
 			break
 		}
@@ -231,11 +231,11 @@ func ServiceWipeRequest(ctx context.Context, c client.Client, nodeName string,
 	return nil
 }
 
-func refused(format string, a ...any) framev1beta1.DiskWipeResult {
-	return framev1beta1.DiskWipeResult{Message: "refused: " + fmt.Sprintf(format, a...)}
+func refused(format string, a ...any) hearthrackv1beta1.DiskWipeResult {
+	return hearthrackv1beta1.DiskWipeResult{Message: "refused: " + fmt.Sprintf(format, a...)}
 }
 
-func wipe(req framev1beta1.DiskWipeRequest, disks []framev1beta1.ObservedDisk, x StorageExecutor, env WipeEnv) framev1beta1.DiskWipeResult {
+func wipe(req hearthrackv1beta1.DiskWipeRequest, disks []hearthrackv1beta1.ObservedDisk, x StorageExecutor, env WipeEnv) hearthrackv1beta1.DiskWipeResult {
 	now := env.Now()
 	if req.RequestedAt.IsZero() {
 		return refused("request has no date")
@@ -254,7 +254,7 @@ func wipe(req framev1beta1.DiskWipeRequest, disks []framev1beta1.ObservedDisk, x
 		return refused("cannot read the record of past wipes: %v", err)
 	}
 	if slices.Contains(acted, req.ID) {
-		return framev1beta1.DiskWipeResult{Ran: true, Message: "refused: request " + req.ID + " was already acted on by this node; its outcome is unknown, inspect the disk"}
+		return hearthrackv1beta1.DiskWipeResult{Ran: true, Message: "refused: request " + req.ID + " was already acted on by this node; its outcome is unknown, inspect the disk"}
 	}
 
 	d, why := wipeTarget(req, disks, env)
@@ -283,7 +283,7 @@ func wipe(req framev1beta1.DiskWipeRequest, disks []framev1beta1.ObservedDisk, x
 			notes = append(notes, "sgdisk not installed on the node, skipped (wipefs -a already cleared both GPT headers)")
 			continue
 		}
-		return framev1beta1.DiskWipeResult{Ran: true, Message: clipRunes(fmt.Sprintf("%s failed: %v %s", argv[0], err, strings.TrimSpace(stderr)), 500)}
+		return hearthrackv1beta1.DiskWipeResult{Ran: true, Message: clipRunes(fmt.Sprintf("%s failed: %v %s", argv[0], err, strings.TrimSpace(stderr)), 500)}
 	}
 	if res, bad := verifyNoBlueStoreLabel(x, req.ByIDPath, size); bad {
 		return res
@@ -293,7 +293,7 @@ func wipe(req framev1beta1.DiskWipeRequest, disks []framev1beta1.ObservedDisk, x
 	if len(notes) > 0 {
 		msg += "; " + strings.Join(notes, "; ")
 	}
-	return framev1beta1.DiskWipeResult{OK: true, Ran: true, Message: clipRunes(msg, 500)}
+	return hearthrackv1beta1.DiskWipeResult{OK: true, Ran: true, Message: clipRunes(msg, 500)}
 }
 
 func actedIDs(root string) ([]string, error) {
@@ -343,24 +343,24 @@ func wipeDiskSize(x StorageExecutor, byID string) (int64, error) {
 // verifyNoBlueStoreLabel reads 4 KiB at each label offset: a BlueStore label
 // left anywhere makes Rook take the disk for the OSD it was (osd.6 came back
 // from the dead that way). The result is the answer to give when bad.
-func verifyNoBlueStoreLabel(x StorageExecutor, byID string, size int64) (framev1beta1.DiskWipeResult, bool) {
+func verifyNoBlueStoreLabel(x StorageExecutor, byID string, size int64) (hearthrackv1beta1.DiskWipeResult, bool) {
 	offs := labelOffsets(size)
 	for i, argv := range wipeVerifyArgvs(byID, size) {
 		out, stderr, err := x.Exec(append(slices.Clone(timeoutPrefix), argv...))
 		if err != nil {
-			return framev1beta1.DiskWipeResult{Ran: true, Message: clipRunes(fmt.Sprintf("verification read %d failed: %v %s", i, err, strings.TrimSpace(stderr)), 500)}, true
+			return hearthrackv1beta1.DiskWipeResult{Ran: true, Message: clipRunes(fmt.Sprintf("verification read %d failed: %v %s", i, err, strings.TrimSpace(stderr)), 500)}, true
 		}
 		if strings.Contains(out, bluestoreMagic) {
-			return framev1beta1.DiskWipeResult{Ran: true, Message: clipRunes(fmt.Sprintf("a %q label is still there at offset %d GiB of %s after the wipe: not usable, inspect the disk", bluestoreMagic, offs[i]/gib, byID), 500)}, true
+			return hearthrackv1beta1.DiskWipeResult{Ran: true, Message: clipRunes(fmt.Sprintf("a %q label is still there at offset %d GiB of %s after the wipe: not usable, inspect the disk", bluestoreMagic, offs[i]/gib, byID), 500)}, true
 		}
 	}
-	return framev1beta1.DiskWipeResult{}, false
+	return hearthrackv1beta1.DiskWipeResult{}, false
 }
 
 // wipeTarget checks the disk the request names against this tick's lsblk
 // read and the host: it returns the disk, or why it is refused.
-func wipeTarget(req framev1beta1.DiskWipeRequest, disks []framev1beta1.ObservedDisk, env WipeEnv) (d framev1beta1.ObservedDisk, why string) {
-	var match []framev1beta1.ObservedDisk
+func wipeTarget(req hearthrackv1beta1.DiskWipeRequest, disks []hearthrackv1beta1.ObservedDisk, env WipeEnv) (d hearthrackv1beta1.ObservedDisk, why string) {
+	var match []hearthrackv1beta1.ObservedDisk
 	for _, c := range disks {
 		if c.ByIDPath == req.ByIDPath {
 			match = append(match, c)

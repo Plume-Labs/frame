@@ -37,7 +37,7 @@ import (
 var Components = []string{"controller", "provisiond", "authd", "uiproxy", "agent", "node-updates", "ui"}
 
 // UpdaterComponent is the updater's own image. A release names it, but the
-// updater never applies it: it asks the operator to (FrameUpdate.status.updater).
+// updater never applies it: it asks the operator to (HearthUpdate.status.updater).
 const UpdaterComponent = "updater"
 
 // IsPinnedImage reports whether ref is an image reference pinned by a sha256

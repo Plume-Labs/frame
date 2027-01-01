@@ -25,7 +25,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/yaml"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
@@ -158,7 +158,7 @@ containers:
     name: shm
 enableServiceLinks: false
 nodeSelector:
-  frame.plume-labs.io/service-class: LOW
+  hearthrack.com/service-class: LOW
 runtimeClassName: nvidia
 securityContext:
   seccompProfile:
@@ -214,7 +214,7 @@ func TestStrataRefusesWhatItDoesNotHave(t *testing.T) {
 	a = newStrata(t)
 	a.svc.Spec.Parameters[parallelParam] = "9"
 	wantRefusal(t, a.admit(), "at most 8 requests")
-	for _, none := range []framev1beta1.ParameterValue{"0", "-1"} { // no limit there, or nearly
+	for _, none := range []hearthrackv1beta1.ParameterValue{"0", "-1"} { // no limit there, or nearly
 		a = newStrata(t)
 		a.svc.Spec.Parameters[reasoningBudgetParam] = none
 		wantRefusal(t, a.admit(), "reasoningBudget is at least 1")
@@ -255,11 +255,11 @@ func TestStrataOverwritesNoVolumeButItsOwn(t *testing.T) {
 			return a.c.Update(ctx, &pvc)
 		}
 	}
-	other := func(params map[string]framev1beta1.ParameterValue) func(*placement) error {
+	other := func(params map[string]hearthrackv1beta1.ParameterValue) func(*placement) error {
 		return func(a *placement) error {
-			return a.c.Create(ctx, &servicesv1beta1.FrameService{
+			return a.c.Create(ctx, &servicesv1beta1.HearthService{
 				ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "added"},
-				Spec:       servicesv1beta1.FrameServiceSpec{Type: "inference", Parameters: params},
+				Spec:       servicesv1beta1.HearthServiceSpec{Type: "inference", Parameters: params},
 			})
 		}
 	}
@@ -280,10 +280,10 @@ func TestStrataOverwritesNoVolumeButItsOwn(t *testing.T) {
 	}{
 		"no consent":              {annotate(""), reasonVolumeNotDedicated},
 		"given to another":        {annotate("other"), reasonVolumeNotDedicated},
-		"another FrameService's":  {other(map[string]framev1beta1.ParameterValue{"model": "local", "modelCache": "big-data"}), reasonVolumeNotDedicated},
-		"an adopted one's":        {other(map[string]framev1beta1.ParameterValue{"modelCache": "big-data", adoptParam: yes}), reasonVolumeNotDedicated},
+		"another HearthService's": {other(map[string]hearthrackv1beta1.ParameterValue{"model": "local", "modelCache": "big-data"}), reasonVolumeNotDedicated},
+		"an adopted one's":        {other(map[string]hearthrackv1beta1.ParameterValue{"modelCache": "big-data", adoptParam: yes}), reasonVolumeNotDedicated},
 		"another pod's":           {pod("x", corev1.PodRunning), reasonVolumeNotDedicated},
-		"another, on another one": {other(map[string]framev1beta1.ParameterValue{"model": "local"}), rolloutInProgressReason},
+		"another, on another one": {other(map[string]hearthrackv1beta1.ParameterValue{"model": "local"}), rolloutInProgressReason},
 		"a finished pod's":        {pod("x", corev1.PodSucceeded), rolloutInProgressReason},
 		"its own pod's":           {pod("helper", corev1.PodRunning), rolloutInProgressReason},
 	} {
@@ -501,7 +501,7 @@ func TestStrataReturnsToTheSettingsThatWorked(t *testing.T) {
 func TestAnInstanceKeepsItsEngine(t *testing.T) {
 	for _, c := range [][2]string{{"big", "local"}, {"local", "big"}} {
 		a := newStrata(t)
-		set := func(model string) { a.svc.Spec.Parameters["model"] = framev1beta1.ParameterValue(model) }
+		set := func(model string) { a.svc.Spec.Parameters["model"] = hearthrackv1beta1.ParameterValue(model) }
 		set(c[0])
 		a.reconcile(rolloutInProgressReason)
 		before := a.deployment()

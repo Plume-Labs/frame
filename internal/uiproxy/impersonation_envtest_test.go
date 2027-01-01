@@ -22,7 +22,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/uiproxy"
 )
 
@@ -47,7 +47,7 @@ func (s stubVerifier) Verify(context.Context, string) (uiproxy.Identity, error) 
 
 func TestMain(m *testing.M) {
 	testEnv = &envtest.Environment{
-		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "bin", "crd-render")},
+		CRDDirectoryPaths:     []string{filepath.Join("..", "..", "config", "crd", "bases")},
 		ErrorIfCRDPathMissing: true,
 	}
 	if dir := os.Getenv("KUBEBUILDER_ASSETS"); dir == "" {
@@ -60,10 +60,10 @@ func TestMain(m *testing.M) {
 	var err error
 	restCfg, err = testEnv.Start()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "envtest start failed: %v\nRun `make crd-render setup-envtest` (or `make test`, which does both) before this suite.\n", err)
+		fmt.Fprintf(os.Stderr, "envtest start failed: %v\nRun `make manifests setup-envtest` (or `make test`, which does both) before this suite.\n", err)
 		os.Exit(1)
 	}
-	if err := framev1beta1.AddToScheme(scheme.Scheme); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(scheme.Scheme); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -77,7 +77,7 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// bindGroups gives frame:operators the right to patch nodes and frame:viewers
+// bindGroups gives hearthrack:operators the right to patch nodes and hearthrack:viewers
 // only the right to read them — the shape the real tier bindings have.
 func bindGroups(t *testing.T) {
 	t.Helper()
@@ -87,15 +87,15 @@ func bindGroups(t *testing.T) {
 		verbs []string
 		group string
 	}{
-		{"test-node-patcher", []string{"get", "list", "patch"}, "frame:operators"},
-		{"test-node-reader", []string{"get", "list"}, "frame:viewers"},
+		{"test-node-patcher", []string{"get", "list", "patch"}, "hearthrack:operators"},
+		{"test-node-reader", []string{"get", "list"}, "hearthrack:viewers"},
 	}
 	for _, r := range roles {
 		cr := &rbacv1.ClusterRole{
 			ObjectMeta: metav1.ObjectMeta{Name: r.name},
 			Rules: []rbacv1.PolicyRule{
 				{APIGroups: []string{""}, Resources: []string{"nodes"}, Verbs: r.verbs},
-				{APIGroups: []string{"frame.plume-labs.io"}, Resources: []string{"frametasks"}, Verbs: []string{"get", "list"}},
+				{APIGroups: []string{"hearthrack.com"}, Resources: []string{"hearthtasks"}, Verbs: []string{"get", "list"}},
 			},
 		}
 		if err := k8sClient.Create(ctx, cr); err != nil && !apierrorsIsAlreadyExists(err) {
@@ -133,7 +133,7 @@ func proxyFor(t *testing.T, id uiproxy.Identity) *uiproxy.Proxy {
 		Recorder:    uiproxy.NewRecorder(k8sClient, "default", nil),
 		Upstream:    u,
 		Transport:   tr,
-		GroupPrefix: "frame:",
+		GroupPrefix: "hearthrack:",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -171,7 +171,7 @@ func TestOperatorMayPatchWhereViewerMayNot(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/w2", bytes.NewReader(body))
 			req.Header.Set("Authorization", "Bearer stub")
 			req.Header.Set("Content-Type", "application/merge-patch+json")
-			req.Header.Set("X-Frame-Action", "cordon node w2")
+			req.Header.Set("X-Hearthrack-Action", "cordon node w2")
 			rec := httptest.NewRecorder()
 			p.ServeHTTP(rec, req)
 
@@ -179,23 +179,23 @@ func TestOperatorMayPatchWhereViewerMayNot(t *testing.T) {
 				t.Fatalf("got %d, want %d — body: %s", rec.Code, tc.wantCode, rec.Body.String())
 			}
 
-			var tasks framev1beta1.FrameTaskList
+			var tasks hearthrackv1beta1.HearthTaskList
 			if err := k8sClient.List(context.Background(), &tasks, client.InNamespace("default")); err != nil {
 				t.Fatal(err)
 			}
 			// Exactly one, not "at least one": a scan that kept the last
 			// match would silently pick the wrong object the moment a
-			// second envtest spec ever wrote a FrameTask for the same user
+			// second envtest spec ever wrote a HearthTask for the same user
 			// into this namespace — precisely the failure mode this file
 			// exists to rule out.
-			var matches []framev1beta1.FrameTask
+			var matches []hearthrackv1beta1.HearthTask
 			for i := range tasks.Items {
 				if tasks.Items[i].Spec.User == tc.id.User {
 					matches = append(matches, tasks.Items[i])
 				}
 			}
 			if len(matches) != 1 {
-				t.Fatalf("found %d FrameTasks for %s, want exactly 1", len(matches), tc.id.User)
+				t.Fatalf("found %d HearthTasks for %s, want exactly 1", len(matches), tc.id.User)
 			}
 			found := &matches[0]
 			if int(found.Status.HTTPCode) != tc.wantCode {

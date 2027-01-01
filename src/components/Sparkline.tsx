@@ -1,4 +1,4 @@
-import { MetricSeries } from '@/lib/frame-sdk'
+import { MetricSeries } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import { Tone, TONE_TEXT } from '@/lib/thresholds'
 import { cn } from '@/lib/utils'

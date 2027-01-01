@@ -11,11 +11,11 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func key(id, label string) framev1beta1.WebAuthnCredential {
-	return framev1beta1.WebAuthnCredential{
+func key(id, label string) hearthrackv1beta1.WebAuthnCredential {
+	return hearthrackv1beta1.WebAuthnCredential{
 		ID: id, PublicKey: "cHVibGljLWtleS1tYXRlcmlhbA", SignCount: 3,
 		AddedAt: metav1.Now(), Label: label,
 	}
@@ -45,7 +45,7 @@ func decodeCredentials(t *testing.T, rec *httptest.ResponseRecorder) []credentia
 }
 
 func TestListCredentialsReturnsTheCallersOwnKeysWithoutPublicKeyMaterial(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleViewer,
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer,
 		key("a2V5LW9uZQ", "YubiKey 5C"), key("a2V5LXR3bw", "Pixel 8"))
 	srv := testServer(t, alice)
 
@@ -73,7 +73,7 @@ func TestListCredentialsReturnsTheCallersOwnKeysWithoutPublicKeyMaterial(t *test
 }
 
 func TestListCredentialsNeedsASession(t *testing.T) {
-	srv := testServer(t, fixture("alice", "alice@example.com", framev1beta1.RoleViewer, key("a2V5", "k")))
+	srv := testServer(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer, key("a2V5", "k")))
 	req := httptest.NewRequest(http.MethodGet, "/auth/credentials", nil)
 	rec := httptest.NewRecorder()
 	srv.ServeHTTP(rec, req)
@@ -83,9 +83,9 @@ func TestListCredentialsNeedsASession(t *testing.T) {
 }
 
 func TestAdminCanReadAnotherAccountsCredentialsAndAViewerCannot(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin, key("cm9vdC1rZXk", "root key"))
-	bob := fixture("bob", "bob@example.com", framev1beta1.RoleViewer, key("Ym9iLWtleQ", "bob key"))
-	viewer := fixture("eve", "eve@example.com", framev1beta1.RoleViewer, key("ZXZlLWtleQ", "eve key"))
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin, key("cm9vdC1rZXk", "root key"))
+	bob := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer, key("Ym9iLWtleQ", "bob key"))
+	viewer := fixture("eve", "eve@example.com", hearthrackv1beta1.RoleViewer, key("ZXZlLWtleQ", "eve key"))
 	srv := testServer(t, admin, bob, viewer)
 
 	rec := doWithCookieMethod(t, srv, http.MethodGet,
@@ -108,7 +108,7 @@ func TestAdminCanReadAnotherAccountsCredentialsAndAViewerCannot(t *testing.T) {
 }
 
 func TestRevokeRemovesTheCallersOwnKey(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleViewer,
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer,
 		key("a2V5LW9uZQ", "YubiKey 5C"), key("a2V5LXR3bw", "Pixel 8"))
 	srv := testServer(t, alice)
 	session := sessionFor(t, srv, alice)
@@ -124,7 +124,7 @@ func TestRevokeRemovesTheCallersOwnKey(t *testing.T) {
 }
 
 func TestRevokeAnUnknownKeyIs404(t *testing.T) {
-	alice := fixture("alice", "alice@example.com", framev1beta1.RoleViewer, key("a2V5LW9uZQ", "k"))
+	alice := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer, key("a2V5LW9uZQ", "k"))
 	srv := testServer(t, alice)
 	rec := doWithCookieMethod(t, srv, http.MethodDelete,
 		"/auth/credentials/bm90LWEta2V5", sessionFor(t, srv, alice))
@@ -137,7 +137,7 @@ func TestRevokeAnUnknownKeyIs404(t *testing.T) {
 // Store.RemoveCredential is broader than that, and this proves it through the
 // route rather than restating it in the handler.
 func TestRevokeRefusesToStrandTheLastAdmin(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin, key("cm9vdC1rZXk", "only key"))
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin, key("cm9vdC1rZXk", "only key"))
 	srv := testServer(t, admin)
 	session := sessionFor(t, srv, admin)
 
@@ -161,9 +161,9 @@ func TestRevokeRefusesToStrandTheLastAdmin(t *testing.T) {
 }
 
 func TestRevokeRefusesAViewerActingOnSomeoneElse(t *testing.T) {
-	bob := fixture("bob", "bob@example.com", framev1beta1.RoleViewer,
+	bob := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer,
 		key("Ym9iLW9uZQ", "one"), key("Ym9iLXR3bw", "two"))
-	eve := fixture("eve", "eve@example.com", framev1beta1.RoleViewer, key("ZXZlLWtleQ", "eve"))
+	eve := fixture("eve", "eve@example.com", hearthrackv1beta1.RoleViewer, key("ZXZlLWtleQ", "eve"))
 	srv := testServer(t, bob, eve)
 
 	rec := doWithCookieMethod(t, srv, http.MethodDelete,
@@ -179,8 +179,8 @@ func TestRevokeRefusesAViewerActingOnSomeoneElse(t *testing.T) {
 }
 
 func TestAdminCanRevokeAnotherAccountsKey(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin, key("cm9vdC1rZXk", "root"))
-	bob := fixture("bob", "bob@example.com", framev1beta1.RoleViewer,
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin, key("cm9vdC1rZXk", "root"))
+	bob := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer,
 		key("Ym9iLW9uZQ", "one"), key("Ym9iLXR3bw", "two"))
 	srv := testServer(t, admin, bob)
 
@@ -197,7 +197,7 @@ func TestAdminCanRevokeAnotherAccountsKey(t *testing.T) {
 }
 
 func TestCredentialsForAnUnknownUserIs404(t *testing.T) {
-	admin := fixture("root", "root@example.com", framev1beta1.RoleAdmin, key("cm9vdC1rZXk", "root"))
+	admin := fixture("root", "root@example.com", hearthrackv1beta1.RoleAdmin, key("cm9vdC1rZXk", "root"))
 	srv := testServer(t, admin)
 	rec := doWithCookieMethod(t, srv, http.MethodGet,
 		"/auth/credentials?user=ghost%40example.com", sessionFor(t, srv, admin))
@@ -210,7 +210,7 @@ func TestErrLastCredentialIsTypedNotTextual(t *testing.T) {
 	// The route distinguishes "refused on purpose" (409) from "the apiserver
 	// failed" (500). Matching on message text would make that distinction a
 	// string comparison one reword away from turning every refusal into a 500.
-	s := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleViewer, key("b25seQ", "only")))
+	s := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleViewer, key("b25seQ", "only")))
 	u, err := s.ByEmail(context.Background(), "alice@example.com")
 	if err != nil {
 		t.Fatalf("ByEmail: %v", err)
@@ -233,9 +233,9 @@ func TestErrLastCredentialIsTypedNotTextual(t *testing.T) {
 // that exists nowhere at all. If the two ever diverge, the response starts
 // telling an attacker which credential IDs are real.
 func TestRevokeIsScopedToTheCallersOwnAccountNotAGlobalCredentialLookup(t *testing.T) {
-	bob := fixture("bob", "bob@example.com", framev1beta1.RoleViewer,
+	bob := fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer,
 		key("Ym9iLW9uZQ", "one"), key("Ym9iLXR3bw", "two"))
-	eve := fixture("eve", "eve@example.com", framev1beta1.RoleViewer, key("ZXZlLWtleQ", "eve"))
+	eve := fixture("eve", "eve@example.com", hearthrackv1beta1.RoleViewer, key("ZXZlLWtleQ", "eve"))
 	srv := testServer(t, bob, eve)
 
 	// eve addresses one of bob's real credential IDs directly, with no

@@ -59,8 +59,8 @@ func TestOpenRejectsOtherKey(t *testing.T) {
 // (cmd/authd/main.go builds a single ChallengeCodec and hands it to both
 // NewAuthenticator and ServerConfig.Codec), so without a purpose baked into
 // the signature a token sealed for one role would verify just as well for
-// the other — a 12-hour session cookie presented as frame_challenge would
-// open, and a sealed challenge presented as frame_session would open and
+// the other — a 12-hour session cookie presented as hearthrack_challenge would
+// open, and a sealed challenge presented as hearthrack_session would open and
 // reach Store.ByEmail. Sealing under one purpose and opening under the other
 // must fail exactly like a tampered payload or a mismatched key.
 func TestOpenRejectsWrongPurpose(t *testing.T) {

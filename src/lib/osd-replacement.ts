@@ -1,7 +1,7 @@
 /**
- * FrameOSDReplacement, projected for the "Replace an OSD" screen.
+ * HearthOSDReplacement, projected for the "Replace an OSD" screen.
  *
- * The controller (internal/controller/frame/frameosdreplacement_controller.go)
+ * The controller (internal/controller/hearthrack/hearthosdreplacement_controller.go)
  * does every step and every check; this file only says, for the screen,
  * which step a replacement is at and what — if anything — a person has to
  * do. Two steps wait for a person: approval no. 1 (the old disk's serial,
@@ -59,7 +59,7 @@ export interface OSDReplacement {
 }
 
 /** The CR as the apiserver returns it. */
-export interface FrameOSDReplacementCR {
+export interface HearthOSDReplacementCR {
   metadata: { name: string; namespace: string; creationTimestamp?: string; resourceVersion?: string }
   spec?: {
     osdID?: number
@@ -112,7 +112,7 @@ function toDisk(d: RawDisk | undefined): ReplacementDisk | null {
   }
 }
 
-export function crToReplacement(cr: FrameOSDReplacementCR): OSDReplacement {
+export function crToReplacement(cr: HearthOSDReplacementCR): OSDReplacement {
   const s = cr.status ?? {}
   return {
     name: cr.metadata.name,
@@ -223,8 +223,8 @@ export function normalizeSerial(s: string): string {
 export function newReplacementBody(namespace: string, osdID: number, serial: string, now: Date) {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '-').toLowerCase()
   return {
-    apiVersion: 'frame.plume-labs.io/v1beta1',
-    kind: 'FrameOSDReplacement',
+    apiVersion: 'hearthrack.com/v1beta1',
+    kind: 'HearthOSDReplacement',
     metadata: { name: `osd-${osdID}-${stamp}`, namespace },
     spec: { osdID, serial: normalizeSerial(serial) },
   }

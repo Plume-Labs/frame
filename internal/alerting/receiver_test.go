@@ -20,10 +20,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-const ns = "frame-system"
+const ns = "hearthrack-system"
 
 func testScheme(t *testing.T) *runtime.Scheme {
 	t.Helper()
@@ -31,7 +31,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 	if err := corev1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
-	if err := framev1beta1.AddToScheme(s); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(s); err != nil {
 		t.Fatal(err)
 	}
 	return s
@@ -39,7 +39,7 @@ func testScheme(t *testing.T) *runtime.Scheme {
 
 func tokenSecret(value string) *corev1.Secret {
 	return &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "frame-alert-receiver-token", Namespace: ns},
+		ObjectMeta: metav1.ObjectMeta{Name: "hearthrack-alert-receiver-token", Namespace: ns},
 		Data:       map[string][]byte{"token": []byte(value)},
 	}
 }
@@ -51,13 +51,13 @@ func (c *clock) now() time.Time { return c.t }
 func newReceiver(t *testing.T, funcs *interceptor.Funcs, objs ...client.Object) (*Receiver, client.Client, *clock) {
 	t.Helper()
 	b := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlert{}).WithObjects(objs...)
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlert{}).WithObjects(objs...)
 	if funcs != nil {
 		b = b.WithInterceptorFuncs(*funcs)
 	}
 	c := b.Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)}
-	return &Receiver{Client: c, TokenReader: c, Namespace: ns, TokenSecret: "frame-alert-receiver-token",
+	return &Receiver{Client: c, TokenReader: c, Namespace: ns, TokenSecret: "hearthrack-alert-receiver-token",
 		Now: ck.now, Log: logr.Discard()}, c, ck
 }
 
@@ -136,14 +136,14 @@ func TestReceiverCreatesAFiringAlert(t *testing.T) {
 	if code := post(r, "s3cret", firing("ab12")).Code; code != http.StatusOK {
 		t.Fatalf("got %d", code)
 	}
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &fa); err != nil {
 		t.Fatal(err)
 	}
 	if fa.Spec.AlertName != "KubeCPUOvercommit" || fa.Spec.Severity != "warning" || fa.Spec.Namespace != "kube-system" {
 		t.Errorf("spec not projected from labels: %+v", fa.Spec)
 	}
-	if fa.Status.State != framev1beta1.AlertStateFiring || !fa.Status.LastReceivedAt.Time.Equal(ck.t) {
+	if fa.Status.State != hearthrackv1beta1.AlertStateFiring || !fa.Status.LastReceivedAt.Time.Equal(ck.t) {
 		t.Errorf("status: %+v", fa.Status)
 	}
 	if fa.Spec.EndsAt != nil {
@@ -159,16 +159,16 @@ func TestReceiverResolvesThenReopens(t *testing.T) {
 	res.Alerts[0].EndsAt = time.Date(2026, 9, 15, 12, 5, 0, 0, time.UTC)
 	post(r, "s3cret", res)
 
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	key := types.NamespacedName{Namespace: ns, Name: "fa-ab12"}
 	_ = c.Get(context.Background(), key, &fa)
-	if fa.Status.State != framev1beta1.AlertStateResolved || fa.Spec.EndsAt == nil {
+	if fa.Status.State != hearthrackv1beta1.AlertStateResolved || fa.Spec.EndsAt == nil {
 		t.Fatalf("not resolved: state=%s endsAt=%v", fa.Status.State, fa.Spec.EndsAt)
 	}
 
 	post(r, "s3cret", firing("ab12"))
 	_ = c.Get(context.Background(), key, &fa)
-	if fa.Status.State != framev1beta1.AlertStateFiring || fa.Spec.EndsAt != nil {
+	if fa.Status.State != hearthrackv1beta1.AlertStateFiring || fa.Spec.EndsAt != nil {
 		t.Fatalf("not reopened: state=%s endsAt=%v", fa.Status.State, fa.Spec.EndsAt)
 	}
 }
@@ -205,17 +205,17 @@ func TestReceiverDoesNotRewriteAnIdenticalResendWithin15Minutes(t *testing.T) {
 // M1: real Alertmanager timestamps carry sub-second precision, but the
 // object read back from a real apiserver only has second precision (metav1.Time
 // truncates on JSON encode). Simulate that by seeding the store with an
-// already-truncated FrameAlert, then resend at nanosecond precision: without
+// already-truncated HearthAlert, then resend at nanosecond precision: without
 // truncating before the DeepEqual comparison, this looks like a spec change
 // on every single notification and issues an empty PATCH each time.
 func TestReceiverTruncatesSubSecondPrecisionSoAnIdenticalResendDoesNotPatch(t *testing.T) {
 	startsAt := time.Date(2026, 9, 15, 11, 0, 0, 0, time.UTC)
-	existing := &framev1beta1.FrameAlert{
+	existing := &hearthrackv1beta1.HearthAlert{
 		ObjectMeta: metav1.ObjectMeta{Name: "fa-ab12", Namespace: ns},
-		Spec: framev1beta1.FrameAlertSpec{Fingerprint: "ab12", AlertName: "KubeCPUOvercommit", Severity: "warning",
+		Spec: hearthrackv1beta1.HearthAlertSpec{Fingerprint: "ab12", AlertName: "KubeCPUOvercommit", Severity: "warning",
 			Namespace: "kube-system", StartsAt: metav1.NewTime(startsAt),
 			Labels: BoundMap(firing("ab12").Alerts[0].Labels)},
-		Status: framev1beta1.FrameAlertStatus{State: framev1beta1.AlertStateFiring, LastReceivedAt: &metav1.Time{Time: startsAt}},
+		Status: hearthrackv1beta1.HearthAlertStatus{State: hearthrackv1beta1.AlertStateFiring, LastReceivedAt: &metav1.Time{Time: startsAt}},
 	}
 	writes := 0
 	funcs := &interceptor.Funcs{
@@ -246,7 +246,7 @@ func TestReceiverBoundsLabelsBeforeWriting(t *testing.T) {
 	p := firing("ab12")
 	p.Alerts[0].Annotations = map[string]string{"description": strings.Repeat("x", 10000)}
 	post(r, "s3cret", p)
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &fa)
 	if len(fa.Spec.Annotations["description"]) != 4096 {
 		t.Fatalf("annotation not truncated: %d bytes", len(fa.Spec.Annotations["description"]))

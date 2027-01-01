@@ -20,5 +20,5 @@ rm -f "$out/kiosk.squashfs"
 # dev, proc and sys stay as empty mount points.
 "$tool" export "$c" | sqfstar -quiet -no-progress -comp xz -b 1M -root-mode 755 -root-uid 0 -root-gid 0 "$out/kiosk.squashfs"
 "$tool" cp "$c:/packages.txt" "$out/packages.txt"
-install -m 0644 "$here"/hack/kiosk/{frame-kiosk.service,frame-kiosk-seatd.service,frame-kiosk-screen.service,apparmor} "$out/"
+install -m 0644 "$here"/hack/kiosk/{hearthrack-kiosk.service,hearthrack-kiosk-seatd.service,hearthrack-kiosk-screen.service,apparmor} "$out/"
 du -h "$out/kiosk.squashfs"; sha256sum "$out/kiosk.squashfs"

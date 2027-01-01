@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { toast } from 'sonner'
 import { Plus, ShareNetwork, Trash } from '@phosphor-icons/react'
 
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import type { Machine } from '@/lib/machines'
 import {
@@ -29,7 +29,7 @@ import { LiveStates } from '@/components/LiveStates'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useNow } from '@/hooks/useNow'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /** An empty number field is an absent optional, not a zero. */
 function optionalNumber(raw: string): number | undefined {
@@ -39,9 +39,9 @@ function optionalNumber(raw: string): number | undefined {
 function ExpectationsCard() {
   const { t, tm } = useI18n()
   const { state, reload } = useLiveResource<NetworkExpectations>(
-    () => frame.networkHealthPolicy.get(),
+    () => hearthrack.networkHealthPolicy.get(),
     [],
-    [frame.networkHealthPolicy.watchPath()],
+    [hearthrack.networkHealthPolicy.watchPath()],
   )
   const saved = state.phase === 'ready' ? state.data : null
   const savedKey = saved && JSON.stringify(saved)
@@ -62,7 +62,7 @@ function ExpectationsCard() {
   async function save() {
     if (!draft) return
     try {
-      await frame.networkHealthPolicy.save(draft)
+      await hearthrack.networkHealthPolicy.save(draft)
       toast.success(t('net.exp.saved'))
       reload()
     } catch (e) {
@@ -231,7 +231,7 @@ function MachineLinksCard({ machine }: { machine: Machine }) {
 /** Each node's ports and bonds as its agent reads them, and what they should be. */
 export function NetworkLinksView() {
   const { t } = useI18n()
-  const { state } = useLiveResource<Machine[]>(() => frame.machines.list(), [], [frame.machines.watchPath()], 30_000)
+  const { state } = useLiveResource<Machine[]>(() => hearthrack.machines.list(), [], [hearthrack.machines.watchPath()], 30_000)
   const list = useListWindow(state.phase === 'ready' ? state.data : [], {
     label: 'list.filterNode',
     text: (m) => [m.nodeRef, m.name],
@@ -240,7 +240,7 @@ export function NetworkLinksView() {
   return (
     <div className="space-y-6">
       <ExpectationsCard />
-      <LiveStates state={state} emptyLabel={t('net.empty.machines')} technical="FrameMachine" />
+      <LiveStates state={state} emptyLabel={t('net.empty.machines')} technical="HearthMachine" />
       {state.phase === 'ready' && (
         <>
           {list.filter}

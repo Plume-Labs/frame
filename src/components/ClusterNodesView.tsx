@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { ClusterNodeInfo, coreListPath, createFrameClient } from '@/lib/frame-sdk'
+import { ClusterNodeInfo, coreListPath, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useListWindow } from '@/components/ListWindow'
@@ -19,7 +19,7 @@ import { isStale, NEVER_READ_LABEL, powerStateLabel, stalenessLabel, type Machin
 import { useI18n } from '@/i18n/context'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /**
  * The Machines screen: one list of physical machines and cluster nodes, joined
@@ -33,7 +33,7 @@ const frame = createFrameClient()
 export function ClusterNodesView() {
   const { t, tm, tn } = useI18n()
   const { state, reload } = useLiveResource<ClusterNodeInfo[]>(
-    () => frame.cluster.nodes(),
+    () => hearthrack.cluster.nodes(),
     [],
     // The Node objects driving readiness/roles/capacity are watched, so a
     // node joining, leaving, or changing Ready refreshes immediately.
@@ -49,15 +49,15 @@ export function ClusterNodesView() {
   // The poll also re-renders the "last probe" ages, which would otherwise freeze
   // when a controller stops writing and no watch event arrives.
   const machinesRead = useLiveResource<Machine[]>(
-    () => frame.machines.list(),
+    () => hearthrack.machines.list(),
     [],
-    [frame.machines.watchPath()],
+    [hearthrack.machines.watchPath()],
     30_000,
   )
   const installsRead = useLiveResource<Install[]>(
-    () => frame.installs.list(),
+    () => hearthrack.installs.list(),
     [],
-    [frame.installs.watchPath()],
+    [hearthrack.installs.watchPath()],
     30_000,
   )
   const [selection, setSelection] = useState<{ machine?: string; node?: string }>()
@@ -68,7 +68,7 @@ export function ClusterNodesView() {
   async function setCordon(node: ClusterNodeInfo, unschedulable: boolean) {
     setBusy(node.name)
     try {
-      await frame.cluster.cordon(node.name, unschedulable)
+      await hearthrack.cluster.cordon(node.name, unschedulable)
       toast.success(t(unschedulable ? 'cn.cordoned' : 'cn.uncordoned', { name: node.name }))
       reload()
     } catch (e) {
@@ -84,7 +84,7 @@ export function ClusterNodesView() {
   async function drain(node: ClusterNodeInfo) {
     setBusy(node.name)
     try {
-      const { evicted, skipped, blocked } = await frame.cluster.drain(node.name)
+      const { evicted, skipped, blocked } = await hearthrack.cluster.drain(node.name)
       const detail =
         t('cn.drainDetail', { evicted, skipped }) + (blocked ? ` · ${t('cn.drainBlocked', { blocked })}` : '')
       // A blocked pod is not a failure of the drain, but it does mean the node

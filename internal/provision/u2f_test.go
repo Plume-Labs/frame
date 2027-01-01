@@ -50,7 +50,7 @@ func TestRenderAutoinstallWithU2FInstallsTheModuleAndConfiguresTheLogin(t *testi
 	if n < 0 {
 		t.Fatalf("no late-command configures the login: %v", late)
 	}
-	if !strings.Contains(late[len(late)-1], "99-zz-frame-lock") {
+	if !strings.Contains(late[len(late)-1], "99-zz-hearthrack-lock") {
 		t.Errorf("the relock command must stay last: %v", late[len(late)-1])
 	}
 	if strings.Contains(late[n], "pinverification=1") == false {

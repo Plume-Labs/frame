@@ -1,11 +1,11 @@
-# Three container jobs on the real FrameJob controller (batch/v1 Jobs on the
+# Three container jobs on the real HearthJob controller (batch/v1 Jobs on the
 # Kind workers): one that finishes, one that keeps running, one that fails.
 # Applied after the PriorityClasses exist (hack/demo.sh, seed_workloads).
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameJob
+apiVersion: hearthrack.com/v1beta1
+kind: HearthJob
 metadata:
   name: demo-nightly-report
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
 spec:
   serviceClass: LOW
@@ -14,11 +14,11 @@ spec:
     image: busybox:1.37
     command: ["sh", "-c", "echo building the nightly report; sleep 5; echo done"]
 ---
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameJob
+apiVersion: hearthrack.com/v1beta1
+kind: HearthJob
 metadata:
   name: demo-training-run
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
 spec:
   serviceClass: HIGH
@@ -27,11 +27,11 @@ spec:
     image: busybox:1.37
     command: ["sh", "-c", "while true; do echo training step; sleep 10; done"]
 ---
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameJob
+apiVersion: hearthrack.com/v1beta1
+kind: HearthJob
 metadata:
   name: demo-flaky-etl
-  namespace: frame-system
+  namespace: hearthrack-system
   labels: {hearthrack.demo/seeded: "true"}
 spec:
   serviceClass: MEDIUM

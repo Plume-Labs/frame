@@ -30,7 +30,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // ErrNotConfigured means no dashboard account has been provided (no
@@ -38,7 +38,7 @@ import (
 var ErrNotConfigured = errors.New("no ceph-mgr dashboard account configured")
 
 // DefaultInterval is how often the dashboard is actually read. Every
-// FrameStorage reconcile (every 2 minutes, per entry) asks; they share one
+// HearthStorage reconcile (every 2 minutes, per entry) asks; they share one
 // read per interval.
 const DefaultInterval = 5 * time.Minute
 
@@ -54,7 +54,7 @@ const DefaultInterval = 5 * time.Minute
 // readDeadline bounds one background read (login and three GETs).
 const readDeadline = 60 * time.Second
 
-// Reader turns dashboard reads into FrameStorage status, cached, and never
+// Reader turns dashboard reads into HearthStorage status, cached, and never
 // makes its caller wait on the network: Placement returns the cached result
 // at once and, when it is due, starts one refresh in the background (a
 // second caller during that refresh does not start another).
@@ -68,7 +68,7 @@ type Reader struct {
 	newClient func(Config) (*Client, error)
 
 	mu       sync.Mutex
-	last     *framev1beta1.CephPlacement
+	last     *hearthrackv1beta1.CephPlacement
 	lastAt   time.Time
 	inflight bool
 	done     chan struct{} // closed when the in-flight refresh ends (tests)
@@ -86,7 +86,7 @@ type Reader struct {
 // started in the background when the cache is older than Interval. A
 // failure is a State, never an error, and a failed list keeps its last
 // good value.
-func (r *Reader) Placement(_ context.Context) *framev1beta1.CephPlacement {
+func (r *Reader) Placement(_ context.Context) *hearthrackv1beta1.CephPlacement {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	now := r.now()
@@ -96,12 +96,12 @@ func (r *Reader) Placement(_ context.Context) *framev1beta1.CephPlacement {
 		prev := r.last.DeepCopy()
 		done := r.done
 		go func() {
-			var res *framev1beta1.CephPlacement
+			var res *hearthrackv1beta1.CephPlacement
 			defer func() {
 				// A panic in a read must end as a State, not kill the
 				// manager nor leave inflight set forever.
 				if rec := recover(); rec != nil {
-					res = withLast(&framev1beta1.CephPlacement{State: "Error", Message: clip(fmt.Sprintf("internal error while reading the dashboard: %v", rec), 256)}, prev)
+					res = withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: clip(fmt.Sprintf("internal error while reading the dashboard: %v", rec), 256)}, prev)
 				}
 				r.mu.Lock()
 				r.last, r.lastAt, r.inflight = res, now, false
@@ -145,7 +145,7 @@ func (r *Reader) interval() time.Duration {
 
 // withLast fills out's missing lists — and their dates — from prev, the
 // last result.
-func withLast(out *framev1beta1.CephPlacement, prev *framev1beta1.CephPlacement) *framev1beta1.CephPlacement {
+func withLast(out *hearthrackv1beta1.CephPlacement, prev *hearthrackv1beta1.CephPlacement) *hearthrackv1beta1.CephPlacement {
 	if prev != nil {
 		if out.Pools == nil {
 			out.Pools, out.PoolsReadAt = prev.Pools, prev.PoolsReadAt
@@ -165,34 +165,34 @@ func withLast(out *framev1beta1.CephPlacement, prev *framev1beta1.CephPlacement)
 
 const refusedMessage = "the dashboard refused the account; no login until the account in the Secret changes (see docs/storage-mgr-account.md)"
 
-func refusedStatus(prev *framev1beta1.CephPlacement, note string) *framev1beta1.CephPlacement {
-	return withLast(&framev1beta1.CephPlacement{State: "AuthRefused", Message: clip(refusedMessage+note, 256)}, prev)
+func refusedStatus(prev *hearthrackv1beta1.CephPlacement, note string) *hearthrackv1beta1.CephPlacement {
+	return withLast(&hearthrackv1beta1.CephPlacement{State: "AuthRefused", Message: clip(refusedMessage+note, 256)}, prev)
 }
 
 // gateStatus says why no login was sent.
-func gateStatus(prev *framev1beta1.CephPlacement, err error) *framev1beta1.CephPlacement {
+func gateStatus(prev *hearthrackv1beta1.CephPlacement, err error) *hearthrackv1beta1.CephPlacement {
 	switch {
 	case errors.Is(err, ErrLoginRefusedBefore):
 		return refusedStatus(prev, "")
 	case errors.Is(err, ErrLoginOutcomeUnknown):
-		return withLast(&framev1beta1.CephPlacement{State: "Error", Message: "no login: the outcome of a previous login with this account is unknown (outcome unknown); an operator must clear it (see docs/storage-mgr-account.md)"}, prev)
+		return withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: "no login: the outcome of a previous login with this account is unknown (outcome unknown); an operator must clear it (see docs/storage-mgr-account.md)"}, prev)
 	default:
-		return withLast(&framev1beta1.CephPlacement{State: "Error", Message: clip(err.Error(), 256)}, prev)
+		return withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: clip(err.Error(), 256)}, prev)
 	}
 }
 
-func (r *Reader) refresh(ctx context.Context, now time.Time, prev *framev1beta1.CephPlacement) (out *framev1beta1.CephPlacement) {
+func (r *Reader) refresh(ctx context.Context, now time.Time, prev *hearthrackv1beta1.CephPlacement) (out *hearthrackv1beta1.CephPlacement) {
 	cfg, err := r.Load(ctx)
 	if errors.Is(err, ErrNotConfigured) {
-		return &framev1beta1.CephPlacement{State: "NotConfigured", Message: "no dashboard account Secret"}
+		return &hearthrackv1beta1.CephPlacement{State: "NotConfigured", Message: "no dashboard account Secret"}
 	}
 	if err != nil {
-		return withLast(&framev1beta1.CephPlacement{State: "Error", Message: clip(err.Error(), 256)}, prev)
+		return withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: clip(err.Error(), 256)}, prev)
 	}
 	// Whatever the read gives, say when the pinned certificate expires.
 	defer func() { out.CertificateNotAfter = certNotAfter(cfg.CAPEM) }()
 	if r.Gate == nil {
-		return withLast(&framev1beta1.CephPlacement{State: "Error", Message: "no login: no login gate (state Secret) configured"}, prev)
+		return withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: "no login: no login gate (state Secret) configured"}, prev)
 	}
 	key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%x", cfg.BaseURL, cfg.Username, cfg.Password, cfg.ServerName, cfg.CAPEM)
 	if r.client == nil || key != r.cfgKey {
@@ -203,7 +203,7 @@ func (r *Reader) refresh(ctx context.Context, now time.Time, prev *framev1beta1.
 		c, err := mk(cfg)
 		if err != nil {
 			r.client = nil
-			return withLast(&framev1beta1.CephPlacement{State: "Error", Message: clip(err.Error(), 256)}, prev)
+			return withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: clip(err.Error(), 256)}, prev)
 		}
 		c.gate = r.Gate
 		r.client, r.cfgKey = c, key
@@ -224,7 +224,7 @@ func (r *Reader) refresh(ctx context.Context, now time.Time, prev *framev1beta1.
 		return refusedStatus(prev, note)
 	}
 	if err != nil {
-		return withLast(&framev1beta1.CephPlacement{State: "Error", Message: clip(err.Error()+note, 256)}, prev)
+		return withLast(&hearthrackv1beta1.CephPlacement{State: "Error", Message: clip(err.Error()+note, 256)}, prev)
 	}
 	at := metav1.NewTime(now)
 	out = toStatus(snap, &at)
@@ -273,7 +273,7 @@ func certNotAfter(pemData []byte) *metav1.Time {
 	}
 }
 
-// CRD bounds (api/frame/v1beta1/framestorage_types.go).
+// CRD bounds (api/hearthrack/v1beta1/hearthstorage_types.go).
 const (
 	maxPools = 64
 	maxOSDs  = 256
@@ -281,11 +281,11 @@ const (
 
 // toStatus maps a snapshot; a list the snapshot lacks (its GET failed)
 // stays nil, for withLast to fill.
-func toStatus(s *Snapshot, at *metav1.Time) *framev1beta1.CephPlacement {
-	out := &framev1beta1.CephPlacement{State: "Collected", CollectedAt: at}
+func toStatus(s *Snapshot, at *metav1.Time) *hearthrackv1beta1.CephPlacement {
+	out := &hearthrackv1beta1.CephPlacement{State: "Collected", CollectedAt: at}
 	if s.Pools != nil {
 		out.PoolsReadAt = at
-		out.Pools = []framev1beta1.CephPoolPlacement{}
+		out.Pools = []hearthrackv1beta1.CephPoolPlacement{}
 		pools := append([]Pool(nil), s.Pools...)
 		sort.Slice(pools, func(i, j int) bool { return pools[i].Name < pools[j].Name })
 		for _, p := range pools {
@@ -293,21 +293,21 @@ func toStatus(s *Snapshot, at *metav1.Time) *framev1beta1.CephPlacement {
 				out.Message = fmt.Sprintf("%d pool(s) not listed (status size limit)", len(pools)-maxPools)
 				break
 			}
-			out.Pools = append(out.Pools, framev1beta1.CephPoolPlacement{
+			out.Pools = append(out.Pools, hearthrackv1beta1.CephPoolPlacement{
 				Name: clip(p.Name, 128), Size: p.Size, MinSize: p.MinSize, CrushRule: clip(p.CrushRule, 160),
 			})
 		}
 	}
 	if s.OSDs != nil {
 		out.OSDsReadAt = at
-		out.OSDs = []framev1beta1.CephOSDWeight{}
+		out.OSDs = []hearthrackv1beta1.CephOSDWeight{}
 		osds := append([]OSD(nil), s.OSDs...)
 		sort.Slice(osds, func(i, j int) bool { return osds[i].ID < osds[j].ID })
 		for _, o := range osds {
 			if len(out.OSDs) == maxOSDs {
 				break
 			}
-			out.OSDs = append(out.OSDs, framev1beta1.CephOSDWeight{
+			out.OSDs = append(out.OSDs, hearthrackv1beta1.CephOSDWeight{
 				ID: o.ID, CrushWeight: fmt.Sprintf("%.4f", o.CrushWeight), DeviceClass: clip(o.DeviceClass, 32),
 			})
 		}

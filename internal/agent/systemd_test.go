@@ -52,7 +52,7 @@ func TestRefreshSystemdCacheWritesTrimmedOutputAndQueriesTheGivenUnit(t *testing
 		t.Fatal(err)
 	}
 
-	got, err := os.ReadFile(filepath.Join(root, "run/frame-agent/memory-ksm"))
+	got, err := os.ReadFile(filepath.Join(root, "run/hearthrack-agent/memory-ksm"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,14 +80,14 @@ func TestRefreshSystemdCacheWritesTrimmedOutputAndQueriesTheGivenUnit(t *testing
 // erases the last known-good measurement rather than just leaving it stale.
 func TestRefreshSystemdCacheDoesNotClobberCacheOnError(t *testing.T) {
 	root := t.TempDir()
-	mustWrite(t, filepath.Join(root, "run/frame-agent/memory-ksm"), "yes\n")
+	mustWrite(t, filepath.Join(root, "run/hearthrack-agent/memory-ksm"), "yes\n")
 	fake := &fakeCommandRunner{err: errors.New("boom")}
 
 	if err := RefreshSystemdCache(root, "k3s-agent", fake); err == nil {
 		t.Fatal("want an error when the command runner fails")
 	}
 
-	got, err := os.ReadFile(filepath.Join(root, "run/frame-agent/memory-ksm"))
+	got, err := os.ReadFile(filepath.Join(root, "run/hearthrack-agent/memory-ksm"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestScheduleDetachedRestartArmsATransientTimer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []string{"systemd-run", "--collect", "--on-active=5", "--unit=frame-agent-restart-k3s-agent",
+	want := []string{"systemd-run", "--collect", "--on-active=5", "--unit=hearthrack-agent-restart-k3s-agent",
 		"systemctl", "restart", "k3s-agent.service"}
 	if len(fake.calls) != 1 || !equalArgs(fake.calls[0], want) {
 		t.Fatalf("want %v, got %v", want, fake.calls)

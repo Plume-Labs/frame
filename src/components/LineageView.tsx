@@ -1,5 +1,5 @@
-import { WorkflowTrace, createFrameClient, crdListPath } from '@/lib/frame-sdk'
-import { config } from '@/lib/frame-config'
+import { WorkflowTrace, createHearthrackClient, crdListPath } from '@/lib/hearthrack-sdk'
+import { config } from '@/lib/hearthrack-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const phaseTone = (p: string) =>
   p === 'Succeeded' ? 'text-accent' : p === 'Running' ? 'text-primary' : p === 'Failed' || p === 'Error' ? 'text-destructive' : 'text-warning'
@@ -19,7 +19,7 @@ const dur = (ms: number) => (ms >= 1000 ? `${fixed(ms / 1000, 1)}s` : `${ms}ms`)
 export function LineageView() {
   const { t, tn } = useI18n()
   const { state, reload } = useLiveResource<WorkflowTrace[]>(
-    () => frame.cluster.workflows(),
+    () => hearthrack.cluster.workflows(),
     [],
     [crdListPath('argoproj.io', 'v1alpha1', 'workflows', config().namespaces.argo)],
   )

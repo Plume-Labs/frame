@@ -1,4 +1,4 @@
-# Default values for the frame chart.
+# Default values for the hearthrack chart.
 # See charts/hearthrack/README.md for the two load-bearing decisions this chart
 # makes (templated CRDs, fixed resource names) before changing either.
 
@@ -6,7 +6,7 @@ image:
   # No default: there is no published operator image yet (publishing is out
   # of scope for this chart — see charts/hearthrack/README.md). Leaving this
   # unset used to install cleanly and land in ImagePullBackOff with
-  # example.com/frame; the Deployment template now wraps it in `required` so
+  # example.com/hearthrack; the Deployment template now wraps it in `required` so
   # a missing value fails at install time with an actionable message instead.
   # `make helm-lint` / `hack/helm-parity.sh` pass --set image.repository=... explicitly
   # for this reason — that isn't this chart's real default, just how the
@@ -20,14 +20,14 @@ imagePullSecrets: []
 
 # Leader election is always on (cmd/main.go always gets --leader-elect); with
 # replicaCount > 1 the extra pods sit hot-standby behind the Lease in
-# frame-system, and this is a supported, tested configuration.
+# hearthrack-system, and this is a supported, tested configuration.
 replicaCount: 1
 
 resources:
   limits:
     cpu: 500m
     # Same as config/manager/manager.yaml, and for the same reason: the
-    # informer holds every FrameAlert, and 128Mi OOMKilled the manager once
+    # informer holds every HearthAlert, and 128Mi OOMKilled the manager once
     # about 5,000 had accumulated.
     memory: 512Mi
   requests:
@@ -41,7 +41,7 @@ resources:
 
 alerting:
   # The Alertmanager that calls the manager's webhook. The manager asks it which
-  # alerts it still holds, to close the FrameAlerts whose resolution never came.
+  # alerts it still holds, to close the HearthAlerts whose resolution never came.
   # With several replicas, give a headless Service: every one is asked. The
   # default is the one the Prometheus Operator creates. "" turns the check off.
   alertmanagerURL: http://alertmanager-operated.monitoring.svc:9093
@@ -52,7 +52,7 @@ tolerations: []
 # buys availability instead of two pods that can both land on one node — but
 # never blocks scheduling outright, so this is also safe on a single-node
 # cluster (e.g. Kind) with replicaCount: 1. Built in templates/deployment.yaml
-# from frame.selectorLabels (not hardcoded here — a values.yaml literal can't
+# from hearthrack.selectorLabels (not hardcoded here — a values.yaml literal can't
 # call that helper, and a second hand-copied set of labels would silently
 # stop matching if the helper ever changed — see _helpers.tpl and N-4 in the
 # delivery report). Set affinity below to anything non-empty to replace this
@@ -85,7 +85,7 @@ metrics:
   # :8443. Setting this to false switches the manager to plain HTTP on :8080
   # instead — the metrics Service, NetworkPolicy and ServiceMonitor all
   # derive their port/scheme from this value (see templates/_helpers.tpl's
-  # frame.metricsPort/frame.metricsPortName) so they can't drift out of sync
+  # hearthrack.metricsPort/hearthrack.metricsPortName) so they can't drift out of sync
   # with it. Only for local debugging — never in a shared cluster.
   secure: true
   serviceMonitor:
@@ -132,21 +132,21 @@ certManager:
   enabled: true
 
 inference:
-  # Usable GPU memory per card, in MiB, that FrameService inference
+  # Usable GPU memory per card, in MiB, that HearthService inference
   # instances are sized against (the manager's --inference-gpu-memory-mib).
   # An instance whose weights + KV cache exceed it is refused at admission.
   # 7680 suits an 8 GB-class card; set it to your GPUs' usable memory.
   gpuMemoryMiB: 7680
 
 provisiond:
-  # frame-provisiond assembles per-machine Ubuntu installer images and
+  # hearthrack-provisiond assembles per-machine Ubuntu installer images and
   # serves them to a machine's BMC (2026-09-11, provisioning/Debian lot,
   # task 8). Defaults to true because config/default's kustomization wires
   # config/provisiond in unconditionally, with no toggle on that side at
   # all -- so true is what keeps this chart's default render agreeing with
   # `kustomize build config/default` (see hack/helm-parity.sh's default
   # parity/content-diff sections, which compare the two unconditionally).
-  # The FrameInstall controller (2026-09-11, task 9) calls provisiond's
+  # The HearthInstall controller (2026-09-11, task 9) calls provisiond's
   # build API and hands the media listener's URL to every BMC it drives, so
   # this value now governs more than just whether the Deployment/Services
   # exist -- see media.url below, which the manager refuses to start
@@ -155,12 +155,12 @@ provisiond:
   image:
     # Unlike the manager's image.repository, this has a real default
     # rather than being `required`: config/provisiond/deployment.yaml
-    # hardcodes "frame-provisiond:latest" outright (no kustomize `images:`
+    # hardcodes "hearthrack-provisiond:latest" outright (no kustomize `images:`
     # transform parameterizes it), so this mirrors that, not the manager's
     # "no default image is published yet" situation.
-    repository: frame-provisiond
+    repository: hearthrack-provisiond
     # Also a literal default, not .Chart.AppVersion (see
-    # templates/_helpers.tpl's frame.provisiondImageTag) — matches
+    # templates/_helpers.tpl's hearthrack.provisiondImageTag) — matches
     # config/provisiond/deployment.yaml's hardcoded tag exactly.
     tag: latest
     pullPolicy: IfNotPresent
@@ -175,7 +175,7 @@ provisiond:
       memory: "1Gi"
       cpu: "1"
   images:
-    # emptyDir size for /var/lib/frame/images, mounted where both the
+    # emptyDir size for /var/lib/hearthrack/images, mounted where both the
     # build API writes ~4 GB images and the media listener reads them
     # back out of. Matches config/provisiond/deployment.yaml, whose comment
     # carries the sizing (base ISO + four images + one in flight, with
@@ -209,9 +209,9 @@ provisiond:
       # NodePort/LoadBalancer only. "Local" is recommended: it keeps the
       # BMC's source address, so a NetworkPolicy can admit the BMC CIDR and
       # nothing else (with Cluster, the source a policy sees is a node).
-      # Its cost: only the node running frame-provisiond answers. Behind a
+      # Its cost: only the node running hearthrack-provisiond answers. Behind a
       # LoadBalancer that is handled for you; with a NodePort, url must
-      # name that node, and this chart does not pin frame-provisiond to
+      # name that node, and this chart does not pin hearthrack-provisiond to
       # one. Empty leaves the Kubernetes default, Cluster.
       externalTrafficPolicy: ""
       # LoadBalancer only: source CIDRs the load balancer admits, e.g. the
@@ -225,16 +225,16 @@ provisiond:
     # network it knows nothing about.
     #
     # It is deliberately not required when provisiond.enabled is false. It
-    # was required unconditionally, which meant a cluster that runs Frame
+    # was required unconditionally, which meant a cluster that runs Hearthrack
     # and will never provision a machine could not upgrade the chart at
-    # all. The manager now starts without it and refuses FrameInstall
+    # all. The manager now starts without it and refuses HearthInstall
     # reconciliation instead
-    # (internal/controller/frame/frameinstall_controller.go), which is
+    # (internal/controller/hearthrack/hearthinstall_controller.go), which is
     # where the setting is actually needed and where the refusal reaches
     # whoever asked for the install.
     #
     # This one key feeds two places, deliberately: the manager's own
-    # --provisiond-media-url flag (deployment.yaml) AND frame-provisiond's
+    # --provisiond-media-url flag (deployment.yaml) AND hearthrack-provisiond's
     # own MEDIA_URL env var (provisiond-deployment.yaml) -- it is the same
     # address seen from both sides of the same relationship (the manager
     # hands it to a BMC's boot arguments; provisiond bakes it into the image
@@ -247,7 +247,7 @@ provisiond:
   build:
     # The in-cluster build API's own address is always
     # http://{name}-provisiond:8080 (provisiond-service.yaml), and
-    # frame.name (_helpers.tpl) is a fixed literal, not release-scoped -- so
+    # hearthrack.name (_helpers.tpl) is a fixed literal, not release-scoped -- so
     # unlike media.url this needs no value most installs will ever touch.
     # Still overridable for the rare case the manager needs to reach a
     # provisiond outside this release entirely.
@@ -283,40 +283,39 @@ networkPolicy:
 rbac:
   # Namespaces where the manager may use Secrets, beyond its own (which it
   # always may, through a Role). Nothing on Secrets is granted cluster-wide.
-  # Each entry renders one RoleBinding to frame-manager-secret-reader (read)
-  # or frame-manager-secret-writer (write) in that namespace.
-  #   read:  where FrameMachines (BMC credentials) and FrameInstalls (SSH
+  # Each entry renders one RoleBinding to hearthrack-manager-secret-reader (read)
+  # or hearthrack-manager-secret-writer (write) in that namespace.
+  #   read:  where HearthMachines (BMC credentials) and HearthInstalls (SSH
   #          key, join token) live;
-  #   write: where FrameServices live, and every namespace listed in their
+  #   write: where HearthServices live, and every namespace listed in their
   #          spec.binding.projectTo.
-  # A namespace missing here fails with Forbidden (FrameMachine: BMC
-  # unreadable; FrameService: SecretAccessForbidden). See
+  # A namespace missing here fails with Forbidden (HearthMachine: BMC
+  # unreadable; HearthService: SecretAccessForbidden). See
   # docs/deployment.md, "Manager access to Secrets".
   managerSecretAccess:
     read: []
     write: []
-  # The viewer/editor/admin ClusterRoles, three per CRD (framejob, framenode,
-  # frameresourcequota, frameuser, schedulingpolicy, frameservice, and the
+  # The viewer/editor/admin ClusterRoles, three per CRD (hearthjob, hearthnode,
+  # hearthresourcequota, hearthuser, schedulingpolicy, hearthservice, and the
   # hardware kinds). Not used by the manager itself —
   # they're convenience roles for cluster admins to bind to real users/groups,
   # and this chart binds none of them, so installing them grants nobody
   # anything.
   #
-  # frameuser is the exception in shape as well as in origin (it is the one
+  # hearthuser is the exception in shape as well as in origin (it is the one
   # kubebuilder never scaffolded): its editor and viewer roles carry no
-  # frameusers/status rule, because status.passwordHash is an argon2id
-  # credential. That stops those tiers *writing* a password hash — together
-  # with the validating webhook, which is what covers the v1alpha1 spelling of
-  # the same field, since RBAC has no version dimension. It does not stop them
-  # reading one, since a plain `get frameusers` returns status too.
-  # Bind frameuser-viewer-role only to principals you would hand the hashes.
+  # hearthusers/status rule, because status.passwordHash is an argon2id
+  # credential. That stops those tiers *writing* a password hash, with the
+  # validating webhook as a second guard. It does not stop them
+  # reading one, since a plain `get hearthusers` returns status too.
+  # Bind hearthuser-viewer-role only to principals you would hand the hashes.
   # See docs/deployment.md, "RBAC".
   #
-  # Some also carry no `rbac.frame.plume-labs.io/tier` label, so the three
-  # aggregated `frame-*` ClusterRoles do not pick them up: frameuser's viewer
+  # Some also carry no `rbac.hearthrack.com/tier` label, so the three
+  # aggregated `hearthrack-*` ClusterRoles do not pick them up: hearthuser's viewer
   # and editor, and the editors of the kinds that power, wipe or destroy
-  # hardware. `get frameusers` is every password hash and `patch frameusers`
-  # is a one-request promotion to admin. See `aggregate` in frame.tierRoleCRDs
+  # hardware. `get hearthusers` is every password hash and `patch hearthusers`
+  # is a one-request promotion to admin. See `aggregate` in hearthrack.tierRoleCRDs
   # (templates/_helpers.tpl) for the per-kind reasoning, and
   # `make helm-parity`, which compares that label against config/rbac/.
   tierRoles:

@@ -5,11 +5,11 @@
 #
 # Everything here is invented: documentation-range addresses (192.0.2.0/24),
 # generic names. Nothing is, or should ever be copied from, a real estate.
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameNode
+apiVersion: hearthrack.com/v1beta1
+kind: HearthNode
 metadata:
   name: CLUSTER_NAME-control-plane
-  namespace: frame-system
+  namespace: hearthrack-system
 spec:
   hostname: CLUSTER_NAME-control-plane
   ip: 192.0.2.10
@@ -18,11 +18,11 @@ spec:
   zone: zone-1
   serviceClass: HIGH
 ---
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameNode
+apiVersion: hearthrack.com/v1beta1
+kind: HearthNode
 metadata:
   name: CLUSTER_NAME-worker
-  namespace: frame-system
+  namespace: hearthrack-system
 spec:
   hostname: CLUSTER_NAME-worker
   ip: 192.0.2.11
@@ -31,11 +31,11 @@ spec:
   zone: zone-1
   serviceClass: HIGH
 ---
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameNode
+apiVersion: hearthrack.com/v1beta1
+kind: HearthNode
 metadata:
   name: CLUSTER_NAME-worker2
-  namespace: frame-system
+  namespace: hearthrack-system
 spec:
   hostname: CLUSTER_NAME-worker2
   ip: 192.0.2.12
@@ -44,11 +44,11 @@ spec:
   zone: zone-2
   serviceClass: MEDIUM
 ---
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameNode
+apiVersion: hearthrack.com/v1beta1
+kind: HearthNode
 metadata:
   name: CLUSTER_NAME-worker3
-  namespace: frame-system
+  namespace: hearthrack-system
 spec:
   hostname: CLUSTER_NAME-worker3
   ip: 192.0.2.13

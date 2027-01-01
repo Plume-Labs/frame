@@ -1,15 +1,15 @@
 # API & SDK
 
-Hearthrack exposes the Kubernetes CRD API directly — there is no intermediate REST server. All reads and writes go through the standard Kubernetes API at `/apis/frame.plume-labs.io/v1beta1/`.
+Hearthrack exposes the Kubernetes CRD API directly — there is no intermediate REST server. All reads and writes go through the standard Kubernetes API at `/apis/hearthrack.com/v1beta1/`.
 
-`v1beta1` is the frozen, stored version and what the SDK speaks. `v1alpha1` is still served and deprecated; a request to it gets a `Warning:` header naming what changed for that kind, and the conversion webhook translates it. See [upgrading.md](upgrading.md), "API versions and the migration path".
+`v1beta1` is the only version. See [upgrading.md](upgrading.md), "API versions and the migration path".
 
 ---
 
 ## Authentication
 
 `authd` is the identity provider for the Cluster Control UI. It issues
-`frame_session` cookies from a passkey, mints short-lived bearer tokens from
+`hearthrack_session` cookies from a passkey, mints short-lived bearer tokens from
 that cookie, and is where an admin invites a second person.
 
 **There is no sign-in by password.** `POST /auth/login/password` is not
@@ -25,7 +25,7 @@ The routes:
 
 | Route | Caller | Answer |
 |---|---|---|
-| `POST /auth/bootstrap` | one-shot token | 204 + `frame_session` (12h) — creates the first admin, then closes forever. |
+| `POST /auth/bootstrap` | one-shot token | 204 + `hearthrack_session` (12h) — creates the first admin, then closes forever. |
 | `POST /auth/login/begin` / `finish` | anyone | Usernameless WebAuthn. Disabled account: 401. |
 | `POST /auth/token` | session | `{id_token, expires_in}`. Disabled account: 401. |
 | `POST /auth/logout` | anyone | 204, clears the cookie. Unauthenticated by design — it reads no session and checks nothing, so it cannot itself 401. |
@@ -39,7 +39,7 @@ The routes:
 
 **Both accept routes** (`invite/accept`, `enrol-link/accept`) answer 415 with
 no cookie to a body not sent as `application/json`: they are anonymous and
-set `frame_session`, and a cross-site form can post `text/plain` without a
+set `hearthrack_session`, and a cross-site form can post `text/plain` without a
 preflight.
 
 **Sign-in throttling (`TRUSTED_PROXY_HOPS`), off by default.** Passkeys
@@ -91,12 +91,12 @@ Google Password Manager, …) sets BE, so it enrols but then fails every
 sign-in. A hardware security key does not set it.
 
 **The switch does not end sessions already open.** `required` applies to
-ceremonies, and a `frame_session` cookie, once issued, lasts its 12 hours
+ceremonies, and a `hearthrack_session` cookie, once issued, lasts its 12 hours
 whatever mode issued it. `POST /auth/bootstrap` also issues a session with no
 ceremony at all. So `required` is fully in force only 12 hours after the
 rollout; to make it immediate, have every user sign out (`POST /auth/logout`)
 or rotate the challenge HMAC key (the `challenge-hmac` entry of the
-`frame-auth-keys` Secret) and restart authd, which invalidates every sealed
+`hearthrack-auth-keys` Secret) and restart authd, which invalidates every sealed
 cookie — and signs everyone out.
 
 **Recovery if `required` locks someone out.** Set the variable back to `log`
@@ -109,27 +109,27 @@ what keeps the change from being undone by the next apply. The locked-out
 user then signs in, adds a key with a PIN, and the switch can be made again.
 Another admin cannot help from the console: inviting the account again is
 refused with 410 (it still holds a credential), and removing its last key is
-refused with 409. Short of editing the FrameUser's status by hand, going back
+refused with 409. Short of editing the HearthUser's status by hand, going back
 to `log` is the way out.
 
-**Every route in this table is invisible to the Operations screen.** A `FrameTask`
-is written by `frame-uiproxy` for each mutating request it forwards
+**Every route in this table is invisible to the Operations screen.** A `HearthTask`
+is written by `hearthrack-uiproxy` for each mutating request it forwards
 (`internal/uiproxy/recorder.go`); the console calls these routes directly, so
-the proxy never sees them and no `FrameTask` is created. That covers
+the proxy never sees them and no `HearthTask` is created. That covers
 bootstrap, invite, accept, enrolment links, enrolment and revoke — including the two writes
 with the largest privilege consequences the console can produce, creating an
 account and removing a credential.
 
 Their audit trail is `authd`'s own log
 (`kubectl -n cluster-control logs deploy/cluster-control-auth`), not
-`FrameTask`. An enrolment link logs `Created enrolment link` and `Accepted enrolment
+`HearthTask`. An enrolment link logs `Created enrolment link` and `Accepted enrolment
 link` with the role, never the address or the token. Worth stating plainly, because the Tasks nav entry reads "every
 write made through the UI, and how it ended": someone who believes that will
 read an empty Tasks list as evidence that nothing happened. Everything the
 Accounts screen writes *through the apiserver* — role and state changes — is
 recorded normally; it is only the `/auth/*` routes above that are not.
 
-The `window.__FRAME_TOKEN__` prose below describes the pre-`authd` world,
+The `window.__HEARTHRACK_TOKEN__` prose below describes the pre-`authd` world,
 where a Secret-issued ServiceAccount token was injected directly into the
 page. That path predates the routes above and is not how the console
 authenticates today; rewriting it is not this lot's job.
@@ -148,57 +148,57 @@ Inject the token before mounting the app:
 
 ```html
 <script>
-  window.__FRAME_TOKEN__ = "eyJhbGc..."  <!-- SA token from K8s Secret -->
+  window.__HEARTHRACK_TOKEN__ = "eyJhbGc..."  <!-- SA token from K8s Secret -->
 </script>
 ```
 
-The SDK reads `window.__FRAME_TOKEN__` and adds `Authorization: Bearer <token>` to every request. The token must have RBAC rights on the Hearthrack CRDs in the target namespace.
+The SDK reads `window.__HEARTHRACK_TOKEN__` and adds `Authorization: Bearer <token>` to every request. The token must have RBAC rights on the Hearthrack CRDs in the target namespace.
 
 ---
 
 ## TypeScript SDK
 
-`src/lib/frame-sdk.ts` — `FrameClient` is the main entry point. Import it directly from the repo:
+`src/lib/hearthrack-sdk.ts` — `HearthrackClient` is the main entry point. Import it directly from the repo:
 
 ```typescript
-import { FrameClient } from '@/lib/frame-sdk'
+import { HearthrackClient } from '@/lib/hearthrack-sdk'
 
-const frame = new FrameClient()
+const hearthrack = new HearthrackClient()
 ```
 
 ### Jobs
 
 ```typescript
-// List all FrameJobs (all namespaces)
-const { items } = await frame.jobs.list()
+// List all HearthJobs (all namespaces)
+const { items } = await hearthrack.jobs.list()
 
-// Submit a job — creates a FrameJob CR
-const job = await frame.jobs.submit({
+// Submit a job — creates a HearthJob CR
+const job = await hearthrack.jobs.submit({
   name:         'llm-finetune-v4',
   pipeline:     'training',
   serviceClass: 'HIGH',          // HIGH | MEDIUM | LOW  (default LOW)
   priority:     'critical',      // critical | high | medium | low  (default medium)
-  namespace:    'acme-prod',    // the namespace the FrameJob is CREATED in
+  namespace:    'acme-prod',    // the namespace the HearthJob is CREATED in
   gpuCount:     8,
   parameters:   { epochs: '10', lr: '0.0001' },
 })
 
-// Cancel a job — deletes the FrameJob CR (and the Argo Workflow via finalizer)
-await frame.jobs.cancel('llm-finetune-v4', 'acme-prod')
+// Cancel a job — deletes the HearthJob CR (and the Argo Workflow via finalizer)
+await hearthrack.jobs.cancel('llm-finetune-v4', 'acme-prod')
 
 // Suspend / resume
-await frame.jobs.suspend('llm-finetune-v4', 'acme-prod')
-await frame.jobs.resume('llm-finetune-v4', 'acme-prod')
+await hearthrack.jobs.suspend('llm-finetune-v4', 'acme-prod')
+await hearthrack.jobs.resume('llm-finetune-v4', 'acme-prod')
 ```
 
 > **`namespace` changed meaning at `v1beta1`.** It used to be copied into
-> `FrameJob.spec.namespace`, a separate field naming where the Argo Workflow
+> `HearthJob.spec.namespace`, a separate field naming where the Argo Workflow
 > would be created; the CR itself lived somewhere else. That field is gone
-> (F5) — the Workflow is created beside its FrameJob — so `namespace` now
+> (F5) — the Workflow is created beside its HearthJob — so `namespace` now
 > steers `metadata.namespace` and the request URL. Callers that were passing
 > a namespace they did not mean will now create the job there.
 >
-> A FrameJob with no `Ready` condition — one written before the condition
+> A HearthJob with no `Ready` condition — one written before the condition
 > tracked the lifecycle — maps to `queued`, and so does one whose `Ready`
 > reason is `Submitted`. The two jobs currently stored on the test cluster
 > are in that state and will read `queued` until a reconcile gives them a
@@ -208,14 +208,14 @@ await frame.jobs.resume('llm-finetune-v4', 'acme-prod')
 ### Nodes
 
 ```typescript
-// List FrameNodes
-const { items } = await frame.nodes.list()
+// List HearthNodes
+const { items } = await hearthrack.nodes.list()
 
-// Discover a new bare-metal node (creates a FrameNode CR)
-const { crName } = await frame.nodes.discover('192.168.10.25')
+// Discover a new bare-metal node (creates a HearthNode CR)
+const { crName } = await hearthrack.nodes.discover('192.168.10.25')
 
 // Poll until phase === 'Discovered', then configure
-await frame.nodes.patchSpec(crName, {
+await hearthrack.nodes.patchSpec(crName, {
   ip:           '192.168.10.25',
   role:         'worker',
   disk:         '/dev/nvme0n1',
@@ -225,17 +225,17 @@ await frame.nodes.patchSpec(crName, {
 })
 
 // Get node status
-const status = await frame.nodes.getStatus(crName)
+const status = await hearthrack.nodes.getStatus(crName)
 // → { phase, discoveredHostname, discoveredDisks, discoveredNICs, … }
 ```
 
-> `FrameNodeStatus.phase` is an **SDK-side** field. `v1beta1` has no
+> `HearthNodeStatus.phase` is an **SDK-side** field. `v1beta1` has no
 > `status.phase`; the SDK reads the `Ready` condition's `reason`, which holds
 > the same strings the field used to (`Discovered`, `Provisioning`, `Online`,
 > `Degraded`, `Offline`). An empty string means unreconciled, which is what an
 > absent phase always meant, so the wizard's polling contract is unchanged.
-> `FrameNode.spec.serviceClass` has **no default** — unlike FrameJob (`LOW`)
-> and FrameService (`MEDIUM`) — so an unclassified node reads back as `''` and
+> `HearthNode.spec.serviceClass` has **no default** — unlike HearthJob (`LOW`)
+> and HearthService (`MEDIUM`) — so an unclassified node reads back as `''` and
 > renders as *unclassified*. Do not reintroduce a client-side fallback; the
 > disagreement between an SDK default and a schema default is exactly what
 > the freeze removed.
@@ -244,10 +244,10 @@ const status = await frame.nodes.getStatus(crName)
 
 ```typescript
 // List SchedulingPolicy CRs
-const { items } = await frame.scheduler.listPolicies()
+const { items } = await hearthrack.scheduler.listPolicies()
 
 // Create / update a policy
-await frame.scheduler.applyPolicy({
+await hearthrack.scheduler.applyPolicy({
   name:       'hpc-critical',
   scheduler:  'volcano',    // volcano | yunikorn | default
   queue:      'hpc',
@@ -255,25 +255,25 @@ await frame.scheduler.applyPolicy({
   preemption: true,
 })
 // SchedulingPolicySpec has no maxGPUs/maxCPUs — resource ceilings live on
-// FrameResourceQuota, not the scheduling policy.
+// HearthResourceQuota, not the scheduling policy.
 
 // Delete
-await frame.scheduler.deletePolicy('hpc-critical')
+await hearthrack.scheduler.deletePolicy('hpc-critical')
 ```
 
 ### Resource quotas
 
 ```typescript
-// List FrameResourceQuota CRs — usedCPU/usedMemory/usedGPUs and namespaces
+// List HearthResourceQuota CRs — usedCPU/usedMemory/usedGPUs and namespaces
 // come from status.used / status.namespaces, the controller's real
 // aggregation across every projected corev1.ResourceQuota. A field the
 // controller hasn't measured yet (or that no namespace reported) reads back
 // as '0'/0, which is indistinguishable from a measured zero without also
 // checking status.observedGeneration and the Ready condition.
-const { items } = await frame.resources.listQuotas()
+const { items } = await hearthrack.resources.listQuotas()
 
 // Set a namespace quota
-await frame.resources.setQuota('acme-prod', {
+await hearthrack.resources.setQuota('acme-prod', {
   maxCPU:    '128',
   maxMemory: '512Gi',
   maxGPUs:   16,
@@ -283,7 +283,7 @@ await frame.resources.setQuota('acme-prod', {
 ### Health check
 
 ```typescript
-const health = await frame.health()
+const health = await hearthrack.health()
 // → { status: 'ok' | 'degraded', version: 'v1beta1', uptime: 0 }
 ```
 
@@ -294,20 +294,20 @@ const health = await frame.health()
 The Hearthrack CRDs are standard Kubernetes resources. You can use `kubectl` directly:
 
 ```bash
-# List all FrameJobs in a namespace
-kubectl get framejobs -n acme-prod
+# List all HearthJobs in a namespace
+kubectl get hearthjobs -n acme-prod
 
 # Inspect a job (shows conditions + events)
-kubectl describe framejob llm-finetune-v4 -n acme-prod
+kubectl describe hearthjob llm-finetune-v4 -n acme-prod
 
 # Create from a manifest
-kubectl apply -f config/samples/frame_v1beta1_framejob.yaml
+kubectl apply -f config/samples/hearthrack_v1beta1_hearthjob.yaml
 
 # Watch status
-kubectl get framejobs -n acme-prod -w
+kubectl get hearthjobs -n acme-prod -w
 
 # Delete (triggers finalizer → removes Argo Workflow)
-kubectl delete framejob llm-finetune-v4 -n acme-prod
+kubectl delete hearthjob llm-finetune-v4 -n acme-prod
 ```
 
 ---
@@ -315,7 +315,7 @@ kubectl delete framejob llm-finetune-v4 -n acme-prod
 ## Operating a workload from the console
 
 The Applications → All workloads screen talks to ordinary Kubernetes endpoints through
-`frame-uiproxy`, like everything else. Nothing here is a Hearthrack API.
+`hearthrack-uiproxy`, like everything else. Nothing here is a Hearthrack API.
 
 | What | Request |
 |---|---|
@@ -328,13 +328,13 @@ The Applications → All workloads screen talks to ordinary Kubernetes endpoints
 | Read a manifest | `GET` the object with `Accept: application/yaml` |
 | Write a manifest | `PUT` the object with `Content-Type: application/yaml`, twice: once with `?dryRun=All`, then for real |
 
-**The dry run leaves no `FrameTask`, and that is a rule rather than an
+**The dry run leaves no `HearthTask`, and that is a rule rather than an
 accident.** `TaskRecorder.Start` refuses any request carrying a `dryRun`
 parameter (`internal/uiproxy/recorder.go`), because a dry run stores nothing —
 recording it would put two rows in the trail for one edit, one of which changed
 nothing. So an edit is **one** row. Reading the trail: two rows for one edit
 means that rule was lost; *no* row after a successful edit means the action
-label overflowed `FrameTaskSpec.Action`'s 200-character cap and the apiserver
+label overflowed `HearthTaskSpec.Action`'s 200-character cap and the apiserver
 refused the record, which the recorder logs and the user never sees.
 
 Four things about that list are not obvious.
@@ -355,7 +355,7 @@ accepts no request headers, so the bearer token cannot travel in
 `Authorization`. The console offers two subprotocols —
 `v4.channel.k8s.io` and
 `base64url.bearer.authorization.k8s.io.<unpadded-base64url-token>` — which is
-Kubernetes' own convention for this. Here `frame-uiproxy` consumes and
+Kubernetes' own convention for this. Here `hearthrack-uiproxy` consumes and
 **strips** the second one: the token is authd's, the apiserver would neither
 accept it nor recognise the entry, and forwarding it would write a live
 credential into the apiserver's audit log on every shell.
@@ -370,18 +370,16 @@ The handshake always arrives as an HTTP GET — `new WebSocket()` can issue
 nothing else — and the apiserver authorizes the whole exchange as `create
 pods/exec` regardless. That is why `pods/exec` is the one grant in
 [deployment.md](deployment.md)'s RBAC section that stays cluster-wide, and why
-the `FrameTask` this opens records `verb: create` rather than `get` (see
-[crd-reference.md](crd-reference.md), "FrameTask").
+the `HearthTask` this opens records `verb: create` rather than `get` (see
+[crd-reference.md](crd-reference.md), "HearthTask").
 
 ---
 
 ## CRD API endpoints
 
-Eight are under `frame.plume-labs.io/v1beta1`; `FrameService` is under the
-separate `services.plume-labs.io/v1beta1` group (see
-[crd-reference.md](crd-reference.md) for why). Both groups also serve a
-deprecated `v1alpha1` — except `NodeTuning`, which postdates the freeze and is
-`v1beta1` only.
+Eight are under `hearthrack.com/v1beta1`; `HearthService` is under the
+separate `services.hearthrack.com/v1beta1` group (see
+[crd-reference.md](crd-reference.md) for why).
 
 All are namespaced except `NodeTuning`, `StorageHealthPolicy`,
 `NetworkHealthPolicy` and `InferenceModel`, which are
@@ -390,16 +388,16 @@ list will never return them.
 
 | Resource | Group | Plural | Shortname | Scope |
 |---|---|---|---|---|
-| FrameJob | `frame.plume-labs.io` | `framejobs` | `fj` | namespaced |
-| FrameNode | `frame.plume-labs.io` | `framenodes` | `fn` | namespaced |
-| SchedulingPolicy | `frame.plume-labs.io` | `schedulingpolicies` | `sp` | namespaced |
-| StorageHealthPolicy | `frame.plume-labs.io` | `storagehealthpolicies` | — | **cluster** |
-| NetworkHealthPolicy | `frame.plume-labs.io` | `networkhealthpolicies` | — | **cluster** |
-| FrameResourceQuota | `frame.plume-labs.io` | `frameresourcequotas` | `frq` | namespaced |
-| FrameUser | `frame.plume-labs.io` | `frameusers` | — | namespaced |
-| NodeTuning | `frame.plume-labs.io` | `nodetunings` | — | **cluster** |
-| InferenceModel | `services.plume-labs.io` | `inferencemodels` | — | **cluster** |
-| FrameService | `services.plume-labs.io` | `frameservices` | — | namespaced |
+| HearthJob | `hearthrack.com` | `hearthjobs` | `fj` | namespaced |
+| HearthNode | `hearthrack.com` | `hearthnodes` | `fn` | namespaced |
+| SchedulingPolicy | `hearthrack.com` | `schedulingpolicies` | `sp` | namespaced |
+| StorageHealthPolicy | `hearthrack.com` | `storagehealthpolicies` | — | **cluster** |
+| NetworkHealthPolicy | `hearthrack.com` | `networkhealthpolicies` | — | **cluster** |
+| HearthResourceQuota | `hearthrack.com` | `hearthresourcequotas` | `frq` | namespaced |
+| HearthUser | `hearthrack.com` | `hearthusers` | — | namespaced |
+| NodeTuning | `hearthrack.com` | `nodetunings` | — | **cluster** |
+| InferenceModel | `services.hearthrack.com` | `inferencemodels` | — | **cluster** |
+| HearthService | `services.hearthrack.com` | `hearthservices` | — | namespaced |
 
 Direct API path pattern:
 
@@ -410,7 +408,7 @@ Direct API path pattern:
 Example curl (with kubectl proxy running):
 
 ```bash
-curl http://localhost:8001/apis/frame.plume-labs.io/v1beta1/namespaces/acme-prod/framejobs
+curl http://localhost:8001/apis/hearthrack.com/v1beta1/namespaces/acme-prod/hearthjobs
 ```
 
 ---
@@ -426,18 +424,18 @@ across both API groups — not three global ones:
 | `<kind>-editor-role` | viewer + `create`, `update`, `patch`, `delete` | `get` |
 | `<kind>-admin-role` | editor + `deletecollection` | `get` |
 
-(kustomize's `namePrefix: frame-` and the chart both render these as
-`frame-<kind>-…-role`.) `frameusers` is the exception in both directions: its
+(kustomize's `namePrefix: hearthrack-` and the chart both render these as
+`hearthrack-<kind>-…-role`.) `hearthusers` is the exception in both directions: its
 viewer and editor tiers have **no** `/status` rule at all, and its admin tier
 has `get`, `patch`, `update` there.
 
 The admin tier used to ship `verbs: ['*']` on the resource. It now ships that
 explicit eight-verb list, and **the effective permissions of anything bound to
 an admin tier are unchanged** — verified against a real apiserver, allow *and*
-deny, on all 24 roles — no existing role gained a verb. `'*'` on `framejobs`
-never implied `framejobs/status`, because RBAC resource names are literal, so
+deny, on all 24 roles — no existing role gained a verb. `'*'` on `hearthjobs`
+never implied `hearthjobs/status`, because RBAC resource names are literal, so
 the `/status` rules were left at `get` rather than widened to match a wildcard
-that did not cover them. The three `frameusers` roles are new rather than
+that did not cover them. The three `hearthusers` roles are new rather than
 widened: they did not exist before, which made the one kind holding credential
 material the one kind with no tier.
 
@@ -446,19 +444,17 @@ and tested tiers; enforcing them against a human requires authd Stages 2 and 3
 (see [roadmap.md](roadmap.md)). Today the UI authenticates with a single
 ServiceAccount token.
 
-> **`get frameusers` is equivalent to holding every password hash.** Moving
+> **`get hearthusers` is equivalent to holding every password hash.** Moving
 > `passwordHash` from `spec` to `status` in `v1beta1` bought **write**
-> protection — and only in company with the FrameUser validating webhook,
-> which is what covers the `v1alpha1` spelling of the same field, RBAC having
-> no version dimension. It bought no confidentiality: a status subresource
+> protection. It bought no confidentiality: a status subresource
 > splits writes, not
-> reads, and a plain `GET frameusers` returns the whole object including
+> reads, and a plain `GET hearthusers` returns the whole object including
 > `status`. A viewer with no `/status` rule at all still reads the hash —
 > measured, not assumed. The fix is moving the hash into a `Secret`, which is
-> post-freeze. Until then, treat `frameuser-viewer-role` as a
+> post-freeze. Until then, treat `hearthuser-viewer-role` as a
 > credential-disclosure role and bind it accordingly.
 
-Bind the appropriate role to the ServiceAccount whose token you inject via `window.__FRAME_TOKEN__`.
+Bind the appropriate role to the ServiceAccount whose token you inject via `window.__HEARTHRACK_TOKEN__`.
 
 ---
 

@@ -19,7 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
@@ -31,7 +31,7 @@ type rollout struct {
 
 func newRollout(t *testing.T, owned bool) *rollout {
 	t.Helper()
-	a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.FrameService, m *servicesv1beta1.InferenceModel) {
+	a := newAdoption(t, func(_ *appsv1.Deployment, svc *servicesv1beta1.HearthService, m *servicesv1beta1.InferenceModel) {
 		if owned {
 			svc.Name = "own"
 			delete(svc.Spec.Parameters, adoptParam)
@@ -349,7 +349,7 @@ func TestAnInstanceOfOurOwnIsUndoneAndRetriedOnlyOnRequest(t *testing.T) {
 
 func (r *rollout) setCode() {
 	r.t.Helper()
-	r.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(r.svc.Status.Rollout.Pending.Code)
+	r.svc.Spec.Parameters[acceptChangesParam] = hearthrackv1beta1.ParameterValue(r.svc.Status.Rollout.Pending.Code)
 }
 
 func TestTheTrialFollowsNoRedirectAndBelievesNoError(t *testing.T) {
@@ -391,7 +391,7 @@ func TestTheTrialFollowsNoRedirectAndBelievesNoError(t *testing.T) {
 func TestAnInstancesOwnSettingsWinOverItsModels(t *testing.T) {
 	r := newRollout(t, true)
 	r.setModel(func(m *servicesv1beta1.InferenceModelSpec) { m.MMProj = "eyes.gguf" })
-	maps.Copy(r.svc.Spec.Parameters, map[string]framev1beta1.ParameterValue{
+	maps.Copy(r.svc.Spec.Parameters, map[string]hearthrackv1beta1.ParameterValue{
 		"parallel": "2", "threads": "6", "reasoningBudget": "0", "images": "false",
 	})
 	r.reconcile("RolloutInProgress")

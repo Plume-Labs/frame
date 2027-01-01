@@ -1,0 +1,168 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.20.1
+  name: hearthtasks.hearthrack.com
+spec:
+  group: hearthrack.com
+  names:
+    kind: HearthTask
+    listKind: HearthTaskList
+    plural: hearthtasks
+    singular: hearthtask
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.user
+      name: User
+      type: string
+    - jsonPath: .spec.action
+      name: Action
+      type: string
+    - jsonPath: .status.phase
+      name: Phase
+      type: string
+    - jsonPath: .status.httpCode
+      name: Code
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1beta1
+    schema:
+      openAPIV3Schema:
+        description: HearthTask is the trace of one write made through the Hearthrack
+          UI.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: HearthTaskSpec is the record of one mutating request the
+              UI made.
+            properties:
+              action:
+                description: |-
+                  Action is a human-readable label supplied by the UI through the
+                  X-Hearthrack-Action header ("cordon node w2"). Absent when the request
+                  came from something other than the UI, in which case the Tasks screen
+                  falls back to "<verb> <target>".
+                maxLength: 200
+                type: string
+              target:
+                description: Target is the object the request acted on.
+                properties:
+                  group:
+                    type: string
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  resource:
+                    description: |-
+                      Resource is the plural resource name as it appears in the request
+                      path ("nodes", "hearthjobs"), not a Kind. The proxy reads paths, and a
+                      path carries the resource; deriving a Kind from it would need a
+                      RESTMapper and buy nothing the screen cannot render.
+                    type: string
+                  subresource:
+                    description: |-
+                      Subresource is the trailing segment of the request path when there is
+                      one — "exec", "log", "scale", "eviction" — and empty for a request on
+                      the object itself.
+
+                      Without it a shell opened in a pod records as "create pods/<name>", the
+                      same string a pod create produces, so the decision to record exec
+                      sessions has no effect anyone can see. HearthTask is post-freeze,
+                      v1beta1-only and has no conversion webhook, so an optional field costs
+                      no compatibility and needs no conversion function.
+
+                      63 is the longest subresource Kubernetes has; the cap is here so a
+                      hand-built path cannot store an arbitrary string in the audit trail.
+                    maxLength: 63
+                    type: string
+                required:
+                - name
+                - resource
+                type: object
+              user:
+                description: |-
+                  User is the Kubernetes username the request was impersonated as —
+                  the HearthUser's email.
+
+                  MinLength is what actually rejects a missing user through a typed
+                  client: Required alone only checks that the key is present, and a Go
+                  client always sends "user" (a non-pointer string with no omitempty),
+                  so an absent user arrives here as "" rather than as a missing key.
+                maxLength: 254
+                minLength: 1
+                type: string
+              verb:
+                description: |-
+                  Verb is the Kubernetes verb the HTTP method mapped to. Reads are not
+                  recorded, so there is no get/list/watch here.
+                enum:
+                - create
+                - update
+                - patch
+                - delete
+                type: string
+            required:
+            - target
+            - user
+            - verb
+            type: object
+          status:
+            description: |-
+              HearthTaskStatus is the outcome, written by the proxy once the apiserver
+              has answered.
+
+              This kind reports a phase rather than a Ready condition, against the
+              convention the other eight kinds follow, and the reason is that it is not
+              reconciled: there is no desired state, no controller, and nothing to
+              converge. A record of a finished HTTP call has exactly one dimension of
+              health, which is what phase expresses well and conditions do not.
+            properties:
+              finishedAt:
+                format: date-time
+                type: string
+              httpCode:
+                description: HTTPCode is the apiserver's status code, 0 while running.
+                format: int32
+                type: integer
+              message:
+                maxLength: 1024
+                type: string
+              phase:
+                enum:
+                - Running
+                - Succeeded
+                - Failed
+                type: string
+              startedAt:
+                format: date-time
+                type: string
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

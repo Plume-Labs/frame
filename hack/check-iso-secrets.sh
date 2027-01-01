@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Fails if an image built by hack/build-iso.sh carries secret material.
-# Checks what Frame writes into the image (the two GRUB configs and, when a seed
+# Checks what Hearthrack writes into the image (the two GRUB configs and, when a seed
 # directory is given, the served autoinstall files) for private keys, k3s join
 # tokens and password-shaped values. Usage:
 #   hack/check-iso-secrets.sh <image.iso> [seed-dir]
@@ -30,7 +30,7 @@ for f in "${targets[@]}"; do
   if grep -qEi -e 'PRIVATE KEY' -e 'K10[0-9a-f]{20,}::' -e '(k3s_token|join[_-]?token|--token)[ =]+[^ ]+' "$f"; then
     echo "check-iso-secrets: secret-shaped content in $(basename "$f") (line not shown)" >&2; bad=1
   fi
-  # Payloads Frame writes base64-encoded in late-commands: decode and look too.
+  # Payloads Hearthrack writes base64-encoded in late-commands: decode and look too.
   for b in $(grep -oE "echo '[A-Za-z0-9+/=]{16,}' \| base64 -d" "$f" | grep -oE "[A-Za-z0-9+/=]{16,}"); do
     if printf %s "$b" | base64 -d 2>/dev/null | grep -qEi -e 'PRIVATE KEY' -e 'K10[0-9a-f]{20,}::' -e '(k3s_token|join[_-]?token)[ =:]+[^ ]+'; then
       echo "check-iso-secrets: secret-shaped content in a base64 payload of $(basename "$f")" >&2; bad=1

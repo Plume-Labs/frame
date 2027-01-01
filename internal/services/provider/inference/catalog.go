@@ -18,7 +18,7 @@ import (
 // The catalog is read uncached: Size runs at admission, which can come before
 // the manager's caches have started, and a named Get costs no informer.
 //
-// +kubebuilder:rbac:groups=services.plume-labs.io,resources=inferencemodels,verbs=get;list;create
+// +kubebuilder:rbac:groups=services.hearthrack.com,resources=inferencemodels,verbs=get;list;create
 
 // lookupTimeout bounds a catalog read: Size has no context of its own.
 const lookupTimeout = 10 * time.Second
@@ -63,14 +63,12 @@ func SeedCatalog(ctx context.Context, c client.Client, r client.Reader) error {
 	if err := r.List(ctx, &models); err != nil {
 		return fmt.Errorf("listing the inference models: %w", err)
 	}
-	// Only for a catalog with something in it: this list goes through the
-	// conversion webhook, which this manager serves, and an empty catalog is
-	// seeded before it does.
+	// Only for a catalog with something in it.
 	named := map[string]bool{}
 	if len(models.Items) > 0 {
-		var services servicesv1beta1.FrameServiceList
+		var services servicesv1beta1.HearthServiceList
 		if err := r.List(ctx, &services); err != nil {
-			return fmt.Errorf("listing the FrameServices: %w", err)
+			return fmt.Errorf("listing the HearthServices: %w", err)
 		}
 		for i := range services.Items {
 			if s := &services.Items[i]; s.Spec.Type == "inference" {

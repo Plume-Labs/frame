@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 import { AlertsView } from './AlertsView'
 import { translate } from '@/i18n'
-import type { ActiveAlert, RegistryAlert } from '@/lib/frame-sdk'
+import type { ActiveAlert, RegistryAlert } from '@/lib/hearthrack-sdk'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -18,10 +18,10 @@ vi.mock('@/lib/k8s-watch', () => ({
 }))
 
 const fake = vi.hoisted(() => ({ live: [] as unknown[] | null, down: false, registry: [] as unknown[] | null }))
-vi.mock('@/lib/frame-sdk', () => ({
+vi.mock('@/lib/hearthrack-sdk', () => ({
   alertRegistryPath: () => '/r',
   alertSubscriptionsPath: () => '/s',
-  createFrameClient: () => ({
+  createHearthrackClient: () => ({
     cluster: {
       alerts: async () => {
         if (fake.down) throw new Error('down')

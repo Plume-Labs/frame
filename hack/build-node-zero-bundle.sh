@@ -52,7 +52,7 @@ KUSTOMIZE=$kustomize hack/render-overlay.sh overlays/production "$(img controlle
 # name was given, and then also applies console-tls.yaml.
 render() {
   sed -e "s#image: cluster-control:latest#image: $(img ui)#" \
-    -e "s#image: frame-uiproxy:latest#image: $(img uiproxy)#" \
+    -e "s#image: hearthrack-uiproxy:latest#image: $(img uiproxy)#" \
     -e "s#image: cluster-control-auth:latest#image: $(img authd)#" \
     -e 's#value: REPLACE_HOSTNAME#value: localhost#' \
     -e "s#value: https://REPLACE_HOSTNAME#value: http://localhost:$port#" \
@@ -79,5 +79,5 @@ fetch "https://github.com/cert-manager/cert-manager/releases/download/$CERT_MANA
 echo "$k3s" >"$out/k3s-version"
 install -m 0755 hack/node-zero/node-zero.sh "$out/node-zero.sh"
 install -m 0644 hack/node-zero/hearthrack-node-zero.service hack/node-zero/hearthrack-console.service "$out/"
-if grep -rlqE 'PRIVATE KEY|frame-auth-bootstrap.*token:' "$out"/*.yaml; then echo "refusing: secret material in the bundle" >&2; exit 1; fi
+if grep -rlqE 'PRIVATE KEY|hearthrack-auth-bootstrap.*token:' "$out"/*.yaml; then echo "refusing: secret material in the bundle" >&2; exit 1; fi
 du -sh "$out"

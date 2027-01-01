@@ -194,7 +194,7 @@ export function heldDevices(machine: Machine, alerts: RegistryAlert[]): HeldDevi
   const byDevice = new Map<string, string[]>()
   for (const a of alerts) {
     const l = a.labels
-    if (a.state !== 'Firing' || l.source !== 'frame-storage-health') continue
+    if (a.state !== 'Firing' || l.source !== 'hearthrack-storage-health') continue
     if (l.machine !== machine.name || l.machine_namespace !== machine.namespace || !held.has(a.alertName)) continue
     byDevice.set(l.device, [...(byDevice.get(l.device) ?? []), a.alertName])
   }

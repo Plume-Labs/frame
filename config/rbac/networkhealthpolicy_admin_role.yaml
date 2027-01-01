@@ -1,7 +1,7 @@
-# This rule is not used by the project frame itself.
+# This rule is not used by the project hearthrack itself.
 # It is provided to allow the cluster admin to help manage permissions for users.
 #
-# Grants the full set of verbs over frame.plume-labs.io/networkhealthpolicies, enumerated explicitly.
+# Grants the full set of verbs over hearthrack.com/networkhealthpolicies, enumerated explicitly.
 # This role is intended for users authorized to modify roles and bindings within the cluster,
 # enabling them to delegate specific permissions to other users or groups as needed.
 #
@@ -14,13 +14,13 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   labels:
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
     app.kubernetes.io/managed-by: kustomize
-    rbac.frame.plume-labs.io/tier: admin
+    rbac.hearthrack.com/tier: admin
   name: networkhealthpolicy-admin-role
 rules:
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
   - networkhealthpolicies
   verbs:
@@ -33,7 +33,7 @@ rules:
   - update
   - watch
 - apiGroups:
-  - frame.plume-labs.io
+  - hearthrack.com
   resources:
   - networkhealthpolicies/status
   verbs:

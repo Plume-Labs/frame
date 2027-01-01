@@ -47,7 +47,7 @@ kubectl delete ds -n kube-system nvidia-mps
 ```
 
 **cluster-control-ui and the controller-manager are Argo CD-managed** (see the
-ArgoCD section below, `argocd/applications/frame.yaml`) — they used to have
+ArgoCD section below, `argocd/applications/hearthrack.yaml`) — they used to have
 their own Flux Kustomization + image-automation setup too, but that duplicated
 the Argo CD Application for no reason and was removed.
 
@@ -86,7 +86,7 @@ kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/st
 
 ```bash
 kubectl apply -f argocd/projects/cluster-infrastructure.yaml
-kubectl apply -f argocd/applications/frame.yaml
+kubectl apply -f argocd/applications/hearthrack.yaml
 ```
 
 ### Access ArgoCD UI

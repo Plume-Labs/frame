@@ -28,7 +28,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // Starting a ZFS scrub: the one storage command of the agent that writes.
@@ -97,8 +97,8 @@ func execScrub(x StorageExecutor, argv []string) (string, error) {
 // can start from: ZFS not present, a capped list, or no pool that can take
 // one. ServiceScrubRequest checks it before acknowledging, so a node that
 // cannot scrub does not write and retract the acknowledgement every tick.
-func scrubPreflight(zfs *framev1beta1.ZFSStatus) error {
-	if zfs == nil || zfs.State != framev1beta1.StackPresent {
+func scrubPreflight(zfs *hearthrackv1beta1.ZFSStatus) error {
+	if zfs == nil || zfs.State != hearthrackv1beta1.StackPresent {
 		state := "unread"
 		if zfs != nil {
 			state = string(zfs.State)
@@ -111,7 +111,7 @@ func scrubPreflight(zfs *framev1beta1.ZFSStatus) error {
 		// such a node; this is the agent's own refusal.
 		return fmt.Errorf("the ZFS read left %d pool(s) out; refusing a partial scrub", zfs.PoolsOmitted)
 	}
-	if !slices.ContainsFunc(zfs.Pools, func(p framev1beta1.ZPool) bool {
+	if !slices.ContainsFunc(zfs.Pools, func(p hearthrackv1beta1.ZPool) bool {
 		return slices.Contains(scrubbableHealth, p.Health)
 	}) {
 		return errNoScrubbablePool
@@ -124,7 +124,7 @@ func scrubPreflight(zfs *framev1beta1.ZFSStatus) error {
 // ZFS is not read as present, when no pool can take a scrub, or when any
 // start fails: the controller then gives the request up rather than recording
 // a scrub that did not run.
-func ScrubPools(x StorageExecutor, zfs *framev1beta1.ZFSStatus) ([]string, error) {
+func ScrubPools(x StorageExecutor, zfs *hearthrackv1beta1.ZFSStatus) ([]string, error) {
 	if err := scrubPreflight(zfs); err != nil {
 		return nil, err
 	}
@@ -193,14 +193,14 @@ func ScrubPools(x StorageExecutor, zfs *framev1beta1.ZFSStatus) ([]string, error
 // zfs nil (no read yet) defers to the next tick rather than failing.
 func ServiceScrubRequest(
 	ctx context.Context, c client.Client, nodeName string,
-	zfs *framev1beta1.ZFSStatus, x StorageExecutor, now func() time.Time,
+	zfs *hearthrackv1beta1.ZFSStatus, x StorageExecutor, now func() time.Time,
 ) error {
 	var node corev1.Node
 	if err := c.Get(ctx, client.ObjectKey{Name: nodeName}, &node); err != nil {
 		return fmt.Errorf("reading node %s: %w", nodeName, err)
 	}
-	requested := node.Annotations[framev1beta1.ZFSScrubRequestedAnnotation]
-	if requested == "" || node.Annotations[framev1beta1.ZFSScrubAcknowledgedAnnotation] == requested {
+	requested := node.Annotations[hearthrackv1beta1.ZFSScrubRequestedAnnotation]
+	if requested == "" || node.Annotations[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation] == requested {
 		return nil
 	}
 	if zfs == nil {
@@ -218,8 +218,8 @@ func ServiceScrubRequest(
 	}
 	startedAt := now()
 	base := node.DeepCopy()
-	node.Annotations[framev1beta1.ZFSScrubAcknowledgedAnnotation] = requested
-	node.Annotations[framev1beta1.ZFSScrubStartedAtAnnotation] = startedAt.UTC().Format(time.RFC3339Nano)
+	node.Annotations[hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation] = requested
+	node.Annotations[hearthrackv1beta1.ZFSScrubStartedAtAnnotation] = startedAt.UTC().Format(time.RFC3339Nano)
 	// Optimistic lock: a request withdrawn or re-issued between the read
 	// and this write must not be acknowledged under the old value, and no
 	// scrub starts for it.
@@ -235,8 +235,8 @@ func ServiceScrubRequest(
 		return err
 	}
 	acked := node.DeepCopy()
-	delete(node.Annotations, framev1beta1.ZFSScrubAcknowledgedAnnotation)
-	delete(node.Annotations, framev1beta1.ZFSScrubStartedAtAnnotation)
+	delete(node.Annotations, hearthrackv1beta1.ZFSScrubAcknowledgedAnnotation)
+	delete(node.Annotations, hearthrackv1beta1.ZFSScrubStartedAtAnnotation)
 	if perr := c.Patch(ctx, &node, client.MergeFromWithOptions(acked, client.MergeFromWithOptimisticLock{})); perr != nil {
 		// Left acknowledged: the controller concludes the request as a
 		// failure, which is the safe direction.

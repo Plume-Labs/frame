@@ -2,7 +2,7 @@
 # enable-k8s-audit.sh — RUN ON THE k3s CONTROL-PLANE NODE (sudo).
 #
 # Points the kube-apiserver audit log at the Falco k8saudit receiver (deployed by
-# security-up.sh as NodePort 32765), so API-level attacks show up on the Frame
+# security-up.sh as NodePort 32765), so API-level attacks show up on the Hearthrack
 # Security screen (source=k8s_audit). Non-blocking (webhook batch mode) + auto-
 # reverts if the apiserver doesn't come back, so a bad config can't brick the cp.
 #

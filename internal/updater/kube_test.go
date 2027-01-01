@@ -48,7 +48,7 @@ func kubeFixture(t *testing.T) (*KubeCluster, client.Client) {
 		Status: appsv1.DeploymentStatus{ObservedGeneration: 1, Replicas: 2, UpdatedReplicas: 2, ReadyReplicas: 2},
 	}
 	agent := &appsv1.DaemonSet{
-		ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "frame-node-tuning-agent", Generation: 1},
+		ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "hearthrack-node-tuning-agent", Generation: 1},
 		Spec:       appsv1.DaemonSetSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "agent", Image: "agent@old"}}}}},
 		Status:     appsv1.DaemonSetStatus{ObservedGeneration: 1, DesiredNumberScheduled: 3, UpdatedNumberScheduled: 3, NumberReady: 3},
 	}
@@ -150,7 +150,7 @@ func TestDaemonSetReadiness(t *testing.T) {
 		t.Fatal(err)
 	}
 	var ds appsv1.DaemonSet
-	key := types.NamespacedName{Namespace: "kube-system", Name: "frame-node-tuning-agent"}
+	key := types.NamespacedName{Namespace: "kube-system", Name: "hearthrack-node-tuning-agent"}
 	if err := c.Get(ctx, key, &ds); err != nil {
 		t.Fatal(err)
 	}

@@ -8,10 +8,10 @@ import { ConfirmAction } from '@/components/ConfirmAction'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import type { PodSelection } from '@/components/workloads/PodDetailPanel'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { canOperateWorkloads } from '@/lib/workloads'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 type Pending = 'restart' | 'scale' | 'delete' | undefined
 
@@ -160,7 +160,7 @@ export function WorkloadActions({
           controller &&
           restartable &&
           void run(t('wl.act.restarting', { name: controller.name }), () =>
-            frame.workloads.restart(
+            hearthrack.workloads.restart(
               controller.kind as 'Deployment' | 'StatefulSet',
               controller.namespace,
               controller.name,
@@ -183,7 +183,7 @@ export function WorkloadActions({
           controller?.scalable &&
           targetValid &&
           void run(t('wl.act.scaledTo', { name: controller.name, n: target }), () =>
-            frame.workloads.scale(
+            hearthrack.workloads.scale(
               controller.kind as 'Deployment' | 'StatefulSet',
               controller.namespace,
               controller.name,
@@ -224,7 +224,7 @@ export function WorkloadActions({
         confirmLabel={t('wl.act.deletePod')}
         ready={!busy && !stale}
         onConfirm={() =>
-          void run(t('wl.act.deleted', { name: pod.name }), () => frame.workloads.deletePod(pod.namespace, pod.name))
+          void run(t('wl.act.deleted', { name: pod.name }), () => hearthrack.workloads.deletePod(pod.namespace, pod.name))
         }
       />
     </div>

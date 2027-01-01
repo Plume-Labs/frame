@@ -1,13 +1,13 @@
 // Pure logic behind the Installs screen: phase ordering, staleness/stall
 // judgment, the confirmation guard, and the RBAC tier check for creating a
-// FrameInstall. No network, no DOM — this is the layer vitest can reach
+// HearthInstall. No network, no DOM — this is the layer vitest can reach
 // (only src/**/*.test.ts runs; the .tsx screen cannot be unit-tested here,
 // so every decision belongs in this file, the same split lot 1 used for
 // src/lib/machines.ts).
 
 import { catalogues, type Message, type MessageKey } from '@/i18n'
 
-/** The eight values `FrameInstallStatus.phase` can carry (Task 6's CRD). */
+/** The eight values `HearthInstallStatus.phase` can carry (Task 6's CRD). */
 export type InstallPhase =
   | 'Pending'
   | 'Preparing'
@@ -20,7 +20,7 @@ export type InstallPhase =
 
 /**
  * The pipeline's own order, exactly as the CRD's enum lists it
- * (`api/frame/v1beta1/frameinstall_types.go`). `Failed` sits last because it
+ * (`api/hearthrack/v1beta1/hearthinstall_types.go`). `Failed` sits last because it
  * is where the state machine can land from any earlier phase — it is not
  * "further along" than `Ready`, it is where progress stopped meaning
  * anything, which is why callers compare phases with `isTerminal` first and
@@ -103,7 +103,7 @@ export function elapsedLabel(since: string | undefined, now: Date): string {
  * hand, must match exactly. Trimmed (surrounding whitespace from a paste is
  * not the content of the confirmation) but never lowercased and never a
  * substring check — a comparison that accepts a near-miss is a comparison a
- * paste of the wrong serial also passes, and what creating a FrameInstall
+ * paste of the wrong serial also passes, and what creating a HearthInstall
  * does to the named disks is not recoverable.
  */
 export function confirmationMatches(typed: string, serial: string): boolean {
@@ -112,7 +112,7 @@ export function confirmationMatches(typed: string, serial: string): boolean {
 }
 
 /**
- * Whether the signed-in account may create a FrameInstall.
+ * Whether the signed-in account may create a HearthInstall.
  *
  * Takes the admin boolean, not a tier string, for the same reason
  * `canEditManifest` (workloads.ts) does: the only signal the console
@@ -120,9 +120,9 @@ export function confirmationMatches(typed: string, serial: string): boolean {
  * exactly two reachable inputs — `'admin'` and `''` — and its other branches
  * were tested but unreachable, which reads as coverage and is not.
  *
- * Creating a FrameInstall wipes the named disks. The editor tier can restart
+ * Creating a HearthInstall wipes the named disks. The editor tier can restart
  * and scale workloads but does not hold this — only admin does
- * (`frameinstall_editor_role.yaml` carries no tier label, design §9) — and
+ * (`hearthinstall_editor_role.yaml` carries no tier label, design §9) — and
  * the screen must agree with the RBAC rather than offer a button the
  * apiserver will refuse.
  */
@@ -132,7 +132,7 @@ export function canCreateInstall(admin: boolean): boolean {
 
 // ── What the create dialog is allowed to say about a machine ─────────────────
 
-/** The fields of a `FrameMachine`'s inventory the create dialog can show. */
+/** The fields of a `HearthMachine`'s inventory the create dialog can show. */
 export interface MachineChoice {
   name: string
   model: string
@@ -205,7 +205,7 @@ export function textsMentioning(texts: string[], needle: string): string[] {
 
 // ── Domain shape ─────────────────────────────────────────────────────────────
 
-/** One `FrameInstall`, as the Installs screen shows it. */
+/** One `HearthInstall`, as the Installs screen shows it. */
 export interface Install {
   name: string
   namespace: string
@@ -222,7 +222,7 @@ export interface Install {
   kubeconfigSecret: string
 }
 
-/** A `FrameInstall` CR as the apiserver returns it. */
+/** A `HearthInstall` CR as the apiserver returns it. */
 export interface InstallCR {
   metadata: { name: string; namespace: string }
   spec: {
@@ -244,9 +244,9 @@ export interface InstallCR {
 
 /**
  * A raw `status.phase` string, normalized into `InstallPhase` the same way
- * `mapJobPhase`/`mapNodePhase` (frame-sdk.ts) normalize theirs: a switch
+ * `mapJobPhase`/`mapNodePhase` (hearthrack-sdk.ts) normalize theirs: a switch
  * with a safe default, never an unvalidated cast. A freshly created
- * FrameInstall has no `status` at all until the controller's first
+ * HearthInstall has no `status` at all until the controller's first
  * reconcile writes one — that reads as `Pending`, which is also where any
  * value this union does not know about lands, the same "unrecognized reads
  * as not-yet-done" call the other mappers make.
@@ -287,15 +287,15 @@ export function toInstall(cr: InstallCR): Install {
 
 // ── Create payload ───────────────────────────────────────────────────────────
 
-/** One disk the layout consumes — `InstallDisk` (frameinstall_types.go). */
+/** One disk the layout consumes — `InstallDisk` (hearthinstall_types.go). */
 export interface InstallCreateDisk {
   byID: string
   sizeBytes: number
 }
 
 /**
- * The body `InstallDialog` submits. Shaped exactly like `FrameInstallSpec`
- * (frameinstall_types.go) — nothing here is renamed or restructured on the
+ * The body `InstallDialog` submits. Shaped exactly like `HearthInstallSpec`
+ * (hearthinstall_types.go) — nothing here is renamed or restructured on the
  * way to the apiserver, so the CRD's own CEL rules (a mirror is exactly two
  * disks, joining needs both serverURL and joinTokenRef, …) are the only
  * validation this ever needs to agree with.
@@ -308,7 +308,7 @@ export interface InstallCreateSpec {
     address: string
     gateway: string
     // Required, not optional. The CRD requires at least one
-    // (frameinstall_types.go): with none, the preseed renders an empty
+    // (hearthinstall_types.go): with none, the preseed renders an empty
     // netcfg/get_nameservers against a mirror named deb.debian.org and the
     // install halts after partman has already wiped every named disk.
     dns: string[]
@@ -336,7 +336,7 @@ export interface InstallCreateSpec {
 // ── Object naming ────────────────────────────────────────────────────────────
 
 /**
- * The `metadata.name` for a new `FrameInstall`.
+ * The `metadata.name` for a new `HearthInstall`.
  *
  * Named after the hostname plus a random suffix, never the hostname alone.
  * Design §3: "a reinstallation is a second object, and the outcome of the

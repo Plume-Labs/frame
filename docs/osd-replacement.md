@@ -6,9 +6,9 @@ swap of 13/11 (drain, purge, physical swap, wipe, declaration to Rook,
 backfill), with the same checks, run by the manager and shown step by step.
 The command-line procedure stays valid and is the fallback.
 
-The object behind it is a `FrameOSDReplacement`
-(`api/frame/v1beta1/frameosdreplacement_types.go`); the controller is
-`internal/controller/frame/frameosdreplacement_controller.go`.
+The object behind it is a `HearthOSDReplacement`
+(`api/hearthrack/v1beta1/hearthosdreplacement_types.go`); the controller is
+`internal/controller/hearthrack/hearthosdreplacement_controller.go`.
 
 ## What a person does, and what Hearthrack does
 
@@ -72,7 +72,7 @@ keep the old disk labelled for a week.
 - The serial typed matches the one Ceph reports for the OSD
   (`device_ids` of its metadata). If not, the replacement fails: create a
   new one with the right serial.
-- The FrameMachine whose `spec.nodeRef` is the OSD's host reports its disks
+- The HearthMachine whose `spec.nodeRef` is the OSD's host reports its disks
   (less than 5 minutes ago), with exactly one disk with that serial.
 - That disk's `/dev/disk/by-id/wwn-…` path is in the CephCluster's
   `spec.storage.devices`, once; and so is the disk of every other OSD of the
@@ -106,23 +106,23 @@ unknown" when there is none — declared), to finish by hand with the fiche.
 
 **Without it nothing starts**: the replacement stays in *Checking* and says
 "the Ceph operator account does not exist yet" (the Secret
-`frame-system/frame-ceph-operator` is missing). A person creates it once,
+`hearthrack-system/hearthrack-ceph-operator` is missing). A person creates it once,
 from a machine with the cluster's kubeconfig:
 
 ```sh
 hack/ceph-operator-account.sh
 ```
 
-It creates the dashboard role and account (`frame-osd-operator`, random
+It creates the dashboard role and account (`hearthrack-osd-operator`, random
 password, never shown) and the Secret, skips what exists, and is rerun with
 `--rotate` to change the password. It needs the console's read-only
-account Secret (`frame-ceph-dashboard`, docs/storage-mgr-account.md): the
+account Secret (`hearthrack-ceph-dashboard`, docs/storage-mgr-account.md): the
 CA of the dashboard comes from it. The replacement notices the Secret
 within a minute. The same steps by hand are below.
 
 The replacement changes Ceph through the dashboard's REST API, with a
 second account held by the manager only. The console's read-only account
-(`frame-storage-reader`, docs/storage-mgr-account.md) is not used for this
+(`hearthrack-storage-reader`, docs/storage-mgr-account.md) is not used for this
 and does not change. Never `exec` into the toolbox: that would be a root
 shell on Ceph.
 
@@ -158,44 +158,44 @@ TOOLS="kubectl -n $NS exec deploy/rook-ceph-tools --"
 SVC=rook-ceph-mgr-dashboard.$NS.svc
 
 # 1. The role.
-$TOOLS ceph dashboard ac-role-create frame-osd-operator "Hearthrack manager: OSD replacement"
-$TOOLS ceph dashboard ac-role-add-scope-perms frame-osd-operator osd read update create
-$TOOLS ceph dashboard ac-role-add-scope-perms frame-osd-operator pool read
-$TOOLS ceph dashboard ac-role-show frame-osd-operator
+$TOOLS ceph dashboard ac-role-create hearthrack-osd-operator "Hearthrack manager: OSD replacement"
+$TOOLS ceph dashboard ac-role-add-scope-perms hearthrack-osd-operator osd read update create
+$TOOLS ceph dashboard ac-role-add-scope-perms hearthrack-osd-operator pool read
+$TOOLS ceph dashboard ac-role-show hearthrack-osd-operator
 
 # 2. The account, its password read from a file.
 umask 077
-openssl rand -base64 32 | tr -d '\n' > frame-osd.pass
-kubectl -n $NS exec -i deploy/rook-ceph-tools -- sh -c 'umask 077; cat > /tmp/frame-osd.pass' < frame-osd.pass
-$TOOLS ceph dashboard ac-user-create frame-osd-operator -i /tmp/frame-osd.pass frame-osd-operator
-$TOOLS rm -f /tmp/frame-osd.pass
+openssl rand -base64 32 | tr -d '\n' > hearthrack-osd.pass
+kubectl -n $NS exec -i deploy/rook-ceph-tools -- sh -c 'umask 077; cat > /tmp/hearthrack-osd.pass' < hearthrack-osd.pass
+$TOOLS ceph dashboard ac-user-create hearthrack-osd-operator -i /tmp/hearthrack-osd.pass hearthrack-osd-operator
+$TOOLS rm -f /tmp/hearthrack-osd.pass
 
 # 3. The Secret, in the manager's namespace. The CA is the one of the read
 #    account's Secret.
-kubectl -n frame-system get secret frame-ceph-dashboard -o jsonpath='{.data.ca\.crt}' | base64 -d > dashboard.crt
-kubectl -n frame-system create secret generic frame-ceph-operator \
+kubectl -n hearthrack-system get secret hearthrack-ceph-dashboard -o jsonpath='{.data.ca\.crt}' | base64 -d > dashboard.crt
+kubectl -n hearthrack-system create secret generic hearthrack-ceph-operator \
   --from-literal=url=https://$SVC:8443 \
-  --from-literal=username=frame-osd-operator \
-  --from-file=password=frame-osd.pass \
+  --from-literal=username=hearthrack-osd-operator \
+  --from-file=password=hearthrack-osd.pass \
   --from-file=ca.crt=dashboard.crt \
   --from-literal=serverName=$SVC
-shred -u frame-osd.pass
+shred -u hearthrack-osd.pass
 ```
 
 Logins of this account go through the same write-ahead gate as the read
-account's (`frame-ceph-dashboard-state`, keyed per account): a refused
+account's (`hearthrack-ceph-dashboard-state`, keyed per account): a refused
 login, or one whose outcome is unknown, is never retried; unblock it as
 described in docs/storage-mgr-account.md.
 
-To remove the capability: `kubectl -n frame-system delete secret
-frame-ceph-operator`, then `ceph dashboard ac-user-delete
-frame-osd-operator` and `ac-role-delete frame-osd-operator`. A replacement
+To remove the capability: `kubectl -n hearthrack-system delete secret
+hearthrack-ceph-operator`, then `ceph dashboard ac-user-delete
+hearthrack-osd-operator` and `ac-role-delete hearthrack-osd-operator`. A replacement
 then waits, saying the account is not usable.
 
 ## The wipe, on the node
 
 The manager writes a request on the Node (annotation
-`frame.plume-labs.io/disk-wipe-request`: id, by-id path, serial, date).
+`hearthrack.com/disk-wipe-request`: id, by-id path, serial, date).
 The node's agent (`internal/agent/diskwipe.go`) wipes only when its own
 `lsblk` of the same pass shows exactly one disk at that path, with that
 serial, whole and free (no filesystem or other signature, no partition, no
@@ -213,19 +213,19 @@ short of the 10 minutes the manager waits for an answer, so that a request
 it gave up on cannot be acted on later. The answer is written even if the
 request was withdrawn meanwhile: it is the only record of what ran. The manager also
 withdraws its request when it pauses at the wipe or is cancelled. Each request id is written to the host
-(`/var/lib/frame-agent/disk-wipe-acted`) before the first command runs,
+(`/var/lib/hearthrack-agent/disk-wipe-acted`) before the first command runs,
 and an id already there is never acted on again (the answer then says a
 command may have run). The answer goes back in
-`frame.plume-labs.io/disk-wipe-result`, saying whether any command ran.
+`hearthrack.com/disk-wipe-result`, saying whether any command ran.
 
 A new disk with partitions or a signature is not wiped by the console: the
 replacement pauses and says to clear it by hand (fiche B3.4), then resume.
 
 ## Permissions
 
-- Console: `frameosdreplacements` are written by the **admin** tier only
+- Console: `hearthosdreplacements` are written by the **admin** tier only
   (create, and the patches that carry the approvals, cancel and resume);
-  the viewer tier reads them. Every write leaves a FrameTask with who did
+  the viewer tier reads them. Every write leaves a HearthTask with who did
   it.
 - Manager: `patch` on the CephCluster named `rook-ceph` only (the declaration),
   and the Deployment rights it already held (scale and delete
@@ -240,7 +240,7 @@ replacement pauses and says to clear it by hand (fiche B3.4), then resume.
   low-level format first; the replacement pauses on them.
 - Grown-defect counts are not read: look at SMART in iDRAC before approval 2
   if in doubt. A disk whose SMART self-assessment fails is refused.
-- Whoever gave an approval is in the FrameTask trail, not in the object.
+- Whoever gave an approval is in the HearthTask trail, not in the object.
 - The rule refusing approvals at creation (CEL with `optionalOldSelf`)
   needs Kubernetes 1.30 or later; on an older API server the manager still
   clears any approval written before its step.

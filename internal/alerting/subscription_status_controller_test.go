@@ -14,14 +14,14 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func alertWith(name, state string, ds ...framev1beta1.AlertDelivery) *framev1beta1.FrameAlert {
-	return &framev1beta1.FrameAlert{
+func alertWith(name, state string, ds ...hearthrackv1beta1.AlertDelivery) *hearthrackv1beta1.HearthAlert {
+	return &hearthrackv1beta1.HearthAlert{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       framev1beta1.FrameAlertSpec{Fingerprint: "ab", AlertName: "X"},
-		Status:     framev1beta1.FrameAlertStatus{State: state, Deliveries: ds},
+		Spec:       hearthrackv1beta1.HearthAlertSpec{Fingerprint: "ab", AlertName: "X"},
+		Status:     hearthrackv1beta1.HearthAlertStatus{State: state, Deliveries: ds},
 	}
 }
 
@@ -31,23 +31,23 @@ func at(min int) *metav1.Time {
 }
 
 func TestSubscriptionStatusCountsPendingAndReportsLatestSuccessAndError(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{})
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{})
 	objs := []client.Object{
 		sub,
-		alertWith("fa-1", "Firing", framev1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Firing", LastDeliveredAt: at(1)}),
-		alertWith("fa-2", "Resolved", framev1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Firing", LastDeliveredAt: at(3),
+		alertWith("fa-1", "Firing", hearthrackv1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Firing", LastDeliveredAt: at(1)}),
+		alertWith("fa-2", "Resolved", hearthrackv1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Firing", LastDeliveredAt: at(3),
 			LastError: "HTTP 503", LastAttemptAt: at(4)}),
 		alertWith("fa-3", "Firing"), // matches, never evaluated by the relay yet: pending
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).WithObjects(objs...).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).WithObjects(objs...).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 0, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "acme"}}); err != nil {
 		t.Fatal(err)
 	}
-	var got framev1beta1.FrameAlertSubscription
+	var got hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &got)
 	if got.Status.PendingDeliveries != 2 {
 		t.Errorf("pending = %d, want 2 (fa-2 resolution, fa-3 never sent)", got.Status.PendingDeliveries)
@@ -61,16 +61,16 @@ func TestSubscriptionStatusCountsPendingAndReportsLatestSuccessAndError(t *testi
 }
 
 func TestSubscriptionStatusIsRecomputedAtMostOncePerMinute(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{})
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{})
 	sub.Status.ComputedAt = at(10)
 	sub.Status.ObservedGeneration = 1
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).WithObjects(sub, alertWith("fa-3", "Firing")).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).WithObjects(sub, alertWith("fa-3", "Firing")).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 20, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
 	res, _ := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "acme"}})
-	var got framev1beta1.FrameAlertSubscription
+	var got hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &got)
 	if got.Status.PendingDeliveries != 0 {
 		t.Fatal("recomputed within the minute")
@@ -85,7 +85,7 @@ func TestSubscriptionStatusDropsTheGaugeOfADeletedSubscription(t *testing.T) {
 	pendingDeliveries.WithLabelValues("gone").Set(3)
 
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 0, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
@@ -108,7 +108,7 @@ func TestSubscriptionStatusDropsTheGaugeOfADeletedSubscription(t *testing.T) {
 // LastError all come out the same as what's already stored, Reconcile must
 // not call Status().Patch at all — it still requeues after a minute.
 func TestSubscriptionStatusSkipsTheWriteWhenNothingChanged(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{})
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{})
 	sub.Status.ObservedGeneration = 1 // matches sub.Generation set by subscription()
 	sub.Status.PendingDeliveries = 1  // matches what fa-3 below will recompute to
 	sub.Status.ComputedAt = at(0)
@@ -120,7 +120,7 @@ func TestSubscriptionStatusSkipsTheWriteWhenNothingChanged(t *testing.T) {
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).
 		WithObjects(sub, alertWith("fa-3", "Firing")). // matches, never delivered: pending stays 1
 		WithInterceptorFuncs(funcs).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 11, 0, 0, time.UTC)} // past the 1-minute gate from ComputedAt=12:00
@@ -144,18 +144,18 @@ func TestSubscriptionStatusSkipsTheWriteWhenNothingChanged(t *testing.T) {
 // stale) with pending draining to 0 and check the field survives JSON
 // marshalling explicitly, not just the Go struct's zero value.
 func TestSubscriptionStatusKeepsPendingDeliveriesZeroExplicitInJSON(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{})
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{})
 	sub.Status.PendingDeliveries = 3
 	sub.Status.ObservedGeneration = 0 // stale vs sub.Generation == 1: forces a write
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).WithObjects(sub).Build() // no FrameAlerts: pending drains to 0
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).WithObjects(sub).Build() // no HearthAlerts: pending drains to 0
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 0, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "acme"}}); err != nil {
 		t.Fatal(err)
 	}
-	var got framev1beta1.FrameAlertSubscription
+	var got hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &got)
 	if got.Status.PendingDeliveries != 0 {
 		t.Fatalf("pending = %d, want 0", got.Status.PendingDeliveries)
@@ -173,20 +173,20 @@ func TestSubscriptionStatusKeepsPendingDeliveriesZeroExplicitInJSON(t *testing.T
 // the filter did not match the alert when it resolved) must not count as
 // pending or as a success once the filter widens enough to see it again.
 func TestSubscriptionStatusExcludedEntriesDoNotCountAsPendingOrSuccess(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{}) // now matches everything
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{}) // now matches everything
 	objs := []client.Object{
 		sub,
-		alertWith("fa-1", "Resolved", framev1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Resolved", Excluded: true}),
+		alertWith("fa-1", "Resolved", hearthrackv1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Resolved", Excluded: true}),
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).WithObjects(objs...).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).WithObjects(objs...).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 0, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "acme"}}); err != nil {
 		t.Fatal(err)
 	}
-	var got framev1beta1.FrameAlertSubscription
+	var got hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &got)
 	if got.Status.PendingDeliveries != 0 {
 		t.Errorf("pending = %d, want 0 (excluded entry already matches the alert's state)", got.Status.PendingDeliveries)
@@ -201,22 +201,22 @@ func TestSubscriptionStatusExcludedEntriesDoNotCountAsPendingOrSuccess(t *testin
 // resolution-only path (paused, permanent failure, backoff) — it is still
 // due, and its error is still the most relevant one to surface.
 func TestSubscriptionStatusCountsAStuckResolutionOutsideTheFilterAsPending(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{Severities: []string{"critical"}})
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{Severities: []string{"critical"}})
 	objs := []client.Object{
 		sub,
 		// alertWith uses severity "" (unset): does not match [critical].
-		alertWith("fa-1", "Resolved", framev1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Firing",
+		alertWith("fa-1", "Resolved", hearthrackv1beta1.AlertDelivery{Subscription: "acme", DeliveredState: "Firing",
 			LastError: "HTTP 503", LastAttemptAt: at(4)}),
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).WithObjects(objs...).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).WithObjects(objs...).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 0, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "acme"}}); err != nil {
 		t.Fatal(err)
 	}
-	var got framev1beta1.FrameAlertSubscription
+	var got hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &got)
 	if got.Status.PendingDeliveries != 1 {
 		t.Errorf("pending = %d, want 1 (resolution stuck outside the filter)", got.Status.PendingDeliveries)
@@ -227,20 +227,20 @@ func TestSubscriptionStatusCountsAStuckResolutionOutsideTheFilterAsPending(t *te
 }
 
 func TestSubscriptionStatusKeepsLastSuccessAfterAlertsArePurged(t *testing.T) {
-	sub := subscription("acme", "http://x", framev1beta1.AlertFilter{})
+	sub := subscription("acme", "http://x", hearthrackv1beta1.AlertFilter{})
 	sub.Status.LastSuccessAt = at(3)
 	sub.Status.ComputedAt = at(0)
 	sub.Status.ObservedGeneration = 1
-	// No FrameAlerts at all (all purged)
+	// No HearthAlerts at all (all purged)
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlertSubscription{}).WithObjects(sub).Build()
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlertSubscription{}).WithObjects(sub).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 10, 0, 0, time.UTC)}
 	r := &SubscriptionStatusReconciler{Client: c, Namespace: ns, Now: ck.now}
 
 	if _, err := r.Reconcile(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Namespace: ns, Name: "acme"}}); err != nil {
 		t.Fatal(err)
 	}
-	var got framev1beta1.FrameAlertSubscription
+	var got hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &got)
 	if got.Status.LastSuccessAt == nil || !got.Status.LastSuccessAt.Equal(at(3)) {
 		t.Errorf("lastSuccessAt = %v, want 12:03 (preserved from previous state)", got.Status.LastSuccessAt)

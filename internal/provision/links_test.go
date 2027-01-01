@@ -99,7 +99,7 @@ func installedOf(t *testing.T, s Spec) readNetplan {
 			t.Errorf("%s left in place: its en* stanza would come back", gone)
 		}
 	}
-	path := filepath.Join(target, "etc/netplan/60-frame.yaml")
+	path := filepath.Join(target, "etc/netplan/60-hearthrack.yaml")
 	fi, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -181,10 +181,10 @@ func TestAVLANWithoutBondIsTaggedOnTheNamedPort(t *testing.T) {
 	s.Network.VLAN = &VLAN{ID: 4094, ParentMAC: macA}
 	for name, np := range map[string]readNetplan{"live": liveOf(t, s), "installed": installedOf(t, s)} {
 		v, ok := np.VLANs["vlan4094"]
-		if !ok || v.Link != "frame-p0" || np.Ethernets["frame-p0"].Match["macaddress"] != macA || len(v.Addresses) != 1 {
-			t.Fatalf("%s: netplan = %+v, want vlan4094 with the address on frame-p0 matched by %s", name, np, macA)
+		if !ok || v.Link != "hearthrack-p0" || np.Ethernets["hearthrack-p0"].Match["macaddress"] != macA || len(v.Addresses) != 1 {
+			t.Fatalf("%s: netplan = %+v, want vlan4094 with the address on hearthrack-p0 matched by %s", name, np, macA)
 		}
-		if len(np.Bonds) != 0 || np.Ethernets["frame-p0"].Optional {
+		if len(np.Bonds) != 0 || np.Ethernets["hearthrack-p0"].Optional {
 			t.Fatalf("%s: netplan = %+v, want no bond and the one port required", name, np)
 		}
 	}
@@ -194,7 +194,7 @@ func TestAVLANWithoutBondIsTaggedOnTheNamedPort(t *testing.T) {
 // route-discovered pin.
 func TestNoLinksKeepsTheEnStanzaAndThePin(t *testing.T) {
 	s := goodSpec()
-	if np := liveOf(t, s); np.Ethernets["frame0"].Match["name"] != "en*" || len(np.Bonds)+len(np.VLANs) != 0 {
+	if np := liveOf(t, s); np.Ethernets["hearthrack0"].Match["name"] != "en*" || len(np.Bonds)+len(np.VLANs) != 0 {
 		t.Fatalf("live = %+v", np)
 	}
 	v, _ := validate(s)
@@ -278,10 +278,10 @@ func TestMACGuardRefusesAMissingPortWhenRun(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if code, out := runSh(t, macGuardWith([]string{macA}, sys, "frame-no-such-ip"), t.TempDir()); code != 0 {
+	if code, out := runSh(t, macGuardWith([]string{macA}, sys, "hearthrack-no-such-ip"), t.TempDir()); code != 0 {
 		t.Errorf("present MAC refused (%d):\n%s", code, out)
 	}
-	if code, _ := runSh(t, macGuardWith([]string{macA, macB}, sys, "frame-no-such-ip"), t.TempDir()); code != 1 {
+	if code, _ := runSh(t, macGuardWith([]string{macA, macB}, sys, "hearthrack-no-such-ip"), t.TempDir()); code != 1 {
 		t.Errorf("missing MAC exited %d, want 1", code)
 	}
 	// In the rendered document it comes after the disk guards and before
@@ -309,7 +309,7 @@ func TestMACGuardRefusesAMissingPortWhenRun(t *testing.T) {
 func TestMACsAreQuotedInTheDocument(t *testing.T) {
 	v, _ := validate(bondVLANSpec())
 	cmd := installedNetwork(v, bondVLANSpec(), targetRoot)
-	m := regexp.MustCompile(`echo '([A-Za-z0-9+/=]+)' \| base64 -d > '/target/etc/netplan/60-frame.yaml'`).FindStringSubmatch(cmd)
+	m := regexp.MustCompile(`echo '([A-Za-z0-9+/=]+)' \| base64 -d > '/target/etc/netplan/60-hearthrack.yaml'`).FindStringSubmatch(cmd)
 	if m == nil {
 		t.Fatalf("no netplan payload in %s", cmd)
 	}
@@ -398,7 +398,7 @@ func TestRouteGuardNeedsTheRouteOverTheTopLink(t *testing.T) {
 		if strings.Contains(c, "route to "+gw+" leaves by") && guard < 0 {
 			guard = i
 		}
-		if strings.Contains(c, "60-frame.yaml") && write < 0 {
+		if strings.Contains(c, "60-hearthrack.yaml") && write < 0 {
 			write = i
 		}
 	}

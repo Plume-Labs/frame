@@ -5,7 +5,7 @@
 # On a virtualized cluster the meaningful "rack" is the hypervisor host: every
 # VM sharing one host shares its failure domain and oversubscribes its cores.
 # We query Proxmox for the VM->host mapping + host capacity and stamp it onto
-# the k8s nodes as topology.frame.io/* labels (the browser UI can't reach
+# the k8s nodes as topology.hearthrack.com/* labels (the browser UI can't reach
 # Proxmox, so the facts must live in k8s).
 #
 # Env: PVE_URL (https://host:8006), PVE_USER (root@pam), PVE_PASS.
@@ -39,10 +39,10 @@ for kn in $(kubectl get nodes -o jsonpath='{.items[*].metadata.name}'); do
     if [ "$name" = "$kn" ]; then
       echo "label $kn -> rack=$host (${pcpu} pCPU / ${pmem} GiB)"
       kubectl label node "$kn" --overwrite \
-        "topology.frame.io/rack=$host" \
-        "topology.frame.io/hypervisor=proxmox" \
-        "topology.frame.io/host-pcpu=$pcpu" \
-        "topology.frame.io/host-pmem-gib=$pmem" >/dev/null
+        "topology.hearthrack.com/rack=$host" \
+        "topology.hearthrack.com/hypervisor=proxmox" \
+        "topology.hearthrack.com/host-pcpu=$pcpu" \
+        "topology.hearthrack.com/host-pmem-gib=$pmem" >/dev/null
     fi
   done
 done

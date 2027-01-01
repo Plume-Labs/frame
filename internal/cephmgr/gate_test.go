@@ -43,16 +43,16 @@ func stateGate(t *testing.T, withSecret bool, fns interceptor.Funcs) (*SecretLog
 	t.Helper()
 	b := fake.NewClientBuilder()
 	if withSecret {
-		b = b.WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: StateSecretName, Namespace: "frame-system"}})
+		b = b.WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: StateSecretName, Namespace: "hearthrack-system"}})
 	}
 	c := interceptor.NewClient(b.Build(), fns)
-	return &SecretLoginGate{Reader: c, Writer: c, Namespace: "frame-system"}, c
+	return &SecretLoginGate{Reader: c, Writer: c, Namespace: "hearthrack-system"}, c
 }
 
 func stateSecret(t *testing.T, c client.Client) *corev1.Secret {
 	t.Helper()
 	var sec corev1.Secret
-	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "frame-system", Name: StateSecretName}, &sec); err != nil {
+	if err := c.Get(context.Background(), client.ObjectKey{Namespace: "hearthrack-system", Name: StateSecretName}, &sec); err != nil {
 		t.Fatal(err)
 	}
 	return &sec
@@ -263,7 +263,7 @@ func TestMissingStateSecretMeansNoLogin(t *testing.T) {
 	for i := range 5 {
 		now = now.Add(DefaultInterval)
 		p := place(process(&cfg, gate, &now))
-		if p.State != "Error" || !strings.Contains(p.Message, "state Secret missing: frame-system/frame-ceph-dashboard-state") {
+		if p.State != "Error" || !strings.Contains(p.Message, "state Secret missing: hearthrack-system/hearthrack-ceph-dashboard-state") {
 			t.Fatalf("process %d: state %q (%s)", i, p.State, p.Message)
 		}
 	}
@@ -516,11 +516,11 @@ func TestRefusalHoldsAcrossURLs(t *testing.T) {
 func TestNULInCredentialsIsRefused(t *testing.T) {
 	f := newFake(t)
 	for _, field := range []string{"username", "password"} {
-		data := map[string][]byte{"url": []byte(f.srv.URL), "username": []byte("frame-storage-reader"), "password": []byte("s3cret"), "ca.crt": f.caPEM(), "serverName": []byte("example.com")}
+		data := map[string][]byte{"url": []byte(f.srv.URL), "username": []byte("hearthrack-storage-reader"), "password": []byte("s3cret"), "ca.crt": f.caPEM(), "serverName": []byte("example.com")}
 		data[field] = append(data[field], 0, 'x')
-		c := fake.NewClientBuilder().WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName, Namespace: "frame-system"}, Data: data}).Build()
+		c := fake.NewClientBuilder().WithObjects(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: SecretName, Namespace: "hearthrack-system"}, Data: data}).Build()
 		gate, _ := stateGate(t, true, interceptor.Funcs{})
-		r := &Reader{Load: SecretLoader(c, "frame-system"), Gate: gate, Now: func() time.Time { return t0 }}
+		r := &Reader{Load: SecretLoader(c, "hearthrack-system"), Gate: gate, Now: func() time.Time { return t0 }}
 		p := place(r)
 		if p.State != "Error" || !strings.Contains(p.Message, "NUL") || f.logins != 0 {
 			t.Fatalf("NUL in %s: state %s %q, %d login(s)", field, p.State, p.Message, f.logins)

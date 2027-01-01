@@ -6,15 +6,15 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func bmc(serial, location string) framev1beta1.DriveInfo {
-	return framev1beta1.DriveInfo{SerialNumber: serial, Location: location, Health: "OK", SizeGB: 1000}
+func bmc(serial, location string) hearthrackv1beta1.DriveInfo {
+	return hearthrackv1beta1.DriveInfo{SerialNumber: serial, Location: location, Health: "OK", SizeGB: 1000}
 }
 
-func os(serial, path string) framev1beta1.ObservedDisk {
-	return framev1beta1.ObservedDisk{SerialNumber: serial, Path: path, SizeGB: 1000, Occupancy: "free"}
+func os(serial, path string) hearthrackv1beta1.ObservedDisk {
+	return hearthrackv1beta1.ObservedDisk{SerialNumber: serial, Path: path, SizeGB: 1000, Occupancy: "free"}
 }
 
 // TestJoinFindsTheMaskedDisk is the ML350 G9, reduced to three disks: the
@@ -23,8 +23,8 @@ func os(serial, path string) framev1beta1.ObservedDisk {
 // the only way this fact exists at all is the join.
 func TestJoinFindsTheMaskedDisk(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5"), bmc("HDDTST05", "2I:6:8")},
-		[]framev1beta1.ObservedDisk{os("HDDTST01", "/dev/sdc"), os("HDDTST04", "/dev/sdd")},
+		[]hearthrackv1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5"), bmc("HDDTST05", "2I:6:8")},
+		[]hearthrackv1beta1.ObservedDisk{os("HDDTST01", "/dev/sdc"), os("HDDTST04", "/dev/sdd")},
 	)
 	if len(got) != 1 {
 		t.Fatalf("got %d divergences, want 1: %+v", len(got), got)
@@ -39,8 +39,8 @@ func TestJoinFindsTheMaskedDisk(t *testing.T) {
 
 func TestJoinReportsADiskTheBMCDoesNotKnow(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4")},
-		[]framev1beta1.ObservedDisk{os("HDDTST01", "/dev/sdc"), os("NVME123", "/dev/nvme0n1")},
+		[]hearthrackv1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4")},
+		[]hearthrackv1beta1.ObservedDisk{os("HDDTST01", "/dev/sdc"), os("NVME123", "/dev/nvme0n1")},
 	)
 	if len(got) != 1 || got[0].SerialNumber != "NVME123" || got[0].Reason != "os-only" {
 		t.Fatalf("got %+v, want one os-only divergence for NVME123", got)
@@ -53,7 +53,7 @@ func TestJoinReportsASizeMismatch(t *testing.T) {
 	o := os("HDDTST01", "/dev/sdc")
 	o.SizeGB = 1000
 
-	got := Join([]framev1beta1.DriveInfo{b}, []framev1beta1.ObservedDisk{o})
+	got := Join([]hearthrackv1beta1.DriveInfo{b}, []hearthrackv1beta1.ObservedDisk{o})
 	if len(got) != 1 || got[0].Reason != "mismatch" {
 		t.Fatalf("got %+v, want one mismatch", got)
 	}
@@ -64,8 +64,8 @@ func TestJoinReportsASizeMismatch(t *testing.T) {
 
 func TestJoinIsSilentWhenBothSourcesAgree(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5")},
-		[]framev1beta1.ObservedDisk{os("HDDTST04", "/dev/sdd"), os("HDDTST01", "/dev/sdc")},
+		[]hearthrackv1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5")},
+		[]hearthrackv1beta1.ObservedDisk{os("HDDTST04", "/dev/sdd"), os("HDDTST01", "/dev/sdc")},
 	)
 	if len(got) != 0 {
 		t.Fatalf("got %+v, want none — order is not a divergence", got)
@@ -80,8 +80,8 @@ func TestJoinIsSilentWhenBothSourcesAgree(t *testing.T) {
 // disks that were never identified at all.
 func TestJoinNeverMatchesTwoBlanks(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{bmc("", "1I:6:4")},
-		[]framev1beta1.ObservedDisk{os("", "/dev/sdc")},
+		[]hearthrackv1beta1.DriveInfo{bmc("", "1I:6:4")},
+		[]hearthrackv1beta1.ObservedDisk{os("", "/dev/sdc")},
 	)
 	if len(got) != 2 {
 		t.Fatalf("got %d divergences, want 2 (one per unidentified disk): %+v", len(got), got)
@@ -100,7 +100,7 @@ func TestJoinNeverMatchesTwoBlanks(t *testing.T) {
 // drive comes back bmc-only. (The reverse is not symmetric, see
 // TestJoinSaysNothingWhenTheBMCListsNoDrive.)
 func TestJoinReportsAnEmptyOSListAsTotalDivergence(t *testing.T) {
-	got := Join([]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5")}, nil)
+	got := Join([]hearthrackv1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4"), bmc("HDDTST04", "2I:6:5")}, nil)
 	if len(got) != 2 {
 		t.Fatalf("got %d divergences, want 2", len(got))
 	}
@@ -110,13 +110,13 @@ func TestJoinReportsAnEmptyOSListAsTotalDivergence(t *testing.T) {
 // admits 64. The list must fit, and what it keeps must be the disks the node
 // cannot see.
 func TestJoinStaysWithinMaxItemsKeepingBMCOnlyFirst(t *testing.T) {
-	bmc := make([]framev1beta1.DriveInfo, 0, 32)
-	observed := make([]framev1beta1.ObservedDisk, 0, 64)
+	bmc := make([]hearthrackv1beta1.DriveInfo, 0, 32)
+	observed := make([]hearthrackv1beta1.ObservedDisk, 0, 64)
 	for i := range 32 {
-		bmc = append(bmc, framev1beta1.DriveInfo{SerialNumber: fmt.Sprintf("Z-BMC%02d", i), Location: fmt.Sprintf("1I:1:%d", i)})
+		bmc = append(bmc, hearthrackv1beta1.DriveInfo{SerialNumber: fmt.Sprintf("Z-BMC%02d", i), Location: fmt.Sprintf("1I:1:%d", i)})
 	}
 	for i := range 64 {
-		observed = append(observed, framev1beta1.ObservedDisk{SerialNumber: fmt.Sprintf("A-OS%02d", i), Path: fmt.Sprintf("/dev/sd%d", i)})
+		observed = append(observed, hearthrackv1beta1.ObservedDisk{SerialNumber: fmt.Sprintf("A-OS%02d", i), Path: fmt.Sprintf("/dev/sd%d", i)})
 	}
 	got := Join(bmc, observed)
 	if len(got) != MaxDivergences {
@@ -135,7 +135,7 @@ func TestJoinStaysWithinMaxItemsKeepingBMCOnlyFirst(t *testing.T) {
 
 func TestJoinClipsDetailToTheCRDLength(t *testing.T) {
 	long := "/dev/" + strings.Repeat("p", 500)
-	got := Join([]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4")}, []framev1beta1.ObservedDisk{{SerialNumber: "S1", Path: long}})
+	got := Join([]hearthrackv1beta1.DriveInfo{bmc("HDDTST01", "1I:6:4")}, []hearthrackv1beta1.ObservedDisk{{SerialNumber: "S1", Path: long}})
 	if n := utf8.RuneCountInString(got[0].Detail); n > 256 {
 		t.Fatalf("detail is %d characters, the CRD admits 256", n)
 	}
@@ -144,8 +144,8 @@ func TestJoinClipsDetailToTheCRDLength(t *testing.T) {
 // A BMC that lists no drive at all knows nothing about the node's disks; it
 // is not one os-only divergence per disk.
 func TestJoinSaysNothingWhenTheBMCListsNoDrive(t *testing.T) {
-	observed := []framev1beta1.ObservedDisk{os("HDDTST01", "/dev/sda"), os("HDDTST02", "/dev/sdb")}
-	for _, b := range [][]framev1beta1.DriveInfo{nil, {}} {
+	observed := []hearthrackv1beta1.ObservedDisk{os("HDDTST01", "/dev/sda"), os("HDDTST02", "/dev/sdb")}
+	for _, b := range [][]hearthrackv1beta1.DriveInfo{nil, {}} {
 		if got := Join(b, observed); len(got) != 0 {
 			t.Fatalf("got %+v, want no divergence from an empty BMC list", got)
 		}
@@ -169,24 +169,24 @@ func TestJoinToleratesSizeRounding(t *testing.T) {
 		b.SizeGB = c.bmcGB
 		o := os("HDDTST01", "/dev/sdc")
 		o.SizeGB = c.osGB
-		got := Join([]framev1beta1.DriveInfo{b}, []framev1beta1.ObservedDisk{o})
+		got := Join([]hearthrackv1beta1.DriveInfo{b}, []hearthrackv1beta1.ObservedDisk{o})
 		if c.agree != (len(got) == 0) {
 			t.Errorf("BMC %d GB, node %d GB: got %+v, want agreement=%v", c.bmcGB, c.osGB, got, c.agree)
 		}
 	}
 }
 
-func modelDisk(b framev1beta1.DriveInfo, model string, gb int32) framev1beta1.DriveInfo {
+func modelDisk(b hearthrackv1beta1.DriveInfo, model string, gb int32) hearthrackv1beta1.DriveInfo {
 	b.Model, b.SizeGB = model, gb
 	return b
 }
 
-func modelOS(o framev1beta1.ObservedDisk, model string, gb int32) framev1beta1.ObservedDisk {
+func modelOS(o hearthrackv1beta1.ObservedDisk, model string, gb int32) hearthrackv1beta1.ObservedDisk {
 	o.Model, o.SizeGB = model, gb
 	return o
 }
 
-func reasons(ds []framev1beta1.DiskDivergence) map[string]int {
+func reasons(ds []hearthrackv1beta1.DiskDivergence) map[string]int {
 	r := map[string]int{}
 	for _, d := range ds {
 		r[d.Reason]++
@@ -199,8 +199,8 @@ func reasons(ds []framev1beta1.DiskDivergence) map[string]int {
 // divergence on either side.
 func TestJoinPairsASerialLessBMCDriveWithItsOnlyCandidate(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{bmc("HDDTST01", "1I:6:1"), modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199)},
-		[]framev1beta1.ObservedDisk{os("HDDTST01", "/dev/sda"), modelOS(os("HDDTST02", "/dev/sdb"), " model-a ", 1200)},
+		[]hearthrackv1beta1.DriveInfo{bmc("HDDTST01", "1I:6:1"), modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199)},
+		[]hearthrackv1beta1.ObservedDisk{os("HDDTST01", "/dev/sda"), modelOS(os("HDDTST02", "/dev/sdb"), " model-a ", 1200)},
 	)
 	if len(got) != 0 {
 		t.Fatalf("got %+v, want the serial-less drive paired with its only candidate", got)
@@ -210,36 +210,36 @@ func TestJoinPairsASerialLessBMCDriveWithItsOnlyCandidate(t *testing.T) {
 // Every case where the pairing would be a guess keeps both divergences.
 func TestJoinNeverGuessesBetweenCandidates(t *testing.T) {
 	cases := map[string]struct {
-		bmc      []framev1beta1.DriveInfo
-		observed []framev1beta1.ObservedDisk
+		bmc      []hearthrackv1beta1.DriveInfo
+		observed []hearthrackv1beta1.ObservedDisk
 	}{
 		"two identical node disks": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
-			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200), modelOS(os("HDDTST03", "/dev/sdc"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200), modelOS(os("HDDTST03", "/dev/sdc"), "MODEL-A", 1200)},
 		},
 		"two serial-less BMC twins": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200), modelDisk(bmc("", "1I:6:3"), "MODEL-A", 1200)},
-			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200), modelDisk(bmc("", "1I:6:3"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
 		},
 		"BMC twins each within tolerance of one disk": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199), modelDisk(bmc("", "1I:6:3"), "MODEL-A", 1201)},
-			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199), modelDisk(bmc("", "1I:6:3"), "MODEL-A", 1201)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
 		},
 		"empty model": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "", 1200)},
-			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "", 1200)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "", 1200)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "", 1200)},
 		},
 		"zero size": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 0)},
-			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 0)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 0)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 0)},
 		},
 		"different model": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
-			[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-B", 1200)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-B", 1200)},
 		},
 		"node disk without serial": {
-			[]framev1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
-			[]framev1beta1.ObservedDisk{modelOS(os("", "/dev/sdb"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)},
+			[]hearthrackv1beta1.ObservedDisk{modelOS(os("", "/dev/sdb"), "MODEL-A", 1200)},
 		},
 	}
 	for name, c := range cases {
@@ -255,8 +255,8 @@ func TestJoinNeverGuessesBetweenCandidates(t *testing.T) {
 // node shows.
 func TestJoinFallbackIgnoresBMCDrivesWithASerial(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{modelDisk(bmc("HDDTST05", "1I:6:5"), "MODEL-A", 1200)},
-		[]framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+		[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("HDDTST05", "1I:6:5"), "MODEL-A", 1200)},
+		[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
 	)
 	if r := reasons(got); r["bmc-only"] != 1 || r["os-only"] != 1 {
 		t.Fatalf("got %+v, want one bmc-only and one os-only", got)
@@ -268,8 +268,8 @@ func TestJoinFallbackIgnoresBMCDrivesWithASerial(t *testing.T) {
 // serial are not candidates, so the last one pairs.
 func TestJoinPairsTheLastSerialLessDriveAmongIdenticalDisks(t *testing.T) {
 	got := Join(
-		[]framev1beta1.DriveInfo{modelDisk(bmc("HDDTST01", "1I:6:1"), "MODEL-A", 1200), modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199)},
-		[]framev1beta1.ObservedDisk{modelOS(os("HDDTST01", "/dev/sda"), "MODEL-A", 1200), modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
+		[]hearthrackv1beta1.DriveInfo{modelDisk(bmc("HDDTST01", "1I:6:1"), "MODEL-A", 1200), modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1199)},
+		[]hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST01", "/dev/sda"), "MODEL-A", 1200), modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)},
 	)
 	if len(got) != 0 {
 		t.Fatalf("got %+v, want the serial-less drive paired with the one unlisted disk", got)
@@ -279,13 +279,13 @@ func TestJoinPairsTheLastSerialLessDriveAmongIdenticalDisks(t *testing.T) {
 // The pairing silences a divergence, so it must never silence a drive the
 // BMC calls unhealthy, nor let its healthy twin be picked in its place.
 func TestJoinNeverSuppressesAnUnhealthyDrive(t *testing.T) {
-	drive := func(health string, why ...string) framev1beta1.DriveInfo {
+	drive := func(health string, why ...string) hearthrackv1beta1.DriveInfo {
 		d := modelDisk(bmc("", "1I:6:2"), "MODEL-A", 1200)
 		d.Health, d.StatusReasons = health, why
 		return d
 	}
-	observed := []framev1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)}
-	for name, b := range map[string][]framev1beta1.DriveInfo{
+	observed := []hearthrackv1beta1.ObservedDisk{modelOS(os("HDDTST02", "/dev/sdb"), "MODEL-A", 1200)}
+	for name, b := range map[string][]hearthrackv1beta1.DriveInfo{
 		"warning":                  {drive("Warning")},
 		"critical":                 {drive("Critical")},
 		"health not reported":      {drive("")},
@@ -296,7 +296,7 @@ func TestJoinNeverSuppressesAnUnhealthyDrive(t *testing.T) {
 			t.Errorf("%s: got %v, want every disk still divergent", name, r)
 		}
 	}
-	if got := Join([]framev1beta1.DriveInfo{drive("OK", "None")}, observed); len(got) != 0 {
+	if got := Join([]hearthrackv1beta1.DriveInfo{drive("OK", "None")}, observed); len(got) != 0 {
 		t.Errorf(`got %+v, want reason "None" to count as healthy`, got)
 	}
 }

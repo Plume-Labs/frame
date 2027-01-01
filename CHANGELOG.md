@@ -6,13 +6,22 @@ release tags follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed (breaking) — everything is named Hearthrack
+
+- API groups are `hearthrack.com` and `services.hearthrack.com` (they were `frame.plume-labs.io` and
+  `services.plume-labs.io`), kinds are `Hearth*` (they were `Frame*`), the operator's namespace is
+  `hearthrack-system` and its objects `hearthrack-*`. Labels, annotations, groups
+  (`hearthrack:admins`), metrics (`hearthrack_*`), the `X-Hearthrack-Action` header, the
+  `HEARTHRACK_*` variables and the SDK (`HearthrackClient`) follow.
+- `v1alpha1` and the CRD conversion webhook are gone: `v1beta1` is the only version.
+- **Action needed** on a cluster installed before this version: it does not upgrade in place, and the
+  one-click updater cannot cross it. `hack/migrate-from-frame` moves it without recreating a workload
+  or a volume: see `docs/upgrading.md`, "Coming from Frame".
+
 ### Changed (breaking) — the chart is named `hearthrack`, and the `frame-<name>` images stop
 
 - The Helm chart `frame` is now `hearthrack`: `charts/hearthrack` in the repository,
-  `oci://ghcr.io/hearthrack/charts/hearthrack` once published. **Action needed:** change the chart
-  reference and keep your release name, for example
-  `helm upgrade frame oci://ghcr.io/hearthrack/charts/hearthrack`. Rendered objects keep their names,
-  namespaces and selectors; only the label `helm.sh/chart` changes, and no pod restarts because of it.
+  `oci://ghcr.io/hearthrack/charts/hearthrack` once published.
 - Images are published as `ghcr.io/hearthrack/hearthrack-<name>` only. **Action needed** if a manifest
   or a values file still pulls `ghcr.io/hearthrack/frame-<name>`: published tags stay, new versions
   are not pushed there.
@@ -53,7 +62,6 @@ release tags follow [Semantic Versioning](https://semver.org/).
 - release-sync now defaults to `--repository=ghcr.io/hearthrack/hearthrack-release` and
   `--signer-repository=hearthrack/hearthrack`: releases are signed by the build workflow of the
   new repository. A site that set either flag changes both together.
-- API groups (`*.plume-labs.io`), kinds, labels, annotations and resource names do not change.
 
 ### Fixed — alerts that stayed open in the registry for ever
 

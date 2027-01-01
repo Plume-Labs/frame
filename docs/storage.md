@@ -1,7 +1,7 @@
 # Storage
 
-Lot 3 (2026-09-13) gives Hearthrack two custom types for storage — `FrameStorage`
-and `FrameDiskClaim` — plus a disk inventory that lives on `FrameMachine`.
+Lot 3 (2026-09-13) gives Hearthrack two custom types for storage — `HearthStorage`
+and `HearthDiskClaim` — plus a disk inventory that lives on `HearthMachine`.
 Full design in
 [`docs/superpowers/specs/2026-09-13-storage-design.md`](superpowers/specs/2026-09-13-storage-design.md).
 This document describes what the branch actually does, not what that design
@@ -17,11 +17,11 @@ for what that requires and what still isn't done.
 
 ## The two types
 
-### `FrameStorage` — a declared, non-destructive entry
+### `HearthStorage` — a declared, non-destructive entry
 
 The equivalent of a line in `/etc/pve/storage.cfg`: it names a
 `StorageClass`, says what kinds of content may live there, and is refreshed
-by polling (`internal/controller/frame/framestorage_controller.go`, every
+by polling (`internal/controller/hearthrack/hearthstorage_controller.go`, every
 two minutes). It creates a `StorageClass` if none exists for the name it
 names, and it **never deletes a `PersistentVolume` or a `PersistentVolumeClaim`,
 in any branch of the controller or the webhook.** That guarantee is not a
@@ -33,8 +33,8 @@ paths by `hack/helm-parity.sh`, which fails the moment one path's RBAC
 diverges from the other's.
 
 ```yaml
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameStorage
+apiVersion: hearthrack.com/v1beta1
+kind: HearthStorage
 metadata:
   name: ceph-rbd
 spec:
@@ -47,7 +47,7 @@ spec:
 - `spec.type` is one of `ceph-rbd`, `ceph-bucket`, `local-path`. NFS and
   iSCSI are not types Hearthrack knows about — nothing in the park runs either.
 - `spec.adoptExisting` must be `true` to name a `StorageClass` that already
-  exists. Without it, admission refuses the create outright: a `FrameStorage`
+  exists. Without it, admission refuses the create outright: a `HearthStorage`
   that silently took ownership of an existing class would delete that class
   — and every volume provisioned against it — the moment the entry itself
   was deleted. An **adopted** entry (`status.adopted: true`) owns nothing
@@ -80,20 +80,20 @@ spec:
   number — but the assumption itself has never been run against
   `rook-ceph`'s actual `CephBlockPool` objects.
 - `status.claims` counts every PVC provisioning from this entry's class, and
-  how many of those carry `frame.plume-labs.io/usage`. See "Labelling an
+  how many of those carry `hearthrack.com/usage`. See "Labelling an
   existing PVC" below — the gap this reports is normal, not a fault, on the
   day the webhook first lands.
 
 **The Ceph cluster's own namespace and name are hardcoded**, not read from
 any spec: `cephClusterNamespace = "rook-ceph"`, `cephClusterName =
 "rook-ceph"` (`cmd/main.go`). A `CephCluster` under any other name or
-namespace is invisible to `FrameStorage`'s health and capacity reads.
+namespace is invisible to `HearthStorage`'s health and capacity reads.
 
-### `FrameDiskClaim` — a one-shot destructive act
+### `HearthDiskClaim` — a one-shot destructive act
 
 ```yaml
-apiVersion: frame.plume-labs.io/v1beta1
-kind: FrameDiskClaim
+apiVersion: hearthrack.com/v1beta1
+kind: HearthDiskClaim
 metadata:
   name: g9-wipe-hddtst05
 spec:
@@ -109,10 +109,10 @@ creating a new object, never editing this one.
 
 **On this build, a claim that would have succeeded never reaches a phase at
 all — but a claim that is refused does.** The controller that drives the
-destructive work (`internal/controller/frame/framediskclaim_controller.go`)
+destructive work (`internal/controller/hearthrack/hearthdiskclaim_controller.go`)
 is wired in `cmd/main.go` with `unconfiguredWiper`, a stand-in whose every
 method returns `"destructive backend not configured: this build ships
-FrameDiskClaim's guards only"`. That is deliberate: the real implementation
+HearthDiskClaim's guards only"`. That is deliberate: the real implementation
 — the one that actually runs `sgdisk` or `ceph-volume` against a node — is a
 physical, human-supervised act against one chosen machine, and shipping it
 as part of a manager rollout is exactly the mistake this lot's guards exist
@@ -123,10 +123,10 @@ So there are two outcomes, and they are read in two different places:
 - **A refusal is a `Failed` phase, visible in `kubectl`.** The identity
   guards — an empty or unmatched or ambiguous `spec.serial`, a
   `spec.byIDPath` outside `/dev/disk/by-id/`, an unreadable
-  `FrameMachine`, a machine whose agent has never reported — all run before
+  `HearthMachine`, a machine whose agent has never reported — all run before
   the backend is ever touched. Each one writes `status.phase: Failed` with
   its reason in `status.message`:
-  `kubectl get framediskclaim <name> -o jsonpath='{.status.message}'`.
+  `kubectl get hearthdiskclaim <name> -o jsonpath='{.status.message}'`.
 - **Anything past those guards is invisible on the object.** The very next
   thing the controller does is read the claim marker off the machine, and
   on this build that read is what returns the "destructive backend not
@@ -139,14 +139,14 @@ So there are two outcomes, and they are read in two different places:
   claim which already succeeded is not refused for having occupied the disk
   it was asked to occupy.
 
-In short: `kubectl get framediskclaim` tells you why a claim was refused;
+In short: `kubectl get hearthdiskclaim` tells you why a claim was refused;
 the manager's log is the only place a would-have-succeeded claim says
 anything at all.
 
 ### Disks are not a type
 
 A disk has no CRD of its own. It is observed, not declared, and lives in
-`FrameMachine.status`:
+`HearthMachine.status`:
 
 - `status.inventory.drives[]` — what the BMC reports over Redfish
   (`DriveInfo`: model, size, health, serial, bay location, status reasons).
@@ -165,7 +165,7 @@ See the next section for how to read `divergences[]`.
 
 `spec.content` is a list, not a single value — one Ceph pool can legitimately
 hold both application data and model weights, and forcing a choice would
-just produce a second `FrameStorage` entry on the same pool. The five values:
+just produce a second `HearthStorage` entry on the same pool. The five values:
 
 | Content    | What it designates                                    |
 |------------|--------------------------------------------------------|
@@ -185,12 +185,12 @@ list, not against a single type.
 Enforcement is opt-in, per object, and nothing forces it:
 
 ```bash
-kubectl label pvc <name> -n <namespace> frame.plume-labs.io/usage=<workload|model|backup|artifact|scratch>
+kubectl label pvc <name> -n <namespace> hearthrack.com/usage=<workload|model|backup|artifact|scratch>
 ```
 
 One PVC, one command, one label. **Nothing requires this.** The content-type
 webhook (`internal/webhook/core/v1/pvc_webhook.go`) carries an
-`objectSelector` on `frame.plume-labs.io/usage` — a PVC that does not carry
+`objectSelector` on `hearthrack.com/usage` — a PVC that does not carry
 the label is never sent to admission at all, so it is never checked, never
 refused, and never touched. The nineteen PVCs already in the park carry none
 of it today; the day the webhook is installed, nothing happens to any of
@@ -202,10 +202,10 @@ from provisioning storage.
 
 Once a PVC does carry the label, a mismatch is refused with the entry's name
 and its allowed list in the message — for example, labelling a PVC
-`usage: model` on a class whose `FrameStorage` entry only lists `[workload]`
+`usage: model` on a class whose `HearthStorage` entry only lists `[workload]`
 is refused, naming both.
 
-`FrameStorage.status.claims` is where the gap between policy and reality is
+`HearthStorage.status.claims` is where the gap between policy and reality is
 visible: `{total, labelled}` per entry, read as a fact rather than a fault.
 
 ---
@@ -295,12 +295,12 @@ Hearthrack is not affected, and should stay that way:
   serial (`ID_SCSI_SERIAL`, VPD page 0x80) when there is one, before
   falling back to `ID_SERIAL_SHORT`. On that machine `observed[].serialNumber` holds
   the label's serial and matches the BMC's `drives[].serialNumber`, so
-  `Join` pairs the disks and a `FrameDiskClaim` takes the serial printed on
+  `Join` pairs the disks and a `HearthDiskClaim` takes the serial printed on
   the drive. Do not switch the agent to `ID_SERIAL_SHORT` (or to
   `udevadm info` without `ID_SCSI_SERIAL`): every disk behind such a
   controller would turn into one `bmc-only` plus one `os-only` divergence,
   and guard 1 would refuse every claim.
-- Installation never matches on a serial. `FrameInstall` and `frame
+- Installation never matches on a serial. `HearthInstall` and `hearthrack
   bootstrap` name their disks by `/dev/disk/by-id` path
   (`layout.disks[].byID`), resolved on the machine with `readlink -f`
   (`internal/provision/autoinstall.go`, `diskPlaceholders`). Subiquity's own
@@ -318,11 +318,11 @@ When checking a disk by hand on such a machine, read
    the BMC's inventory or `lsblk -d -o NAME,SIZE,MODEL,SERIAL` on the node,
    confirmed against the physical bay label, not off a log or a screen from
    an earlier session.
-2. Create the `FrameDiskClaim` (see the spec above) with `destination: wipe`
+2. Create the `HearthDiskClaim` (see the spec above) with `destination: wipe`
    or `destination: ceph-osd`.
 3. Watch `status.phase`. A refusal by one of the identity guards lands as
    `Failed` with its reason in `status.message` — read it with `kubectl get
-   framediskclaim`. A claim that gets past them reaches no phase at all on
+   hearthdiskclaim`. A claim that gets past them reaches no phase at all on
    this build (see above): watch the manager's log for the "destructive
    backend not configured" error instead, repeating on every retry.
 
@@ -331,7 +331,7 @@ controller runs five refusals, each closing a real defect found while
 building the previous lot:
 
 1. **Serial mismatch or missing.** `spec.serial` must match exactly one
-   entry in `FrameMachine.status.storage.observed[]`. An empty serial on
+   entry in `HearthMachine.status.storage.observed[]`. An empty serial on
    either side is a refusal, not a match — two empty strings are equal, and
    that is how a disk gets wiped with no real confirmation. **Two disks
    answering to the same non-empty serial is also a refusal**, not a pick of
@@ -384,9 +384,9 @@ building the previous lot:
 ## Storage health alerts
 
 The node agent reads md, ZFS and LVM into `status.storage.local`, and the BMC
-reports endurance in `status.inventory.drives`. On each pass the FrameMachine
+reports endurance in `status.inventory.drives`. On each pass the HearthMachine
 controller turns that into four conditions and, for each thing wrong, a
-FrameAlert. The relay then delivers it to subscriptions like any Alertmanager
+HearthAlert. The relay then delivers it to subscriptions like any Alertmanager
 alert; the console's Storage → Health → Per machine tab shows it per machine and per mirror.
 
 | Condition and alert | Severity | True when |
@@ -422,8 +422,8 @@ time.
 
 To close the alert of a device removed on purpose, an admin uses "Removed on
 purpose" in Storage → Health → Per machine, after a confirmation. That writes
-`spec.alertRelease` on the FrameMachine, the admin-only patch that carries power
-actions, and leaves a FrameTask. The controller acts on it once, sends subscribers
+`spec.alertRelease` on the HearthMachine, the admin-only patch that carries power
+actions, and leaves a HearthTask. The controller acts on it once, sends subscribers
 a real resolution, and records the outcome in `status.lastAlertRelease`. It closes
 only what a read is holding: an alert the current read confirms stays open.
 
@@ -472,7 +472,7 @@ storage alert can then take up to 30 minutes.
 
 The two thresholds live in the cluster-scoped singleton
 [`StorageHealthPolicy`](crd-reference.md#storagehealthpolicy), edited from the
-Health tab: the write goes through `frame-uiproxy` and leaves a FrameTask like
+Health tab: the write goes through `hearthrack-uiproxy` and leaves a HearthTask like
 any console mutation. Without the object, both thresholds are 80 %. A change
 reaches each machine at its next pass.
 
@@ -480,11 +480,11 @@ reaches each machine at its next pass.
 
 `StorageHealthPolicy.spec.scrub` has Hearthrack start the ZFS scrubs, one node at a
 time, instead of the distribution's cron. The result lands where T-1 already
-judges it: the pool's scan line and `ScrubErrors` on the node's FrameMachine,
+judges it: the pool's scan line and `ScrubErrors` on the node's HearthMachine,
 and the Storage → Health → Per machine tab.
 
 ```yaml
-apiVersion: frame.plume-labs.io/v1beta1
+apiVersion: hearthrack.com/v1beta1
 kind: StorageHealthPolicy
 metadata:
   name: default
@@ -492,7 +492,7 @@ spec:
   scrub:
     nodeSelector:
       matchLabels:
-        frame.plume-labs.io/zfs: "true"
+        hearthrack.com/zfs: "true"
     intervalDays: 30      # between two completed scrubs of a node
     windowStart: "02:00"  # a scrub may start from here…
     windowHours: 4        # …for four hours
@@ -517,14 +517,14 @@ spec:
   `/etc/cron.d/zfsutils-linux`): Hearthrack never starts beside it, but cannot stop
   it from starting beside Hearthrack.
 - **The order**: a node Hearthrack never scrubbed, then the oldest completed scrub,
-  then by name. A node is eligible when its FrameMachine reports ZFS present
+  then by name. A node is eligible when its HearthMachine reports ZFS present
   with an `ONLINE` or `DEGRADED` pool; a suspended or faulted pool is skipped.
   The read must be under 10 minutes old (the agent reads every 30 s) and
   complete (`poolsOmitted` 0): a node that stopped reporting, powered off or
   with its agent down, is never asked, since its failure would hold the lock
   until it came back. An agent clock more than 10 minutes behind the
   controller's makes its node look silent too.
-- **The protocol lives on the Node** (annotations `frame.plume-labs.io/zfs-scrub-*`).
+- **The protocol lives on the Node** (annotations `hearthrack.com/zfs-scrub-*`).
   The controller writes `requested`; the agent writes back `acknowledged` and
   `started-at`, then runs `zpool scrub <pool>` on the pools it reads itself; the
   controller records `completed` once a storage read dated after the start
@@ -597,13 +597,13 @@ them (`TestVolumeGraphIsReadableAndNeverWritable`).
 
 ## What is not delivered
 
-- **The real `Wiper`.** This build ships `FrameDiskClaim`'s guards only; the
+- **The real `Wiper`.** This build ships `HearthDiskClaim`'s guards only; the
   implementation that runs `sgdisk`/`ceph-volume` against a real disk is a
   separate, human-supervised step against one chosen machine, and is not
   part of this lot.
-- **NFS, iSCSI.** Neither is a `FrameStorage` type. Nothing in the park
+- **NFS, iSCSI.** Neither is a `HearthStorage` type. Nothing in the park
   needs either, and a backend nobody runs is a backend nobody tests.
-- **LVM, manual partitioning.** Not `FrameDiskClaim` destinations. `wipe`
+- **LVM, manual partitioning.** Not `HearthDiskClaim` destinations. `wipe`
   and `ceph-osd` are the two the park actually needs; each other option is a
   distinct destructive operation with its own failure modes this lot does
   not take on.

@@ -142,7 +142,7 @@ export function healthyPods(): OsdPod[] {
 }
 
 /**
- * The hardware node's FrameMachine: 8 bays, 4 OSD HDDs, a system disk, two
+ * The hardware node's HearthMachine: 8 bays, 4 OSD HDDs, a system disk, two
  * SSDs, and one disk the BMC lists that the kernel does not see.
  *
  * The agent's sdX names are deliberately NOT the mgr's for osd.3: the

@@ -23,7 +23,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/services/provider"
 )
@@ -43,7 +43,7 @@ type placement struct {
 	t   *testing.T
 	p   *Provider
 	c   client.Client
-	svc *servicesv1beta1.FrameService
+	svc *servicesv1beta1.HearthService
 }
 
 func newPlacement(t *testing.T, extra ...client.Object) *placement {
@@ -56,9 +56,9 @@ func newPlacement(t *testing.T, extra ...client.Object) *placement {
 			t.Fatal(err)
 		}
 	}
-	svc := &servicesv1beta1.FrameService{
+	svc := &servicesv1beta1.HearthService{
 		ObjectMeta: metav1.ObjectMeta{Name: "helper", Namespace: "added", UID: "uid-2"},
-		Spec: servicesv1beta1.FrameServiceSpec{Type: "inference", ServiceClass: "LOW", Parameters: map[string]framev1beta1.ParameterValue{
+		Spec: servicesv1beta1.HearthServiceSpec{Type: "inference", ServiceClass: "LOW", Parameters: map[string]hearthrackv1beta1.ParameterValue{
 			"model": "small", placementParam: placementCPU,
 		}},
 	}
@@ -136,7 +136,7 @@ func (a *placement) admit() error {
 
 // store has the API server hold the instance as it is here.
 func (a *placement) store(ro *servicesv1beta1.Rollout) error {
-	var svc servicesv1beta1.FrameService
+	var svc servicesv1beta1.HearthService
 	if err := a.c.Get(context.Background(), client.ObjectKeyFromObject(a.svc), &svc); err != nil {
 		return err
 	}
@@ -181,7 +181,7 @@ func TestANewModelIsHeldToWhatTheNodeHasLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	set := func(k, v string) func(*placement) {
-		return func(a *placement) { a.svc.Spec.Parameters[k] = framev1beta1.ParameterValue(v) }
+		return func(a *placement) { a.svc.Spec.Parameters[k] = hearthrackv1beta1.ParameterValue(v) }
 	}
 	for name, c := range map[string]struct {
 		edit  func(*placement)
@@ -380,7 +380,7 @@ func TestANewModelDownloadsToItsOwnVolume(t *testing.T) {
 	// Deleting this one deletes the volume: nobody else may serve from it.
 	other := a.svc.DeepCopy()
 	other.Name, other.UID = "legacy", "uid-3"
-	other.Spec.Parameters = map[string]framev1beta1.ParameterValue{"model": "local", "modelCache": framev1beta1.ParameterValue(key.Name)}
+	other.Spec.Parameters = map[string]hearthrackv1beta1.ParameterValue{"model": "local", "modelCache": hearthrackv1beta1.ParameterValue(key.Name)}
 	if got, err := a.p.Reconcile(ctx, other); err != nil || got.Reason != "ModelCacheTaken" {
 		t.Fatalf("got %+v, %v", got, err)
 	}
@@ -431,7 +431,7 @@ func TestANewModelThatDoesNotStartIsStopped(t *testing.T) {
 	}
 	a.reconcile("Stopped") // and stays so
 	// Until someone asks again.
-	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.svc.Spec.Parameters[acceptChangesParam] = hearthrackv1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
 	a.reconcile("RolloutInProgress")
 	if n := *a.deployment().Spec.Replicas; n != 1 {
 		t.Fatalf("%d replicas", n)
@@ -580,7 +580,7 @@ func TestAFailedDownloadOfANewModelWaitsForApproval(t *testing.T) {
 		}
 	}
 	a.noDeployment()
-	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.svc.Spec.Parameters[acceptChangesParam] = hearthrackv1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
 	a.reconcile("Downloading")
 	if jobs := a.jobs(); len(jobs) != 1 || jobs[0].Name == failed.Name {
 		t.Fatalf("%+v", jobs)
@@ -641,7 +641,7 @@ func TestAFailedDownloadOutlivesItsJob(t *testing.T) {
 	if len(a.jobs()) != 0 {
 		t.Fatal("tried again without approval")
 	}
-	a.svc.Spec.Parameters[acceptChangesParam] = framev1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
+	a.svc.Spec.Parameters[acceptChangesParam] = hearthrackv1beta1.ParameterValue(a.svc.Status.Rollout.Pending.Code)
 	a.reconcile("Downloading")
 	if len(a.jobs()) != 1 || a.svc.Status.Rollout.FailedDownload != nil {
 		t.Fatalf("%+v %+v", a.jobs(), a.svc.Status.Rollout.FailedDownload)

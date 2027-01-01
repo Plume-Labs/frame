@@ -5,9 +5,9 @@ mark an OSD in or out, restart it, scrub or deep-scrub it, or set a cluster
 flag for a while. None destroys data. It is lot 2 of the storage spec
 (gestures part); pools, CRUSH rules, mons and mgrs come later.
 
-The object behind it is a `FrameCephAction`
-(`api/frame/v1beta1/framecephaction_types.go`), one per gesture; the
-controller is `internal/controller/frame/framecephaction_controller.go`. It
+The object behind it is a `HearthCephAction`
+(`api/hearthrack/v1beta1/hearthcephaction_types.go`), one per gesture; the
+controller is `internal/controller/hearthrack/hearthcephaction_controller.go`. It
 writes to Ceph with the operator account of the OSD replacement
 (docs/osd-replacement.md, "The operator account"): no new account, no new
 dashboard permission.
@@ -60,11 +60,11 @@ others (`pause`, `noup`, `nodown`, `noin`…) are left to the command line.
 - One action holds a flag at a time: a second one for the same flag is
   refused while the first is active.
 - Deleting an action that holds a flag unsets it first (a finalizer,
-  `frame.plume-labs.io/ceph-action-flag`, keeps the object until then).
+  `hearthrack.com/ceph-action-flag`, keeps the object until then).
   If Ceph keeps refusing the unset (or the operator account is not
   usable), the object stays Terminating and Hearthrack retries; to end it by
   hand, `ceph osd unset F`, then
-  `kubectl -n frame-system patch fca NAME --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'`.
+  `kubectl -n hearthrack-system patch fca NAME --type=json -p '[{"op":"remove","path":"/metadata/finalizers"}]'`.
   An action already holding a flag when this version was deployed has no
   finalizer: release it rather than delete it.
 - `release` applies to SetFlag only (the apiserver refuses it elsewhere).
@@ -77,11 +77,11 @@ others (`pause`, `noup`, `nodown`, `noin`…) are left to the command line.
 
 ## Permissions
 
-- Console: `framecephactions` are written by the **admin** tier only
+- Console: `hearthcephactions` are written by the **admin** tier only
   (create, and the release patch); the viewer tier reads them, so the
-  banner shows to everyone. Every write leaves a FrameTask with who did it.
+  banner shows to everyone. Every write leaves a HearthTask with who did it.
 - Manager: `get` and `patch` on Deployments (the restart), which it already
-  held; `update`/`patch` on framecephactions and `update` on their
+  held; `update`/`patch` on hearthcephactions and `update` on their
   `finalizers` (the flag finalizer).
 - Ceph: the operator role already holds `osd` read, update and create;
   scrub and the flags use `update`.

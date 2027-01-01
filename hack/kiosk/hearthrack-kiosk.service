@@ -1,0 +1,56 @@
+# The installation page, full screen on the machine's own display (tty9). Started and watched by
+# the installer (cmd/installer --kiosk); whenever it stops, the screen goes back to the text assistant.
+[Unit]
+Description=Hearthrack installer kiosk: the installation page on this screen
+Requires=hearthrack-kiosk-seatd.service
+Wants=hearthrack-kiosk-screen.service
+After=hearthrack-kiosk-seatd.service hearthrack-kiosk-screen.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+RootImage=/cdrom/hearthrack/kiosk/kiosk.squashfs
+MountAPIVFS=yes
+BindPaths=/run/hearthrack-kiosk-seat
+BindReadOnlyPaths=/run/hearthrack-kiosk
+BindReadOnlyPaths=/run/udev
+TemporaryFileSystem=/run/kiosk:mode=0700,uid=59990,gid=59990 /tmp:mode=1777
+# Made on the live system by the ISO seed; the same number as in the image (Containerfile).
+User=hearthrack-kiosk
+# video: the display's device node (the same number on Debian and Ubuntu).
+SupplementaryGroups=44
+Environment=HOME=/run/kiosk XDG_RUNTIME_DIR=/run/kiosk LIBSEAT_BACKEND=seatd SEATD_SOCK=/run/hearthrack-kiosk-seat/seatd.sock
+# No OpenGL: a server's display is a plain framebuffer. No input device yet is not an error (a BMC adds its own later).
+Environment=WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1
+# XKB_DEFAULT_LAYOUT, written by the installer.
+EnvironmentFile=-/run/hearthrack-kiosk/env
+# -s: Ctrl+Alt+F8 still reaches the text assistant.
+ExecStart=/usr/bin/cage -d -s -- /usr/lib/chromium/chromium --ozone-platform=wayland --kiosk \
+  --app=file:///run/hearthrack-kiosk/start.html --disable-gpu \
+  --user-data-dir=/run/kiosk/profile --no-first-run --no-default-browser-check --password-store=basic \
+  --disable-background-networking --disable-component-update --disable-sync --disable-pinch
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+# This program can be talked to by nobody and can talk to this machine only.
+IPAddressDeny=any
+# This one address: "localhost" would also cover 127.0.0.53, a resolver that carries names outside.
+IPAddressAllow=127.0.0.1
+# No disk, no other device: a page that got out of the browser still cannot erase anything.
+DevicePolicy=closed
+DeviceAllow=char-drm rw
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+# Chromium's own sandbox needs user namespaces, which Ubuntu grants by AppArmor profile only.
+AppArmorProfile=hearthrack-kiosk
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes

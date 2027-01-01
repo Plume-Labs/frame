@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_EXPECTED, type ExpectedActivity } from './frame-config'
+import { DEFAULT_EXPECTED, type ExpectedActivity } from './hearthrack-config'
 import {
   actorOf,
   eventFromLabels,

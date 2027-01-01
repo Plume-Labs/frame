@@ -25,13 +25,13 @@ const k3sInstallerURL = "https://get.k3s.io"
 // relative, so it lands in the SSH user's own home directory, which only
 // that user can write -- not /tmp, where another account could plant a
 // symlink at a predictable name first.
-const k3sInstallerPath = "frame-k3s-install.sh"
+const k3sInstallerPath = "hearthrack-k3s-install.sh"
 
 // k3sJoinTokenPath is where a join writes the token, root-owned 0600,
 // before k3s is installed. The agent reads it through K3S_TOKEN_FILE, which
 // the install script records in the service's environment file, so it has
 // to stay there for the agent's lifetime.
-const k3sJoinTokenPath = "/etc/rancher/k3s/frame-join-token"
+const k3sJoinTokenPath = "/etc/rancher/k3s/hearthrack-join-token"
 
 // writeJoinTokenCmd reads the token from stdin into k3sJoinTokenPath. umask
 // 077 inside the root shell, rather than a chmod afterwards, so the file is
@@ -114,7 +114,7 @@ func Join(ctx context.Context, sess Session, t ClusterTarget, nodeAddress string
 		// sudo, not Session.ReadFile. ReadFile is `cat` as NodeUser,
 		// and k3s writes this file root-owned 0600 -- this install sets no
 		// --write-kubeconfig-mode, so a bare cat cannot read it. Every
-		// cluster-init install failed here, which is every `frame
+		// cluster-init install failed here, which is every `hearthrack
 		// bootstrap` run, the one path the whole package boundary exists
 		// for.
 		//

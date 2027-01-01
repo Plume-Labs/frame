@@ -7,7 +7,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // fakeRunner returns a canned lsblk payload and records the argv it was
@@ -73,7 +73,7 @@ func TestObserveDisksJoinsOnSerialAndReportsOccupancy(t *testing.T) {
 }
 
 // TestObserveDisksNeverReturnsAnEmptySerial is the guard behind guard 1 of
-// the spec: FrameDiskClaim compares a hand-typed serial against these
+// the spec: HearthDiskClaim compares a hand-typed serial against these
 // entries, and two empty strings are equal. A disk whose serial lsblk could
 // not read must not enter the list wearing "" — it would match any claim
 // that also left the field blank, and that is how a disk gets wiped with no
@@ -101,7 +101,7 @@ func TestObserveDisksNeverReturnsAnEmptySerial(t *testing.T) {
 }
 
 // TestObserveDisksUnrecognisedFilesystemFallsBackToInUse guards the
-// occupancy fallback: FrameDiskClaim's third guard fails closed on
+// occupancy fallback: HearthDiskClaim's third guard fails closed on
 // anything that is not "free", so a filesystem signature occupancyOf does
 // not recognise must never be reported as "free". xfs is a real,
 // unremarkable filesystem deliberately not named in the switch, so it
@@ -268,7 +268,7 @@ func TestObserveDisksStorageLot2Fields(t *testing.T) {
 
 // TestOccupancyNeverFreeForAMember is the fail-closed guard for the two new
 // occupancies: a raid or zfs signature anywhere on a disk must never read
-// as "free" (which would authorise a FrameDiskClaim wipe).
+// as "free" (which would authorise a HearthDiskClaim wipe).
 func TestOccupancyNeverFreeForAMember(t *testing.T) {
 	sig := func(s string) *string { return &s }
 	tests := []struct {
@@ -404,7 +404,7 @@ func TestObserveDisksIdentifierBoundsAreExact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	by := map[string]framev1beta1.ObservedDisk{}
+	by := map[string]hearthrackv1beta1.ObservedDisk{}
 	for _, d := range disks {
 		by[d.SerialNumber] = d
 	}

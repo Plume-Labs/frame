@@ -21,7 +21,7 @@ const SEVERITY_ORDER: Record<SensorSeverity, number> = { critical: 0, warning: 1
 /**
  * The machine's Redfish event log — most recent 25 entries, newest first
  * (guaranteed by the controller: `mapEventLog` in
- * `framemachine_controller.go` retains the head of `readLog`'s
+ * `hearthmachine_controller.go` retains the head of `readLog`'s
  * newest-first sort, so this renders `machine.eventLog` in the order it
  * arrives rather than re-sorting it).
  *

@@ -4,7 +4,7 @@ import { toast } from 'sonner'
 
 import { ConfirmAction } from '@/components/ConfirmAction'
 import { Button } from '@/components/ui/button'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import {
   canOfferPowerOn,
   countPodsOnNode,
@@ -17,7 +17,7 @@ import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import type { MessageKey } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 type NodeCarries = 'loading' | 'error' | number
 
@@ -46,7 +46,7 @@ interface PendingAction {
  * For `DISRUPTIVE_POWER_ACTIONS` members (`GracefulShutdown`/`ForceOff`/
  * `ForceRestart`) against a machine that carries a cluster node
  * (`machine.nodeRef` non-empty), the dialog first counts the pods scheduled
- * on that node — `countPodsOnNode` (machines.ts) over `frame.workloads.tree()`,
+ * on that node — `countPodsOnNode` (machines.ts) over `hearthrack.workloads.tree()`,
  * the same pod list the Workloads screen already fetches; there is no
  * narrower read (the only `fieldSelector=spec.nodeName` request in the SDK
  * lives inside `NodeClient.drain()`, which evicts pods as a side effect and
@@ -84,7 +84,7 @@ export function MachineActions({
     setPending({ action, label, nodeCarries: disruptive && machine.nodeRef ? 'loading' : undefined })
     if (!disruptive || !machine.nodeRef) return
 
-    void frame.workloads
+    void hearthrack.workloads
       .tree()
       .then((tree) => {
         const count = countPodsOnNode(tree, machine.nodeRef)
@@ -103,7 +103,7 @@ export function MachineActions({
     setPending(undefined)
     setBusy(true)
     try {
-      await frame.machines.power(machine, action)
+      await hearthrack.machines.power(machine, action)
       toast.success(label)
     } catch (e) {
       toast.error(t('hw.act.failed', { label }), {

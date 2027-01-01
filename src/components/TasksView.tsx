@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { TaskRecord, createFrameClient, taskListPath } from '@/lib/frame-sdk'
+import { TaskRecord, createHearthrackClient, taskListPath } from '@/lib/hearthrack-sdk'
 import { CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
@@ -15,7 +15,7 @@ import {
 } from '@phosphor-icons/react'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const PHASE: Record<TaskRecord['phase'], { tone: string; icon: React.ReactNode }> = {
   Running: { tone: 'text-primary', icon: <Spinner className="animate-spin" size={12} /> },
@@ -24,14 +24,14 @@ const PHASE: Record<TaskRecord['phase'], { tone: string; icon: React.ReactNode }
 }
 
 /**
- * Who did what through the UI proxy, and how it ended — the FrameTask trail
+ * Who did what through the UI proxy, and how it ended — the HearthTask trail
  * every mutating request leaves, including the refused ones. Modelled on
  * ClusterEventsView: one live-watched list, filtered client-side.
  */
 export function TasksView() {
   const { t: tr } = useI18n()
   const { state, reload } = useLiveResource<TaskRecord[]>(
-    () => frame.tasks.list(),
+    () => hearthrack.tasks.list(),
     [],
     [taskListPath()],
   )

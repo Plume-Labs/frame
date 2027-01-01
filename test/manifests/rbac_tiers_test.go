@@ -9,7 +9,7 @@ import (
 
 // tierRoleFiles is every file whose ClusterRoles must be checked for a tier
 // label — i.e. everything AggregatedRules has to scan to know what the three
-// `frame-*` ClusterRoles pick up. That includes files that hold no tier label
+// `hearthrack-*` ClusterRoles pick up. That includes files that hold no tier label
 // today, such as rbac-workload-operator.yaml: the whole point of
 // TestWorkloadWritesAreNotAggregatedIntoAnyTier is to prove those roles never
 // gain one, and it cannot prove that about a file it never opens. A file
@@ -29,14 +29,14 @@ func tierRoleFiles(t *testing.T) []string {
 	return paths
 }
 
-// consoleWrites is every write the console makes that is not a Frame CRD, each
+// consoleWrites is every write the console makes that is not a Hearthrack CRD, each
 // tied to the call site that makes it. These are what C3 of the whole-branch
 // review found nothing granted: `cluster-control-operator` holds all of them
 // and was left both unbound and unlabelled, so the aggregation picked up the
 // viewer role and the 27 per-kind CRD roles and nothing else. Cordon — the
 // lot's headline example — 403'd for admins.
 // `deployments/scale`/`statefulsets/scale` patch used to be here — cluster-wide
-// on cluster-control-operator, aggregated into frame-editor. Lot 2 (2026-09-09)
+// on cluster-control-operator, aggregated into hearthrack-editor. Lot 2 (2026-09-09)
 // moved it out: cluster-wide it is the same pod-template escalation the
 // 2026-08-10 removal closed for the full patch, through the `/scale`
 // subresource instead. It is now a namespaced grant in
@@ -45,10 +45,10 @@ func tierRoleFiles(t *testing.T) []string {
 // it on the namespaced role) and TestWorkloadWritesAreNotAggregatedIntoAnyTier
 // (asserts it is absent from every aggregated tier, this one included).
 var consoleWrites = []Access{
-	{Group: "", Resource: "nodes", Verb: "patch", Why: "cordon/uncordon, frame-sdk.ts:1036"},
-	{Group: "", Resource: "pods/eviction", Verb: "create", Why: "drain, frame-sdk.ts:1082"},
-	{Group: "scheduling.volcano.sh", Resource: "queues", Verb: "patch", Why: "share-weight tuning, frame-sdk.ts:1406"},
-	{Group: "bus.volcano.sh", Resource: "commands", Verb: "create", Why: "queue open/close, frame-sdk.ts:1433"},
+	{Group: "", Resource: "nodes", Verb: "patch", Why: "cordon/uncordon, hearthrack-sdk.ts:1036"},
+	{Group: "", Resource: "pods/eviction", Verb: "create", Why: "drain, hearthrack-sdk.ts:1082"},
+	{Group: "scheduling.volcano.sh", Resource: "queues", Verb: "patch", Why: "share-weight tuning, hearthrack-sdk.ts"},
+	{Group: "bus.volcano.sh", Resource: "commands", Verb: "create", Why: "queue open/close, hearthrack-sdk.ts:1433"},
 	{Group: "velero.io", Resource: "backups", Verb: "create", Why: "on-demand backup, Resilience screen"},
 }
 
@@ -65,10 +65,10 @@ func TestOperatorsCanWriteWhatViewersCannot(t *testing.T) {
 
 	for _, a := range consoleWrites {
 		if !Grants(editor, a) {
-			t.Errorf("frame-editor does not aggregate %s — %s returns 403 for operators and admins", a, a.Why)
+			t.Errorf("hearthrack-editor does not aggregate %s — %s returns 403 for operators and admins", a, a.Why)
 		}
 		if Grants(viewer, a) {
-			t.Errorf("frame-viewer aggregates %s — a viewer can %s", a, a.Why)
+			t.Errorf("hearthrack-viewer aggregates %s — a viewer can %s", a, a.Why)
 		}
 	}
 }
@@ -83,28 +83,28 @@ func TestViewersCanReadWhatEveryScreenNeeds(t *testing.T) {
 		{Group: "", Resource: "events", Verb: "watch", Why: "ClusterEventsView"},
 		{Group: "apps", Resource: "deployments", Verb: "list", Why: "ApplicationClient.list()"},
 		{Group: "metrics.k8s.io", Resource: "nodes", Verb: "list", Why: "node metrics"},
-		{Group: "frame.plume-labs.io", Resource: "frametasks", Verb: "watch", Why: "the Tasks screen"},
+		{Group: "hearthrack.com", Resource: "hearthtasks", Verb: "watch", Why: "the Tasks screen"},
 	} {
 		if !Grants(viewer, a) {
-			t.Errorf("frame-viewer does not aggregate %s — %s", a, a.Why)
+			t.Errorf("hearthrack-viewer does not aggregate %s — %s", a, a.Why)
 		}
 	}
 }
 
 // C4, first half. The tier labels were applied to all 27 per-kind roles,
-// FrameUser's included, so `frameuser-editor-role` landed in the editor tier:
-// an operator could PATCH their own FrameUser to `role: admin` and hold
-// `frame:admins` within one token lifetime. And `frameuser-viewer-role`
+// HearthUser's included, so `hearthuser-editor-role` landed in the editor tier:
+// an operator could PATCH their own HearthUser to `role: admin` and hold
+// `hearthrack:admins` within one token lifetime. And `hearthuser-viewer-role`
 // landed in the viewer tier, which docs/deployment.md — edited by this same
 // branch — says is equivalent to handing over every password hash.
-func TestNoTierBelowAdminTouchesFrameUsers(t *testing.T) {
+func TestNoTierBelowAdminTouchesHearthUsers(t *testing.T) {
 	roles := ClusterRoles(t, tierRoleFiles(t)...)
 	editor := AggregatedRules(roles, "editor")
 
 	for _, verb := range []string{"get", "list", "watch", "create", "update", "patch", "delete"} {
-		a := Access{Group: "frame.plume-labs.io", Resource: "frameusers", Verb: verb}
+		a := Access{Group: "hearthrack.com", Resource: "hearthusers", Verb: verb}
 		if Grants(editor, a) {
-			t.Errorf("frame-editor (and so frame-viewer's superset) aggregates %s: "+
+			t.Errorf("hearthrack-editor (and so hearthrack-viewer's superset) aggregates %s: "+
 				"`get` is every password hash, and any write verb is a one-request promotion to admin", a)
 		}
 	}
@@ -112,9 +112,9 @@ func TestNoTierBelowAdminTouchesFrameUsers(t *testing.T) {
 	// And the admin tier must still be able to manage them, or nobody can.
 	admin := AggregatedRules(roles, "admin")
 	for _, verb := range []string{"get", "list", "create", "patch", "delete"} {
-		a := Access{Group: "frame.plume-labs.io", Resource: "frameusers", Verb: verb}
+		a := Access{Group: "hearthrack.com", Resource: "hearthusers", Verb: verb}
 		if !Grants(admin, a) {
-			t.Errorf("frame-admin does not aggregate %s — no one can manage accounts", a)
+			t.Errorf("hearthrack-admin does not aggregate %s — no one can manage accounts", a)
 		}
 	}
 }
@@ -123,7 +123,7 @@ func TestNoTierBelowAdminTouchesFrameUsers(t *testing.T) {
 // ServiceAccount, which stopped being the identity making the request the
 // moment the proxy started impersonating. Every integration panel and the
 // Settings config load 403'd for every user.
-func TestNamespacedRolesAreBoundToTheFrameGroups(t *testing.T) {
+func TestNamespacedRolesAreBoundToTheHearthrackGroups(t *testing.T) {
 	root := Root(t)
 	files := []string{
 		filepath.Join(root, "deploy", "kubernetes", "containment", "rbac-integration-proxy.yaml"),
@@ -145,7 +145,7 @@ func TestNamespacedRolesAreBoundToTheFrameGroups(t *testing.T) {
 		}
 		// Admins only on purpose: TestOnlyAdminsWriteTheExpectedActivity.
 		adminOnly := key == "cluster-control/cluster-control-security-write"
-		if (!Has(subs, "Group:frame:operators") && !adminOnly) || !Has(subs, "Group:frame:admins") {
+		if (!Has(subs, "Group:hearthrack:operators") && !adminOnly) || !Has(subs, "Group:hearthrack:admins") {
 			t.Errorf("RoleBinding %s does not reach both operators and admins (subjects: %s)", key, Join(subs))
 		}
 		// A read-only Role has to reach the lowest tier too, or the screens
@@ -155,8 +155,8 @@ func TestNamespacedRolesAreBoundToTheFrameGroups(t *testing.T) {
 			continue
 		}
 		readOnlyChecked++
-		if !Has(subs, "Group:frame:viewers") {
-			t.Errorf("RoleBinding %s carries a read-only Role but does not name frame:viewers "+
+		if !Has(subs, "Group:hearthrack:viewers") {
+			t.Errorf("RoleBinding %s carries a read-only Role but does not name hearthrack:viewers "+
 				"(subjects: %s) — every screen it feeds is blank for viewers", key, Join(subs))
 		}
 	}
@@ -182,7 +182,7 @@ func TestViewersCannotSilenceAlertsOrSaveSettings(t *testing.T) {
 	bindings := RoleBindings(t, files...)
 
 	// For every namespaced Role granting a write verb, the binding that
-	// carries it must not name frame:viewers.
+	// carries it must not name hearthrack:viewers.
 	checked := 0
 	for key, rb := range bindings {
 		role, ok := roles[rb.Namespace+"/"+rb.RoleRef.Name]
@@ -193,8 +193,8 @@ func TestViewersCannotSilenceAlertsOrSaveSettings(t *testing.T) {
 			continue
 		}
 		checked++
-		if Has(SubjectNames(rb.Subjects), "Group:frame:viewers") {
-			t.Errorf("RoleBinding %s carries write verbs to frame:viewers — a viewer must not "+
+		if Has(SubjectNames(rb.Subjects), "Group:hearthrack:viewers") {
+			t.Errorf("RoleBinding %s carries write verbs to hearthrack:viewers — a viewer must not "+
 				"silence an alert or save the Settings ConfigMap", key)
 		}
 	}
@@ -230,10 +230,10 @@ func TestOperatorsCanOperateWorkloadsAndViewersCannot(t *testing.T) {
 
 	for _, a := range lot2OperatorWrites {
 		if !Grants(editor, a) {
-			t.Errorf("frame-editor does not aggregate %s — %s returns 403 for operators and admins", a, a.Why)
+			t.Errorf("hearthrack-editor does not aggregate %s — %s returns 403 for operators and admins", a, a.Why)
 		}
 		if Grants(viewer, a) {
-			t.Errorf("frame-viewer aggregates %s — a viewer can %s, and a log is where a secret gets printed", a, a.Why)
+			t.Errorf("hearthrack-viewer aggregates %s — a viewer can %s, and a log is where a secret gets printed", a, a.Why)
 		}
 	}
 }
@@ -254,10 +254,10 @@ func TestOnlyAdminsExec(t *testing.T) {
 
 	a := Access{Group: "", Resource: "pods/exec", Verb: "create", Why: "the Terminal tab"}
 	if !Grants(admin, a) {
-		t.Errorf("frame-admin does not aggregate %s — %s is refused for everyone", a, a.Why)
+		t.Errorf("hearthrack-admin does not aggregate %s — %s is refused for everyone", a, a.Why)
 	}
 	if Grants(editor, a) {
-		t.Errorf("frame-editor aggregates %s — %s is admin-only by design", a, a.Why)
+		t.Errorf("hearthrack-editor aggregates %s — %s is admin-only by design", a, a.Why)
 	}
 }
 
@@ -273,7 +273,7 @@ func TestViewersCanReadTheWholeWorkloadTree(t *testing.T) {
 		{Group: "", Resource: "pods", Verb: "watch", Why: "useLiveResource streams the tree"},
 	} {
 		if !Grants(viewer, a) {
-			t.Errorf("frame-viewer does not aggregate %s — %s", a, a.Why)
+			t.Errorf("hearthrack-viewer does not aggregate %s — %s", a, a.Why)
 		}
 	}
 }
@@ -311,7 +311,7 @@ func TestWorkloadWritesAreNotAggregatedIntoAnyTier(t *testing.T) {
 			{Group: "batch", Resource: "jobs", Verb: "patch", Why: "the YAML tab"},
 		} {
 			if Grants(rules, a) {
-				t.Errorf("frame-%s aggregates %s cluster-wide — %s must be bound per namespace, "+
+				t.Errorf("hearthrack-%s aggregates %s cluster-wide — %s must be bound per namespace, "+
 					"or a pod template can be rewritten in rook-ceph or kube-system and that is node root", tier, a, a.Why)
 			}
 		}
@@ -331,7 +331,7 @@ func TestReadsStayClusterWideEvenWhereWritesDoNot(t *testing.T) {
 		{Group: "", Resource: "pods", Verb: "get", Why: "showing a pod's YAML"},
 	} {
 		if !Grants(viewer, a) {
-			t.Errorf("frame-viewer does not aggregate %s — %s", a, a.Why)
+			t.Errorf("hearthrack-viewer does not aggregate %s — %s", a, a.Why)
 		}
 	}
 }
@@ -349,25 +349,25 @@ func TestTheManifestEditorIsNotAClusterWideGrant(t *testing.T) {
 		{Group: "apiextensions.k8s.io", Resource: "customresourcedefinitions", Verb: "update"},
 	} {
 		if Grants(admin, a) {
-			t.Errorf("frame-admin aggregates %s — the editor is bounded to the five kinds the tree shows", a)
+			t.Errorf("hearthrack-admin aggregates %s — the editor is bounded to the five kinds the tree shows", a)
 		}
 	}
 }
 
 // Alert relay, spec §7. Reading the registry is what the Alerts screen does
 // for everyone; deciding who receives the cluster's alerts is an admin call;
-// and no human writes a FrameAlert — only the manager's ServiceAccount does.
+// and no human writes a HearthAlert — only the manager's ServiceAccount does.
 func TestAlertRegistryTiers(t *testing.T) {
 	roles := ClusterRoles(t, tierRoleFiles(t)...)
 	viewer := AggregatedRules(roles, "viewer")
 	editor := AggregatedRules(roles, "editor")
 	admin := AggregatedRules(roles, "admin")
 
-	for _, res := range []string{"framealerts", "framealertsubscriptions"} {
+	for _, res := range []string{"hearthalerts", "hearthalertsubscriptions"} {
 		for _, verb := range []string{"get", "list", "watch"} {
-			a := Access{Group: "frame.plume-labs.io", Resource: res, Verb: verb}
+			a := Access{Group: "hearthrack.com", Resource: res, Verb: verb}
 			if !Grants(viewer, a) {
-				t.Errorf("frame-viewer does not aggregate %s — the Alerts screen cannot load", a)
+				t.Errorf("hearthrack-viewer does not aggregate %s — the Alerts screen cannot load", a)
 			}
 		}
 	}
@@ -377,26 +377,26 @@ func TestAlertRegistryTiers(t *testing.T) {
 		rules []rbacv1.PolicyRule
 	}{{"viewer", viewer}, {"editor", editor}, {"admin", admin}} {
 		for _, verb := range []string{"create", "update", "patch", "delete"} {
-			a := Access{Group: "frame.plume-labs.io", Resource: "framealerts", Verb: verb}
+			a := Access{Group: "hearthrack.com", Resource: "hearthalerts", Verb: verb}
 			if Grants(tier.rules, a) {
-				t.Errorf("frame-%s aggregates %s: a human could forge or erase an alert", tier.name, a)
+				t.Errorf("hearthrack-%s aggregates %s: a human could forge or erase an alert", tier.name, a)
 			}
 		}
 	}
 
 	for _, verb := range []string{"create", "update", "patch", "delete"} {
-		a := Access{Group: "frame.plume-labs.io", Resource: "framealertsubscriptions", Verb: verb}
+		a := Access{Group: "hearthrack.com", Resource: "hearthalertsubscriptions", Verb: verb}
 		if Grants(editor, a) {
-			t.Errorf("frame-editor aggregates %s: an operator could redirect the cluster's alerts", a)
+			t.Errorf("hearthrack-editor aggregates %s: an operator could redirect the cluster's alerts", a)
 		}
 		if !Grants(admin, a) {
-			t.Errorf("frame-admin does not aggregate %s — nobody can manage subscriptions", a)
+			t.Errorf("hearthrack-admin does not aggregate %s — nobody can manage subscriptions", a)
 		}
 	}
 }
 
 // Storage → Volumes (lot 1 of the OSD and volume management spec) reads the
-// claim → volume → StorageClass graph for every Frame user, and no tier may
+// claim → volume → StorageClass graph for every Hearthrack user, and no tier may
 // write any of it: growing a claim comes later with its own narrow grant, and
 // the console never deletes a claim or a volume.
 func TestVolumeGraphIsReadableAndNeverWritable(t *testing.T) {
@@ -412,7 +412,7 @@ func TestVolumeGraphIsReadableAndNeverWritable(t *testing.T) {
 		for _, verb := range []string{"get", "list"} {
 			a := Access{Group: k.Group, Resource: k.Resource, Verb: verb}
 			if !Grants(viewer, a) {
-				t.Errorf("frame-viewer does not aggregate %s — Storage → Volumes cannot load", a)
+				t.Errorf("hearthrack-viewer does not aggregate %s — Storage → Volumes cannot load", a)
 			}
 		}
 	}
@@ -422,7 +422,7 @@ func TestVolumeGraphIsReadableAndNeverWritable(t *testing.T) {
 			for _, verb := range []string{"create", "update", "patch", "delete", "deletecollection"} {
 				a := Access{Group: k.Group, Resource: k.Resource, Verb: verb}
 				if Grants(rules, a) {
-					t.Errorf("frame-%s aggregates %s: the console must not write the volume graph", tier, a)
+					t.Errorf("hearthrack-%s aggregates %s: the console must not write the volume graph", tier, a)
 				}
 			}
 		}
@@ -448,8 +448,8 @@ func TestOnlyAdminsWriteTheExpectedActivity(t *testing.T) {
 				continue
 			}
 			writers++
-			if s := SubjectNames(rb.Subjects); len(s) != 1 || s[0] != "Group:frame:admins" {
-				t.Errorf("RoleBinding %s lets %v write cluster-control-security, want frame:admins only", key, s)
+			if s := SubjectNames(rb.Subjects); len(s) != 1 || s[0] != "Group:hearthrack:admins" {
+				t.Errorf("RoleBinding %s lets %v write cluster-control-security, want hearthrack:admins only", key, s)
 			}
 		}
 	}
@@ -459,7 +459,7 @@ func TestOnlyAdminsWriteTheExpectedActivity(t *testing.T) {
 	editor := AggregatedRules(ClusterRoles(t, tierRoleFiles(t)...), "editor")
 	for _, verb := range []string{"patch", "update", "delete"} {
 		if a := (Access{Group: "", Resource: "configmaps", Verb: verb}); Grants(editor, a) {
-			t.Errorf("frame-editor aggregates %s cluster-wide", a)
+			t.Errorf("hearthrack-editor aggregates %s cluster-wide", a)
 		}
 	}
 }

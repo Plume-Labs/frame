@@ -30,7 +30,7 @@ mapfile -t refs < <(
 fail=0
 for r in "${refs[@]}"; do
   case "$r" in
-    *'{{'*|*'$'*|*REPLACE_*|frame-*:latest|*cluster-control:latest) echo "SKIP  $r (templated/local)"; continue ;;
+    *'{{'*|*'$'*|*REPLACE_*|hearthrack-*:latest|*cluster-control:latest) echo "SKIP  $r (templated/local)"; continue ;;
   esac
   if out=$(inspect "$r") ; then
     if grep -qE 'linux/arm64|"architecture": "arm64"' <<<"$out"; then echo "OK    $r"

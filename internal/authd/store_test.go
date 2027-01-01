@@ -13,32 +13,32 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func storeWith(t *testing.T, users ...*framev1beta1.FrameUser) *Store {
+func storeWith(t *testing.T, users ...*hearthrackv1beta1.HearthUser) *Store {
 	t.Helper()
 	s := scheme.Scheme
-	if err := framev1beta1.AddToScheme(s); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(s); err != nil {
 		t.Fatalf("scheme: %v", err)
 	}
-	b := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&framev1beta1.FrameUser{})
+	b := fake.NewClientBuilder().WithScheme(s).WithStatusSubresource(&hearthrackv1beta1.HearthUser{})
 	for _, u := range users {
 		b = b.WithObjects(u)
 	}
 	return NewStore(b.Build(), "cluster-control")
 }
 
-func fixture(name, email, role string, creds ...framev1beta1.WebAuthnCredential) *framev1beta1.FrameUser {
-	return &framev1beta1.FrameUser{
+func fixture(name, email, role string, creds ...hearthrackv1beta1.WebAuthnCredential) *hearthrackv1beta1.HearthUser {
+	return &hearthrackv1beta1.HearthUser{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "cluster-control"},
-		Spec:       framev1beta1.FrameUserSpec{Email: email, Role: role},
-		Status:     framev1beta1.FrameUserStatus{Credentials: creds},
+		Spec:       hearthrackv1beta1.HearthUserSpec{Email: email, Role: role},
+		Status:     hearthrackv1beta1.HearthUserStatus{Credentials: creds},
 	}
 }
 
 func TestByEmailFindsAndMisses(t *testing.T) {
-	s := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin))
+	s := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin))
 	got, err := s.ByEmail(context.Background(), "alice@example.com")
 	if err != nil {
 		t.Fatalf("ByEmail: %v", err)
@@ -65,17 +65,17 @@ func TestByEmailFindsAndMisses(t *testing.T) {
 // ordering — querying the viewer's exact address could resolve to the admin
 // account instead. That is exactly the escalation this test exists to catch:
 // a session sealed for the viewer's address being handed the admin's
-// FrameUser on the next request.
+// HearthUser on the next request.
 func TestByEmailDoesNotConflateAccountsThatDifferOnlyByCase(t *testing.T) {
-	viewer := fixture("bob-viewer", "bob@example.com", framev1beta1.RoleViewer)
-	admin := fixture("bob-admin", "Bob@Example.com", framev1beta1.RoleAdmin)
+	viewer := fixture("bob-viewer", "bob@example.com", hearthrackv1beta1.RoleViewer)
+	admin := fixture("bob-admin", "Bob@Example.com", hearthrackv1beta1.RoleAdmin)
 	s := storeWith(t, viewer, admin)
 
 	got, err := s.ByEmail(context.Background(), "bob@example.com")
 	if err != nil {
 		t.Fatalf("ByEmail(bob@example.com): %v", err)
 	}
-	if got.Name != "bob-viewer" || got.Spec.Role != framev1beta1.RoleViewer {
+	if got.Name != "bob-viewer" || got.Spec.Role != hearthrackv1beta1.RoleViewer {
 		t.Fatalf("ByEmail(bob@example.com) resolved to %q (role %q), want bob-viewer (role viewer) — "+
 			"an exact-address lookup must not return whichever case-variant sorts first",
 			got.Name, got.Spec.Role)
@@ -85,15 +85,15 @@ func TestByEmailDoesNotConflateAccountsThatDifferOnlyByCase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ByEmail(Bob@Example.com): %v", err)
 	}
-	if got.Name != "bob-admin" || got.Spec.Role != framev1beta1.RoleAdmin {
+	if got.Name != "bob-admin" || got.Spec.Role != hearthrackv1beta1.RoleAdmin {
 		t.Fatalf("ByEmail(Bob@Example.com) resolved to %q (role %q), want bob-admin (role admin)",
 			got.Name, got.Spec.Role)
 	}
 }
 
 func TestByCredentialID(t *testing.T) {
-	cred := framev1beta1.WebAuthnCredential{ID: "cred-1", PublicKey: "pk", SignCount: 7}
-	s := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred))
+	cred := hearthrackv1beta1.WebAuthnCredential{ID: "cred-1", PublicKey: "pk", SignCount: 7}
+	s := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred))
 	got, err := s.ByCredentialID(context.Background(), "cred-1")
 	if err != nil {
 		t.Fatalf("ByCredentialID: %v", err)
@@ -107,8 +107,8 @@ func TestByCredentialID(t *testing.T) {
 }
 
 func TestUpdateSignCount(t *testing.T) {
-	cred := framev1beta1.WebAuthnCredential{ID: "cred-1", PublicKey: "pk", SignCount: 7}
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred)
+	cred := hearthrackv1beta1.WebAuthnCredential{ID: "cred-1", PublicKey: "pk", SignCount: 7}
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred)
 	s := storeWith(t, u)
 	if err := s.UpdateSignCount(context.Background(), u, "cred-1", 9); err != nil {
 		t.Fatalf("UpdateSignCount: %v", err)
@@ -127,9 +127,9 @@ func TestUpdateSignCount(t *testing.T) {
 // "enabled" case is the one that fails if the exemption comes back; the zero
 // value and "disabled" are there so a narrower guard cannot pass either.
 func TestRemoveCredentialKeepsLastKeyWhateverPasswordAuthSays(t *testing.T) {
-	for _, mode := range []string{"", framev1beta1.PasswordDisabled, framev1beta1.PasswordEnabled} {
-		cred := framev1beta1.WebAuthnCredential{ID: "only", PublicKey: "pk"}
-		u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred)
+	for _, mode := range []string{"", hearthrackv1beta1.PasswordDisabled, hearthrackv1beta1.PasswordEnabled} {
+		cred := hearthrackv1beta1.WebAuthnCredential{ID: "only", PublicKey: "pk"}
+		u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred)
 		u.Spec.PasswordAuth = mode
 		s := storeWith(t, u)
 		err := s.RemoveCredential(context.Background(), u, "only")
@@ -144,9 +144,9 @@ func TestRemoveCredentialKeepsLastKeyWhateverPasswordAuthSays(t *testing.T) {
 }
 
 func TestRemoveCredentialRemovesANonLastKey(t *testing.T) {
-	u := fixture("alice", "alice@example.com", framev1beta1.RoleAdmin,
-		framev1beta1.WebAuthnCredential{ID: "one", PublicKey: "pk1"},
-		framev1beta1.WebAuthnCredential{ID: "two", PublicKey: "pk2"})
+	u := fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin,
+		hearthrackv1beta1.WebAuthnCredential{ID: "one", PublicKey: "pk1"},
+		hearthrackv1beta1.WebAuthnCredential{ID: "two", PublicKey: "pk2"})
 	s := storeWith(t, u)
 	if err := s.RemoveCredential(context.Background(), u, "one"); err != nil {
 		t.Fatalf("RemoveCredential: %v", err)
@@ -159,8 +159,8 @@ func TestRemoveCredentialRemovesANonLastKey(t *testing.T) {
 
 func TestAdminCount(t *testing.T) {
 	s := storeWith(t,
-		fixture("alice", "alice@example.com", framev1beta1.RoleAdmin),
-		fixture("bob", "bob@example.com", framev1beta1.RoleViewer),
+		fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin),
+		fixture("bob", "bob@example.com", hearthrackv1beta1.RoleViewer),
 	)
 	n, err := s.AdminCount(context.Background())
 	if err != nil {
@@ -171,15 +171,15 @@ func TestAdminCount(t *testing.T) {
 	}
 }
 
-func cred(id string, count uint32) framev1beta1.WebAuthnCredential {
-	return framev1beta1.WebAuthnCredential{ID: id, SignCount: count}
+func cred(id string, count uint32) hearthrackv1beta1.WebAuthnCredential {
+	return hearthrackv1beta1.WebAuthnCredential{ID: id, SignCount: count}
 }
 
 // A request that read the account before another request changed it must not
 // overwrite that change, nor fail with a conflict.
 func TestStatusWritesFromAStaleReadKeepTheConcurrentChange(t *testing.T) {
 	ctx := context.Background()
-	s := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred("a", 1)))
+	s := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred("a", 1)))
 	stale, err := s.ByEmail(ctx, "alice@example.com")
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +206,7 @@ func TestStatusWritesFromAStaleReadKeepTheConcurrentChange(t *testing.T) {
 
 func TestUpdateSignCountNeverLowersTheCounter(t *testing.T) {
 	ctx := context.Background()
-	s := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred("a", 9)))
+	s := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred("a", 9)))
 	u, _ := s.ByEmail(ctx, "alice@example.com")
 	if err := s.UpdateSignCount(ctx, u, "a", 3); err != nil {
 		t.Fatal(err)
@@ -221,7 +221,7 @@ func TestUpdateSignCountNeverLowersTheCounter(t *testing.T) {
 // possibly stale copy.
 func TestRemoveCredentialGuardJudgesTheStoredState(t *testing.T) {
 	ctx := context.Background()
-	s := storeWith(t, fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred("a", 0), cred("b", 0)))
+	s := storeWith(t, fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred("a", 0), cred("b", 0)))
 	stale, _ := s.ByEmail(ctx, "alice@example.com")
 	other, _ := s.ByEmail(ctx, "alice@example.com")
 	if err := s.RemoveCredential(ctx, other, "b"); err != nil {
@@ -237,13 +237,13 @@ func TestRemoveCredentialGuardJudgesTheStoredState(t *testing.T) {
 func TestStatusWriteRetriesAConflict(t *testing.T) {
 	ctx := context.Background()
 	sch := scheme.Scheme
-	if err := framev1beta1.AddToScheme(sch); err != nil {
+	if err := hearthrackv1beta1.AddToScheme(sch); err != nil {
 		t.Fatal(err)
 	}
 	conflicts := 1
 	c := fake.NewClientBuilder().WithScheme(sch).
-		WithStatusSubresource(&framev1beta1.FrameUser{}).
-		WithObjects(fixture("alice", "alice@example.com", framev1beta1.RoleAdmin, cred("a", 1))).
+		WithStatusSubresource(&hearthrackv1beta1.HearthUser{}).
+		WithObjects(fixture("alice", "alice@example.com", hearthrackv1beta1.RoleAdmin, cred("a", 1))).
 		WithInterceptorFuncs(interceptor.Funcs{
 			SubResourceUpdate: func(
 				ctx context.Context, cl client.Client, sub string, obj client.Object,
@@ -251,7 +251,7 @@ func TestStatusWriteRetriesAConflict(t *testing.T) {
 			) error {
 				if conflicts > 0 {
 					conflicts--
-					return errors.NewConflict(schema.GroupResource{Resource: "frameusers"}, obj.GetName(), stderrors.New("stale"))
+					return errors.NewConflict(schema.GroupResource{Resource: "hearthusers"}, obj.GetName(), stderrors.New("stale"))
 				}
 				return cl.SubResource(sub).Update(ctx, obj, o...)
 			},

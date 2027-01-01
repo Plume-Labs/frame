@@ -24,7 +24,7 @@
     },
     {
       "description": "Kubebuilder placeholder image in config/manager, not a real registry",
-      "matchPackageNames": ["example.com/frame"],
+      "matchPackageNames": ["example.com/hearthrack"],
       "enabled": false
     }
   ],

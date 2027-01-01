@@ -36,9 +36,9 @@ const SHELL = ['/bin/sh', '-c', 'exec bash -l 2>/dev/null || exec sh -l']
  * problem, and it is not a problem worth solving twice.
  *
  * The connection is a WebSocket to the apiserver's `pods/exec`, through
- * `frame-uiproxy` like everything else. The token rides a subprotocol because
+ * `hearthrack-uiproxy` like everything else. The token rides a subprotocol because
  * `new WebSocket()` accepts no headers (see `@/lib/exec-protocol`), and the
- * proxy opens a session-shaped FrameTask when the socket connects and closes it
+ * proxy opens a session-shaped HearthTask when the socket connects and closes it
  * when the socket does — so the record carries the duration.
  *
  * Nothing here is tested. It is `.tsx`, which vitest does not execute, and a
@@ -113,7 +113,7 @@ export function TerminalTab({ pod, admin, stale }: { pod: WorkloadPod; admin: bo
       // (see MDN — it is always a bare Event), and this tab is only reachable
       // by an admin already, so "you lack permission" would be a guess that
       // sends someone hunting a permissions problem during a real outage
-      // (frame-uiproxy down, apiserver unreachable) instead of paging on-call.
+      // (hearthrack-uiproxy down, apiserver unreachable) instead of paging on-call.
       ws.onerror = () => setError(tRef.current('wl.term.failed'))
       ws.onclose = () => {
         term.write(`\r\n\x1b[90m${tRef.current('wl.term.closed')}\x1b[0m\r\n`)

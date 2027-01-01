@@ -165,7 +165,7 @@ func cleanName(name string) string {
 
 // Observe is what the controller publishes as status.metrics: Strata's load, read at the
 // pod's own address with the instance's key. nil, nil for an engine that has nothing to read.
-func (p *Provider) Observe(ctx context.Context, svc *servicesv1beta1.FrameService) (*servicesv1beta1.ServiceMetrics, error) {
+func (p *Provider) Observe(ctx context.Context, svc *servicesv1beta1.HearthService) (*servicesv1beta1.ServiceMetrics, error) {
 	params := provider.Params(svc.Spec.Parameters)
 	if params[adoptParam] != "" {
 		return nil, nil

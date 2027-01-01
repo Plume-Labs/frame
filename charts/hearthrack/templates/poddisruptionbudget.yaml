@@ -6,13 +6,13 @@
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "frame.name" . }}-controller-manager
+  name: {{ include "hearthrack.name" . }}-controller-manager
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "frame.chartLabels" . | nindent 4 }}
+    {{- include "hearthrack.chartLabels" . | nindent 4 }}
 spec:
   minAvailable: {{ .Values.podDisruptionBudget.minAvailable }}
   selector:
     matchLabels:
-      {{- include "frame.selectorLabels" . | nindent 6 }}
+      {{- include "hearthrack.selectorLabels" . | nindent 6 }}
 {{- end }}

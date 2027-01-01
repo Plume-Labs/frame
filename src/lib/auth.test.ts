@@ -26,7 +26,7 @@ describe('session', () => {
   it('publishes the token where the SDK reads it', async () => {
     vi.stubGlobal('fetch', mockToken(900))
     await currentSession()
-    expect((globalThis as Record<string, unknown>).__FRAME_TOKEN__).toBe('t-900')
+    expect((globalThis as Record<string, unknown>).__HEARTHRACK_TOKEN__).toBe('t-900')
   })
 
   it('returns undefined when the session cookie is gone', async () => {
@@ -55,7 +55,7 @@ describe('session', () => {
     await currentSession()
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
     await logout()
-    expect((globalThis as Record<string, unknown>).__FRAME_TOKEN__).toBeUndefined()
+    expect((globalThis as Record<string, unknown>).__HEARTHRACK_TOKEN__).toBeUndefined()
   })
 })
 
@@ -302,7 +302,7 @@ describe('an /auth/ request that never reached authd', () => {
   it('reads as not signed in rather than throwing a parse error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => htmlShell()))
     await expect(currentSession()).resolves.toBeUndefined()
-    expect((globalThis as Record<string, unknown>).__FRAME_TOKEN__).toBeUndefined()
+    expect((globalThis as Record<string, unknown>).__HEARTHRACK_TOKEN__).toBeUndefined()
   })
 
   it('tells a signing-in user what is actually wrong', async () => {
@@ -365,12 +365,12 @@ describe('identityFromToken', () => {
     expect(id).toEqual({ email: 'alice@example.com', groups: ['admins'] })
   })
 
-  // authd's issuer puts the group in unprefixed — frame-uiproxy is what adds
-  // `frame:` on the way to the apiserver. Matching the prefixed form here
+  // authd's issuer puts the group in unprefixed — hearthrack-uiproxy is what adds
+  // `hearthrack:` on the way to the apiserver. Matching the prefixed form here
   // would hide the Accounts screen from every admin.
   it('matches the unprefixed group authd mints, not the impersonated one', () => {
     expect(isAdminToken(tokenWith({ email: 'a@b.c', groups: ['admins'] }))).toBe(true)
-    expect(isAdminToken(tokenWith({ email: 'a@b.c', groups: ['frame:admins'] }))).toBe(false)
+    expect(isAdminToken(tokenWith({ email: 'a@b.c', groups: ['hearthrack:admins'] }))).toBe(false)
     expect(isAdminToken(tokenWith({ email: 'a@b.c', groups: ['viewers'] }))).toBe(false)
   })
 

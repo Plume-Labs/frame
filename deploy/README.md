@@ -18,8 +18,8 @@ deploy/
 
 - Bare metal servers with:
   - RDMA-capable NICs (InfiniBand or RoCE)
-  - Redfish BMC access (machines are registered as FrameMachine and
-    installed with Ubuntu 24.04 through FrameInstall — see docs/deployment.md)
+  - Redfish BMC access (machines are registered as HearthMachine and
+    installed with Ubuntu 24.04 through HearthInstall — see docs/deployment.md)
 - Control plane with:
   - kubectl 1.28+
   - Flux CLI 2.2+ or ArgoCD CLI 2.9+
@@ -28,8 +28,8 @@ deploy/
 
 ### 1. Install the machines
 
-Register each machine's BMC as a `FrameMachine` and install it with a
-`FrameInstall` (Ubuntu 24.04 autoinstall, k3s join) — see docs/deployment.md,
+Register each machine's BMC as a `HearthMachine` and install it with a
+`HearthInstall` (Ubuntu 24.04 autoinstall, k3s join) — see docs/deployment.md,
 "Provisioning a machine with Ubuntu".
 
 ### 2. Initialize GitOps

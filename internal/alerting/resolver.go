@@ -17,7 +17,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 const (
@@ -35,7 +35,7 @@ const (
 // StaleResolver brings the registry back in line with what Alertmanager holds.
 //
 // The webhook says each resolution once: one sent while muted, or lost with an
-// Alertmanager restart, never comes again, and the FrameAlert would fire
+// Alertmanager restart, never comes again, and the HearthAlert would fire
 // forever. A point-in-time event (Falco) ends here too: Alertmanager drops it
 // after its resolve_timeout.
 //
@@ -44,7 +44,7 @@ const (
 // alert that comes back within repeat_interval.
 //
 // Only a complete answer, from every replica, each up for resolveGrace, changes
-// anything. Alerts Frame raises itself are not Alertmanager's to judge.
+// anything. Alerts Hearthrack raises itself are not Alertmanager's to judge.
 type StaleResolver struct {
 	Client    client.Client
 	Namespace string
@@ -75,9 +75,9 @@ func (r *StaleResolver) Start(ctx context.Context) error {
 		// Logged on change only: a cluster without Alertmanager fails every pass.
 		if msg != last && ctx.Err() == nil {
 			if msg != "" {
-				r.Log.Info("Left the FrameAlerts unchecked", "reason", msg)
+				r.Log.Info("Left the HearthAlerts unchecked", "reason", msg)
 			} else {
-				r.Log.Info("Checked the FrameAlerts against Alertmanager again")
+				r.Log.Info("Checked the HearthAlerts against Alertmanager again")
 			}
 			last = msg
 		}
@@ -93,7 +93,7 @@ func (r *StaleResolver) pass(ctx context.Context) error {
 	before := r.absent
 	r.absent = nil
 	// Listed before Alertmanager is asked, so an alert it raises meanwhile changes the object.
-	var list framev1beta1.FrameAlertList
+	var list hearthrackv1beta1.HearthAlertList
 	if err := r.Client.List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
 		return err
 	}
@@ -111,13 +111,13 @@ func (r *StaleResolver) pass(ctx context.Context) error {
 		alert, there := held[fa.Spec.Fingerprint]
 		var err error
 		switch fa.Status.State {
-		case framev1beta1.AlertStateResolved:
+		case hearthrackv1beta1.AlertStateResolved:
 			// A silenced or inhibited alert is one the webhook would not have sent either.
 			if !there || alert.Status.State != "active" {
 				continue
 			}
 			err = r.reopen(ctx, fa, alert, now)
-		case framev1beta1.AlertStateFiring:
+		case hearthrackv1beta1.AlertStateFiring:
 			if there || fa.Status.LastReceivedAt == nil || now.Sub(fa.Status.LastReceivedAt.Time) < resolveGrace {
 				continue
 			}
@@ -138,39 +138,39 @@ func (r *StaleResolver) pass(ctx context.Context) error {
 	return nil
 }
 
-func (r *StaleResolver) resolve(ctx context.Context, fa *framev1beta1.FrameAlert, now time.Time) error {
+func (r *StaleResolver) resolve(ctx context.Context, fa *hearthrackv1beta1.HearthAlert, now time.Time) error {
 	heard := fa.Status.LastReceivedAt.Time
 	endsAt := metav1.NewTime(now.Truncate(time.Second))
 	if err := r.write(ctx, fa, func() { fa.Spec.EndsAt = &endsAt },
-		func() { fa.Status.State = framev1beta1.AlertStateResolved }); err != nil {
+		func() { fa.Status.State = hearthrackv1beta1.AlertStateResolved }); err != nil {
 		return err
 	}
 	staleResolved.Inc()
-	r.Log.Info("Resolved FrameAlert that Alertmanager no longer holds",
+	r.Log.Info("Resolved HearthAlert that Alertmanager no longer holds",
 		"name", fa.Name, "alert", fa.Spec.AlertName, "lastReceivedAt", heard)
 	return nil
 }
 
-func (r *StaleResolver) reopen(ctx context.Context, fa *framev1beta1.FrameAlert, alert heldAlert, now time.Time) error {
+func (r *StaleResolver) reopen(ctx context.Context, fa *hearthrackv1beta1.HearthAlert, alert heldAlert, now time.Time) error {
 	if err := r.write(ctx, fa, func() {
 		fa.Spec.EndsAt = nil
 		if !alert.StartsAt.IsZero() {
 			fa.Spec.StartsAt = metav1.NewTime(alert.StartsAt.Truncate(time.Second))
 		}
 	}, func() {
-		fa.Status.State = framev1beta1.AlertStateFiring
+		fa.Status.State = hearthrackv1beta1.AlertStateFiring
 		heard := metav1.NewTime(now)
 		fa.Status.LastReceivedAt = &heard
 	}); err != nil {
 		return err
 	}
 	reopened.Inc()
-	r.Log.Info("Reopened FrameAlert that Alertmanager still holds", "name", fa.Name, "alert", fa.Spec.AlertName)
+	r.Log.Info("Reopened HearthAlert that Alertmanager still holds", "name", fa.Name, "alert", fa.Spec.AlertName)
 	return nil
 }
 
 // write patches the spec, then the status, each only on the version that was judged.
-func (r *StaleResolver) write(ctx context.Context, fa *framev1beta1.FrameAlert, spec, status func()) error {
+func (r *StaleResolver) write(ctx context.Context, fa *hearthrackv1beta1.HearthAlert, spec, status func()) error {
 	lock := client.MergeFromWithOptimisticLock{}
 	orig := fa.DeepCopy()
 	spec()

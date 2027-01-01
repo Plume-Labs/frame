@@ -15,7 +15,7 @@ metadata:
   namespace: acme-inference
   labels:
     app.kubernetes.io/component: kv-transfer
-    frame.plume-labs.io/optimization: distributed-kv-cache
+    hearthrack.com/optimization: distributed-kv-cache
 data:
   # ── vLLM engine extra args ────────────────────────────────────────────────
   # These are passed to `vllm serve` via the InferenceService pod spec.
@@ -36,10 +36,10 @@ metadata:
   name: llama-70b-kvcache
   namespace: acme-inference
   labels:
-    frame.plume-labs.io/optimization: distributed-kv-cache
+    hearthrack.com/optimization: distributed-kv-cache
   annotations:
-    frame.plume-labs.io/kv-transfer-backend: "nixl"
-    frame.plume-labs.io/rdma-enabled: "true"
+    hearthrack.com/kv-transfer-backend: "nixl"
+    hearthrack.com/rdma-enabled: "true"
 spec:
   predictor:
     minReplicas: 6

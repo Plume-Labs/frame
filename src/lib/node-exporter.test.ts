@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createFrameClient } from './frame-sdk'
+import { createHearthrackClient } from './hearthrack-sdk'
 import { interfacesOf } from './network-interfaces'
 import { parseExposition, samplesByNode, valueOf } from './node-exporter'
 
@@ -85,7 +85,7 @@ describe('node-exporter reads', () => {
 
   it('reads every node from Prometheus without scraping a single exporter', async () => {
     const scrapes = stub('up')
-    const cluster = createFrameClient().cluster
+    const cluster = createHearthrackClient().cluster
     const [ksm, ptp, net] = await Promise.all([cluster.ksm(), cluster.ptp(), cluster.network()])
     expect(scrapes.count).toBe(0)
     expect(ksm.nodes.map((n) => n.node)).toEqual(NODES)
@@ -98,12 +98,12 @@ describe('node-exporter reads', () => {
   // Every exporter here says KSM runs and the clock is synced: a node Prometheus
   // holds nothing for must still say so, read from its exporter, never default to zero.
   it('reads from its exporter exactly each node Prometheus holds no series for, with the same result', async () => {
-    const fromProm = await (stub('up'), createFrameClient().cluster.ksm())
+    const fromProm = await (stub('up'), createHearthrackClient().cluster.ksm())
     vi.unstubAllGlobals()
     const scraped = { absent: 3, 'no-node-exporter': 3, 'other-names': 3, 'uname-only': 3, partial: 1 } as const
     for (const [prom, count] of Object.entries(scraped) as Array<[keyof typeof scraped, number]>) {
       const scrapes = stub(prom)
-      const cluster = createFrameClient().cluster
+      const cluster = createHearthrackClient().cluster
       expect(await cluster.ksm(), prom).toEqual(fromProm)
       expect((await cluster.ptp()).map((n) => [n.node, n.synced]), prom).toEqual(NODES.map((n) => [n, true]))
       expect(scrapes.count, prom).toBe(2 * count)

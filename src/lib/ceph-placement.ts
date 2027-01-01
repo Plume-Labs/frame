@@ -1,5 +1,5 @@
 // What the ceph-mgr dashboard adds to the Storage screen, through the
-// FrameStorage status the controller writes (status.cephPlacement): each
+// HearthStorage status the controller writes (status.cephPlacement): each
 // pool's min_size and CRUSH rule, each OSD's CRUSH weight. Pure.
 //
 // Absent data stays absent: an OSD the read did not cover keeps a null

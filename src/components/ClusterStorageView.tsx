@@ -3,10 +3,10 @@ import {
   CephStatus,
   MetricSeries,
   StorageEntry,
-  createFrameClient,
+  createHearthrackClient,
   coreListPath,
   crdListPath,
-} from '@/lib/frame-sdk'
+} from '@/lib/hearthrack-sdk'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { capacityLine, cephWarningReasons, formatIec, humanizeCapacity } from '@/lib/storage'
@@ -18,7 +18,7 @@ import { CapacityByClass, PoolsTable } from '@/components/storage/PoolsTable'
 import { pgLine } from '@/lib/storage-labels'
 import { osdHasWarning } from '@/lib/ceph-diagnostic'
 import { cephCapacityEntry } from '@/lib/ceph-placement'
-import { config } from '@/lib/frame-config'
+import { config } from '@/lib/hearthrack-config'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -30,7 +30,7 @@ import { Tone, TONE_TEXT, inverseScoreTone } from '@/lib/thresholds'
 import { Stack, Lightning, TrendUp } from '@phosphor-icons/react'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const GiB = 1024 ** 3
 
@@ -63,7 +63,7 @@ const SUMMARY: Record<ReturnType<typeof healthTone>, MessageKey> = {
 function AlluxioTiersCard() {
   const { t } = useI18n()
   // Alluxio's own JSON metrics endpoint, not a Kubernetes object.
-  const { state } = useLiveResource<AlluxioStats>(() => frame.cluster.alluxio(), [], [], 30_000)
+  const { state } = useLiveResource<AlluxioStats>(() => hearthrack.cluster.alluxio(), [], [], 30_000)
   if (state.phase !== 'ready') return null
   const a = state.data
 
@@ -141,7 +141,7 @@ export function ClusterStorageView() {
   // ceph() reads the CephCluster/CephBlockPool CRs plus the osd/mon pods —
   // all real objects, so this watches rather than polls.
   const { state, reload } = useLiveResource<CephStatus>(
-    () => frame.cluster.ceph(),
+    () => hearthrack.cluster.ceph(),
     [],
     [
       crdListPath('ceph.rook.io', 'v1', 'cephclusters', cephNs),
@@ -151,18 +151,18 @@ export function ClusterStorageView() {
   )
   // Prometheus/ceph-mgr history — nothing to watch there.
   const { state: trendState } = useLiveResource<MetricSeries[] | null>(
-    () => frame.cluster.range(TREND_QUERIES, WINDOW_HOURS),
+    () => hearthrack.cluster.range(TREND_QUERIES, WINDOW_HOURS),
     [],
     [],
     30_000,
   )
-  // FrameStorage entries, read only for the usable figure their reconcile
+  // HearthStorage entries, read only for the usable figure their reconcile
   // derives (raw / replication) — this screen never computes usable itself,
   // for the same reason capacityLine refuses to guess it.
   const { state: storageState } = useLiveResource<StorageEntry[]>(
-    () => frame.storage.list(),
+    () => hearthrack.storage.list(),
     [],
-    [frame.storage.watchPath()],
+    [hearthrack.storage.watchPath()],
   )
   const c = state.phase === 'ready' ? state.data : null
   const trend = trendState.phase === 'ready' ? trendState.data : null

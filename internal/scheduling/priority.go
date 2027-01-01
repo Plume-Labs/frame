@@ -14,27 +14,27 @@ See the License for the specific language governing permissions and
 limitations under the License.
 */
 
-// Package scheduling holds the one mapping from a Frame tier onto the
-// frame-* PriorityClass objects SchedulingPolicy's controller creates.
+// Package scheduling holds the one mapping from a Hearthrack tier onto the
+// hearthrack-* PriorityClass objects SchedulingPolicy's controller creates.
 //
-// It lives outside internal/controller so that both the FrameJob controller
+// It lives outside internal/controller so that both the HearthJob controller
 // and the inference provider can import it without the provider depending on
 // a controller package — the provider is deliberately reachable only through
 // the registry.
 package scheduling
 
 // The PriorityClass names SchedulingPolicy's reconcilePriorityClass creates.
-// Nothing else may name a PriorityClass: Frame owns placement, and a spec
+// Nothing else may name a PriorityClass: Hearthrack owns placement, and a spec
 // field naming an arbitrary (possibly system) PriorityClass would break that.
 const (
-	PriorityClassCritical = "frame-critical"
-	PriorityClassHigh     = "frame-high"
-	PriorityClassMedium   = "frame-medium"
-	PriorityClassLow      = "frame-low"
+	PriorityClassCritical = "hearthrack-critical"
+	PriorityClassHigh     = "hearthrack-high"
+	PriorityClassMedium   = "hearthrack-medium"
+	PriorityClassLow      = "hearthrack-low"
 )
 
-// PriorityClassForJobPriority maps FrameJob.spec.priority onto a
-// Frame-managed PriorityClass. An unrecognised value — including the empty
+// PriorityClassForJobPriority maps HearthJob.spec.priority onto a
+// Hearthrack-managed PriorityClass. An unrecognised value — including the empty
 // string — yields "", meaning "set no priorityClassName", which leaves the
 // workload at the cluster's implicit default.
 func PriorityClassForJobPriority(priority string) string {
@@ -52,10 +52,10 @@ func PriorityClassForJobPriority(priority string) string {
 	}
 }
 
-// PriorityClassForServiceClass maps FrameService.spec.serviceClass onto a
-// Frame-managed PriorityClass.
+// PriorityClassForServiceClass maps HearthService.spec.serviceClass onto a
+// Hearthrack-managed PriorityClass.
 //
-// A FrameService has no separate spec.priority, unlike a FrameJob, and that
+// A HearthService has no separate spec.priority, unlike a HearthJob, and that
 // is deliberate (F10). A job's resource tier and its scheduling urgency are
 // separable — a HIGH-tier nightly batch can legitimately be low-priority. A
 // long-lived service instance has no such separation: its tier is its

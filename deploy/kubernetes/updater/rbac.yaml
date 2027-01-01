@@ -16,31 +16,31 @@
 apiVersion: v1
 kind: ServiceAccount
 metadata:
-  name: frame-updater
-  namespace: frame-system
+  name: hearthrack-updater
+  namespace: hearthrack-system
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: frame-updater
-  namespace: frame-system
+  name: hearthrack-updater
+  namespace: hearthrack-system
 rules:
   # The requests it serves, and the releases it plans from. It writes the
   # status of a request and nothing else of it; it never writes a release (its
   # status.verified is the signature check's word, not the updater's).
-  - apiGroups: [frame.plume-labs.io]
-    resources: [frameupdates]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthupdates]
     verbs: [get, list, watch]
-  - apiGroups: [frame.plume-labs.io]
-    resources: [frameupdates/status]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthupdates/status]
     verbs: [get, update, patch]
-  - apiGroups: [frame.plume-labs.io]
-    resources: [framereleases]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthreleases]
     verbs: [get, list]
   # The operator and provisiond: image of the named container only.
   - apiGroups: [apps]
     resources: [deployments]
-    resourceNames: [frame-controller-manager, frame-provisiond]
+    resourceNames: [hearthrack-controller-manager, hearthrack-provisiond]
     verbs: [get, patch]
   # Leader election: one updater acts at a time.
   - apiGroups: [coordination.k8s.io]
@@ -48,7 +48,7 @@ rules:
     verbs: [create]
   - apiGroups: [coordination.k8s.io]
     resources: [leases]
-    resourceNames: [frame-updater.plume-labs.io]
+    resourceNames: [hearthrack-updater.hearthrack.com]
     verbs: [get, update]
   - apiGroups: [""]
     resources: [events]
@@ -57,22 +57,22 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: frame-updater
-  namespace: frame-system
+  name: hearthrack-updater
+  namespace: hearthrack-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: frame-updater
+  name: hearthrack-updater
 subjects:
   - kind: ServiceAccount
-    name: frame-updater
-    namespace: frame-system
+    name: hearthrack-updater
+    namespace: hearthrack-system
 ---
 # authd, the console's own Deployment, and its HTTPS front when it has one.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: frame-updater
+  name: hearthrack-updater
   namespace: cluster-control
 rules:
   - apiGroups: [apps]
@@ -83,42 +83,42 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: frame-updater
+  name: hearthrack-updater
   namespace: cluster-control
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: frame-updater
+  name: hearthrack-updater
 subjects:
   - kind: ServiceAccount
-    name: frame-updater
-    namespace: frame-system
+    name: hearthrack-updater
+    namespace: hearthrack-system
 ---
 # The node-tuning agent and node-updates DaemonSets.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
-  name: frame-updater
+  name: hearthrack-updater
   namespace: kube-system
 rules:
   - apiGroups: [apps]
     resources: [daemonsets]
-    resourceNames: [frame-node-tuning-agent, frame-node-updates]
+    resourceNames: [hearthrack-node-tuning-agent, hearthrack-node-updates]
     verbs: [get, patch]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: frame-updater
+  name: hearthrack-updater
   namespace: kube-system
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: Role
-  name: frame-updater
+  name: hearthrack-updater
 subjects:
   - kind: ServiceAccount
-    name: frame-updater
-    namespace: frame-system
+    name: hearthrack-updater
+    namespace: hearthrack-system
 ---
 # Read only, cluster-wide: "is work in flight". A job or an install in any
 # namespace is a reason to wait, so the updater counts them everywhere, not only
@@ -126,10 +126,10 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
-  name: frame-updater-activity
+  name: hearthrack-updater-activity
 rules:
-  - apiGroups: [frame.plume-labs.io]
-    resources: [framejobs, frameinstalls, frameosdreplacements]
+  - apiGroups: [hearthrack.com]
+    resources: [hearthjobs, hearthinstalls, hearthosdreplacements]
     verbs: [list]
   # "Is Ceph healthy": an update does not start while a CephCluster is not
   # HEALTH_OK (internal/updater/activity.go). Without this grant the read is
@@ -141,12 +141,12 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
-  name: frame-updater-activity
+  name: hearthrack-updater-activity
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
-  name: frame-updater-activity
+  name: hearthrack-updater-activity
 subjects:
   - kind: ServiceAccount
-    name: frame-updater
-    namespace: frame-system
+    name: hearthrack-updater
+    namespace: hearthrack-system

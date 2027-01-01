@@ -14,19 +14,19 @@
 # be an RBAC change that silently breaks screens. Every proxy URL the UI builds
 # comes from one function:
 #
-#   frame-sdk.ts:617
+#   hearthrack-sdk.ts:617
 #   integrationProxy(i, pod, path) =>
 #     `/api/v1/namespaces/${i.namespace}/pods/${pod}:${i.port}/proxy${path}`
 #
 # and its callers first LIST the pods behind a label selector and then proxy to
 # each one individually, because the value is per-pod:
 #
-#   frame-sdk.ts:1228-1240  node-exporter  — one call per pod, per-NODE metrics
-#   frame-sdk.ts:1664-1670  DCGM           — one call per pod, per-GPU metrics
-#   frame-sdk.ts:1928-1934  Tetragon       — per-node agent
-#   frame-sdk.ts:1197-1204  Alluxio        — per-worker
-#   frame-sdk.ts:1716-1723  llama.cpp      — keyed by `spec.nodeName`
-#   frame-sdk.ts:1766-1773  TEI            — keyed by `spec.nodeName`
+#   hearthrack-sdk.ts:1228-1240  node-exporter  — one call per pod, per-NODE metrics
+#   hearthrack-sdk.ts:1664-1670  DCGM           — one call per pod, per-GPU metrics
+#   hearthrack-sdk.ts:1928-1934  Tetragon       — per-node agent
+#   hearthrack-sdk.ts:1197-1204  Alluxio        — per-worker
+#   hearthrack-sdk.ts:1716-1723  llama.cpp      — keyed by `spec.nodeName`
+#   hearthrack-sdk.ts:1766-1773  TEI            — keyed by `spec.nodeName`
 #
 # A `services/proxy` call load-balances across endpoints, so it cannot address
 # "the node-exporter on node w2". These six genuinely need `pods/proxy` `get`.
@@ -34,7 +34,7 @@
 # the NAMESPACE is stable, and that is the axis used below.
 #
 # The two that COULD move to `services/proxy` are Prometheus
-# (frame-sdk.ts:2080-2086) and Alertmanager (:2133-2140, :2176-2182), which are
+# (hearthrack-sdk.ts:2080-2086) and Alertmanager (:2133-2140, :2176-2182), which are
 # addressed as a single arbitrary pod anyway. Moving them is the right next
 # step and would let `create`/`delete` be pinned to one `resourceNames` entry —
 # but it is a CODE change (`integrationProxy` builds a pods path) requiring a
@@ -51,7 +51,7 @@
 # ─────────────────────────────────────────────────────────────────────────────
 # WHO THESE ARE BOUND TO (changed 2026-09-08, whole-branch review C3)
 #
-# The three `frame:` groups, not `ServiceAccount cluster-control-ui`. Once the
+# The three `hearthrack:` groups, not `ServiceAccount cluster-control-ui`. Once the
 # uiproxy sidecar started impersonating, the ServiceAccount stopped being the
 # identity making the proxied request — the apiserver evaluates the
 # impersonated user's RBAC and never looks at the SA's. These bindings kept
@@ -66,7 +66,7 @@
 #
 # TRADE-OFF, stated rather than buried: the six namespaces are hard-coded here,
 # while the UI reads them at runtime from the `cluster-control-config` ConfigMap
-# (`src/lib/frame-config.ts` DEFAULT_CONFIG). Repointing an integration at a
+# (`src/lib/hearthrack-config.ts` DEFAULT_CONFIG). Repointing an integration at a
 # different namespace on the Settings screen will now yield a 403 until a Role
 # and RoleBinding are added for it. That coupling is the containment doing its
 # job, but it is a new way to be surprised, so it belongs in the runbook.
@@ -103,13 +103,13 @@ roleRef:
   name: cluster-control-pod-proxy-read
 subjects:
   - kind: Group
-    name: "frame:viewers"
+    name: "hearthrack:viewers"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -137,13 +137,13 @@ roleRef:
   name: cluster-control-pod-proxy-read
 subjects:
   - kind: Group
-    name: "frame:viewers"
+    name: "hearthrack:viewers"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -171,13 +171,13 @@ roleRef:
   name: cluster-control-pod-proxy-read
 subjects:
   - kind: Group
-    name: "frame:viewers"
+    name: "hearthrack:viewers"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -205,13 +205,13 @@ roleRef:
   name: cluster-control-pod-proxy-read
 subjects:
   - kind: Group
-    name: "frame:viewers"
+    name: "hearthrack:viewers"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -239,20 +239,20 @@ roleRef:
   name: cluster-control-pod-proxy-read
 subjects:
   - kind: Group
-    name: "frame:viewers"
+    name: "hearthrack:viewers"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 # `monitoring` — the only namespace that keeps write verbs, and the only place
 # the UI ever POSTs or DELETEs through a proxy.
 #
-#   create : POST /api/v2/silences        — silence an alert (frame-sdk.ts:2228)
-#   delete : DELETE /api/v2/silence/{id}  — end one early   (frame-sdk.ts:2221)
+#   create : POST /api/v2/silences        — silence an alert (hearthrack-sdk.ts:2228)
+#   delete : DELETE /api/v2/silence/{id}  — end one early   (hearthrack-sdk.ts:2221)
 #   get    : Prometheus query_range (:2085), Alertmanager alerts (:2139) and
 #            silences (:2181), plus node-exporter's per-pod /metrics (:1234)
 #
@@ -295,13 +295,13 @@ roleRef:
   name: cluster-control-pod-proxy-read
 subjects:
   - kind: Group
-    name: "frame:viewers"
+    name: "hearthrack:viewers"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -329,8 +329,8 @@ roleRef:
   name: cluster-control-pod-proxy-alerting
 subjects:
   - kind: Group
-    name: "frame:operators"
+    name: "hearthrack:operators"
     apiGroup: rbac.authorization.k8s.io
   - kind: Group
-    name: "frame:admins"
+    name: "hearthrack:admins"
     apiGroup: rbac.authorization.k8s.io

@@ -28,14 +28,14 @@ make lint          # golangci-lint
 
 ### Regenerating after API changes
 
-Edit `api/frame/v1beta1/*_types.go` or `api/services/v1beta1/*_types.go` — the frozen, stored version — then:
+Edit `api/hearthrack/v1beta1/*_types.go` or `api/services/v1beta1/*_types.go` — the frozen, stored version — then:
 
 ```bash
 make manifests     # regenerate CRDs, RBAC, webhook manifests
 make generate      # regenerate zz_generated.deepcopy.go
 ```
 
-Two rules the freeze added. **A change to a `v1beta1` type is a change to a frozen API**: new optional fields and looser validation are fine, renames and tightened bounds are not — see [upgrading.md](upgrading.md), "What the guarantee is". And if the change is not a pure addition, `api/frame/v1alpha1/conversion.go` (or its `services` twin) has to carry it, with a fuzzed round-trip case beside it.
+Two rules the freeze added. **A change to a `v1beta1` type is a change to a frozen API**: new optional fields and looser validation are fine, renames and tightened bounds are not — see [upgrading.md](upgrading.md), "What the guarantee is".
 
 **Never hand-edit** generated files: `config/crd/bases/*`, `config/rbac/role.yaml`, `config/webhook/manifests.yaml`, `**/zz_generated.*`, or `PROJECT`. Never delete `// +kubebuilder:scaffold:*` markers. Scaffold new APIs/webhooks with the `kubebuilder` CLI, not by hand. (See [AGENTS.md](../AGENTS.md).)
 
@@ -49,8 +49,8 @@ make install
 make run
 
 # In another terminal, apply a sample CR
-kubectl apply -f config/samples/frame_v1beta1_framejob.yaml
-kubectl describe framejob <name>
+kubectl apply -f config/samples/hearthrack_v1beta1_hearthjob.yaml
+kubectl describe hearthjob <name>
 ```
 
 ### Tests
@@ -61,22 +61,6 @@ make test-e2e       # Kind-based e2e (requires make setup-test-e2e first)
 ```
 
 The CI enforces ≥ 45% envtest coverage on `internal/controller` (tracked in `.github/workflows/test.yml`).
-
-### Why envtest reads `bin/crd-render`, not `config/crd/bases`
-
-`config/crd/bases/` is controller-gen's output. It has no `spec.conversion`
-stanza, because controller-gen has no marker that emits one — the conversion
-webhook is wired by a kustomize patch under `config/crd/patches/`.
-
-envtest can drive a conversion webhook: `WebhookInstallOptions` rewrites each
-CRD's `clientConfig` to the locally-served webhook and injects the CA it
-generated. But it only does that for a CRD that already declares
-`strategy: Webhook`. Reading the bases would therefore have made every
-conversion test pass while exercising no conversion at all.
-
-`make crd-render` runs `kustomize build config/crd` into `bin/crd-render/`
-(gitignored) and `make test` depends on it. If a suite fails with
-"bin/crd-render is missing", run `make crd-render`.
 
 ---
 
@@ -116,7 +100,7 @@ login screen that cannot work, whatever credentials you type. Point
 port-forward:
 
 ```bash
-AUTH_PROXY_TARGET=https://frame.example.internal npm run dev
+AUTH_PROXY_TARGET=https://hearthrack.example.internal npm run dev
 ```
 
 The dev proxy sets `secure: false`, because authd's in-cluster certificate
@@ -124,7 +108,7 @@ names its Service, not `localhost`.
 
 **The Terminal tab is unverified under `kubectl proxy`, and untested here.** A
 shell authenticates by carrying the authd token as a WebSocket subprotocol
-(`base64url.bearer.authorization.k8s.io.<token>`); `frame-uiproxy` is the only
+(`base64url.bearer.authorization.k8s.io.<token>`); `hearthrack-uiproxy` is the only
 thing in this repository that consumes and strips it
 (`internal/uiproxy/proxy.go`). `kubectl proxy` is a different program — none
 of this repository's code runs inside it — so nothing strips or even reads
@@ -140,7 +124,7 @@ ordinarily succeeds before the apiserver would ever fall back to the
 WebSocket-subprotocol bearer entry the forwarded authd token rides in. So the
 more likely failure is not a refused handshake — it is that the shell opens
 anyway, under *your* kubeconfig identity and RBAC rather than the impersonated
-`frame:` group, which is quieter and more interesting than an outright
+`hearthrack:` group, which is quieter and more interesting than an outright
 refusal: the dev loop would silently exercise the wrong permission set rather
 than visibly fail. Logs, the tree and every write already run under your own
 kubeconfig locally (see below), so the terminal is the one screen where that
@@ -150,7 +134,7 @@ the cluster itself to be certain the session runs under the impersonated
 identity rather than your own.
 
 Note that `kubectl proxy` authenticates as *your* kubeconfig, so the RBAC the
-console sees locally is yours, not the impersonated `frame:` group's. A
+console sees locally is yours, not the impersonated `hearthrack:` group's. A
 screen that works locally can still 403 in the cluster; `deploy/kubernetes`'s
 tier bindings are what decide that, and `go test ./test/manifests/` is what
 checks them.
@@ -170,13 +154,18 @@ npm run build        # production build → dist/
 
 1. Scaffold with kubebuilder:
    ```bash
-   kubebuilder create api --group frame --version v1beta1 --kind MyKind
-   kubebuilder create webhook --group frame --version v1beta1 --kind MyKind --defaulting --programmatic-validation
+   kubebuilder create api --version v1beta1 --kind MyKind
+   kubebuilder create webhook --version v1beta1 --kind MyKind --defaulting --programmatic-validation
    ```
 
-   A brand-new kind starts at `v1beta1` in an existing frozen group and needs no `v1alpha1` spoke — there is nothing to convert from. A new *group* starts at `v1alpha1`; see [roadmap.md](roadmap.md), Phase E.
+   No `--group`: the group is the domain itself, `hearthrack.com` (`--group services` for
+   `services.hearthrack.com`). The CLI then writes to `api/v1beta1/`, `internal/controller/` and
+   `internal/webhook/v1beta1/`: move the new files into the `hearthrack` directories beside the
+   others, drop the duplicate `groupversion_info.go` and `suite_test.go`, and fix `path` in `PROJECT`.
 
-2. Edit `api/frame/v1beta1/mykind_types.go` — add `+kubebuilder:` markers, including `status.observedGeneration` and a `Ready` condition. Do not add a `status.phase`; see [crd-reference.md](crd-reference.md).
+   A brand-new kind starts at `v1beta1` in an existing frozen group. A new *group* starts at `v1alpha1`; see [roadmap.md](roadmap.md), Phase E.
+
+2. Edit `api/hearthrack/v1beta1/mykind_types.go` — add `+kubebuilder:` markers, including `status.observedGeneration` and a `Ready` condition. Do not add a `status.phase`; see [crd-reference.md](crd-reference.md).
 
 3. Run `make manifests generate` to regenerate CRDs, RBAC, and deepcopy.
 

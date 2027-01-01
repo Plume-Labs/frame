@@ -187,7 +187,7 @@ export type OsdDiskLink =
   | {
       kind: 'physical'
       serial: string
-      /** Machine whose BMC lists this serial; null when no FrameMachine does. */
+      /** Machine whose BMC lists this serial; null when no HearthMachine does. */
       machine: string | null
       bay: string | null
       model: string | null
@@ -339,7 +339,7 @@ export function linkOsdDisk(deviceIds: string[], host: string, machines: Machine
 
 /**
  * Default stability window: a restart older than this, with no restart
- * since, is forgotten. Configurable (frame-config `storage.osdStableAfterMinutes`).
+ * since, is forgotten. Configurable (hearthrack-config `storage.osdStableAfterMinutes`).
  */
 export const FLAP_WINDOW_MS = 60 * 60 * 1000
 

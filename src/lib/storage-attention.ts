@@ -44,7 +44,7 @@ export interface AttentionInputs {
   objects: ObjectHealth
   mdArrays: MdArray[]
   machines: Machine[]
-  frameStorageCount: number | null
+  hearthStorageCount: number | null
   /** status.cephPlacement.certificateNotAfter; required so the banner can't silently lose it. */
   certificateNotAfter: string | null
   now: number
@@ -265,11 +265,11 @@ export function attentionItems(i: AttentionInputs): AttentionItem[] {
     })
   }
 
-  if (i.frameStorageCount === 0) {
+  if (i.hearthStorageCount === 0) {
     out.push({
       severity: 'info',
-      code: 'no-framestorage',
-      text: { key: 'sa.noFrameStorage' },
+      code: 'no-hearthstorage',
+      text: { key: 'sa.noHearthStorage' },
     })
   }
 

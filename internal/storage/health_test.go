@@ -8,7 +8,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 var (
@@ -19,21 +19,21 @@ var (
 
 // healthyStatus is a node with a clean md mirror and one ZFS pool: md0
 // a clean raid1, the pool ONLINE and scrubbed, one SSD reporting endurance.
-func healthyStatus() *framev1beta1.FrameMachineStatus {
+func healthyStatus() *hearthrackv1beta1.HearthMachineStatus {
 	seen := metav1.NewTime(now.Add(-time.Minute))
 	zero, capacity, wear := int32(0), int32(50), int32(10)
-	return &framev1beta1.FrameMachineStatus{
-		Storage: &framev1beta1.MachineStorage{
+	return &hearthrackv1beta1.HearthMachineStatus{
+		Storage: &hearthrackv1beta1.MachineStorage{
 			ObservedAt: &seen,
-			Local: &framev1beta1.LocalStorage{
-				MD: framev1beta1.MDStatus{State: framev1beta1.StackPresent, Arrays: []framev1beta1.MDArray{{
+			Local: &hearthrackv1beta1.LocalStorage{
+				MD: hearthrackv1beta1.MDStatus{State: hearthrackv1beta1.StackPresent, Arrays: []hearthrackv1beta1.MDArray{{
 					Name: "md0", Level: "raid1", State: "active", RaidDisks: 2, ActiveDisks: 2, Slots: "UU",
-					Members: []framev1beta1.MDMember{{Device: "sdb2", Serial: "S-B"}, {Device: "sda2", Serial: "S-A"}},
+					Members: []hearthrackv1beta1.MDMember{{Device: "sdb2", Serial: "S-B"}, {Device: "sda2", Serial: "S-A"}},
 				}}},
-				ZFS: framev1beta1.ZFSStatus{State: framev1beta1.StackPresent, Pools: []framev1beta1.ZPool{{
+				ZFS: hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackPresent, Pools: []hearthrackv1beta1.ZPool{{
 					Name: "tank", Health: "ONLINE", CapacityPercent: &capacity, ScrubErrors: &zero,
 					Scan: "scrub repaired 0B in 01:00:00 with 0 errors on Sun Nov  1",
-					Vdevs: []framev1beta1.ZVdev{
+					Vdevs: []hearthrackv1beta1.ZVdev{
 						{Name: "mirror-0", Depth: 0, State: "ONLINE"},
 						{Name: "/dev/disk/by-id/ata-A", Depth: 1, State: "ONLINE"},
 						{Name: "/dev/disk/by-id/ata-B", Depth: 1, State: "ONLINE"},
@@ -41,17 +41,17 @@ func healthyStatus() *framev1beta1.FrameMachineStatus {
 						{Name: "/dev/disk/by-id/ata-C", Depth: 1, State: "AVAIL"},
 					},
 				}}},
-				LVM: framev1beta1.LVMStatus{State: framev1beta1.StackAbsent},
+				LVM: hearthrackv1beta1.LVMStatus{State: hearthrackv1beta1.StackAbsent},
 			},
 		},
-		Inventory: &framev1beta1.MachineInventory{Drives: []framev1beta1.DriveInfo{
+		Inventory: &hearthrackv1beta1.MachineInventory{Drives: []hearthrackv1beta1.DriveInfo{
 			{SerialNumber: "S-A", Location: "1I:6:1", MediaType: "SSD", SSDEnduranceUsedPercent: &wear},
 			{SerialNumber: "H-1", Location: "2I:6:5", MediaType: "HDD"},
 		}},
 	}
 }
 
-func degradeMD(st *framev1beta1.FrameMachineStatus) {
+func degradeMD(st *hearthrackv1beta1.HearthMachineStatus) {
 	arr := &st.Storage.Local.MD.Arrays[0]
 	arr.Degraded, arr.ActiveDisks, arr.Slots = true, 1, "U_"
 	arr.Members[1].Failed = true
@@ -78,27 +78,27 @@ func TestHealthyMachineHasNoFindingAndEveryConditionFalse(t *testing.T) {
 }
 
 func TestDegradedStorageIsFound(t *testing.T) {
-	v := func(st *framev1beta1.FrameMachineStatus) *framev1beta1.ZVdev {
+	v := func(st *hearthrackv1beta1.HearthMachineStatus) *hearthrackv1beta1.ZVdev {
 		return &st.Storage.Local.ZFS.Pools[0].Vdevs[2]
 	}
 	tests := []struct {
 		name   string
-		mutate func(*framev1beta1.FrameMachineStatus)
+		mutate func(*hearthrackv1beta1.HearthMachineStatus)
 		want   Key
 	}{
 		{"md array with a failed member", degradeMD, Key{CheckDegraded, "md0"}},
-		{"pool not ONLINE", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.ZFS.Pools[0].Health = "DEGRADED" }, Key{CheckDegraded, "tank"}},
-		{"mirror leaf faulted, pool still says ONLINE", func(st *framev1beta1.FrameMachineStatus) { v(st).State = "FAULTED" }, Key{CheckDegraded, "tank"}},
-		{"leaf with checksum errors", func(st *framev1beta1.FrameMachineStatus) { v(st).ChecksumErrors = 3 }, Key{CheckDegraded, "tank"}},
-		{"scrub errors", func(st *framev1beta1.FrameMachineStatus) {
+		{"pool not ONLINE", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.ZFS.Pools[0].Health = "DEGRADED" }, Key{CheckDegraded, "tank"}},
+		{"mirror leaf faulted, pool still says ONLINE", func(st *hearthrackv1beta1.HearthMachineStatus) { v(st).State = "FAULTED" }, Key{CheckDegraded, "tank"}},
+		{"leaf with checksum errors", func(st *hearthrackv1beta1.HearthMachineStatus) { v(st).ChecksumErrors = 3 }, Key{CheckDegraded, "tank"}},
+		{"scrub errors", func(st *hearthrackv1beta1.HearthMachineStatus) {
 			n := int32(2)
 			st.Storage.Local.ZFS.Pools[0].ScrubErrors = &n
 		}, Key{CheckScrubErrors, "tank"}},
-		{"pool at the threshold", func(st *framev1beta1.FrameMachineStatus) {
+		{"pool at the threshold", func(st *hearthrackv1beta1.HearthMachineStatus) {
 			n := defaults.ZFSCapacityPercent
 			st.Storage.Local.ZFS.Pools[0].CapacityPercent = &n
 		}, Key{CheckCapacityHigh, "tank"}},
-		{"SSD at the threshold", func(st *framev1beta1.FrameMachineStatus) {
+		{"SSD at the threshold", func(st *hearthrackv1beta1.HearthMachineStatus) {
 			n := defaults.SSDWearPercent
 			st.Inventory.Drives[0].SSDEnduranceUsedPercent = &n
 		}, Key{CheckWearHigh, "S-A"}},
@@ -143,14 +143,16 @@ func TestUnreadableStackNeitherRaisesNorClears(t *testing.T) {
 	seenLongAgo := metav1.NewTime(now.Add(-AgentSilentAfter - time.Minute))
 	tests := []struct {
 		name   string
-		mutate func(*framev1beta1.FrameMachineStatus)
+		mutate func(*hearthrackv1beta1.HearthMachineStatus)
 	}{
-		{"error", func(st *framev1beta1.FrameMachineStatus) {
-			st.Storage.Local.MD.State, st.Storage.Local.MD.Error = framev1beta1.StackError, "open /proc/mdstat: EIO"
+		{"error", func(st *hearthrackv1beta1.HearthMachineStatus) {
+			st.Storage.Local.MD.State, st.Storage.Local.MD.Error = hearthrackv1beta1.StackError, "open /proc/mdstat: EIO"
 		}},
-		{"busy", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.MD.State = framev1beta1.StackBusy }},
-		{"agent silent", func(st *framev1beta1.FrameMachineStatus) { st.Storage.ObservedAt = &seenLongAgo }},
-		{"no local report", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local = nil }},
+		{"busy", func(st *hearthrackv1beta1.HearthMachineStatus) {
+			st.Storage.Local.MD.State = hearthrackv1beta1.StackBusy
+		}},
+		{"agent silent", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.ObservedAt = &seenLongAgo }},
+		{"no local report", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local = nil }},
 	}
 	k := Key{CheckDegraded, "md0"}
 	for _, tt := range tests {
@@ -183,7 +185,7 @@ func TestUnreadableStackNeitherRaisesNorClears(t *testing.T) {
 
 func TestOneUnreadableStackDoesNotHoldTheOther(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Local.ZFS.State = framev1beta1.StackError
+	st.Storage.Local.ZFS.State = hearthrackv1beta1.StackError
 	k := Key{CheckDegraded, "md0"}
 	if Assess(st, defaults, noNet, true, Open{k: ScopeMD}, now).Keeps(k, ScopeMD) {
 		t.Fatal("a ZFS read error held an md alert")
@@ -192,7 +194,7 @@ func TestOneUnreadableStackDoesNotHoldTheOther(t *testing.T) {
 
 func TestAbsentStackIsARead(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Local.ZFS = framev1beta1.ZFSStatus{State: framev1beta1.StackAbsent}
+	st.Storage.Local.ZFS = hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackAbsent}
 	a := Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckScrubErrors, nil); v.Status != "False" {
 		t.Fatalf("%+v", v)
@@ -205,19 +207,19 @@ func TestADeviceGoneFromAReadKeepsItsAlert(t *testing.T) {
 	tank := Key{CheckDegraded, "tank"}
 	tests := []struct {
 		name   string
-		mutate func(*framev1beta1.FrameMachineStatus)
+		mutate func(*hearthrackv1beta1.HearthMachineStatus)
 		key    Key
 		scope  Scope
 	}{
-		{"zfs module not loaded", func(st *framev1beta1.FrameMachineStatus) {
-			st.Storage.Local.ZFS = framev1beta1.ZFSStatus{State: framev1beta1.StackAbsent}
+		{"zfs module not loaded", func(st *hearthrackv1beta1.HearthMachineStatus) {
+			st.Storage.Local.ZFS = hearthrackv1beta1.ZFSStatus{State: hearthrackv1beta1.StackAbsent}
 		}, tank, ScopeZFS},
-		{"pool not imported", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.ZFS.Pools = nil }, tank, ScopeZFS},
-		{"scrub alert of a pool not imported", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.ZFS.Pools = nil },
+		{"pool not imported", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.ZFS.Pools = nil }, tank, ScopeZFS},
+		{"scrub alert of a pool not imported", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.ZFS.Pools = nil },
 			Key{CheckScrubErrors, "tank"}, ScopeZFS},
-		{"array stopped", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.MD.Arrays = nil },
+		{"array stopped", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.MD.Arrays = nil },
 			Key{CheckDegraded, "md0"}, ScopeMD},
-		{"disk not returned by the BMC", func(*framev1beta1.FrameMachineStatus) {}, Key{CheckWearHigh, "gone"}, ScopeDrives},
+		{"disk not returned by the BMC", func(*hearthrackv1beta1.HearthMachineStatus) {}, Key{CheckWearHigh, "gone"}, ScopeDrives},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -245,19 +247,21 @@ func TestAnUnlistedDeviceOfAnotherScopeIsNotHeld(t *testing.T) {
 
 // A field the read left empty says nothing, so it cannot clear anything.
 func TestAReadThatSaysNothingKeepsTheAlert(t *testing.T) {
-	pool := func(st *framev1beta1.FrameMachineStatus) *framev1beta1.ZPool { return &st.Storage.Local.ZFS.Pools[0] }
+	pool := func(st *hearthrackv1beta1.HearthMachineStatus) *hearthrackv1beta1.ZPool {
+		return &st.Storage.Local.ZFS.Pools[0]
+	}
 	tests := []struct {
 		name   string
-		mutate func(*framev1beta1.FrameMachineStatus)
+		mutate func(*hearthrackv1beta1.HearthMachineStatus)
 		key    Key
 		scope  Scope
 	}{
-		{"pool with no capacity", func(st *framev1beta1.FrameMachineStatus) { pool(st).CapacityPercent = nil }, Key{CheckCapacityHigh, "tank"}, ScopeZFS},
-		{"pool with no health", func(st *framev1beta1.FrameMachineStatus) { pool(st).Health = "" }, Key{CheckDegraded, "tank"}, ScopeZFS},
-		{"pool with no scan", func(st *framev1beta1.FrameMachineStatus) { pool(st).ScrubErrors, pool(st).Scan = nil, "" }, Key{CheckScrubErrors, "tank"}, ScopeZFS},
-		{"vdev tree cut", func(st *framev1beta1.FrameMachineStatus) { pool(st).VdevsOmitted = 1 }, Key{CheckDegraded, "tank"}, ScopeZFS},
-		{"pool past the cut", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.ZFS.PoolsOmitted = 1 }, Key{CheckCapacityHigh, "cut"}, ScopeZFS},
-		{"drive with no endurance and no media type", func(st *framev1beta1.FrameMachineStatus) {
+		{"pool with no capacity", func(st *hearthrackv1beta1.HearthMachineStatus) { pool(st).CapacityPercent = nil }, Key{CheckCapacityHigh, "tank"}, ScopeZFS},
+		{"pool with no health", func(st *hearthrackv1beta1.HearthMachineStatus) { pool(st).Health = "" }, Key{CheckDegraded, "tank"}, ScopeZFS},
+		{"pool with no scan", func(st *hearthrackv1beta1.HearthMachineStatus) { pool(st).ScrubErrors, pool(st).Scan = nil, "" }, Key{CheckScrubErrors, "tank"}, ScopeZFS},
+		{"vdev tree cut", func(st *hearthrackv1beta1.HearthMachineStatus) { pool(st).VdevsOmitted = 1 }, Key{CheckDegraded, "tank"}, ScopeZFS},
+		{"pool past the cut", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.ZFS.PoolsOmitted = 1 }, Key{CheckCapacityHigh, "cut"}, ScopeZFS},
+		{"drive with no endurance and no media type", func(st *hearthrackv1beta1.HearthMachineStatus) {
 			st.Inventory.Drives[0].SSDEnduranceUsedPercent, st.Inventory.Drives[0].MediaType = nil, ""
 		}, Key{CheckWearHigh, "S-A"}, ScopeDrives},
 	}
@@ -276,14 +280,14 @@ func TestAReadThatSaysNothingKeepsTheAlert(t *testing.T) {
 func TestAPartialReadIsNeverHealthy(t *testing.T) {
 	tests := []struct {
 		name   string
-		mutate func(*framev1beta1.FrameMachineStatus)
+		mutate func(*hearthrackv1beta1.HearthMachineStatus)
 		check  string
 	}{
-		{"arrays cut", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.MD.ArraysOmitted = 1 }, CheckDegraded},
-		{"pools cut", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.ZFS.PoolsOmitted = 1 }, CheckCapacityHigh},
-		{"vdevs cut", func(st *framev1beta1.FrameMachineStatus) { st.Storage.Local.ZFS.Pools[0].VdevsOmitted = 1 }, CheckDegraded},
-		{"inventory at its limit", func(st *framev1beta1.FrameMachineStatus) {
-			st.Inventory.Drives = make([]framev1beta1.DriveInfo, MaxInventoryDrives)
+		{"arrays cut", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.MD.ArraysOmitted = 1 }, CheckDegraded},
+		{"pools cut", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.ZFS.PoolsOmitted = 1 }, CheckCapacityHigh},
+		{"vdevs cut", func(st *hearthrackv1beta1.HearthMachineStatus) { st.Storage.Local.ZFS.Pools[0].VdevsOmitted = 1 }, CheckDegraded},
+		{"inventory at its limit", func(st *hearthrackv1beta1.HearthMachineStatus) {
+			st.Inventory.Drives = make([]hearthrackv1beta1.DriveInfo, MaxInventoryDrives)
 		}, CheckWearHigh},
 	}
 	for _, tt := range tests {
@@ -351,7 +355,7 @@ func TestCapacityClearsBelowTheThresholdNotOnIt(t *testing.T) {
 
 func TestThresholdsComeFromThePolicy(t *testing.T) {
 	st := healthyStatus()
-	th := ThresholdsFrom(&framev1beta1.StorageHealthPolicy{Spec: framev1beta1.StorageHealthPolicySpec{ZFSCapacityPercent: 40, SSDWearPercent: 5}})
+	th := ThresholdsFrom(&hearthrackv1beta1.StorageHealthPolicy{Spec: hearthrackv1beta1.StorageHealthPolicySpec{ZFSCapacityPercent: 40, SSDWearPercent: 5}})
 	got := keys(Assess(st, th, noNet, true, nil, now))
 	if !got[Key{CheckCapacityHigh, "tank"}] || !got[Key{CheckWearHigh, "S-A"}] {
 		t.Fatalf("findings %v", got)
@@ -359,8 +363,8 @@ func TestThresholdsComeFromThePolicy(t *testing.T) {
 }
 
 func TestPolicyWithAFieldUnsetKeepsTheDefault(t *testing.T) {
-	th := ThresholdsFrom(&framev1beta1.StorageHealthPolicy{Spec: framev1beta1.StorageHealthPolicySpec{SSDWearPercent: 5}})
-	if th.ZFSCapacityPercent != framev1beta1.DefaultZFSCapacityPercent || th.SSDWearPercent != 5 {
+	th := ThresholdsFrom(&hearthrackv1beta1.StorageHealthPolicy{Spec: hearthrackv1beta1.StorageHealthPolicySpec{SSDWearPercent: 5}})
+	if th.ZFSCapacityPercent != hearthrackv1beta1.DefaultZFSCapacityPercent || th.SSDWearPercent != 5 {
 		t.Fatalf("%+v", th)
 	}
 }
@@ -397,20 +401,20 @@ func TestSSDWithoutEnduranceFigureIsUnknownNotHealthy(t *testing.T) {
 	}
 }
 
-func smartDisk(serial string, wear *int32, passed *bool) framev1beta1.ObservedDisk {
-	return framev1beta1.ObservedDisk{SerialNumber: serial, SMART: &framev1beta1.DiskSMART{WearUsedPercent: wear, Passed: passed}}
+func smartDisk(serial string, wear *int32, passed *bool) hearthrackv1beta1.ObservedDisk {
+	return hearthrackv1beta1.ObservedDisk{SerialNumber: serial, SMART: &hearthrackv1beta1.DiskSMART{WearUsedPercent: wear, Passed: passed}}
 }
 
 func TestSMARTFillsInWhereTheBMCIsSilent(t *testing.T) {
 	st := healthyStatus()
 	st.Inventory.Drives[0].SSDEnduranceUsedPercent = nil
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", new(defaults.SSDWearPercent), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", new(defaults.SSDWearPercent), new(true))}
 	a := Assess(st, defaults, noNet, true, nil, now)
 	if !keys(a)[Key{CheckWearHigh, "S-A"}] {
 		t.Fatalf("%+v", a.Findings)
 	}
 
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", new(int32(10)), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", new(int32(10)), new(true))}
 	a = Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckWearHigh, nil); v.Status != "False" {
 		t.Fatalf("a disk reporting its own wear is not unreported: %+v", v)
@@ -419,7 +423,7 @@ func TestSMARTFillsInWhereTheBMCIsSilent(t *testing.T) {
 
 func TestTheBMCFigureComesFirst(t *testing.T) {
 	st := healthyStatus() // BMC says 10
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", new(int32(99)), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", new(int32(99)), new(true))}
 	if a := Assess(st, defaults, noNet, true, nil, now); len(a.Findings) != 0 {
 		t.Fatalf("%+v", a.Findings)
 	}
@@ -427,7 +431,7 @@ func TestTheBMCFigureComesFirst(t *testing.T) {
 
 func TestAFailingDiskIsDegraded(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", nil, new(false))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", nil, new(false))}
 	a := Assess(st, defaults, noNet, true, nil, now)
 	if !keys(a)[Key{CheckDegraded, "S-A"}] {
 		t.Fatalf("%+v", a.Findings)
@@ -436,8 +440,8 @@ func TestAFailingDiskIsDegraded(t *testing.T) {
 
 func TestSMARTThatSaysNothingKeepsTheAlert(t *testing.T) {
 	wear, health := Key{CheckWearHigh, "X"}, Key{CheckDegraded, "X"}
-	for name, disks := range map[string][]framev1beta1.ObservedDisk{
-		"failed read": {{SerialNumber: "X", SMART: &framev1beta1.DiskSMART{Error: "timed out"}}},
+	for name, disks := range map[string][]hearthrackv1beta1.ObservedDisk{
+		"failed read": {{SerialNumber: "X", SMART: &hearthrackv1beta1.DiskSMART{Error: "timed out"}}},
 		"no read yet": {{SerialNumber: "X"}},
 		"disk gone":   nil,
 	} {
@@ -455,7 +459,7 @@ func TestSMARTThatSaysNothingKeepsTheAlert(t *testing.T) {
 
 func TestSMARTAlertClearsOnAGoodRead(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("X", new(int32(5)), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("X", new(int32(5)), new(true))}
 	wear, health := Key{CheckWearHigh, "X"}, Key{CheckDegraded, "X"}
 	a := Assess(st, defaults, noNet, true, Open{wear: ScopeSMART, health: ScopeSMART}, now)
 	if a.Keeps(wear, ScopeSMART) || a.Keeps(health, ScopeSMART) || len(a.Findings) != 0 {
@@ -470,7 +474,7 @@ func TestWearAlertClearsOnTheDiskFigureWhenTheBMCIsSilent(t *testing.T) {
 	for _, scope := range []Scope{ScopeSMART, ScopeDrives} {
 		st := healthyStatus()
 		st.Inventory.Drives[0].SSDEnduranceUsedPercent = nil
-		st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", new(int32(10)), new(true))}
+		st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", new(int32(10)), new(true))}
 		open := Open{k: scope}
 		a := Assess(st, defaults, noNet, true, open, now)
 		if a.Keeps(k, scope) {
@@ -486,7 +490,7 @@ func TestWearAlertStaysHeldWhileTheDiskGivesNoFigureEither(t *testing.T) {
 	k := Key{CheckWearHigh, "S-A"}
 	st := healthyStatus()
 	st.Inventory.Drives[0].SSDEnduranceUsedPercent = nil
-	st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "S-A", SMART: &framev1beta1.DiskSMART{Error: "timed out"}}}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "S-A", SMART: &hearthrackv1beta1.DiskSMART{Error: "timed out"}}}
 	if !Assess(st, defaults, noNet, true, Open{k: ScopeDrives}, now).Keeps(k, ScopeDrives) {
 		t.Fatal("cleared")
 	}
@@ -499,7 +503,7 @@ func TestASilentAgentsFigureClearsNoBMCAlert(t *testing.T) {
 	st.Inventory.Drives[0].SSDEnduranceUsedPercent = nil
 	old := metav1.NewTime(now.Add(-AgentSilentAfter - time.Minute))
 	st.Storage.ObservedAt = &old
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", new(int32(10)), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", new(int32(10)), new(true))}
 	if !Assess(st, defaults, noNet, true, Open{k: ScopeDrives}, now).Keeps(k, ScopeDrives) {
 		t.Fatal("cleared")
 	}
@@ -508,14 +512,14 @@ func TestASilentAgentsFigureClearsNoBMCAlert(t *testing.T) {
 // False takes a read. An agent gone silent leaves only the BMC to speak.
 func TestASilentAgentLeavesADiskOffTheBMCUnknown(t *testing.T) {
 	old := metav1.NewTime(now.Add(-AgentSilentAfter - time.Minute))
-	offBMC := framev1beta1.ObservedDisk{SerialNumber: "OFF-BMC", Rotational: new(false)}
-	for name, disk := range map[string]framev1beta1.ObservedDisk{
-		"last figure": {SerialNumber: "OFF-BMC", Rotational: new(false), SMART: &framev1beta1.DiskSMART{WearUsedPercent: new(int32(79))}},
+	offBMC := hearthrackv1beta1.ObservedDisk{SerialNumber: "OFF-BMC", Rotational: new(false)}
+	for name, disk := range map[string]hearthrackv1beta1.ObservedDisk{
+		"last figure": {SerialNumber: "OFF-BMC", Rotational: new(false), SMART: &hearthrackv1beta1.DiskSMART{WearUsedPercent: new(int32(79))}},
 		"no figure":   offBMC,
 	} {
 		st := healthyStatus()
 		st.Storage.ObservedAt = &old
-		st.Storage.Observed = []framev1beta1.ObservedDisk{disk}
+		st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{disk}
 		if v := Assess(st, defaults, noNet, true, nil, now).Verdict(CheckWearHigh, nil); v.Status != "Unknown" {
 			t.Errorf("%s: %+v", name, v)
 		}
@@ -523,7 +527,7 @@ func TestASilentAgentLeavesADiskOffTheBMCUnknown(t *testing.T) {
 	// The BMC's own disk keeps its figure, and a spinning one owes none.
 	st := healthyStatus()
 	st.Storage.ObservedAt = &old
-	st.Storage.Observed = []framev1beta1.ObservedDisk{
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{
 		{SerialNumber: "S-A", Rotational: new(false)},
 		{SerialNumber: "HDD", Rotational: new(true)},
 	}
@@ -536,7 +540,7 @@ func TestASilentAgentLeavesADiskOffTheBMCUnknown(t *testing.T) {
 func TestADiskNotKnownToSpinWithoutAReadIsNeverHealthy(t *testing.T) {
 	st := healthyStatus()
 	for _, rotational := range []*bool{new(false), nil} {
-		st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "EMMC", Rotational: rotational}}
+		st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "EMMC", Rotational: rotational}}
 		a := Assess(st, defaults, noNet, true, nil, now)
 		for _, check := range []string{CheckDegraded, CheckWearHigh} {
 			if v := a.Verdict(check, nil); v.Status != "Unknown" {
@@ -545,7 +549,7 @@ func TestADiskNotKnownToSpinWithoutAReadIsNeverHealthy(t *testing.T) {
 		}
 	}
 	var a Assessment
-	st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "HDD", Rotational: new(true)}}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "HDD", Rotational: new(true)}}
 	a = Assess(st, defaults, noNet, true, nil, now)
 	for _, check := range []string{CheckDegraded, CheckWearHigh} {
 		if v := a.Verdict(check, nil); v.Status != "False" {
@@ -558,7 +562,7 @@ func TestADiskNotKnownToSpinWithoutAReadIsNeverHealthy(t *testing.T) {
 // was read and False would claim otherwise.
 func TestABMCSSDTheKernelCallsRotationalIsNeverHealthy(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "S-A", Rotational: new(true)}}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "S-A", Rotational: new(true)}}
 	if v := Assess(st, defaults, noNet, true, nil, now).Verdict(CheckDegraded, nil); v.Status != "Unknown" {
 		t.Fatalf("%+v", v)
 	}
@@ -588,7 +592,7 @@ func TestAFullDiskListIsNotHealthy(t *testing.T) {
 func TestADriveTheBMCTakesForAnHDDStillOwesWear(t *testing.T) {
 	st := healthyStatus()
 	st.Inventory.Drives[0].SSDEnduranceUsedPercent, st.Inventory.Drives[0].MediaType = nil, "HDD"
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", nil, new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", nil, new(true))}
 	if a := Assess(st, defaults, noNet, true, nil, now); a.WearUnreported != 1 {
 		t.Fatalf("%d", a.WearUnreported)
 	}
@@ -597,7 +601,7 @@ func TestADriveTheBMCTakesForAnHDDStillOwesWear(t *testing.T) {
 // A disk that answered nothing on its health is no better than one unread.
 func TestAnEmptySMARTReportIsNeverHealthy(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "SILENT", SMART: &framev1beta1.DiskSMART{}}}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "SILENT", SMART: &hearthrackv1beta1.DiskSMART{}}}
 	v := Assess(st, defaults, noNet, true, nil, now).Verdict(CheckDegraded, nil)
 	if v.Status != "Unknown" || !strings.Contains(v.Message, "SILENT") {
 		t.Fatalf("%+v", v)
@@ -609,7 +613,7 @@ func TestAnotherDisksFigureClearsNothing(t *testing.T) {
 	k := Key{CheckWearHigh, "S-A"}
 	st := healthyStatus()
 	st.Inventory.Drives[0].SSDEnduranceUsedPercent = nil
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("OTHER", new(int32(10)), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("OTHER", new(int32(10)), new(true))}
 	if !Assess(st, defaults, noNet, true, Open{k: ScopeDrives}, now).Keeps(k, ScopeDrives) {
 		t.Fatal("cleared")
 	}
@@ -618,7 +622,7 @@ func TestAnotherDisksFigureClearsNothing(t *testing.T) {
 // A spinning disk off the BMC's list has no SMART block and owes no figure.
 func TestADiskWithoutAReadOwesNoWear(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "HDD", Rotational: new(true)}}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "HDD", Rotational: new(true)}}
 	if v := Assess(st, defaults, noNet, true, nil, now).Verdict(CheckWearHigh, nil); v.Status != "False" {
 		t.Fatalf("%+v", v)
 	}
@@ -634,10 +638,10 @@ func TestBMCWearNeedsNoAgent(t *testing.T) {
 }
 
 func TestAFailedSMARTReadIsNeverHealthy(t *testing.T) {
-	failed := framev1beta1.ObservedDisk{SerialNumber: "OFF-BMC", SMART: &framev1beta1.DiskSMART{Error: "timed out"}}
+	failed := hearthrackv1beta1.ObservedDisk{SerialNumber: "OFF-BMC", SMART: &hearthrackv1beta1.DiskSMART{Error: "timed out"}}
 
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{failed}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{failed}
 	a := Assess(st, defaults, noNet, true, nil, now)
 	for _, check := range []string{CheckDegraded, CheckWearHigh} {
 		if v := a.Verdict(check, nil); v.Status != "Unknown" {
@@ -645,7 +649,7 @@ func TestAFailedSMARTReadIsNeverHealthy(t *testing.T) {
 		}
 	}
 	// Wear is known from the BMC: a failed read takes only the health away.
-	st.Storage.Observed = []framev1beta1.ObservedDisk{{SerialNumber: "S-A", SMART: &framev1beta1.DiskSMART{Error: "timed out"}}}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{{SerialNumber: "S-A", SMART: &hearthrackv1beta1.DiskSMART{Error: "timed out"}}}
 	a = Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckWearHigh, nil); v.Status != "False" {
 		t.Errorf("%+v", v)
@@ -654,7 +658,7 @@ func TestAFailedSMARTReadIsNeverHealthy(t *testing.T) {
 		t.Errorf("%+v", v)
 	}
 	// What was read still counts.
-	st.Storage.Observed = []framev1beta1.ObservedDisk{failed, smartDisk("BAD", nil, new(false))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{failed, smartDisk("BAD", nil, new(false))}
 	a = Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckDegraded, nil); v.Status != "True" {
 		t.Errorf("%+v", v)
@@ -664,7 +668,7 @@ func TestAFailedSMARTReadIsNeverHealthy(t *testing.T) {
 // A disk off the BMC's list that reads fine but gives no figure: what docs say.
 func TestAReadWithoutAFigureIsWearNotReported(t *testing.T) {
 	st := healthyStatus()
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("OFF-BMC", nil, new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("OFF-BMC", nil, new(true))}
 	a := Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckWearHigh, nil); v.Status != "Unknown" || v.Reason != "WearNotReported" {
 		t.Fatalf("%+v", v)
@@ -677,7 +681,7 @@ func TestAReadWithoutAFigureIsWearNotReported(t *testing.T) {
 func TestAnSSDIsCountedOnceAsUnreported(t *testing.T) {
 	st := healthyStatus()
 	st.Inventory.Drives[0].SSDEnduranceUsedPercent = nil
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", nil, new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", nil, new(true))}
 	if a := Assess(st, defaults, noNet, true, nil, now); a.WearUnreported != 1 {
 		t.Fatalf("%d", a.WearUnreported)
 	}
@@ -711,7 +715,7 @@ func TestSilentAgentHoldsSMARTAlerts(t *testing.T) {
 	st := healthyStatus()
 	old := metav1.NewTime(now.Add(-AgentSilentAfter - time.Minute))
 	st.Storage.ObservedAt = &old
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("X", new(int32(5)), new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("X", new(int32(5)), new(true))}
 	k := Key{CheckWearHigh, "X"}
 	if !Assess(st, defaults, noNet, true, Open{k: ScopeSMART}, now).Keeps(k, ScopeSMART) {
 		t.Fatal("cleared")
@@ -724,13 +728,13 @@ func TestWearFromTheNodeWhenTheBMCListsNoDrives(t *testing.T) {
 	st := healthyStatus()
 	st.Inventory.Drives = nil
 	w := int32(22)
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("NODE-ONLY", &w, new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("NODE-ONLY", &w, new(true))}
 	a := Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckWearHigh, nil); v.Status != "False" {
 		t.Fatalf("%+v", v)
 	}
 	// Same node, no figure from the disk either: still nobody read it.
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("NODE-ONLY", nil, new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("NODE-ONLY", nil, new(true))}
 	a = Assess(st, defaults, noNet, true, nil, now)
 	if v := a.Verdict(CheckWearHigh, nil); v.Status != "Unknown" {
 		t.Fatalf("%+v", v)
@@ -742,7 +746,7 @@ func TestWearFromTheNodeWhenTheBMCListsNoDrives(t *testing.T) {
 func TestWearStaysUnknownWhenTheBMCDidNotAnswer(t *testing.T) {
 	st := healthyStatus()
 	hi, ok := int32(95), int32(22)
-	st.Storage.Observed = []framev1beta1.ObservedDisk{smartDisk("S-A", &hi, new(true)), smartDisk("OTHER", &ok, new(true))}
+	st.Storage.Observed = []hearthrackv1beta1.ObservedDisk{smartDisk("S-A", &hi, new(true)), smartDisk("OTHER", &ok, new(true))}
 	a := Assess(st, defaults, noNet, false, nil, now)
 	if v := a.Verdict(CheckWearHigh, nil); v.Status != "Unknown" {
 		t.Fatalf("%+v", v)

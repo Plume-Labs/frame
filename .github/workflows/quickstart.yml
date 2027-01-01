@@ -68,7 +68,7 @@ jobs:
           kubectl -n cluster-control describe pods || true
           kubectl -n cluster-control logs deployment/cluster-control-auth --all-containers --tail=100 || true
           kubectl -n cluster-control logs deployment/cluster-control-ui --all-containers --tail=100 || true
-          kubectl -n frame-system logs deployment/frame-controller-manager --tail=100 || true
+          kubectl -n hearthrack-system logs deployment/hearthrack-controller-manager --tail=100 || true
 
       - name: Tear down
         if: always()

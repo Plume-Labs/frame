@@ -1,4 +1,4 @@
-// Package provider is the seam between the FrameService controller and the
+// Package provider is the seam between the HearthService controller and the
 // service types it can provision. The controller knows this package; it never
 // knows an individual provider, which is what lets a new type land without
 // touching the reconcile loop.
@@ -11,24 +11,24 @@ import (
 
 	apiextensionsv1 "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	servicesv1beta1 "github.com/hearthrack/hearthrack/api/services/v1beta1"
 )
 
 // Schema is the JSON Schema a provider validates its parameters against.
 type Schema = apiextensionsv1.JSONSchemaProps
 
-// Params widens a FrameService's spec.parameters into the plain
+// Params widens a HearthService's spec.parameters into the plain
 // map[string]string this seam works in.
 //
-// v1beta1 types the map's values as framev1beta1.ParameterValue, and that
+// v1beta1 types the map's values as hearthrackv1beta1.ParameterValue, and that
 // named type exists for exactly one reason: controller-gen emits
 // additionalProperties.maxLength only from a map's value *type*. It is a
 // schema bound, not a distinction any provider has an opinion about, so the
 // widening happens here, once, instead of in every Size, Reconcile and
 // admission path. nil stays nil: a provider that distinguishes "no
 // parameters" from "an empty map" keeps doing so.
-func Params(in map[string]framev1beta1.ParameterValue) map[string]string {
+func Params(in map[string]hearthrackv1beta1.ParameterValue) map[string]string {
 	if in == nil {
 		return nil
 	}
@@ -52,7 +52,7 @@ const ReasonRollingBack = "RollingBack"
 const ReasonVolumeNotDedicated = "VolumeNotDedicated"
 
 // AdoptParameter, set, says an instance manages objects it did not create: deleting
-// the FrameService leaves them, whatever its deletionPolicy and status say.
+// the HearthService leaves them, whatever its deletionPolicy and status say.
 const AdoptParameter = "adopt"
 
 // Sizing is the resource footprint a provider derived from an instance's
@@ -129,14 +129,14 @@ type Provisioner interface {
 	//
 	//   - Every object that exposes the instance — a Service, a credentials
 	//     Secret, anything a consumer talks to or reads — MUST be created with
-	//     controllerutil.SetControllerReference against the FrameService.
-	//     Garbage collection then removes it the moment the FrameService is
+	//     controllerutil.SetControllerReference against the HearthService.
+	//     Garbage collection then removes it the moment the HearthService is
 	//     deleted, regardless of deletionPolicy: exposure never survives its
-	//     FrameService.
+	//     HearthService.
 	//   - Every object that holds the instance's data — a PersistentVolumeClaim,
 	//     a delegating operator's own CR — MUST NOT carry that owner reference.
 	//     That is what lets deletionPolicy: Retain (the default) keep it after
-	//     the FrameService and its exposing objects are gone, and it is why a
+	//     the HearthService and its exposing objects are gone, and it is why a
 	//     provider author who gets this backwards leaks nothing: forgetting the
 	//     owner reference on an exposing object is the failure mode that leaves
 	//     an orphaned Service or Secret behind on every delete, silent until
@@ -146,11 +146,11 @@ type Provisioner interface {
 	// — typically the data objects above, which by design outlive owner-reference
 	// GC — belong in Result.Provisioned: it is the only handle the generic
 	// reconcileDelete has on them, since Provisioner exposes no teardown hook.
-	Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (Result, error)
+	Reconcile(ctx context.Context, svc *servicesv1beta1.HearthService) (Result, error)
 
 	// Bind returns what a consumer needs to reach the instance once Reconcile
 	// reports Ready.
-	Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (Binding, error)
+	Bind(ctx context.Context, svc *servicesv1beta1.HearthService) (Binding, error)
 }
 
 // Observer is a Provisioner that can also read how loaded its instance is. The controller
@@ -158,5 +158,5 @@ type Provisioner interface {
 type Observer interface {
 	// Observe returns nil, nil for an instance with nothing to read. An error means it
 	// could not be read this time: its text is published, so it must carry no credential.
-	Observe(ctx context.Context, svc *servicesv1beta1.FrameService) (*servicesv1beta1.ServiceMetrics, error)
+	Observe(ctx context.Context, svc *servicesv1beta1.HearthService) (*servicesv1beta1.ServiceMetrics, error)
 }

@@ -504,7 +504,7 @@ func TestBuildHandlerServesASeedWithNoSecretMaterial(t *testing.T) {
 // "id.pub" holds both halves, or a paste of `cat id_ed25519*`. Measured
 // against golang.org/x/crypto/ssh, ParseAuthorizedKey finds the public line
 // and returns no error for it.
-const secretLadenPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILsytToxkJ2CiWuiv8BZ3hYpu7tFXn7Rwz+kc2gjbPSy frame-test-fixture\n" +
+const secretLadenPublicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILsytToxkJ2CiWuiv8BZ3hYpu7tFXn7Rwz+kc2gjbPSy hearthrack-test-fixture\n" +
 	"-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAA\n-----END OPENSSH PRIVATE KEY-----\n"
 
 // And the ordinary spec's served seed does carry the public key, which
@@ -550,7 +550,7 @@ func TestBuildHandlerServesASeedThatDoesCarryThePublicKey(t *testing.T) {
 // The two halves of the media-URL check are deliberately different, and the
 // difference is exactly one address: the placeholder both shipped manifests
 // carry. Syntax must accept it (or the manager CrashLoops on `kubectl apply
-// -k config/default`); the full check must refuse it (or the FrameInstall
+// -k config/default`); the full check must refuse it (or the HearthInstall
 // refusal never fires on that path).
 func TestValidateMediaURLRefusesTheReservedPlaceholderButItsSyntaxDoesNot(t *testing.T) {
 	const placeholder = "http://ci-placeholder.invalid:30581"
@@ -575,7 +575,7 @@ func TestValidateMediaURLRefusesTheReservedPlaceholderButItsSyntaxDoesNot(t *tes
 
 	// Positive control: a real address passes both, so the refusals above
 	// are about .invalid and not about the function refusing everything.
-	for _, raw := range []string{"http://192.0.2.10:30581", "https://media.frame.internal"} {
+	for _, raw := range []string{"http://192.0.2.10:30581", "https://media.hearthrack.internal"} {
 		if err := ValidateMediaURLSyntax(raw); err != nil {
 			t.Errorf("syntax refused %q: %v", raw, err)
 		}

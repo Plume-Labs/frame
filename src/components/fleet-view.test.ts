@@ -10,9 +10,9 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true })
 const api = vi.hoisted(() => ({ machinesDown: false, machines: [] as object[] }))
 const bare = (name: string, nodeRef = '') => ({ name, nodeRef, lastProbeAt: null, reachable: true })
 vi.mock('@/lib/k8s-watch', () => ({ watchPaths: () => () => {}, pollInterval: () => () => {} }))
-vi.mock('@/lib/frame-sdk', async (original) => ({
+vi.mock('@/lib/hearthrack-sdk', async (original) => ({
   ...(await original<object>()),
-  createFrameClient: () => ({
+  createHearthrackClient: () => ({
     cluster: {
       nodes: async () => [
         { name: 'node-only', ready: true, roles: [], cpuCores: 4, memGiB: 8, kubeletVersion: 'v1', os: 'linux' },

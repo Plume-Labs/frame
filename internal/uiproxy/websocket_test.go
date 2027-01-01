@@ -103,7 +103,7 @@ func TestAcceptsTheBearerTokenFromTheWebSocketSubprotocol(t *testing.T) {
 	defer func() { _ = conn.Close() }()
 	// No Authorization header — exactly what a browser can send.
 	req := "GET /api/v1/namespaces/acme/pods/api-0/exec HTTP/1.1\r\n" +
-		"Host: frame.test\r\n" +
+		"Host: hearthrack.test\r\n" +
 		"Connection: Upgrade\r\n" +
 		"Upgrade: websocket\r\n" +
 		"Sec-WebSocket-Protocol: v4.channel.k8s.io, " + bearerProtocolPrefix + enc + "\r\n\r\n"

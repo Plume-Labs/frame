@@ -10,7 +10,7 @@ import { OperationStepper } from '@/components/OperationStepper'
 import { installOperation } from '@/lib/operations'
 import { isStaleRead, useLiveResource } from '@/hooks/useLiveResource'
 import { useSession } from '@/hooks/useSession'
-import { createFrameClient } from '@/lib/frame-sdk'
+import { createHearthrackClient } from '@/lib/hearthrack-sdk'
 import {
   canCreateInstall,
   elapsedLabel,
@@ -21,10 +21,10 @@ import type { Machine } from '@/lib/machines'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 /**
- * Every `FrameInstall` on the cluster: which machine, which phase, which
+ * Every `HearthInstall` on the cluster: which machine, which phase, which
  * node it produced, and how long it has been sitting there. The admin tier
  * (the admin signal `canCreateInstall` keys off — see installs.ts) gets a
  * button to start a new one; nobody else does, because creating one wipes
@@ -45,23 +45,23 @@ export function InstallsTab() {
   const phaseLabel = usePhaseText()
   const phaseText = (p: string) => phaseLabel('install', p)
   const { state, reload } = useLiveResource<Install[]>(
-    () => frame.installs.list(),
+    () => hearthrack.installs.list(),
     [],
-    [frame.installs.watchPath()],
+    [hearthrack.installs.watchPath()],
     30_000,
   )
   const installs = useMemo(() => (state.phase === 'ready' ? state.data : []), [state])
 
-  // The dialog's machine picker needs its own read of FrameMachine — this
+  // The dialog's machine picker needs its own read of HearthMachine — this
   // tab and the machine list are mounted independently (App.tsx's Tabs renders
   // every tab's content, not just the active one), so there is no shared
   // parent to fetch it once and pass down. `k8sFetch`'s in-flight dedup
-  // (frame-sdk.ts) makes two screens reading the same list concurrently
+  // (hearthrack-sdk.ts) makes two screens reading the same list concurrently
   // free rather than doubling the request.
   const { state: machineState } = useLiveResource<Machine[]>(
-    () => frame.machines.list(),
+    () => hearthrack.machines.list(),
     [],
-    [frame.machines.watchPath()],
+    [hearthrack.machines.watchPath()],
     30_000,
   )
   const machines = useMemo(() => (machineState.phase === 'ready' ? machineState.data : []), [machineState])

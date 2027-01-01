@@ -16,7 +16,7 @@ kind: Namespace
 metadata:
   name: ptp
   labels:
-    frame.plume-labs.io/managed: "true"
+    hearthrack.com/managed: "true"
 ---
 # ── PTP operator CRD instance (OpenShift PTP operator / upstream linuxptp) ────
 # If using the upstream linuxptp DaemonSet approach, the ConfigMap below
@@ -27,7 +27,7 @@ metadata:
   name: ptp4l-config
   namespace: ptp
   labels:
-    frame.plume-labs.io/optimization: ptp-sync
+    hearthrack.com/optimization: ptp-sync
 data:
   ptp4l.conf: |
     [global]
@@ -68,7 +68,7 @@ metadata:
   namespace: ptp
   labels:
     app: linuxptp
-    frame.plume-labs.io/optimization: ptp-sync
+    hearthrack.com/optimization: ptp-sync
 spec:
   selector:
     matchLabels:

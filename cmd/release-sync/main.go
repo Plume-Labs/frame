@@ -15,13 +15,13 @@ limitations under the License.
 */
 
 // Command release-sync copies signed Hearthrack releases from the release
-// registry into FrameRelease objects, and is the only thing that says a release
+// registry into HearthRelease objects, and is the only thing that says a release
 // is verified (docs/specs/2026-11-24-mise-a-jour-en-un-clic.md section 3.2).
 //
 // It reads the release artifact (hearthrack-release:<version>) from an OCI
 // registry, checks the keyless cosign signature of the manifest and of every
 // image it names against the pinned build workflow identity, and only then
-// writes the FrameRelease. The updater, which runs under another
+// writes the HearthRelease. The updater, which runs under another
 // ServiceAccount, reads that word and cannot write it. Nothing here touches a
 // workload.
 //
@@ -50,7 +50,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/releasesync"
 )
 
@@ -61,7 +61,7 @@ var scheme = runtime.NewScheme()
 
 func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
-	utilruntime.Must(framev1beta1.AddToScheme(scheme))
+	utilruntime.Must(hearthrackv1beta1.AddToScheme(scheme))
 }
 
 func main() {
@@ -75,7 +75,7 @@ func main() {
 		once        bool
 		probeAddr   string
 	)
-	flag.StringVar(&namespace, "namespace", "frame-system", "Namespace the FrameRelease objects are written to.")
+	flag.StringVar(&namespace, "namespace", "hearthrack-system", "Namespace the HearthRelease objects are written to.")
 	flag.StringVar(&repo, "repository", "ghcr.io/hearthrack/hearthrack-release",
 		"OCI repository of the release artifacts.")
 	flag.StringVar(&githubRepo, "signer-repository", "hearthrack/hearthrack",

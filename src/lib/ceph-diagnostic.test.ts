@@ -103,7 +103,7 @@ describe('jointure OSD ↔ disque', () => {
     expect(link).toMatchObject({ kind: 'physical', machine: HW_MACHINE, hostConflict: true })
   })
 
-  it('garde la série quand aucune FrameMachine ne la connaît', () => {
+  it('garde la série quand aucune HearthMachine ne la connaît', () => {
     expect(linkOsdDisk(['V_M_SER-ELSEWHERE'], 'x', [hwMachine()])).toMatchObject({
       kind: 'physical',
       serial: 'SER-ELSEWHERE',

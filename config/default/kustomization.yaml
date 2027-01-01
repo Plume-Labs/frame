@@ -1,12 +1,12 @@
 # Adds namespace to all resources.
-namespace: frame-system
+namespace: hearthrack-system
 
 # Value of this field is prepended to the
 # names of all resources, e.g. a deployment named
 # "wordpress" becomes "alices-wordpress".
 # Note that it should also match with the prefix (text before '-') of the namespace
 # field above.
-namePrefix: frame-
+namePrefix: hearthrack-
 
 # Labels to add to all resources and selectors.
 #labels:
@@ -18,7 +18,7 @@ resources:
 - ../crd
 - ../rbac
 - ../manager
-# frame-provisiond: assembles per-machine installer images and serves them
+# hearthrack-provisiond: assembles per-machine installer images and serves them
 # to a machine's BMC. A second Deployment, on purpose -- see
 # internal/provision/server.go and config/provisiond/deployment.yaml. The
 # two patches below are scoped to the manager's own
@@ -234,127 +234,19 @@ replacements:
          index: 1
          create: true
 
- - source: # Uncomment the following block if you have a ConversionWebhook (--conversion)
-     kind: Certificate
-     group: cert-manager.io
-     version: v1
-     name: serving-cert
-     fieldPath: .metadata.namespace # Namespace of the certificate CR
-   targets: # Do not remove or uncomment the following scaffold marker; required to generate code for target CRD.
-     - select:
-         kind: CustomResourceDefinition
-         name: framenodes.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 0
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: framejobs.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 0
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: schedulingpolicies.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 0
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: frameresourcequotas.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 0
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: frameusers.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 0
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: frameservices.services.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 0
-         create: true
+# - source: # Uncomment the following block if you have a ConversionWebhook (--conversion)
+#     kind: Certificate
+#     group: cert-manager.io
+#     version: v1
+#     name: serving-cert
+#     fieldPath: .metadata.namespace # Namespace of the certificate CR
+#   targets: # Do not remove or uncomment the following scaffold marker; required to generate code for target CRD.
 # +kubebuilder:scaffold:crdkustomizecainjectionns
- - source:
-     kind: Certificate
-     group: cert-manager.io
-     version: v1
-     name: serving-cert
-     fieldPath: .metadata.name
-   targets: # Do not remove or uncomment the following scaffold marker; required to generate code for target CRD.
-     - select:
-         kind: CustomResourceDefinition
-         name: framenodes.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 1
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: framejobs.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 1
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: schedulingpolicies.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 1
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: frameresourcequotas.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 1
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: frameusers.frame.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 1
-         create: true
-     - select:
-         kind: CustomResourceDefinition
-         name: frameservices.services.plume-labs.io
-       fieldPaths:
-         - .metadata.annotations.[cert-manager.io/inject-ca-from]
-       options:
-         delimiter: '/'
-         index: 1
-         create: true
+# - source:
+#     kind: Certificate
+#     group: cert-manager.io
+#     version: v1
+#     name: serving-cert
+#     fieldPath: .metadata.name
+#   targets: # Do not remove or uncomment the following scaffold marker; required to generate code for target CRD.
 # +kubebuilder:scaffold:crdkustomizecainjectionname

@@ -29,15 +29,15 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 	"github.com/hearthrack/hearthrack/internal/storage"
 )
 
-// PatchObservedDisks writes disks into the status of whichever FrameMachine
+// PatchObservedDisks writes disks into the status of whichever HearthMachine
 // names nodeName in spec.nodeRef, and recomputes the divergences against
 // that machine's BMC drive list.
 //
-// It writes status.storage and status.network and nothing else. FrameMachine.status has two
+// It writes status.storage and status.network and nothing else. HearthMachine.status has two
 // writers — this one and the machine controller — and a CRD status patch is
 // a JSON merge patch, which replaces an array wholesale. The same two
 // mechanisms as PatchObserved are therefore load-bearing here, and neither
@@ -53,7 +53,7 @@ import (
 //     write landing between the read and the patch is a 409 that
 //     RetryOnConflict redoes, not a silent revert.
 //
-// A node no FrameMachine claims is an error, never a silent no-op: a
+// A node no HearthMachine claims is an error, never a silent no-op: a
 // machine registered without a nodeRef is a misconfiguration the operator
 // has to see, and an agent that swallowed it would leave the disks screen
 // permanently empty with nothing to explain why.
@@ -61,7 +61,7 @@ func PatchObservedDisks(
 	ctx context.Context,
 	c client.Client,
 	nodeName string,
-	disks []framev1beta1.ObservedDisk,
+	disks []hearthrackv1beta1.ObservedDisk,
 ) error {
 	return PatchObservedStorage(ctx, c, nodeName, disks, nil, nil)
 }
@@ -80,22 +80,22 @@ func PatchObservedStorage(
 	ctx context.Context,
 	c client.Client,
 	nodeName string,
-	disks []framev1beta1.ObservedDisk,
-	local *framev1beta1.LocalStorage,
-	network *framev1beta1.MachineNetwork,
+	disks []hearthrackv1beta1.ObservedDisk,
+	local *hearthrackv1beta1.LocalStorage,
+	network *hearthrackv1beta1.MachineNetwork,
 ) error {
 	return (&OwnMachine{Client: c, Node: nodeName}).PublishStorage(ctx, disks, local, network)
 }
 
-// unclaimedRelist is how long a node no FrameMachine claims waits before
+// unclaimedRelist is how long a node no HearthMachine claims waits before
 // listing them again, plus up to a fifth of it at random so a fleet of
 // unclaimed nodes does not list in step.
 const unclaimedRelist = time.Minute
 
-// OwnMachine is the FrameMachine whose spec.nodeRef names Node, found once
+// OwnMachine is the HearthMachine whose spec.nodeRef names Node, found once
 // and then read by name. It outlives the ticks, like the collectors.
 //
-// Listing every FrameMachine on every tick of every node costs the API
+// Listing every HearthMachine on every tick of every node costs the API
 // server nodes x machines objects per cycle; a Get by name costs one. The
 // list only runs to find the machine the first time, after it is deleted or
 // stops naming this node, and at most every unclaimedRelist on a node no
@@ -120,9 +120,9 @@ func (o *OwnMachine) now() time.Time {
 }
 
 // get reads the machine: by name when it is known, by a list otherwise.
-func (o *OwnMachine) get(ctx context.Context) (*framev1beta1.FrameMachine, error) {
+func (o *OwnMachine) get(ctx context.Context) (*hearthrackv1beta1.HearthMachine, error) {
 	if o.key.Name != "" {
-		var m framev1beta1.FrameMachine
+		var m hearthrackv1beta1.HearthMachine
 		err := o.Client.Get(ctx, o.key, &m)
 		switch {
 		case err == nil && m.Spec.NodeRef == o.Node:
@@ -131,16 +131,16 @@ func (o *OwnMachine) get(ctx context.Context) (*framev1beta1.FrameMachine, error
 			// Deleted, or now names another node: look again, now.
 			o.key = client.ObjectKey{}
 		default:
-			return nil, fmt.Errorf("reading FrameMachine %s: %w", o.key, err)
+			return nil, fmt.Errorf("reading HearthMachine %s: %w", o.key, err)
 		}
 	}
-	unclaimed := fmt.Errorf("no FrameMachine has spec.nodeRef %q", o.Node)
+	unclaimed := fmt.Errorf("no HearthMachine has spec.nodeRef %q", o.Node)
 	if o.now().Before(o.listAfter) {
 		return nil, unclaimed
 	}
-	var machines framev1beta1.FrameMachineList
+	var machines hearthrackv1beta1.HearthMachineList
 	if err := o.Client.List(ctx, &machines); err != nil {
-		return nil, fmt.Errorf("listing FrameMachines: %w", err)
+		return nil, fmt.Errorf("listing HearthMachines: %w", err)
 	}
 	for i := range machines.Items {
 		if machines.Items[i].Spec.NodeRef == o.Node {
@@ -155,9 +155,9 @@ func (o *OwnMachine) get(ctx context.Context) (*framev1beta1.FrameMachine, error
 // PublishStorage is PatchObservedStorage on the remembered machine.
 func (o *OwnMachine) PublishStorage(
 	ctx context.Context,
-	disks []framev1beta1.ObservedDisk,
-	local *framev1beta1.LocalStorage,
-	network *framev1beta1.MachineNetwork,
+	disks []hearthrackv1beta1.ObservedDisk,
+	local *hearthrackv1beta1.LocalStorage,
+	network *hearthrackv1beta1.MachineNetwork,
 ) error {
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
 		target, err := o.get(ctx)
@@ -166,7 +166,7 @@ func (o *OwnMachine) PublishStorage(
 		}
 
 		base := target.DeepCopy()
-		var bmcDrives []framev1beta1.DriveInfo
+		var bmcDrives []hearthrackv1beta1.DriveInfo
 		if target.Status.Inventory != nil {
 			bmcDrives = target.Status.Inventory.Drives
 		}
@@ -174,7 +174,7 @@ func (o *OwnMachine) PublishStorage(
 		if local == nil && target.Status.Storage != nil {
 			local = target.Status.Storage.Local
 		}
-		target.Status.Storage = &framev1beta1.MachineStorage{
+		target.Status.Storage = &hearthrackv1beta1.MachineStorage{
 			Observed:    disks,
 			Divergences: storage.Join(bmcDrives, disks),
 			ObservedAt:  &now,
@@ -199,7 +199,7 @@ func (o *OwnMachine) PublishStorage(
 	})
 }
 
-func observedAt(m *framev1beta1.FrameMachine) time.Time {
+func observedAt(m *hearthrackv1beta1.HearthMachine) time.Time {
 	if m.Status.Storage == nil || m.Status.Storage.ObservedAt == nil {
 		return time.Time{}
 	}
@@ -216,7 +216,7 @@ func observedAt(m *framev1beta1.FrameMachine) time.Time {
 // Compared as the JSON the API server keeps, not with DeepEqual: one side
 // comes back from the server with dates cut to the second (a SMART read is
 // dated to the nanosecond in memory) and empty lists dropped.
-func sameReport(a, b framev1beta1.FrameMachineStatus) bool {
+func sameReport(a, b hearthrackv1beta1.HearthMachineStatus) bool {
 	as, an := stableReport(a)
 	bs, bn := stableReport(b)
 	ja, errA := json.Marshal([]any{as, an})
@@ -224,7 +224,7 @@ func sameReport(a, b framev1beta1.FrameMachineStatus) bool {
 	return errA == nil && errB == nil && bytes.Equal(ja, jb)
 }
 
-func stableReport(st framev1beta1.FrameMachineStatus) (*framev1beta1.MachineStorage, *framev1beta1.MachineNetwork) {
+func stableReport(st hearthrackv1beta1.HearthMachineStatus) (*hearthrackv1beta1.MachineStorage, *hearthrackv1beta1.MachineNetwork) {
 	s, n := st.Storage.DeepCopy(), st.Network.DeepCopy()
 	if s != nil {
 		s.ObservedAt = nil

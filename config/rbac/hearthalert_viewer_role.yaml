@@ -1,0 +1,31 @@
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants read-only access to HearthAlert resources — the record of an alert
+# the cluster has fired. This is what the Alerts screen reads for everyone;
+# no tier below this ever writes a HearthAlert. See hearthalert_admin_role.yaml
+# for why the admin tier is read-only too.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+    rbac.hearthrack.com/tier: viewer
+  name: hearthalert-viewer-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthalerts
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthalerts/status
+  verbs:
+  - get

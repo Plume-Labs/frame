@@ -14,7 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 const statusRecomputeEvery = time.Minute
@@ -40,7 +40,7 @@ type SubscriptionStatusReconciler struct {
 // the persisted ComputedAt (valid across a restart, as long as the
 // generation it was computed against still matches) with the in-memory
 // record of no-op passes.
-func (r *SubscriptionStatusReconciler) computedAt(key types.NamespacedName, sub *framev1beta1.FrameAlertSubscription) time.Time {
+func (r *SubscriptionStatusReconciler) computedAt(key types.NamespacedName, sub *hearthrackv1beta1.HearthAlertSubscription) time.Time {
 	var last time.Time
 	if sub.Status.ComputedAt != nil && sub.Status.ObservedGeneration == sub.Generation {
 		last = sub.Status.ComputedAt.Time
@@ -69,7 +69,7 @@ func (r *SubscriptionStatusReconciler) forgetComputedAt(key types.NamespacedName
 }
 
 func (r *SubscriptionStatusReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var sub framev1beta1.FrameAlertSubscription
+	var sub hearthrackv1beta1.HearthAlertSubscription
 	if err := r.Client.Get(ctx, req.NamespacedName, &sub); err != nil {
 		if client.IgnoreNotFound(err) == nil {
 			// Subscription was deleted; clean up the gauge series
@@ -85,7 +85,7 @@ func (r *SubscriptionStatusReconciler) Reconcile(ctx context.Context, req ctrl.R
 		}
 	}
 
-	var alerts framev1beta1.FrameAlertList
+	var alerts hearthrackv1beta1.HearthAlertList
 	if err := r.Client.List(ctx, &alerts, client.InNamespace(r.Namespace)); err != nil {
 		return ctrl.Result{}, err
 	}
@@ -133,14 +133,14 @@ type deliveryTally struct {
 }
 
 // tallyDeliveries walks alerts for sub's deliveries.
-func tallyDeliveries(sub *framev1beta1.FrameAlertSubscription, alerts []framev1beta1.FrameAlert) deliveryTally {
+func tallyDeliveries(sub *hearthrackv1beta1.HearthAlertSubscription, alerts []hearthrackv1beta1.HearthAlert) deliveryTally {
 	var t deliveryTally
 	for i := range alerts {
 		a := &alerts[i]
 		if a.Status.State == "" {
 			continue
 		}
-		var d *framev1beta1.AlertDelivery
+		var d *hearthrackv1beta1.AlertDelivery
 		for j := range a.Status.Deliveries {
 			if a.Status.Deliveries[j].Subscription == sub.Name {
 				d = &a.Status.Deliveries[j]
@@ -152,8 +152,8 @@ func tallyDeliveries(sub *framev1beta1.FrameAlertSubscription, alerts []framev1b
 		// Excluded) until the alert's Resolved state is actually sent —
 		// paused, a permanent failure, or backoff can all stall that. That
 		// must keep showing here as pending, not silently as done.
-		stillOpenForResolution := d != nil && d.DeliveredState == framev1beta1.AlertStateFiring && !d.Excluded &&
-			a.Status.State == framev1beta1.AlertStateResolved
+		stillOpenForResolution := d != nil && d.DeliveredState == hearthrackv1beta1.AlertStateFiring && !d.Excluded &&
+			a.Status.State == hearthrackv1beta1.AlertStateResolved
 		if !Matches(sub.Spec.Filter, a) && !stillOpenForResolution {
 			continue
 		}
@@ -182,7 +182,7 @@ func equalTimes(a, b *metav1.Time) bool {
 
 func (r *SubscriptionStatusReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	allSubs := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, _ client.Object) []reconcile.Request {
-		var list framev1beta1.FrameAlertSubscriptionList
+		var list hearthrackv1beta1.HearthAlertSubscriptionList
 		if err := mgr.GetClient().List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
 			return nil
 		}
@@ -193,8 +193,8 @@ func (r *SubscriptionStatusReconciler) SetupWithManager(mgr ctrl.Manager) error 
 		return reqs
 	})
 	return ctrl.NewControllerManagedBy(mgr).
-		Named("framealertsubscription-status").
-		For(&framev1beta1.FrameAlertSubscription{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
-		Watches(&framev1beta1.FrameAlert{}, allSubs).
+		Named("hearthalertsubscription-status").
+		For(&hearthrackv1beta1.HearthAlertSubscription{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Watches(&hearthrackv1beta1.HearthAlert{}, allSubs).
 		Complete(r)
 }

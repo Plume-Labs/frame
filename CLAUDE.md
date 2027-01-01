@@ -21,7 +21,7 @@ Where `AGENTS.md` still carries generic kubebuilder text (multi-group conversion
   `smartctl` command in `smart.go`) is security-critical. Widening either needs a human decision.
 - `v1beta1` API types are frozen: read `docs/upgrading.md` before touching them. A change to a
   CRD, RBAC or the webhook calls for `make test-upgrade` (needs Kind, not run by default).
-- `status.verified` of a FrameRelease is written only by `cmd/release-sync`. Do not add a second writer.
+- `status.verified` of a HearthRelease is written only by `cmd/release-sync`. Do not add a second writer.
 - Never delete `// +kubebuilder:scaffold:*` markers; do not move files the CLI expects in place.
 - e2e, demo and upgrade tests run on a throwaway Kind cluster, never a real one.
 

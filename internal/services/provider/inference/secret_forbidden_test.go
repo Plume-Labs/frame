@@ -21,7 +21,7 @@ import (
 	"github.com/hearthrack/hearthrack/internal/services/provider/inference"
 )
 
-// With no RoleBinding for the manager in the FrameService's namespace, the
+// With no RoleBinding for the manager in the HearthService's namespace, the
 // API key Secret is Forbidden: Reconcile degrades with SecretAccessForbidden
 // (not a bare error, which would go to ProvisionFailed with backoff and
 // leave the old reason in status), and creates no Deployment reading it.
@@ -53,7 +53,7 @@ func TestForbiddenAPIKeySecretDegrades(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Reconcile returned %v, want a degraded Result", err)
 	}
-	if result.Ready || result.Reason != provider.ReasonSecretAccessForbidden || !strings.Contains(result.Message, `"research"`) || !strings.Contains(result.Message, "frame-manager-secret-writer") {
+	if result.Ready || result.Reason != provider.ReasonSecretAccessForbidden || !strings.Contains(result.Message, `"research"`) || !strings.Contains(result.Message, "hearthrack-manager-secret-writer") {
 		t.Fatalf("Reconcile: %+v, want a SecretAccessForbidden degrade naming the namespace and the ClusterRole", result)
 	}
 	var deployments appsv1.DeploymentList

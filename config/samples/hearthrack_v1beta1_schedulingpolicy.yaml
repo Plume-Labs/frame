@@ -1,0 +1,18 @@
+apiVersion: hearthrack.com/v1beta1
+kind: SchedulingPolicy
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: schedulingpolicy-sample
+  namespace: hearthrack-system
+spec:
+  scheduler: volcano
+  # Reconciled into a real PriorityClass of this name and value.
+  priorityClass: hearthrack-high
+  priorityValue: 100000
+  # Reconciled into a Volcano queue. If the Volcano CRDs are absent the
+  # controller degrades: it warns and still applies the PriorityClass.
+  queueName: research
+  queueWeight: 4
+  preemption: true

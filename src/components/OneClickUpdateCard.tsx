@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n/context'
 import { OperationStepper } from '@/components/OperationStepper'
 import { updateOperation } from '@/lib/operations'
 import type { MessageKey } from '@/i18n'
-import { createFrameClient, type ReleaseView, type UpdateRequestView } from '@/lib/frame-sdk'
+import { createHearthrackClient, type ReleaseView, type UpdateRequestView } from '@/lib/hearthrack-sdk'
 import {
   activeRequest,
   availableRelease,
@@ -20,13 +20,13 @@ import {
   type Disturbance,
 } from '@/lib/updates'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 type Channel = 'stable' | 'beta'
 
 /**
  * The one-click update. The console decides nothing about safety: it files a
- * FrameUpdate and shows what the in-cluster updater answers. "Force" lifts the
+ * HearthUpdate and shows what the in-cluster updater answers. "Force" lifts the
  * work-in-flight and Ceph-not-healthy checks (never a disk replacement), and
  * asks for the version typed back first.
  * Update and rollback are both confirmed in a dialog.
@@ -200,7 +200,7 @@ export function OneClickUpdateCard({
               ? { expected: updating, label: t('updates.oneclick.typeVersion', { version: updating }) }
               : undefined
           }
-          onConfirm={() => run(() => frame.updates.requestUpdate(updating, needsForce), 'updates.oneclick.requested')}
+          onConfirm={() => run(() => hearthrack.updates.requestUpdate(updating, needsForce), 'updates.oneclick.requested')}
         />
 
         <ConfirmAction
@@ -213,7 +213,7 @@ export function OneClickUpdateCard({
           reversible={t('updates.oneclick.rollbackReversible', { current: current || '?' })}
           confirmLabel={t('updates.oneclick.rollback', { version: rollingBack })}
           ready={settled && !stale && reasons.length === 0 && back === rollingBack}
-          onConfirm={() => run(() => frame.updates.requestRollback(), 'updates.oneclick.rollbackRequested')}
+          onConfirm={() => run(() => hearthrack.updates.requestRollback(), 'updates.oneclick.rollbackRequested')}
         />
       </CardContent>
     </Card>

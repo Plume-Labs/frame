@@ -10,7 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // reviewedSMARTPrefix is a copy on purpose: changing what the agent runs takes
@@ -207,7 +207,7 @@ type exitError int
 func (e exitError) Error() string { return "exit status" }
 func (e exitError) ExitCode() int { return int(e) }
 
-func waitFor(t *testing.T, r *SMARTReader, disks []framev1beta1.ObservedDisk) {
+func waitFor(t *testing.T, r *SMARTReader, disks []hearthrackv1beta1.ObservedDisk) {
 	t.Helper()
 	for range 200 {
 		r.Annotate(disks)
@@ -223,16 +223,16 @@ func waitFor(t *testing.T, r *SMARTReader, disks []framev1beta1.ObservedDisk) {
 	t.Fatal("refresh never ended")
 }
 
-func ssd(path string) framev1beta1.ObservedDisk {
+func ssd(path string) hearthrackv1beta1.ObservedDisk {
 	no := false
-	return framev1beta1.ObservedDisk{Path: path, SerialNumber: "S-" + path, Rotational: &no}
+	return hearthrackv1beta1.ObservedDisk{Path: path, SerialNumber: "S-" + path, Rotational: &no}
 }
 
 func TestReaderSkipsOnlyDisksKnownToSpin(t *testing.T) {
 	yes := true
 	x := &recordingExec{stdout: `{"smart_status":{"passed":true}}`}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{
+	disks := []hearthrackv1beta1.ObservedDisk{
 		{Path: "/dev/sda", SerialNumber: "HDD", Rotational: &yes},
 		{Path: "/dev/sdb", SerialNumber: "UNKNOWN"},
 		ssd("/dev/sdc"),
@@ -250,7 +250,7 @@ func TestReaderSkipsOnlyDisksKnownToSpin(t *testing.T) {
 func TestReaderRunsUnderTheTimeout(t *testing.T) {
 	x := &recordingExec{stdout: `{}`}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	want := append(append(slices.Clone(timeoutPrefix), smartArgvPrefix...), "/dev/sda")
@@ -280,7 +280,7 @@ func TestReaderIsNotCalledAgainBeforeItsInterval(t *testing.T) {
 	r := NewSMARTReader(x)
 	clock := time.Now()
 	r.now = func() time.Time { return clock }
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	r.Annotate(disks)
@@ -307,7 +307,7 @@ func TestReaderIsNotCalledAgainBeforeItsInterval(t *testing.T) {
 func TestAReportBeatsWhatItsExitCodeLooksLike(t *testing.T) {
 	x := &recordingExec{err: exitError(124), stdout: `{"smartctl":{"exit_status":124},"smart_status":{"passed":false}}`}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	if s := disks[0].SMART; s == nil || s.Passed == nil || *s.Passed || s.Error != "" || s.ReadAt == nil {
@@ -320,7 +320,7 @@ func TestAFailedReadIsTriedAgainSooner(t *testing.T) {
 	r := NewSMARTReader(x)
 	clock := time.Now()
 	r.now = func() time.Time { return clock }
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	clock = clock.Add(smartRetry - time.Minute)
@@ -363,7 +363,7 @@ func TestRetriesAreCountedPerDisk(t *testing.T) {
 	r := NewSMARTReader(x)
 	clock := time.Now()
 	r.now = func() time.Time { return clock }
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda"), ssd("/dev/sdb")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda"), ssd("/dev/sdb")}
 	for range 2 { // two retries fit inside one interval
 		r.Annotate(disks)
 		waitFor(t, r, disks)
@@ -378,7 +378,7 @@ func TestRetriesAreCountedPerDisk(t *testing.T) {
 func TestAPartialReportIsKeptDespiteItsExitCode(t *testing.T) {
 	x := &recordingExec{err: exitError(4), stdout: `{"smartctl":{"exit_status":4},"nvme_smart_health_information_log":{"percentage_used":7}}`}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	if s := disks[0].SMART; s == nil || s.Error != "" || s.WearUsedPercent == nil || *s.WearUsedPercent != 7 {
@@ -390,7 +390,7 @@ func TestAReadThatSaysNothingIsAFailedRead(t *testing.T) {
 	for _, stdout := range []string{"", "null", "{}", `{"smartctl":{"exit_status":0}}`} {
 		x := &recordingExec{stdout: stdout}
 		r := NewSMARTReader(x)
-		disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+		disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 		r.Annotate(disks)
 		waitFor(t, r, disks)
 		if s := disks[0].SMART; s == nil || s.Error == "" {
@@ -414,7 +414,7 @@ func TestASlowReadKeepsItsPace(t *testing.T) {
 		defer mu.Unlock()
 		return clock
 	}
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	c := &countingExec{StorageExecutor: x, calls: map[string]int{}}
 	r.exec = c
 	start := r.now()
@@ -443,7 +443,7 @@ func TestAFigureWithoutASelfAssessmentIsReadAgainSoon(t *testing.T) {
 	r := NewSMARTReader(x)
 	clock := time.Now()
 	r.now = func() time.Time { return clock }
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	clock = clock.Add(smartRetry)
@@ -459,11 +459,11 @@ func TestADiskThatLeftIsForgotten(t *testing.T) {
 	r := NewSMARTReader(x)
 	clock := time.Now()
 	r.now = func() time.Time { return clock }
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	r.Annotate(nil)
-	back := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	back := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(back)
 	if back[0].SMART != nil {
 		t.Fatalf("%+v", back[0].SMART)
@@ -481,7 +481,7 @@ func TestAnEmptyReportWithAnErrorKeepsTheError(t *testing.T) {
 	for _, stdout := range []string{"null", "{}"} {
 		x := &recordingExec{err: errors.New("boom"), stdout: stdout}
 		r := NewSMARTReader(x)
-		disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+		disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 		r.Annotate(disks)
 		waitFor(t, r, disks)
 		if s := disks[0].SMART; s == nil || !strings.Contains(s.Error, "boom") {
@@ -493,7 +493,7 @@ func TestAnEmptyReportWithAnErrorKeepsTheError(t *testing.T) {
 func TestSmartctlsOwnWordsReachTheError(t *testing.T) {
 	x := &recordingExec{err: exitError(2), stdout: `{"smartctl":{"exit_status":2,"messages":[{"string":"Smartctl open device failed"}]}}`}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	if s := disks[0].SMART; s == nil || !strings.Contains(s.Error, "open device failed") {
@@ -504,7 +504,7 @@ func TestSmartctlsOwnWordsReachTheError(t *testing.T) {
 func TestAPathOffThePatternIsNeverRun(t *testing.T) {
 	x := &recordingExec{}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda --test=short")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda --test=short")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	if len(x.calls) != 0 {
@@ -528,7 +528,7 @@ func TestFailuresAreStatesAndLeaveNoFigure(t *testing.T) {
 	} {
 		x := &recordingExec{err: tt.err}
 		r := NewSMARTReader(x)
-		disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+		disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 		r.Annotate(disks)
 		waitFor(t, r, disks)
 		s := disks[0].SMART
@@ -543,7 +543,7 @@ func TestFailuresAreStatesAndLeaveNoFigure(t *testing.T) {
 func TestALongErrorFitsItsField(t *testing.T) {
 	x := &recordingExec{err: errors.New(strings.Repeat("é", 1000))}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	if s := disks[0].SMART; s == nil || utf8.RuneCountInString(s.Error) != 256 {
@@ -554,7 +554,7 @@ func TestALongErrorFitsItsField(t *testing.T) {
 func TestAFailingDiskExitIsStillARead(t *testing.T) {
 	x := &recordingExec{err: exitError(8), stdout: `{"smartctl":{"exit_status":8},"smart_status":{"passed":false}}`}
 	r := NewSMARTReader(x)
-	disks := []framev1beta1.ObservedDisk{ssd("/dev/sda")}
+	disks := []hearthrackv1beta1.ObservedDisk{ssd("/dev/sda")}
 	r.Annotate(disks)
 	waitFor(t, r, disks)
 	if s := disks[0].SMART; s == nil || s.Passed == nil || *s.Passed || s.Error != "" {

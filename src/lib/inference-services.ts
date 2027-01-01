@@ -8,22 +8,22 @@
  * bound per namespace): the pod template's `restartedAt` annotation — the same
  * one `kubectl rollout restart` sets — and `/scale`. Nothing that changes an
  * argument, a model, or a resource belongs here: that waits for the servers to
- * become `FrameService`s (lot 4).
+ * become `HearthService`s (lot 4).
  *
  * Every decision lives in this file rather than in the panel's JSX because
  * vitest runs no `.tsx` spec here (see `src/lib/workloads.ts`), so a rule
  * embedded in a component could not be pinned by a test.
  */
-import type { FrameConfig, Integration } from './frame-config'
+import type { HearthrackConfig, Integration } from './hearthrack-config'
 import { addedTitle, type EngineMetrics, type InferenceInstanceCR } from './inference-manager'
-import type { InferenceServiceView, TaskRecord } from './frame-sdk'
+import type { InferenceServiceView, TaskRecord } from './hearthrack-sdk'
 import type { Message, MessageKey } from '@/i18n'
 
 /** The integrations the panel may act on. Anything absent here gets no button. */
 export type InferenceServiceKey = 'llamacpp' | 'llamacppVision' | 'tei' | 'whisper' | 'piper'
 
 export interface InferenceServiceDef {
-  key: InferenceServiceKey & keyof FrameConfig['integrations']
+  key: InferenceServiceKey & keyof HearthrackConfig['integrations']
   label: MessageKey
   role: 'chat' | 'vision' | 'embeddings' | 'hearing' | 'speech' | 'added'
   /** Holds a GPU: may run 0 or 1 replica, never more (one card). */
@@ -56,7 +56,7 @@ export const INFERENCE_SERVICES: readonly InferenceServiceDef[] = [
   { key: 'piper', label: 'inf.svc.speech', role: 'speech', gpu: false, engine: 'piper', typicalLoadSeconds: 30 },
 ]
 
-/** A model added beside those: an inference FrameService that made its own server. */
+/** A model added beside those: an inference HearthService that made its own server. */
 export function addedDef(gpu: boolean): InferenceServiceDef {
   return { key: 'llamacpp', label: gpu ? 'mgr.added.gpu' : 'mgr.added.cpu', role: 'added', gpu, engine: 'llamacpp', typicalLoadSeconds: 360 }
 }
@@ -71,7 +71,7 @@ export const POD_LABEL: Record<PodState, { text: MessageKey; tone: string }> = {
   stopped: { text: 'inf.pod.stopped', tone: 'text-muted-foreground' },
 }
 
-/** The FrameService behind a server, when there is one. */
+/** The HearthService behind a server, when there is one. */
 export function instanceOf(v: InferenceServiceView, instances: InferenceInstanceCR[]): InferenceInstanceCR | undefined {
   return instances.find((i) => i.metadata.namespace === v.namespace && i.metadata.name === v.deployment)
 }
@@ -580,7 +580,7 @@ export function confirmationFor(
 }
 
 /**
- * The reason as it will be recorded. `X-Frame-Action` is latin-1 and the SDK
+ * The reason as it will be recorded. `X-Hearthrack-Action` is latin-1 and the SDK
  * drops everything outside printable ASCII, so accents are folded first
  * (« arrêt » → « arret ») rather than deleted, whitespace collapsed, and
  * whatever is still not ASCII (emoji…) removed here — where the dialog can see
@@ -601,7 +601,7 @@ export function stopLabelPrefix(namespace: string, name: string): string {
 }
 
 /**
- * How many characters of reason fit before the FrameTask label hits its cap
+ * How many characters of reason fit before the HearthTask label hits its cap
  * (`MAX_ACTION_LENGTH`, where `boundedActionLabel` would cut it silently).
  */
 export function reasonMaxLength(namespace: string, name: string, cap: number): number {
@@ -617,7 +617,7 @@ export function canConfirm(c: Confirmation, typed: string, reason: string): bool
 
 // ── Trail ────────────────────────────────────────────────────────────────────
 
-/** The newest FrameTask that wrote to this Deployment or its scale subresource. */
+/** The newest HearthTask that wrote to this Deployment or its scale subresource. */
 export function lastTaskFor(tasks: TaskRecord[], namespace: string, name: string): TaskRecord | undefined {
   const base = `${namespace}/deployments/${name}`
   return tasks

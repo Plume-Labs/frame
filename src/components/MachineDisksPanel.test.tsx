@@ -14,11 +14,11 @@ afterEach(() => vi.unstubAllGlobals())
 describe('MachineDisksPanel', () => {
   it('never claims agreement when the BMC lists no drive', async () => {
     const machine = {
-      metadata: { name: 'node-a', namespace: 'frame' },
+      metadata: { name: 'node-a', namespace: 'hearthrack' },
       status: { inventory: { drives: [] }, storage: { observed: [], divergences: [] } },
     }
     vi.stubGlobal('fetch', vi.fn(async (url: RequestInfo | URL) =>
-      new Response(JSON.stringify({ items: String(url).includes('framemachines') ? [machine] : [] }), { status: 200 }),
+      new Response(JSON.stringify({ items: String(url).includes('hearthmachines') ? [machine] : [] }), { status: 200 }),
     ))
     const container = document.createElement('div')
     const root = createRoot(container)

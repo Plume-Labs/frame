@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input'
 import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
-import { createFrameClient, type DryRunAnswer, type InferenceServiceView } from '@/lib/frame-sdk'
+import { createHearthrackClient, type DryRunAnswer, type InferenceServiceView } from '@/lib/hearthrack-sdk'
 import { ModelFileError, readModel, searchModels, type FoundModel, type ModelKind } from '@/lib/huggingface'
 import {
   ChangeError,
@@ -41,7 +41,7 @@ import { inferenceOperation } from '@/lib/operations'
 import { OperationStepper } from '@/components/OperationStepper'
 import { formatDuration } from '@/lib/inference-services'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** What the dialog opens on: the model that runs, one to add, or one to put in its place. */
@@ -107,12 +107,12 @@ export function InferenceModelDialog({
     const contextLength = String(LIMITS.contextK[0] * 1024)
     if (add) {
       const parameters = { model: modelName, placement: 'cpu', threads: '1', contextLength }
-      return frame.inference.tryAdd({
+      return hearthrack.inference.tryAdd({
         namespace: add.namespace, name: instanceName(modelName, add.taken), serviceClass: add.servers[0]?.serviceClass ?? '', parameters,
       })
     }
     if (!instance) return Promise.resolve({})
-    return frame.inference.tryParameters(instance, parameterPatch(opened, { ...parametersFor(running, modelName), contextLength }))
+    return hearthrack.inference.tryParameters(instance, parameterPatch(opened, { ...parametersFor(running, modelName), contextLength }))
   }
 
   return (
@@ -366,7 +366,7 @@ function EngineStep({ pick, running, catalog, adding, onBack, onNext }: {
       // Start where it fits, as the operator sees it; at the shortest, its own verdict says why not.
       for (const k of adding ? [Math.min(16, m.maxContextK)] : contextsToTry(m.maxContextK)) {
         m.spec.contextLength = k * 1024
-        if (adding || verdictOf(await frame.inferenceModels.tryModel(m.name, m.spec)).fits) break
+        if (adding || verdictOf(await hearthrack.inferenceModels.tryModel(m.name, m.spec)).fits) break
       }
       onNext(m)
     } catch (e) {
@@ -521,7 +521,7 @@ function AddStep({
     parameters: { model, placement: 'cpu', contextLength: String(contextLength), threads: String(threads) },
   }
   const tryIt = () =>
-    found ? frame.inferenceModels.tryModel(found.name, { ...found.spec, contextLength, threads }, added) : frame.inference.tryAdd(added)
+    found ? hearthrack.inferenceModels.tryModel(found.name, { ...found.spec, contextLength, threads }, added) : hearthrack.inference.tryAdd(added)
   const asked = JSON.stringify(added)
   const [answer, setAnswer] = useState<{ asked: string; verdict: Verdict }>()
   useEffect(() => {
@@ -660,8 +660,8 @@ function SettingsStep({
     let live = true
     const timer = setTimeout(() => {
       const ask = found
-        ? frame.inferenceModels.tryModel(found.name, { ...found.spec, contextLength: Math.round(tuning.contextK * 1024), threads: tuning.threads })
-        : frame.inference.tryParameters(instance, JSON.parse(asked))
+        ? hearthrack.inferenceModels.tryModel(found.name, { ...found.spec, contextLength: Math.round(tuning.contextK * 1024), threads: tuning.threads })
+        : hearthrack.inference.tryParameters(instance, JSON.parse(asked))
       void ask.then((a) => {
         if (live) setAnswer({ asked, verdict: verdictOf(a, room) })
       })
@@ -839,7 +839,7 @@ function ApplyStep({
   useEffect(
     () => () => {
       if (!unanswered.current || 'added' in change) return
-      undoChange(frame.inference, change.instance, change.params, change.opened).catch((e: unknown) =>
+      undoChange(hearthrack.inference, change.instance, change.params, change.opened).catch((e: unknown) =>
         toast.error(e instanceof ChangeError ? t(e.key) : e instanceof Error ? e.message : String(e)),
       )
     },
@@ -848,16 +848,16 @@ function ApplyStep({
   )
   const go = async (from: Record<string, string>, told: string[]) => {
     try {
-      if (found) await frame.inferenceModels.add(found.name, found.spec)
+      if (found) await hearthrack.inferenceModels.add(found.name, found.spec)
       if ('added' in change) {
-        const made = await frame.inference.add(change.added)
+        const made = await hearthrack.inference.add(change.added)
         setNow(made)
         return setGeneration(made.metadata.generation ?? 1)
       }
       const { opened, params } = change
-      const fresh = await frame.inference.get(at.namespace, at.name)
+      const fresh = await hearthrack.inference.get(at.namespace, at.name)
       if (!unchangedSince(from, fresh.spec.parameters ?? {})) throw new ChangeError('mgr.err.moved')
-      setGeneration(await submitChange(frame.inference, fresh, parameterPatch(opened, params), told, sleep))
+      setGeneration(await submitChange(hearthrack.inference, fresh, parameterPatch(opened, params), told, sleep))
     } catch (e) {
       if (e instanceof UnexpectedError) {
         unanswered.current = true
@@ -882,7 +882,7 @@ function ApplyStep({
     if (generation === undefined || over) return
     const timer = setInterval(() => {
       // A read that fails is tried again: the operator does not wait for this window.
-      frame.inference.get(at.namespace, at.name).then(setNow, () => {})
+      hearthrack.inference.get(at.namespace, at.name).then(setNow, () => {})
     }, 3000)
     return () => clearInterval(timer)
   }, [generation, over, at.namespace, at.name])

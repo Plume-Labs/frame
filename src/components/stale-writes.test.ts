@@ -25,14 +25,14 @@ vi.mock('@/lib/k8s-watch', () => ({
 
 vi.mock('@/lib/auth', async (original) => ({ ...(await original<object>()), isAdminToken: () => true }))
 
-vi.mock('@/lib/frame-sdk', async (original) => {
+vi.mock('@/lib/hearthrack-sdk', async (original) => {
   const read = async <T,>(value: T) => {
     if (api.down) throw new Error('503')
     return value
   }
   return {
     ...(await original<object>()),
-    createFrameClient: () => ({
+    createHearthrackClient: () => ({
       machines: { watchPath: () => '/machines', list: () => read([]) },
       installs: { watchPath: () => '/installs', list: () => read([]) },
       cluster: {
@@ -64,7 +64,7 @@ let root: Root
 beforeEach(() => {
   api.down = false
   refreshers.length = 0
-  ;(globalThis as Record<string, unknown>).__FRAME_TOKEN__ = 'token'
+  ;(globalThis as Record<string, unknown>).__HEARTHRACK_TOKEN__ = 'token'
   container = document.body.appendChild(document.createElement('div'))
   root = createRoot(container)
 })
@@ -72,7 +72,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount())
   document.body.innerHTML = ''
-  delete (globalThis as Record<string, unknown>).__FRAME_TOKEN__
+  delete (globalThis as Record<string, unknown>).__HEARTHRACK_TOKEN__
 })
 
 const step = (fn: () => void) =>

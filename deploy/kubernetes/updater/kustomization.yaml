@@ -1,10 +1,10 @@
-# frame-updater is deployed with its own kustomize target, like authd: it is
+# hearthrack-updater is deployed with its own kustomize target, like authd: it is
 # applied and rolled independently of the operator it updates, so an update
 # that goes wrong cannot take its own supervisor with it. It lives in
-# frame-system, next to the FrameUpdate and FrameRelease objects it reads.
+# hearthrack-system, next to the HearthUpdate and HearthRelease objects it reads.
 #
 # The image is a placeholder; set it before every apply:
-#   kustomize edit set image frame-updater=<registry>/<image>@sha256:<digest>
+#   kustomize edit set image hearthrack-updater=<registry>/<image>@sha256:<digest>
 # No registry or tag is committed here: they belong to the site that deploys.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
@@ -18,4 +18,4 @@ resources:
 - deployment.yaml
 
 images:
-- name: frame-updater
+- name: hearthrack-updater

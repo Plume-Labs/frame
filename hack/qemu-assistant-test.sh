@@ -43,7 +43,7 @@ trap cleanup EXIT
 qemu-img create -q -f qcow2 "$w/disk.qcow2" 8G
 accel=(-cpu max); [ -w /dev/kvm ] && accel=(-enable-kvm -cpu host)
 qemu-system-x86_64 "${accel[@]}" -m 4096 -smp 2 "${fw[@]}" \
-  -drive "file=$w/disk.qcow2,if=none,id=d0,format=qcow2" -device virtio-blk-pci,drive=d0,serial=frametest \
+  -drive "file=$w/disk.qcow2,if=none,id=d0,format=qcow2" -device virtio-blk-pci,drive=d0,serial=hearthracktest \
   -cdrom "$w/installer.iso" -boot order=c,once=d \
   -netdev "user,id=n0,hostfwd=tcp:127.0.0.1:$SSH_PORT-:22" -device virtio-net-pci,netdev=n0 \
   -display none -serial "file:$w/serial.log" -monitor "unix:$w/mon.sock,server,nowait" -pidfile "$w/qemu.pid" -daemonize
@@ -72,7 +72,7 @@ pgrep -f "L 127.0.0.1:$API_PORT" | head -1 >"$w/tunnel.pid"
 
 api() { curl -fsS -H 'Content-Type: application/json' -H "X-Installer-Token: $token" "$@"; }
 hw=$(api "http://127.0.0.1:$API_PORT/api/hardware") || die "FAIL ($mode): hardware endpoint"
-byid=$(jq -r '.hardware.disks[] | select(.serial=="frametest" or (.byID|test("frametest"))) | .byID' <<<"$hw" | head -1)
+byid=$(jq -r '.hardware.disks[] | select(.serial=="hearthracktest" or (.byID|test("hearthracktest"))) | .byID' <<<"$hw" | head -1)
 [ -n "$byid" ] || die "FAIL ($mode): the test disk is not offered: $(jq -c .hardware.disks <<<"$hw")"
 want=$([ "$mode" = uefi ] && echo true || echo false); [ "$(jq .hardware.uefi <<<"$hw")" = "$want" ] || die "FAIL ($mode): hardware.uefi is $(jq .hardware.uefi <<<"$hw")"
 conf=$(jq -r --arg b "$byid" '.hardware.disks[] | select(.byID==$b) | (if .serial=="" then (.byID|split("/")|last) else .serial end)' <<<"$hw")
@@ -85,7 +85,7 @@ uid=$(api -X POST -d "$body" "http://127.0.0.1:$API_PORT/api/install" | jq -r .u
 [ -n "$uid" ] && [ "$uid" != null ] || die "FAIL ($mode): no uid returned"
 echo "==> installation started, uid $uid; waiting for ssh hearthrack@127.0.0.1:$SSH_PORT"
 while [ $SECONDS -lt $end ]; do
-  if got=$("${SSH[@]}" hearthrack@127.0.0.1 'cat /etc/frame-install-uid; cat /etc/frame-node-role' 2>/dev/null) && [ -n "$got" ]; then
+  if got=$("${SSH[@]}" hearthrack@127.0.0.1 'cat /etc/hearthrack-install-uid; cat /etc/hearthrack-node-role' 2>/dev/null) && [ -n "$got" ]; then
     [ "$(sed -n 1p <<<"$got")" = "$uid" ] || die "FAIL ($mode): UID $(sed -n 1p <<<"$got") is not the one returned ($uid)"
     [ "$(sed -n 2p <<<"$got")" = worker ] || die "FAIL ($mode): role not recorded"
     if [ "${SECBOOT:-0}" = 1 ]; then
@@ -101,7 +101,7 @@ while [ $SECONDS -lt $end ]; do
   # follows them (hence the timeout: the connection hangs across the reboot) or exits
   # non-zero, so only ssh's own failure (255) discards the view.
   rc=0
-  timeout 60 "${SSH[@]}" "$user@127.0.0.1" 'date;cut -d" " -f1 /proc/uptime; ls -l /autoinstall.yaml; systemctl is-active snap.subiquity.subiquity-server frame-installer; sudo -n tail -n 80 /var/log/installer/subiquity-server-debug.log' >"$w/live.tmp" 2>&1 </dev/null || rc=$?
+  timeout 60 "${SSH[@]}" "$user@127.0.0.1" 'date;cut -d" " -f1 /proc/uptime; ls -l /autoinstall.yaml; systemctl is-active snap.subiquity.subiquity-server hearthrack-installer; sudo -n tail -n 80 /var/log/installer/subiquity-server-debug.log' >"$w/live.tmp" 2>&1 </dev/null || rc=$?
   [ "$rc" = 255 ] || mv "$w/live.tmp" "$w/live.log"
   ! grep -qs 'An error occurred. Press enter to start a shell' "$w/serial.log" "$w/live.log" || die "FAIL ($mode): the live installer stopped on an error (see $w/serial.log and $w/live.log)"
   sleep 30

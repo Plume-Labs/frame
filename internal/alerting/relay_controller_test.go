@@ -18,7 +18,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // tenant records what it received and answers with the next scripted code.
@@ -46,11 +46,11 @@ func newTenant(codes ...int) *tenant {
 	return tn
 }
 
-func subscription(name, url string, f framev1beta1.AlertFilter) *framev1beta1.FrameAlertSubscription {
-	return &framev1beta1.FrameAlertSubscription{
+func subscription(name, url string, f hearthrackv1beta1.AlertFilter) *hearthrackv1beta1.HearthAlertSubscription {
+	return &hearthrackv1beta1.HearthAlertSubscription{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Generation: 1},
-		Spec: framev1beta1.FrameAlertSubscriptionSpec{
-			URL: url, TokenSecretRef: framev1beta1.AlertTokenRef{Name: name + "-token", Key: "token"}, Filter: f,
+		Spec: hearthrackv1beta1.HearthAlertSubscriptionSpec{
+			URL: url, TokenSecretRef: hearthrackv1beta1.AlertTokenRef{Name: name + "-token", Key: "token"}, Filter: f,
 		},
 	}
 }
@@ -61,19 +61,19 @@ func subToken(name string) *corev1.Secret {
 		Data: map[string][]byte{"token": []byte("tok")}}
 }
 
-func storedAlert(state string, endsAt *metav1.Time) *framev1beta1.FrameAlert {
-	return &framev1beta1.FrameAlert{
+func storedAlert(state string, endsAt *metav1.Time) *hearthrackv1beta1.HearthAlert {
+	return &hearthrackv1beta1.HearthAlert{
 		ObjectMeta: metav1.ObjectMeta{Name: "fa-ab12", Namespace: ns},
-		Spec: framev1beta1.FrameAlertSpec{Fingerprint: "ab12", AlertName: "KubeCPUOvercommit", Severity: "warning",
+		Spec: hearthrackv1beta1.HearthAlertSpec{Fingerprint: "ab12", AlertName: "KubeCPUOvercommit", Severity: "warning",
 			StartsAt: metav1.NewTime(time.Date(2026, 9, 15, 11, 0, 0, 0, time.UTC)), EndsAt: endsAt},
-		Status: framev1beta1.FrameAlertStatus{State: state},
+		Status: hearthrackv1beta1.HearthAlertStatus{State: state},
 	}
 }
 
 func newRelay(t *testing.T, objs ...client.Object) (*RelayReconciler, client.Client, *clock) {
 	t.Helper()
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlert{}, &framev1beta1.FrameAlertSubscription{}).
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlert{}, &hearthrackv1beta1.HearthAlertSubscription{}).
 		WithObjects(objs...).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)}
 	return &RelayReconciler{Client: c, TokenReader: c, Namespace: ns, Sender: NewSender(),
@@ -89,9 +89,9 @@ func reconcileAlert(t *testing.T, r *RelayReconciler) ctrl.Result {
 	return res
 }
 
-func getAlert(t *testing.T, c client.Client) *framev1beta1.FrameAlert {
+func getAlert(t *testing.T, c client.Client) *hearthrackv1beta1.HearthAlert {
 	t.Helper()
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &fa); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func getAlert(t *testing.T, c client.Client) *framev1beta1.FrameAlert {
 
 // delivery returns fa's delivery record for the "acme" subscription, the
 // one every test in this file subscribes.
-func delivery(fa *framev1beta1.FrameAlert) *framev1beta1.AlertDelivery {
+func delivery(fa *hearthrackv1beta1.HearthAlert) *hearthrackv1beta1.AlertDelivery {
 	for i := range fa.Status.Deliveries {
 		if fa.Status.Deliveries[i].Subscription == "acme" {
 			return &fa.Status.Deliveries[i]
@@ -112,7 +112,7 @@ func delivery(fa *framev1beta1.FrameAlert) *framev1beta1.AlertDelivery {
 func TestRelayDeliversAFiringAlertOnce(t *testing.T) {
 	tn := newTenant()
 	defer tn.srv.Close()
-	r, c, _ := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{}), subToken("acme"))
+	r, c, _ := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{}), subToken("acme"))
 
 	reconcileAlert(t, r)
 	reconcileAlert(t, r)
@@ -134,7 +134,7 @@ func TestRelaySendsFiringThenResolvedForAnAlertNeverDelivered(t *testing.T) {
 	fa.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC))
 	// A pre-existing subscription: it was there before the alert ever fired,
 	// so it must still get the firing-then-resolved replay.
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{})
 	sub.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 9, 0, 0, 0, time.UTC))
 	r, c, _ := newRelay(t, fa, sub, subToken("acme"))
 
@@ -156,7 +156,7 @@ func TestRelayDoesNotReplayResolvedAlertsToANewSubscription(t *testing.T) {
 	end := metav1.NewTime(time.Date(2026, 9, 15, 11, 30, 0, 0, time.UTC))
 	fa := storedAlert("Resolved", &end)
 	fa.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 11, 0, 0, 0, time.UTC))
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{})
 	sub.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC))
 	r, c, _ := newRelay(t, fa, sub, subToken("acme"))
 
@@ -173,7 +173,7 @@ func TestRelayDoesNotReplayResolvedAlertsToANewSubscription(t *testing.T) {
 func TestRelayRetriesA5xxWithBackoffThenDelivers(t *testing.T) {
 	tn := newTenant(503)
 	defer tn.srv.Close()
-	r, c, ck := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{}), subToken("acme"))
+	r, c, ck := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{}), subToken("acme"))
 
 	res := reconcileAlert(t, r)
 	d := delivery(getAlert(t, c))
@@ -197,7 +197,7 @@ func TestRelayRetriesA5xxWithBackoffThenDelivers(t *testing.T) {
 func TestRelayStopsOnAPermanentFailureUntilTheSubscriptionChanges(t *testing.T) {
 	tn := newTenant(401)
 	defer tn.srv.Close()
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{})
 	r, c, ck := newRelay(t, storedAlert("Firing", nil), sub, subToken("acme"))
 
 	reconcileAlert(t, r)
@@ -210,7 +210,7 @@ func TestRelayStopsOnAPermanentFailureUntilTheSubscriptionChanges(t *testing.T) 
 		t.Fatalf("not marked permanent: %+v", d)
 	}
 
-	var s framev1beta1.FrameAlertSubscription
+	var s hearthrackv1beta1.HearthAlertSubscription
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &s)
 	s.Generation = 2 // the fake client does not bump generation; the token was fixed
 	_ = c.Update(context.Background(), &s)
@@ -223,7 +223,7 @@ func TestRelayStopsOnAPermanentFailureUntilTheSubscriptionChanges(t *testing.T) 
 func TestRelayLiftsAPermanentFailureWhenTheAlertChangesState(t *testing.T) {
 	tn := newTenant(401)
 	defer tn.srv.Close()
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{})
 	r, c, ck := newRelay(t, storedAlert("Firing", nil), sub, subToken("acme"))
 
 	reconcileAlert(t, r)
@@ -231,12 +231,12 @@ func TestRelayLiftsAPermanentFailureWhenTheAlertChangesState(t *testing.T) {
 		t.Fatalf("not marked permanent for Firing: %+v", d)
 	}
 
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &fa)
 	end := metav1.NewTime(ck.t)
 	fa.Spec.EndsAt = &end
 	_ = c.Update(context.Background(), &fa)
-	fa.Status.State = framev1beta1.AlertStateResolved
+	fa.Status.State = hearthrackv1beta1.AlertStateResolved
 	_ = c.Status().Update(context.Background(), &fa)
 
 	reconcileAlert(t, r)
@@ -251,7 +251,7 @@ func TestRelayLiftsAPermanentFailureWhenTheAlertChangesState(t *testing.T) {
 func TestRelayHoldsDeliveriesWhilePaused(t *testing.T) {
 	tn := newTenant()
 	defer tn.srv.Close()
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{})
 	sub.Spec.Paused = true
 	r, c, _ := newRelay(t, storedAlert("Firing", nil), sub, subToken("acme"))
 	reconcileAlert(t, r)
@@ -265,8 +265,8 @@ func TestRelayHoldsDeliveriesWhilePaused(t *testing.T) {
 
 func TestRelayDropsEntriesForDeletedOrNonMatchingSubscriptions(t *testing.T) {
 	fa := storedAlert("Firing", nil)
-	fa.Status.Deliveries = []framev1beta1.AlertDelivery{{Subscription: "gone", DeliveredState: "Firing"}, {Subscription: "strict"}}
-	strict := subscription("strict", "http://unused.invalid", framev1beta1.AlertFilter{Severities: []string{"critical"}})
+	fa.Status.Deliveries = []hearthrackv1beta1.AlertDelivery{{Subscription: "gone", DeliveredState: "Firing"}, {Subscription: "strict"}}
+	strict := subscription("strict", "http://unused.invalid", hearthrackv1beta1.AlertFilter{Severities: []string{"critical"}})
 	r, c, _ := newRelay(t, fa, strict, subToken("strict"))
 	reconcileAlert(t, r)
 	if got := getAlert(t, c).Status.Deliveries; len(got) != 0 {
@@ -277,15 +277,15 @@ func TestRelayDropsEntriesForDeletedOrNonMatchingSubscriptions(t *testing.T) {
 func TestRelayPurgesOnlyDeliveredAlertsPastRetention(t *testing.T) {
 	end := metav1.NewTime(time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC))
 	pending := storedAlert("Resolved", &end)
-	pending.Status.Deliveries = []framev1beta1.AlertDelivery{{Subscription: "acme", DeliveredState: "Firing", Attempts: 3,
+	pending.Status.Deliveries = []hearthrackv1beta1.AlertDelivery{{Subscription: "acme", DeliveredState: "Firing", Attempts: 3,
 		LastAttemptAt: &metav1.Time{Time: time.Date(2026, 9, 15, 11, 59, 59, 0, time.UTC)}}}
-	sub := subscription("acme", "http://unreachable.invalid:1", framev1beta1.AlertFilter{})
+	sub := subscription("acme", "http://unreachable.invalid:1", hearthrackv1beta1.AlertFilter{})
 	r, c, _ := newRelay(t, pending, sub, subToken("acme"))
 
 	reconcileAlert(t, r)
 	getAlert(t, c) // still there: resolution not delivered yet
 
-	var fa framev1beta1.FrameAlert
+	var fa hearthrackv1beta1.HearthAlert
 	_ = c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &fa)
 	fa.Status.Deliveries[0].DeliveredState = "Resolved"
 	_ = c.Status().Update(context.Background(), &fa)
@@ -296,7 +296,7 @@ func TestRelayPurgesOnlyDeliveredAlertsPastRetention(t *testing.T) {
 	}
 }
 
-// I1: a frame-admin has no Secret access, but could still create a
+// I1: a hearthrack-admin has no Secret access, but could still create a
 // subscription pointing tokenSecretRef at a Secret it does not own (e.g. the
 // receiver's own token). Without the label check, the relay would send that
 // value as a Bearer token to the subscription's URL: Secret exfiltration.
@@ -305,7 +305,7 @@ func TestRelayRefusesAnUnlabelledTokenSecretAndRecordsAPermanentFailure(t *testi
 	defer tn.srv.Close()
 	unlabelled := subToken("acme")
 	unlabelled.Labels = nil
-	r, c, _ := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{}), unlabelled)
+	r, c, _ := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{}), unlabelled)
 
 	reconcileAlert(t, r)
 
@@ -328,7 +328,7 @@ func TestRelayDoesNotReplayResolvedAlertsWhenAFilterWidens(t *testing.T) {
 	defer tn.srv.Close()
 	fa := storedAlert("Firing", nil)
 	fa.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC))
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{Severities: []string{"critical"}})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{Severities: []string{"critical"}})
 	sub.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 9, 0, 0, 0, time.UTC))
 	r, c, ck := newRelay(t, fa, sub, subToken("acme"))
 
@@ -343,7 +343,7 @@ func TestRelayDoesNotReplayResolvedAlertsWhenAFilterWidens(t *testing.T) {
 
 	// Alert resolves while still excluded: Excluded record, nothing sent.
 	ck.t = ck.t.Add(time.Minute)
-	var got framev1beta1.FrameAlert
+	var got hearthrackv1beta1.HearthAlert
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +352,7 @@ func TestRelayDoesNotReplayResolvedAlertsWhenAFilterWidens(t *testing.T) {
 	if err := c.Update(context.Background(), &got); err != nil {
 		t.Fatal(err)
 	}
-	got.Status.State = framev1beta1.AlertStateResolved
+	got.Status.State = hearthrackv1beta1.AlertStateResolved
 	if err := c.Status().Update(context.Background(), &got); err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +366,7 @@ func TestRelayDoesNotReplayResolvedAlertsWhenAFilterWidens(t *testing.T) {
 	}
 
 	// Filter widens to include warning: the resolved incident must not replay.
-	var s framev1beta1.FrameAlertSubscription
+	var s hearthrackv1beta1.HearthAlertSubscription
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -388,7 +388,7 @@ func TestRelaySendsFiringWhenAFilterWidensOnAnActiveAlert(t *testing.T) {
 	defer tn.srv.Close()
 	fa := storedAlert("Firing", nil)
 	fa.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC))
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{Severities: []string{"critical"}})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{Severities: []string{"critical"}})
 	sub.CreationTimestamp = metav1.NewTime(time.Date(2026, 9, 15, 9, 0, 0, 0, time.UTC))
 	r, c, _ := newRelay(t, fa, sub, subToken("acme"))
 
@@ -397,7 +397,7 @@ func TestRelaySendsFiringWhenAFilterWidensOnAnActiveAlert(t *testing.T) {
 		t.Fatalf("tenant received %v before the filter widened, want nothing", tn.received)
 	}
 
-	var s framev1beta1.FrameAlertSubscription
+	var s hearthrackv1beta1.HearthAlertSubscription
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -421,14 +421,14 @@ func TestRelaySendsFiringWhenAFilterWidensOnAnActiveAlert(t *testing.T) {
 func TestRelayStillResolvesAnAlertThatLeftTheFilter(t *testing.T) {
 	tn := newTenant()
 	defer tn.srv.Close()
-	r, c, ck := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{}), subToken("acme"))
+	r, c, ck := newRelay(t, storedAlert("Firing", nil), subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{}), subToken("acme"))
 
 	reconcileAlert(t, r)
 	if len(tn.received) != 1 || tn.received[0] != "firing" {
 		t.Fatalf("tenant received %v, want [firing]", tn.received)
 	}
 
-	var s framev1beta1.FrameAlertSubscription
+	var s hearthrackv1beta1.HearthAlertSubscription
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func TestRelayStillResolvesAnAlertThatLeftTheFilter(t *testing.T) {
 	}
 
 	ck.t = ck.t.Add(time.Minute)
-	var got framev1beta1.FrameAlert
+	var got hearthrackv1beta1.HearthAlert
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -448,7 +448,7 @@ func TestRelayStillResolvesAnAlertThatLeftTheFilter(t *testing.T) {
 	if err := c.Update(context.Background(), &got); err != nil {
 		t.Fatal(err)
 	}
-	got.Status.State = framev1beta1.AlertStateResolved
+	got.Status.State = hearthrackv1beta1.AlertStateResolved
 	if err := c.Status().Update(context.Background(), &got); err != nil {
 		t.Fatal(err)
 	}
@@ -470,7 +470,7 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 	tn := newTenant()
 	defer tn.srv.Close()
 	fa := storedAlert("Firing", nil)
-	sub := subscription("acme", tn.srv.URL, framev1beta1.AlertFilter{})
+	sub := subscription("acme", tn.srv.URL, hearthrackv1beta1.AlertFilter{})
 	writes := 0
 	funcs := interceptor.Funcs{
 		SubResourcePatch: func(ctx context.Context, c client.Client, subr string, obj client.Object, p client.Patch, o ...client.SubResourcePatchOption) error {
@@ -479,7 +479,7 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlert{}, &framev1beta1.FrameAlertSubscription{}).
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlert{}, &hearthrackv1beta1.HearthAlertSubscription{}).
 		WithObjects(fa, sub, subToken("acme")).WithInterceptorFuncs(funcs).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)}
 	r := &RelayReconciler{Client: c, TokenReader: c, Namespace: ns, Sender: NewSender(), Retention: 14 * 24 * time.Hour, Now: ck.now}
@@ -491,7 +491,7 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 
 	// Narrow the filter, then resolve: the resolution-only path still
 	// drives this subscription (it already has the incident open).
-	var s framev1beta1.FrameAlertSubscription
+	var s hearthrackv1beta1.HearthAlertSubscription
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -500,7 +500,7 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 	if err := c.Update(context.Background(), &s); err != nil {
 		t.Fatal(err)
 	}
-	var got framev1beta1.FrameAlert
+	var got hearthrackv1beta1.HearthAlert
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "fa-ab12"}, &got); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +509,7 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 	if err := c.Update(context.Background(), &got); err != nil {
 		t.Fatal(err)
 	}
-	got.Status.State = framev1beta1.AlertStateResolved
+	got.Status.State = hearthrackv1beta1.AlertStateResolved
 	if err := c.Status().Update(context.Background(), &got); err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +524,7 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 	writes = 0
 	reconcileAlert(t, r) // second reconcile: same non-matching filter, same Resolved state
 	if writes != 0 {
-		t.Fatalf("second reconcile wrote the FrameAlert status %d times, want 0", writes)
+		t.Fatalf("second reconcile wrote the HearthAlert status %d times, want 0", writes)
 	}
 	if d := delivery(getAlert(t, c)); d == nil || d.Excluded {
 		t.Fatalf("genuinely delivered entry relabelled Excluded: %+v", d)
@@ -538,13 +538,13 @@ func TestRelayKeepsAGenuinelyResolvedEntryUnchangedOnASecondReconcile(t *testing
 func TestRelayResetsStaleFailureFieldsWhenAnUndeliveredEntryBecomesExcluded(t *testing.T) {
 	end := metav1.NewTime(time.Date(2026, 9, 15, 11, 30, 0, 0, time.UTC))
 	fa := storedAlert("Resolved", &end)
-	fa.Status.Deliveries = []framev1beta1.AlertDelivery{{
+	fa.Status.Deliveries = []hearthrackv1beta1.AlertDelivery{{
 		Subscription: "acme", Attempts: 3, LastError: "HTTP 503",
 		LastAttemptAt:    &metav1.Time{Time: time.Date(2026, 9, 15, 11, 45, 0, 0, time.UTC)},
 		PermanentFailure: true, FailedState: "Firing", SubscriptionGeneration: 1,
 	}}
 	// Severities: [critical] does not match storedAlert's "warning".
-	sub := subscription("acme", "http://unused.invalid", framev1beta1.AlertFilter{Severities: []string{"critical"}})
+	sub := subscription("acme", "http://unused.invalid", hearthrackv1beta1.AlertFilter{Severities: []string{"critical"}})
 	r, c, _ := newRelay(t, fa, sub, subToken("acme"))
 
 	reconcileAlert(t, r)
@@ -562,12 +562,12 @@ func TestRelayResetsStaleFailureFieldsWhenAnUndeliveredEntryBecomesExcluded(t *t
 // Re-review of d14e418 (Minor #4): an already-excluded entry for a
 // subscription whose filter still does not match must not be touched at
 // all (not even SubscriptionGeneration) — otherwise every unrelated
-// subscription-spec edit forces a FrameAlert status write.
+// subscription-spec edit forces a HearthAlert status write.
 func TestRelayDoesNotTouchAnAlreadyExcludedEntryOnAnUnrelatedGenerationBump(t *testing.T) {
 	end := metav1.NewTime(time.Date(2026, 9, 15, 11, 30, 0, 0, time.UTC))
 	fa := storedAlert("Resolved", &end)
-	fa.Status.Deliveries = []framev1beta1.AlertDelivery{{Subscription: "acme", Excluded: true, DeliveredState: "Resolved"}}
-	sub := subscription("acme", "http://unused.invalid", framev1beta1.AlertFilter{Severities: []string{"critical"}})
+	fa.Status.Deliveries = []hearthrackv1beta1.AlertDelivery{{Subscription: "acme", Excluded: true, DeliveredState: "Resolved"}}
+	sub := subscription("acme", "http://unused.invalid", hearthrackv1beta1.AlertFilter{Severities: []string{"critical"}})
 	sub.Generation = 1
 	writes := 0
 	funcs := interceptor.Funcs{
@@ -577,14 +577,14 @@ func TestRelayDoesNotTouchAnAlreadyExcludedEntryOnAnUnrelatedGenerationBump(t *t
 		},
 	}
 	c := fake.NewClientBuilder().WithScheme(testScheme(t)).
-		WithStatusSubresource(&framev1beta1.FrameAlert{}, &framev1beta1.FrameAlertSubscription{}).
+		WithStatusSubresource(&hearthrackv1beta1.HearthAlert{}, &hearthrackv1beta1.HearthAlertSubscription{}).
 		WithObjects(fa, sub, subToken("acme")).WithInterceptorFuncs(funcs).Build()
 	ck := &clock{t: time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC)}
 	r := &RelayReconciler{Client: c, TokenReader: c, Namespace: ns, Sender: NewSender(), Retention: 14 * 24 * time.Hour, Now: ck.now}
 
 	// An unrelated subscription-spec edit (e.g. the URL) bumps Generation
 	// without changing the filter: still non-matching.
-	var s framev1beta1.FrameAlertSubscription
+	var s hearthrackv1beta1.HearthAlertSubscription
 	if err := c.Get(context.Background(), types.NamespacedName{Namespace: ns, Name: "acme"}, &s); err != nil {
 		t.Fatal(err)
 	}
@@ -595,7 +595,7 @@ func TestRelayDoesNotTouchAnAlreadyExcludedEntryOnAnUnrelatedGenerationBump(t *t
 
 	reconcileAlert(t, r)
 	if writes != 0 {
-		t.Fatalf("reconcile wrote the FrameAlert status %d times, want 0", writes)
+		t.Fatalf("reconcile wrote the HearthAlert status %d times, want 0", writes)
 	}
 	if d := delivery(getAlert(t, c)); d == nil || !d.Excluded || d.SubscriptionGeneration != 0 {
 		t.Fatalf("already-excluded entry touched: %+v", d)
@@ -605,8 +605,8 @@ func TestRelayDoesNotTouchAnAlreadyExcludedEntryOnAnUnrelatedGenerationBump(t *t
 func TestRelayRequeuesAResolvedAlertAtItsPurgeTime(t *testing.T) {
 	end := metav1.NewTime(time.Date(2026, 9, 15, 11, 0, 0, 0, time.UTC))
 	fa := storedAlert("Resolved", &end)
-	fa.Status.Deliveries = []framev1beta1.AlertDelivery{{Subscription: "acme", DeliveredState: "Resolved"}}
-	r, _, _ := newRelay(t, fa, subscription("acme", "http://unused.invalid", framev1beta1.AlertFilter{}), subToken("acme"))
+	fa.Status.Deliveries = []hearthrackv1beta1.AlertDelivery{{Subscription: "acme", DeliveredState: "Resolved"}}
+	r, _, _ := newRelay(t, fa, subscription("acme", "http://unused.invalid", hearthrackv1beta1.AlertFilter{}), subToken("acme"))
 	res := reconcileAlert(t, r)
 	want := end.Add(14 * 24 * time.Hour).Sub(time.Date(2026, 9, 15, 12, 0, 0, 0, time.UTC))
 	if res.RequeueAfter != want {

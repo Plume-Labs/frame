@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	kioskDir = "/run/frame-kiosk" // shared with hack/kiosk/*.service
-	kioskGID = 59990              // the kiosk's own account (hack/kiosk/Containerfile)
+	kioskDir = "/run/hearthrack-kiosk" // shared with hack/kiosk/*.service
+	kioskGID = 59990                   // the kiosk's own account (hack/kiosk/Containerfile)
 	// A browser read from a slow USB key takes a while; a screen that shows nothing must not last.
 	kioskWait = 2 * time.Minute
 )

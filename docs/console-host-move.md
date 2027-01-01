@@ -34,16 +34,16 @@ These facts set the order. Each one comes from `internal/authd/`.
 
 | Fact | Where | Consequence for the move |
 |---|---|---|
-| The session cookie `frame_session` is a sealed token holding the e-mail and an expiry, sealed with the key in the `frame-auth-keys` Secret. It does not name a host. `/auth/token` reseals it on every call, so it lasts 12 hours after the last use. | `server_session.go`, `challenge.go` | A browser tab already signed in on the old host **keeps working after the switch**, as long as the old host still reaches the console and `frame-auth-keys` is not rotated. It is your lifeline. |
+| The session cookie `hearthrack_session` is a sealed token holding the e-mail and an expiry, sealed with the key in the `hearthrack-auth-keys` Secret. It does not name a host. `/auth/token` reseals it on every call, so it lasts 12 hours after the last use. | `server_session.go`, `challenge.go` | A browser tab already signed in on the old host **keeps working after the switch**, as long as the old host still reaches the console and `hearthrack-auth-keys` is not rotated. It is your lifeline. |
 | The browser keeps that cookie for the host that set it. | host-only cookie, `SameSite=Strict` | A session on the old host gives you nothing on the new host. |
 | Enrolling a passkey (`/auth/register/*`) needs a session or an enrolment cookie, and checks the page's origin against `RP_ORIGIN`. | `server_webauthn.go`, `webauthn.go` | After the switch, keys can only be enrolled on the new host. |
 | An invitation link is refused once the account holds **any** credential (410). An admin can only mint a fresh link for an account with no credential. | `server_invite.go` | An account that already has a passkey cannot be moved by an invitation. |
 | Any signed-in user can make an **enrolment link** for their own account (Passkeys → **Add a key on another address**): 10 minutes, one key, built on `RP_ORIGIN` at the moment it is made. It dies at the account's next write, a sign-in elsewhere that advances a key's counter included. It ignores `status.passwordHash`. | `server_enrol_link.go` | An account with a passkey and a live session on the old host moves itself (step 6). Make the link **after** the switch: before it, the link points at the old host. |
 | The last credential of an account cannot be revoked (409). | `server_credentials.go`, `Store.RemoveCredential` | An admin cannot empty an account to re-invite it. The break-glass kubeconfig can empty it (step 7), but a link still needs an admin signed in somewhere. |
 | An admin can mint a link only for an account with no credential **and no `status.passwordHash`** (410 otherwise). | `handleInviteLink`, `handleInviteAccept` | An account carrying a password hash, from before passkeys or set by hand, can never get a link. Check for one before the day (step 0). |
-| `/auth/bootstrap` answers 404 as soon as any admin exists, and the webhook refuses to remove or demote the last enabled admin, `system:masters` included. | `server_bootstrap.go`, `frameuser_webhook.go` | Once admins exist, nothing in the product creates a fresh first admin. |
+| `/auth/bootstrap` answers 404 as soon as any admin exists, and the webhook refuses to remove or demote the last enabled admin, `system:masters` included. | `server_bootstrap.go`, `hearthuser_webhook.go` | Once admins exist, nothing in the product creates a fresh first admin. |
 | An invitation token holds the e-mail and an expiry (24 hours), sealed with the same key. It does not name a host. The link is `RP_ORIGIN` at the moment it is minted, plus `/invite#token=…`. | `server_invite.go`, `challenge.go` | A link minted before the switch still works after it if you replace its host by hand. A link minted after the switch already points at the new host. |
-| Invitations create an operator or a viewer only. Promotion to admin goes through the Accounts screen, under the admin's own identity. | `handleInvite`, the FrameUser webhook | The spare admin is invited, then promoted, before it is used. |
+| Invitations create an operator or a viewer only. Promotion to admin goes through the Accounts screen, under the admin's own identity. | `handleInvite`, the HearthUser webhook | The spare admin is invited, then promoted, before it is used. |
 | The OIDC issuer (`OIDC_ISSUER_URL`) is the in-cluster Service URL, not the console's host. | `deploy/kubernetes/authd/deployment.yaml` | The uiproxy and the apiserver need no change. |
 
 In practice:
@@ -85,9 +85,9 @@ the spare admin must not enrol until the new host is live.
      annotation, the same `ingressClassName`, one `rules` entry, and its own
      `tls` entry whose `secretName` is a new Secret (for example
      `console-new-tls`). Issue that Secret with your own `Certificate`, from a
-     DNS-01 issuer or from the in-cluster `frame-auth-ca`.
+     DNS-01 issuer or from the in-cluster `hearthrack-auth-ca`.
      `deploy/samples/test-cluster/console-ingress.yaml` is exactly this shape.
-     A certificate from `frame-auth-ca` is already trusted by every device that
+     A certificate from `hearthrack-auth-ca` is already trusted by every device that
      signs in today. A new CA's root must be installed on every device first.
 
    Before going further, check that the certificate is issued and actually
@@ -106,7 +106,7 @@ the spare admin must not enrol until the new host is live.
    yes/no, never the hash itself):
 
    ```bash
-   kubectl -n cluster-control get frameusers -o json | jq -r '.items[] |
+   kubectl -n cluster-control get hearthusers -o json | jq -r '.items[] |
      [.metadata.name, .spec.role, ((.status.credentials // []) | length),
       (if (.status.passwordHash // "") != "" then "password" else "-" end)] | @tsv'
    ```
@@ -125,7 +125,7 @@ the spare admin must not enrol until the new host is live.
 5. **Check the new host loads.** Open `https://console-new.example.com`. The
    login screen should appear with a valid certificate. Signing in **there**
    fails for now, which is expected because `RP_ORIGIN` is still the old host.
-6. **Check `frame-auth-keys` will not change.** Nothing in this move rotates
+6. **Check `hearthrack-auth-keys` will not change.** Nothing in this move rotates
    it. Rotating it would end every session and invalidate every link,
    including your lifeline.
 
@@ -223,8 +223,8 @@ untouched throughout and stays your lifeline.
 **Fallback: the session copy.** If the console in use predates the enrolment
 link, copy the session instead. In the old-host tab, open the developer tools →
 Application (Chrome) or Storage (Firefox) → Cookies →
-`https://console-old.example.com` and copy the value of `frame_session`. On
-`https://console-new.example.com`, add a cookie named `frame_session` with that
+`https://console-old.example.com` and copy the value of `hearthrack_session`. On
+`https://console-new.example.com`, add a cookie named `hearthrack_session` with that
 value, path `/`, `Secure`, `HttpOnly`, `SameSite=Strict`, reload, then
 **Passkeys → Add passkey**. This works because the session is a sealed token
 that does not name a host. It is a bearer credential for the whole account:
@@ -243,12 +243,12 @@ There is no in-product path for these accounts. With the node's own kubeconfig
 [deployment.md](deployment.md)), empty the account's credentials:
 
 ```bash
-kubectl -n cluster-control get frameusers   # find the account's name
-kubectl -n cluster-control patch frameuser <name> --subresource=status \
+kubectl -n cluster-control get hearthusers   # find the account's name
+kubectl -n cluster-control patch hearthuser <name> --subresource=status \
   --type=merge -p '{"status":{"credentials":null}}'
 ```
 
-The FrameUser admission webhook matches `frameusers`, not `frameusers/status`,
+The HearthUser admission webhook matches `hearthusers`, not `hearthusers/status`,
 and a merge patch on `credentials` leaves `status.passwordHash` untouched, so
 this goes through for the last admin too.
 
@@ -307,7 +307,7 @@ live. If no admin can sign in on that host, there is no fresh link.
 | Symptom | Cause | Way out |
 |---|---|---|
 | Passkey sign-in fails on the new host right after the switch | Expected for every old passkey | Step 4 first, then steps 5 to 7 |
-| The spare admin's link answers "invalid or has expired" | More than 24 hours old, or `frame-auth-keys` changed | **New link** from the lifeline tab. Without one, roll back. |
+| The spare admin's link answers "invalid or has expired" | More than 24 hours old, or `hearthrack-auth-keys` changed | **New link** from the lifeline tab. Without one, roll back. |
 | The link answers "already has a credential" | It was opened and a key enrolled before the switch, or the account carries a password hash | Step 6. Step 7 only if an admin is signed in on the new host and the account has no password hash |
 | An enrolment link answers "already been used, or the account changed" | A key was enrolled with it, or the account was written since (a sign-in elsewhere, a role change) | Make a new one from the lifeline tab |
 | An enrolment link points at the old host | It was made before the switch | Make it again after step 3 |

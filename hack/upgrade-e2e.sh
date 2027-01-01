@@ -7,14 +7,14 @@
 #   UPGRADE_FROM=<git ref> hack/upgrade-e2e.sh
 #
 # What it proves, per step: the operator rolls out and does not restart; the
-# stored objects (4 FrameNodes, 4 SchedulingPolicies, 3 FrameJobs, the same
-# fixtures as `make demo`, plus the FrameMachine, FrameService and InferenceModel samples) keep their spec byte for byte (no CRD pruning, no
+# stored objects (4 HearthNodes, 4 SchedulingPolicies, 3 HearthJobs, the same
+# fixtures as `make demo`, plus the HearthMachine, HearthService and InferenceModel samples) keep their spec byte for byte (no CRD pruning, no
 # defaulting drift) and their status; the admission webhook and the CRD schema
 # still accept a new object; and, after the rollback, N-1 reconciles new work (the jobs are
 # deleted and submitted again).
 #
-# Scope: the operator (frame-controller + its CRDs, RBAC and webhook, from
-# `config/default`). frame-provisiond, authd and the console are not part of
+# Scope: the operator (hearthrack-controller + its CRDs, RBAC and webhook, from
+# `config/default`). hearthrack-provisiond, authd and the console are not part of
 # it; the provisiond Pod stays ImagePullBackOff here and is ignored.
 #
 # Needs: docker, kind, kubectl, go (kustomize), git, jq, curl. The cluster has
@@ -53,9 +53,9 @@ for tool in docker "$KIND" kubectl go git jq curl; do need "$tool"; done
 dump() {
   echo "--- cluster state at the failure ---" >&2
   k get pods -A >&2 || true
-  k -n frame-system describe deployment frame-controller-manager >&2 || true
-  k -n frame-system logs deployment/frame-controller-manager --tail=200 >&2 || true
-  k -n frame-system get framenodes,framejobs,schedulingpolicies >&2 || true
+  k -n hearthrack-system describe deployment hearthrack-controller-manager >&2 || true
+  k -n hearthrack-system logs deployment/hearthrack-controller-manager --tail=200 >&2 || true
+  k -n hearthrack-system get hearthnodes,hearthjobs,schedulingpolicies >&2 || true
 }
 
 # wait_for DESCRIPTION CMD...: retry CMD for up to two minutes.
@@ -77,13 +77,15 @@ else
   from="$(git merge-base HEAD origin/main 2>/dev/null || true)"
   if [ -z "$from" ] || [ "$from" = "$(git rev-parse HEAD)" ]; then from="$(git rev-parse HEAD~1)"; fi
 fi
+# From a version of the former name there is no upgrade in place: prove the migration instead.
+if git cat-file -e "$from:api/frame" 2>/dev/null; then hack/migrate-from-frame/e2e.sh "$from"; exit; fi
 log "N-1 = $(git log -1 --format='%h %s' "$from")"
 log "N   = $(git log -1 --format='%h %s' HEAD) (this tree, with its local changes)"
 git worktree add --detach "$prev" "$from" >/dev/null
 
 # UPGRADE_IMG_PREFIX=localhost/ when `docker` is podman, which names local images so.
-IMG_PREV="${UPGRADE_IMG_PREFIX:-}frame-controller:upgrade-prev"
-IMG_NEXT="${UPGRADE_IMG_PREFIX:-}frame-controller:upgrade-next"
+IMG_PREV="${UPGRADE_IMG_PREFIX:-}hearthrack-controller:upgrade-prev"
+IMG_NEXT="${UPGRADE_IMG_PREFIX:-}hearthrack-controller:upgrade-next"
 log "Building both controller images"
 docker build -q -f "$prev/Dockerfile.controller" -t "$IMG_PREV" "$prev"
 docker build -q -f Dockerfile.controller -t "$IMG_NEXT" .
@@ -96,7 +98,7 @@ export KUSTOMIZE
 # own config/, so each version installs exactly the manifests it shipped.
 deploy() {
   "$1/hack/render-overlay.sh" default "$2" | k apply -f - >/dev/null
-  k -n frame-system rollout status deployment/frame-controller-manager --timeout=240s
+  k -n hearthrack-system rollout status deployment/hearthrack-controller-manager --timeout=240s
 }
 
 # ---- cluster ---------------------------------------------------------------
@@ -115,10 +117,10 @@ done
 # ---- fixtures and checks ---------------------------------------------------
 
 job_phase() {
-  [ "$(k -n frame-system get framejob "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" = "$2" ]
+  [ "$(k -n hearthrack-system get hearthjob "$1" -o jsonpath='{.status.conditions[?(@.type=="Ready")].reason}')" = "$2" ]
 }
 nodes_online() {
-  [ "$(k -n frame-system get framenodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}{end}' | grep -c '^Online$')" = "4" ]
+  [ "$(k -n hearthrack-system get hearthnodes -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="Ready")].reason}{"\n"}{end}' | grep -c '^Online$')" = "4" ]
 }
 jobs_settled() {
   job_phase demo-nightly-report Completed && job_phase demo-training-run Running && job_phase demo-flaky-etl Failed
@@ -137,10 +139,10 @@ apply_retry() {
 
 # snapshot: the spec of every fixture object, one stable JSON line each.
 snapshot() {
-  for kind in framenodes schedulingpolicies framejobs; do
-    k -n frame-system get "$kind" -o json | jq -cS '.items[] | {kind, name: .metadata.name, spec}'
+  for kind in hearthnodes schedulingpolicies hearthjobs; do
+    k -n hearthrack-system get "$kind" -o json | jq -cS '.items[] | {kind, name: .metadata.name, spec}'
   done | sort
-  for kind in framemachines frameservices inferencemodels; do
+  for kind in hearthmachines hearthservices inferencemodels; do
     k get "$kind" -A -o json | jq -cS '.items[] | {kind, name: .metadata.name, spec}'
   done | sort
 }
@@ -148,12 +150,12 @@ snapshot() {
 # check STEP: the operator is healthy and nothing stored has changed.
 check() {
   log "Checking after: $1"
-  k -n frame-system rollout status deployment/frame-controller-manager --timeout=120s
-  restarts="$(k -n frame-system get pods -l control-plane=controller-manager -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add // 0')"
+  k -n hearthrack-system rollout status deployment/hearthrack-controller-manager --timeout=120s
+  restarts="$(k -n hearthrack-system get pods -l control-plane=controller-manager -o json | jq '[.items[].status.containerStatuses[]?.restartCount] | add // 0')"
   [ "$restarts" = "0" ] || fail "the manager restarted ${restarts} time(s) after: $1"
   wait_for "four nodes Online" nodes_online
   wait_for "jobs Completed, Running, Failed" jobs_settled
-  for pc in frame-critical frame-high frame-medium frame-low; do k get priorityclass "$pc" >/dev/null || fail "PriorityClass $pc is gone after: $1"; done
+  for pc in hearthrack-critical hearthrack-high hearthrack-medium hearthrack-low; do k get priorityclass "$pc" >/dev/null || fail "PriorityClass $pc is gone after: $1"; done
   snapshot >"$tmp/now.json"
   if ! diff -u "$tmp/baseline.json" "$tmp/now.json"; then fail "stored specs changed after: $1"; fi
   # The webhook is in the path of every write: a server-side dry run exercises it.
@@ -162,7 +164,7 @@ check() {
   # an object that was valid before keep passing, so a new required field got
   # through when only existing objects were applied (shown by a deliberately
   # broken PR). A CREATE is validated against the whole schema.
-  probe='{"apiVersion":"frame.plume-labs.io/v1beta1","kind":"FrameNode","metadata":{"name":"upgrade-probe","namespace":"frame-system"},"spec":{"hostname":"upgrade-probe","ip":"192.0.2.99","role":"worker","rack":"rack-a","zone":"zone-1","serviceClass":"HIGH"}}'
+  probe='{"apiVersion":"hearthrack.com/v1beta1","kind":"HearthNode","metadata":{"name":"upgrade-probe","namespace":"hearthrack-system"},"spec":{"hostname":"upgrade-probe","ip":"192.0.2.99","role":"worker","rack":"rack-a","zone":"zone-1","serviceClass":"HIGH"}}'
   # The rollout reports the new pod Ready before the webhook Service routes to
   # it (a call right then times out), so retry for a minute; a schema break
   # keeps failing with the same validation error and ends the loop red.
@@ -173,7 +175,7 @@ check() {
   done
   if [ -z "$created" ]; then
     cat "$tmp/probe.err" >&2
-    fail "a new FrameNode is refused after: $1 (CRD schema or webhook break)"
+    fail "a new HearthNode is refused after: $1 (CRD schema or webhook break)"
   fi
 }
 
@@ -184,11 +186,11 @@ deploy "$prev" "$IMG_PREV"
 apply_retry hack/demo/seed.yaml
 wait_for "four nodes Online" nodes_online
 apply_retry hack/demo/workloads.yaml
-for pc in frame-critical frame-high frame-medium frame-low; do wait_for "PriorityClass $pc" k get priorityclass "$pc"; done
+for pc in hearthrack-critical hearthrack-high hearthrack-medium hearthrack-low; do wait_for "PriorityClass $pc" k get priorityclass "$pc"; done
 apply_retry hack/demo/jobs.yaml
 wait_for "jobs Completed, Running, Failed" jobs_settled
 # N-1's own samples of the kinds the demo does not have.
-for sample in frame_v1beta1_framemachine services_v1beta1_frameservice services_v1beta1_inferencemodel; do
+for sample in hearthrack_v1beta1_hearthmachine services_v1beta1_hearthservice services_v1beta1_inferencemodel; do
   apply_retry "$prev/config/samples/$sample.yaml"
 done
 snapshot >"$tmp/baseline.json"
@@ -209,7 +211,7 @@ check "the rollback to N-1"
 
 # N-1 must still do new work, not only keep what it finds.
 log "Submitting the jobs again under N-1"
-k -n frame-system delete framejobs --all --wait=true >/dev/null
+k -n hearthrack-system delete hearthjobs --all --wait=true >/dev/null
 apply_retry hack/demo/jobs.yaml
 wait_for "jobs Completed, Running, Failed again" jobs_settled
 

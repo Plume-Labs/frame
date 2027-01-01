@@ -12,12 +12,12 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-func sampleAlert() *framev1beta1.FrameAlert {
+func sampleAlert() *hearthrackv1beta1.HearthAlert {
 	end := metav1.NewTime(time.Date(2026, 9, 15, 12, 5, 0, 0, time.UTC))
-	return &framev1beta1.FrameAlert{Spec: framev1beta1.FrameAlertSpec{
+	return &hearthrackv1beta1.HearthAlert{Spec: hearthrackv1beta1.HearthAlertSpec{
 		Fingerprint: "ab12", AlertName: "X",
 		Labels:   map[string]string{"alertname": "X"},
 		StartsAt: metav1.NewTime(time.Date(2026, 9, 15, 11, 0, 0, 0, time.UTC)),
@@ -34,7 +34,7 @@ func TestSendDeliversAnAlertmanagerV4BodyWithOneAlert(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	out, err := NewSender().Send(context.Background(), srv.URL, "tok", "acme", sampleAlert(), framev1beta1.AlertStateResolved)
+	out, err := NewSender().Send(context.Background(), srv.URL, "tok", "acme", sampleAlert(), hearthrackv1beta1.AlertStateResolved)
 	if out != Delivered || err != nil {
 		t.Fatalf("got %v %v", out, err)
 	}
@@ -55,7 +55,7 @@ func TestSendFiringOmitsEndsAtEvenIfTheObjectHasOne(t *testing.T) {
 		_ = json.NewDecoder(r.Body).Decode(&got)
 	}))
 	defer srv.Close()
-	_, _ = NewSender().Send(context.Background(), srv.URL, "tok", "acme", sampleAlert(), framev1beta1.AlertStateFiring)
+	_, _ = NewSender().Send(context.Background(), srv.URL, "tok", "acme", sampleAlert(), hearthrackv1beta1.AlertStateFiring)
 	if got.Alerts[0].Status != "firing" || !got.Alerts[0].EndsAt.IsZero() {
 		t.Fatalf("firing replay of a resolved alert: %+v", got.Alerts[0])
 	}
@@ -71,7 +71,7 @@ func TestSendClassifiesAnswers(t *testing.T) {
 		{400, Permanent}, {401, Permanent}, {404, Permanent},
 	} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.code) }))
-		out, _ := NewSender().Send(context.Background(), srv.URL, "tok", "acme", sampleAlert(), framev1beta1.AlertStateFiring)
+		out, _ := NewSender().Send(context.Background(), srv.URL, "tok", "acme", sampleAlert(), hearthrackv1beta1.AlertStateFiring)
 		srv.Close()
 		if out != tc.want {
 			t.Errorf("HTTP %d: got %v, want %v", tc.code, out, tc.want)
@@ -90,7 +90,7 @@ func TestSendRefusesRedirects(t *testing.T) {
 	redirector := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusTemporaryRedirect))
 	defer redirector.Close()
 
-	out, _ := NewSender().Send(context.Background(), redirector.URL, "tok", "acme", sampleAlert(), framev1beta1.AlertStateFiring)
+	out, _ := NewSender().Send(context.Background(), redirector.URL, "tok", "acme", sampleAlert(), hearthrackv1beta1.AlertStateFiring)
 	if out != Permanent || leaked {
 		t.Fatalf("outcome %v, token leaked to redirect target: %v", out, leaked)
 	}
@@ -100,7 +100,7 @@ func TestSendUnreachableIsRetry(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
 	srv.Close()
-	if out, err := NewSender().Send(context.Background(), url, "tok", "acme", sampleAlert(), framev1beta1.AlertStateFiring); out != Retry || err == nil {
+	if out, err := NewSender().Send(context.Background(), url, "tok", "acme", sampleAlert(), hearthrackv1beta1.AlertStateFiring); out != Retry || err == nil {
 		t.Fatalf("got %v %v", out, err)
 	}
 }
@@ -125,7 +125,7 @@ func TestSendNilLabelsAndAnnotationsBecomEmptyObjects(t *testing.T) {
 	defer srv.Close()
 
 	// Create alert with nil labels and annotations
-	alert := &framev1beta1.FrameAlert{Spec: framev1beta1.FrameAlertSpec{
+	alert := &hearthrackv1beta1.HearthAlert{Spec: hearthrackv1beta1.HearthAlertSpec{
 		Fingerprint: "ab12", AlertName: "X",
 		Labels:      nil,
 		Annotations: nil,
@@ -133,7 +133,7 @@ func TestSendNilLabelsAndAnnotationsBecomEmptyObjects(t *testing.T) {
 		EndsAt:      nil,
 	}}
 
-	_, _ = NewSender().Send(context.Background(), srv.URL, "tok", "acme", alert, framev1beta1.AlertStateFiring)
+	_, _ = NewSender().Send(context.Background(), srv.URL, "tok", "acme", alert, hearthrackv1beta1.AlertStateFiring)
 
 	// Check that labels and annotations are sent as empty objects, not null
 	if !bytes.Contains(body, []byte(`"labels":{}`)) {

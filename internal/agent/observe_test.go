@@ -29,7 +29,7 @@ func TestObserveReportsSystemdNotTheFile(t *testing.T) {
 	root := t.TempDir()
 	mustWrite(t, filepath.Join(root, "etc/systemd/system/k3s-agent.service.d/10-ksm.conf"),
 		"[Service]\nMemoryKSM=yes\n")
-	mustWrite(t, filepath.Join(root, "run/frame-agent/memory-ksm"), "no\n")
+	mustWrite(t, filepath.Join(root, "run/hearthrack-agent/memory-ksm"), "no\n")
 
 	got, err := Observe(root)
 	if err != nil {
@@ -46,7 +46,7 @@ func TestObserveReportsSystemdNotTheFile(t *testing.T) {
 // above) fails this one.
 func TestObserveReportsSystemdTrueWhenCacheSaysYes(t *testing.T) {
 	root := t.TempDir()
-	mustWrite(t, filepath.Join(root, "run/frame-agent/memory-ksm"), "yes\n")
+	mustWrite(t, filepath.Join(root, "run/hearthrack-agent/memory-ksm"), "yes\n")
 
 	got, err := Observe(root)
 	if err != nil {
@@ -86,7 +86,7 @@ func TestObserveMissingFilesYieldZeroValueNoError(t *testing.T) {
 // the wrong file, from one that reports them correctly.
 func TestObserveReadsKSMSysfsCounters(t *testing.T) {
 	root := t.TempDir()
-	mustWrite(t, filepath.Join(root, "run/frame-agent/memory-ksm"), "yes\n")
+	mustWrite(t, filepath.Join(root, "run/hearthrack-agent/memory-ksm"), "yes\n")
 	mustWrite(t, filepath.Join(root, "sys/kernel/mm/ksm/general_profit"), "18679296\n")
 	mustWrite(t, filepath.Join(root, "sys/kernel/mm/ksm/pages_sharing"), "5528\n")
 

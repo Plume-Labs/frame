@@ -1,4 +1,4 @@
-# frame - AI Agent Guide
+# Hearthrack - AI Agent Guide
 
 ## Project Structure
 
@@ -27,14 +27,14 @@ Multi-group layout organizes APIs by group name (e.g., `batch`, `apps`). Check t
 
 **Hearthrack is multi-group, and ships ten Go binaries, not one:**
 ```
-cmd/main.go     Manager: controllers + webhooks for frame.plume-labs.io and services.plume-labs.io
-cmd/authd/      Per-user auth (argon2id, OIDC/JWKS, WebAuthn) — reads FrameUser, has no controller
+cmd/main.go     Manager: controllers + webhooks for hearthrack.com and services.hearthrack.com
+cmd/authd/      Per-user auth (argon2id, OIDC/JWKS, WebAuthn) — reads HearthUser, has no controller
 cmd/agent/      Node-tuning agent — a privileged DaemonSet, one per node. Not scaffolded
                 by kubebuilder; the CLI commands below do not apply to it.
 cmd/uiproxy/    In-pod proxy that forwards the console's calls under the user's identity
 cmd/provisiond/ Machine provisioning (builds installer ISOs, drives BMCs)
-cmd/updater/    One-click update: applies FrameUpdate requests to signed FrameReleases (internal/updater)
-cmd/release-sync/ Copies signed releases from the registry into FrameReleases; the only writer of status.verified (internal/releasesync)
+cmd/updater/    One-click update: applies HearthUpdate requests to signed HearthReleases (internal/updater)
+cmd/release-sync/ Copies signed releases from the registry into HearthReleases; the only writer of status.verified (internal/releasesync)
 cmd/bootstrap/  Installs node zero, or re-joins a node, from a laptop (no image)
 cmd/installer/  Guided installer: local web assistant in the live system booted from the ISO
 cmd/node-updates/ Pending package updates per node, read-only DaemonSet; not privileged, apart from the agent (internal/nodeupdates)

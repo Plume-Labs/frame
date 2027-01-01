@@ -1,0 +1,40 @@
+# This role deliberately carries no rbac.hearthrack.com/tier label.
+#
+# A HearthRelease is the updater's read-only mirror of a signed release manifest. Only the updater writes it, and an admin must not be able to forge a release entry through the console, so no tier aggregates write access to it (the viewer tier reads it).
+#
+# Same shape as hearthcephaction_editor_role.yaml and hearthdiskclaim_editor_role.yaml.
+
+# This rule is not used by the project hearthrack itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants edit access to HearthRelease resources including creation, modification and
+# deletion, without administrative capabilities like bulk deletion.
+#
+# Bind it deliberately if you want it, to a group, never to a user.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: hearthrack
+    app.kubernetes.io/managed-by: kustomize
+  name: hearthrelease-editor-role
+rules:
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthreleases
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - hearthrack.com
+  resources:
+  - hearthreleases/status
+  verbs:
+  - get

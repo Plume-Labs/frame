@@ -22,11 +22,11 @@ import (
 	"strings"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // What a machine's storage reading says, as findings the machine controller
-// turns into conditions and FrameAlerts. Pure: what is open comes in as an
+// turns into conditions and HearthAlerts. Pure: what is open comes in as an
 // argument, and nothing here reaches a client.
 //
 // The rule the whole file serves: only a complete read may change anything.
@@ -37,7 +37,7 @@ import (
 // And a read that says nothing about a device clears nothing. A pool a reboot
 // failed to import reads the same as a pool destroyed on purpose, a disk the
 // BMC failed to return the same as one pulled: the alert stays until the
-// device reads healthy, or until someone deletes the FrameAlert.
+// device reads healthy, or until someone deletes the HearthAlert.
 
 // The conditions, which are also the alert names.
 const (
@@ -170,8 +170,8 @@ type Thresholds struct {
 
 // ThresholdsFrom resolves a policy; nil means the defaults, and so does a
 // zero, which the CRD's minimum forbids but a hand-built object may carry.
-func ThresholdsFrom(p *framev1beta1.StorageHealthPolicy) Thresholds {
-	t := Thresholds{framev1beta1.DefaultZFSCapacityPercent, framev1beta1.DefaultSSDWearPercent}
+func ThresholdsFrom(p *hearthrackv1beta1.StorageHealthPolicy) Thresholds {
+	t := Thresholds{hearthrackv1beta1.DefaultZFSCapacityPercent, hearthrackv1beta1.DefaultSSDWearPercent}
 	if p != nil && p.Spec.ZFSCapacityPercent > 0 {
 		t.ZFSCapacityPercent = p.Spec.ZFSCapacityPercent
 	}
@@ -183,7 +183,7 @@ func ThresholdsFrom(p *framev1beta1.StorageHealthPolicy) Thresholds {
 
 // Assess reads a machine's status. inventoryFresh says the BMC answered this
 // pass; open is what already fires for this machine.
-func Assess(st *framev1beta1.FrameMachineStatus, t Thresholds, net NetExpectations, inventoryFresh bool, open Open, now time.Time) Assessment {
+func Assess(st *hearthrackv1beta1.HearthMachineStatus, t Thresholds, net NetExpectations, inventoryFresh bool, open Open, now time.Time) Assessment {
 	a := Assessment{Unread: map[Scope]string{}, Cut: map[Scope]string{}, Held: map[Key]bool{}}
 	a.assessLocal(st.Storage, t, open, now)
 	a.assessDrives(st.Inventory, st.Storage, t, inventoryFresh, open)
@@ -196,7 +196,7 @@ func (a *Assessment) add(check, device string, scope Scope, severity, message st
 	a.Findings = append(a.Findings, Finding{Key{check, device}, scope, severity, message})
 }
 
-func (a *Assessment) assessLocal(s *framev1beta1.MachineStorage, t Thresholds, open Open, now time.Time) {
+func (a *Assessment) assessLocal(s *hearthrackv1beta1.MachineStorage, t Thresholds, open Open, now time.Time) {
 	switch {
 	case s == nil || s.Local == nil:
 		why := "the agent has not reported the node's stacks"
@@ -212,19 +212,19 @@ func (a *Assessment) assessLocal(s *framev1beta1.MachineStorage, t Thresholds, o
 }
 
 // stackUnread says why a stack's lists are not to be looked at, or "".
-func stackUnread(state framev1beta1.StackState, errText string) string {
+func stackUnread(state hearthrackv1beta1.StackState, errText string) string {
 	switch state {
-	case framev1beta1.StackPresent, framev1beta1.StackAbsent:
+	case hearthrackv1beta1.StackPresent, hearthrackv1beta1.StackAbsent:
 		return ""
-	case framev1beta1.StackError:
+	case hearthrackv1beta1.StackError:
 		return "read failed: " + errText
-	case framev1beta1.StackBusy:
+	case hearthrackv1beta1.StackBusy:
 		return "previous read still running on the node"
 	}
 	return fmt.Sprintf("unknown stack state %q", state)
 }
 
-func (a *Assessment) assessMD(md *framev1beta1.MDStatus, open Open) {
+func (a *Assessment) assessMD(md *hearthrackv1beta1.MDStatus, open Open) {
 	if why := stackUnread(md.State, md.Error); why != "" {
 		a.Unread[ScopeMD] = why
 		return
@@ -246,7 +246,7 @@ func (a *Assessment) assessMD(md *framev1beta1.MDStatus, open Open) {
 // mdMessage leaves the resync progress out: it moves every minute, and a
 // message that moves is a write per pass on the alert. The console reads it
 // from status.
-func mdMessage(arr *framev1beta1.MDArray) string {
+func mdMessage(arr *hearthrackv1beta1.MDArray) string {
 	var failed []string
 	for _, m := range arr.Members {
 		if m.Failed {
@@ -268,7 +268,7 @@ func serialNote(serial string) string {
 	return " (serial " + serial + ")"
 }
 
-func (a *Assessment) assessZFS(z *framev1beta1.ZFSStatus, t Thresholds, open Open) {
+func (a *Assessment) assessZFS(z *hearthrackv1beta1.ZFSStatus, t Thresholds, open Open) {
 	if why := stackUnread(z.State, z.Error); why != "" {
 		a.Unread[ScopeZFS] = why
 		return
@@ -285,7 +285,7 @@ func (a *Assessment) assessZFS(z *framev1beta1.ZFSStatus, t Thresholds, open Ope
 	}
 }
 
-func (a *Assessment) assessPool(p *framev1beta1.ZPool, t Thresholds, open Open) {
+func (a *Assessment) assessPool(p *hearthrackv1beta1.ZPool, t Thresholds, open Open) {
 	if msg := poolProblems(p); msg != "" {
 		a.add(CheckDegraded, p.Name, ScopeZFS, severityCritical, msg)
 	} else if p.VdevsOmitted > 0 || p.Health == "" {
@@ -325,7 +325,7 @@ func (a *Assessment) assessPool(p *framev1beta1.ZPool, t Thresholds, open Open) 
 
 // poolProblems is "" for a healthy pool. A pool with no health column says
 // nothing either way, and is not reported as unhealthy.
-func poolProblems(p *framev1beta1.ZPool) string {
+func poolProblems(p *hearthrackv1beta1.ZPool) string {
 	var bad []string
 	for i := range p.Vdevs {
 		v := &p.Vdevs[i]
@@ -360,7 +360,7 @@ func (a *Assessment) holdUnlisted(open Open, scope Scope, listed []string) {
 // for: a BMC that did not answer may hold a stale list, and its figures come first.
 const reasonNoDrives = "the BMC lists no drives"
 
-func (a *Assessment) assessDrives(inv *framev1beta1.MachineInventory, s *framev1beta1.MachineStorage, t Thresholds, fresh bool, open Open) {
+func (a *Assessment) assessDrives(inv *hearthrackv1beta1.MachineInventory, s *hearthrackv1beta1.MachineStorage, t Thresholds, fresh bool, open Open) {
 	switch {
 	case !fresh:
 		a.Unread[ScopeDrives] = "the BMC did not answer the last probe"
@@ -402,7 +402,7 @@ func (a *Assessment) assessDrives(inv *framev1beta1.MachineInventory, s *framev1
 
 // smartReportsWear says the disk itself gives the figure its BMC does not, in a
 // report still current.
-func (a *Assessment) smartReportsWear(s *framev1beta1.MachineStorage, serial string) bool {
+func (a *Assessment) smartReportsWear(s *hearthrackv1beta1.MachineStorage, serial string) bool {
 	if _, unread := a.Unread[ScopeSMART]; unread || s == nil {
 		return false
 	}
@@ -416,17 +416,17 @@ func (a *Assessment) smartReportsWear(s *framev1beta1.MachineStorage, serial str
 }
 
 // maybeSolidState is every disk not known to spin: lsblk may not say.
-func maybeSolidState(d *framev1beta1.ObservedDisk) bool {
+func maybeSolidState(d *hearthrackv1beta1.ObservedDisk) bool {
 	return d.Rotational == nil || !*d.Rotational
 }
 
 // wearOwed says a solid-state disk needs its own figure and assessDrives, which
 // counts the SSDs it lists, has not counted it.
-func wearOwed(bmc *framev1beta1.DriveInfo) bool {
+func wearOwed(bmc *hearthrackv1beta1.DriveInfo) bool {
 	return bmc == nil || (bmc.SSDEnduranceUsedPercent == nil && bmc.MediaType != mediaSSD)
 }
 
-func bmcDrive(inv *framev1beta1.MachineInventory, serial string) *framev1beta1.DriveInfo {
+func bmcDrive(inv *hearthrackv1beta1.MachineInventory, serial string) *hearthrackv1beta1.DriveInfo {
 	if inv == nil {
 		return nil
 	}
@@ -440,7 +440,7 @@ func bmcDrive(inv *framev1beta1.MachineInventory, serial string) *framev1beta1.D
 
 // assessSMART reads what the disks say of themselves. Wear only where the BMC
 // gives none: one figure per disk, and the BMC's comes first.
-func (a *Assessment) assessSMART(s *framev1beta1.MachineStorage, inv *framev1beta1.MachineInventory, t Thresholds, open Open) {
+func (a *Assessment) assessSMART(s *hearthrackv1beta1.MachineStorage, inv *hearthrackv1beta1.MachineInventory, t Thresholds, open Open) {
 	if s == nil {
 		return
 	}

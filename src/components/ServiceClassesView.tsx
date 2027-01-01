@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { ResourceQuota, ServiceClass, ServiceClassSummary, createFrameClient, frameListPath } from '@/lib/frame-sdk'
+import { ResourceQuota, ServiceClass, ServiceClassSummary, createHearthrackClient, hearthrackListPath } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -14,7 +14,7 @@ import { useI18n } from '@/i18n/context'
 import { richText } from '@/i18n/rich'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 type Data = { classes: ServiceClassSummary[]; quotas: ResourceQuota[] }
 
@@ -55,7 +55,7 @@ function EditQuotaDialog({
   async function submit() {
     setSaving(true)
     try {
-      await frame.resources.setQuota(quota?.namespace ?? 'default', {
+      await hearthrack.resources.setQuota(quota?.namespace ?? 'default', {
         serviceClass,
         maxCPU,
         maxMemory,
@@ -113,13 +113,13 @@ export function ServiceClassesView() {
   const { state, reload } = useLiveResource<Data>(
     async () => {
       const [classes, quotas] = await Promise.all([
-        frame.resources.listServiceClasses(),
-        frame.resources.listQuotas(),
+        hearthrack.resources.listServiceClasses(),
+        hearthrack.resources.listQuotas(),
       ])
       return { classes: classes.items, quotas: quotas.items }
     },
     [],
-    [frameListPath('framenodes'), frameListPath('frameresourcequotas')],
+    [hearthrackListPath('hearthnodes'), hearthrackListPath('hearthresourcequotas')],
   )
 
   const data = state.phase === 'ready' ? state.data : null
@@ -130,14 +130,14 @@ export function ServiceClassesView() {
         <CardContent>
           <p className="text-sm text-muted-foreground">
             {richText(t('sc.desc'), {
-              node: <span className="font-mono">FrameNode</span>,
-              quota: <span className="font-mono">FrameResourceQuota</span>,
+              node: <span className="font-mono">HearthNode</span>,
+              quota: <span className="font-mono">HearthResourceQuota</span>,
             })}
           </p>
         </CardContent>
       </PageHeader>
 
-      <LiveStates state={state} emptyLabel={t('sc.empty')} technical="FrameNode, FrameResourceQuota" />
+      <LiveStates state={state} emptyLabel={t('sc.empty')} technical="HearthNode, HearthResourceQuota" />
 
       {data && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">

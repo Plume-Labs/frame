@@ -1,10 +1,10 @@
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "frame.name" . }}-alert-receiver
+  name: {{ include "hearthrack.name" . }}-alert-receiver
   namespace: {{ .Release.Namespace }}
   labels:
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
 spec:
   ports:
   - name: http
@@ -12,4 +12,4 @@ spec:
     protocol: TCP
     targetPort: alert-receiver
   selector:
-    {{- include "frame.selectorLabels" . | nindent 4 }}
+    {{- include "hearthrack.selectorLabels" . | nindent 4 }}

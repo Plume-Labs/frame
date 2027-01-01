@@ -7,14 +7,14 @@ import { OneClickUpdateCard } from '@/components/OneClickUpdateCard'
 import { UpdatesView } from '@/components/UpdatesView'
 
 const live = vi.hoisted(() => ({ data: undefined as unknown }))
-vi.mock('@/lib/frame-sdk', () => ({
-  createFrameClient: () => ({}),
+vi.mock('@/lib/hearthrack-sdk', () => ({
+  createHearthrackClient: () => ({}),
   coreListPath: () => '',
-  FRAME_SYSTEM_NAMESPACE: 'frame-system',
+  HEARTHRACK_SYSTEM_NAMESPACE: 'hearthrack-system',
   UPDATE_WATCH_PATHS: [],
-  FrameAPIError: class extends Error {},
+  HearthrackAPIError: class extends Error {},
 }))
-vi.mock('@/lib/frame-config', () => ({
+vi.mock('@/lib/hearthrack-config', () => ({
   config: () => ({ updates: { apps: [{ name: 'app-a', namespace: 'ns-a' }], gitopsUrl: '', prepareCommands: '' } }),
 }))
 vi.mock('@/hooks/useLiveResource', () => ({

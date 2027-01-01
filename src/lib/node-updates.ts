@@ -1,12 +1,12 @@
 import type { PromSample } from '@/lib/ceph-diagnostic'
 
-/** What frame-node-updates publishes (docs/specs/2026-12-26-mises-a-jour-des-noeuds.md). */
+/** What hearthrack-node-updates publishes (docs/specs/2026-12-26-mises-a-jour-des-noeuds.md). */
 export const NODE_UPDATE_QUERIES = {
-  success: 'frame_node_updates_read_success',
-  pending: 'frame_node_update_pending',
-  held: 'frame_node_update_held',
-  reboot: 'frame_node_reboot_required',
-  listsAge: 'frame_node_apt_lists_age_seconds',
+  success: 'hearthrack_node_updates_read_success',
+  pending: 'hearthrack_node_update_pending',
+  held: 'hearthrack_node_update_held',
+  reboot: 'hearthrack_node_reboot_required',
+  listsAge: 'hearthrack_node_apt_lists_age_seconds',
 } as const
 
 export type NodeUpdateKey = keyof typeof NODE_UPDATE_QUERIES

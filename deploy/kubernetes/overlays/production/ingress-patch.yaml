@@ -6,10 +6,10 @@ metadata:
 spec:
   tls:
     - hosts:
-        - frame.REPLACE_YOUR_DOMAIN
+        - hearthrack.REPLACE_YOUR_DOMAIN
       secretName: cluster-control-prod-tls
   rules:
-    - host: frame.REPLACE_YOUR_DOMAIN
+    - host: hearthrack.REPLACE_YOUR_DOMAIN
       http:
         paths:
           - path: /

@@ -22,7 +22,7 @@ import (
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // PatchObserved upserts nodeName's entry in nt's status.nodes and writes back
@@ -55,13 +55,13 @@ import (
 func PatchObserved(
 	ctx context.Context,
 	c client.Client,
-	nt *framev1beta1.NodeTuning,
+	nt *hearthrackv1beta1.NodeTuning,
 	nodeName string,
-	observed framev1beta1.ObservedTuning,
+	observed hearthrackv1beta1.ObservedTuning,
 ) error {
 	key := client.ObjectKeyFromObject(nt)
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		fresh := &framev1beta1.NodeTuning{}
+		fresh := &hearthrackv1beta1.NodeTuning{}
 		if err := c.Get(ctx, key, fresh); err != nil {
 			return err
 		}
@@ -80,7 +80,7 @@ func PatchObserved(
 		// object, and resilient if a NodeTuning is created while an agent is
 		// already running.
 		if !found {
-			fresh.Status.Nodes = append(fresh.Status.Nodes, framev1beta1.NodeTuningNodeStatus{
+			fresh.Status.Nodes = append(fresh.Status.Nodes, hearthrackv1beta1.NodeTuningNodeStatus{
 				Name:     nodeName,
 				Observed: observed,
 			})

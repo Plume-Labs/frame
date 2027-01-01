@@ -33,7 +33,7 @@ const entry = (over: Partial<{ type: string; usable: string; placement: CephPlac
   cephPlacement: over.placement ?? null,
 })
 
-describe('capacité utilisable par la FrameStorage', () => {
+describe('capacité utilisable par la HearthStorage', () => {
   // The prod entry once applied: raw 11398044549120 B / replication 4,
   // as the controller computes it (bytesToQuantityString).
   it('affiche l-utilisable dès qu-une entrée ceph le porte, et le brut seulement sans elle', () => {
@@ -64,7 +64,7 @@ describe('placement ceph-mgr', () => {
       const m = placementSourceLine(p)
       return translate('en', m.key, m.params)
     }
-    expect(line(null)).toContain('not collected (no ceph FrameStorage entry)')
+    expect(line(null)).toContain('not collected (no ceph HearthStorage entry)')
     expect(line({ state: 'NotConfigured' })).toContain('no read-only dashboard account')
     expect(line({ state: 'AuthRefused', message: 'x', collectedAt: 'T' })).toBe(
       'min_size, CRUSH rule and CRUSH weight: the dashboard refused the account — no retry until the account in the Secret changes; showing the read of T',
@@ -96,7 +96,7 @@ describe('bandeau et poids CRUSH', () => {
       objects: objectHealth(prom, pools),
       mdArrays: mdArrays(prom.mdDisks, prom.mdRequired, prom.mdState),
       machines: [machine],
-      frameStorageCount: 1,
+      hearthStorageCount: 1,
       certificateNotAfter: null,
       now: 0,
     }).find((i) => i.code === 'osd-no-pg')!.text

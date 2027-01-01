@@ -22,7 +22,7 @@ resources:
 - metrics_reader_role.yaml
 # For each CRD, "Admin", "Editor" and "Viewer" roles are scaffolded by
 # default, aiding admins in cluster management. Those roles are
-# not used by the frame itself. You can comment the following lines
+# not used by the hearthrack itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
 - networkhealthpolicy_admin_role.yaml
 - networkhealthpolicy_editor_role.yaml
@@ -33,69 +33,67 @@ resources:
 - storagehealthpolicy_admin_role.yaml
 - storagehealthpolicy_editor_role.yaml
 - storagehealthpolicy_viewer_role.yaml
-- services_frameservice_admin_role.yaml
-- services_frameservice_editor_role.yaml
-- services_frameservice_viewer_role.yaml
-- frameresourcequota_admin_role.yaml
-- frameresourcequota_editor_role.yaml
-- frameresourcequota_viewer_role.yaml
+- services_hearthservice_admin_role.yaml
+- services_hearthservice_editor_role.yaml
+- services_hearthservice_viewer_role.yaml
+- hearthresourcequota_admin_role.yaml
+- hearthresourcequota_editor_role.yaml
+- hearthresourcequota_viewer_role.yaml
 - schedulingpolicy_admin_role.yaml
 - schedulingpolicy_editor_role.yaml
 - schedulingpolicy_viewer_role.yaml
-- framejob_admin_role.yaml
-- framejob_editor_role.yaml
-- framejob_viewer_role.yaml
-- framenode_admin_role.yaml
-- framenode_editor_role.yaml
-- framenode_viewer_role.yaml
-# FrameUser's triple is the odd one out: the editor and viewer roles carry no
-# frameusers/status rule, because status.passwordHash is an argon2id
+- hearthjob_admin_role.yaml
+- hearthjob_editor_role.yaml
+- hearthjob_viewer_role.yaml
+- hearthnode_admin_role.yaml
+- hearthnode_editor_role.yaml
+- hearthnode_viewer_role.yaml
+# HearthUser's triple is the odd one out: the editor and viewer roles carry no
+# hearthusers/status rule, because status.passwordHash is an argon2id
 # credential (F11). Only the admin tier may touch that subresource — which
-# stops the lower tiers writing a hash, not reading one, and only in company
-# with the validating webhook, since RBAC cannot distinguish the v1alpha1
-# spelling of the same field. See the header of frameuser_editor_role.yaml.
-- frameuser_admin_role.yaml
-- frameuser_editor_role.yaml
-- frameuser_viewer_role.yaml
-- frametask_admin_role.yaml
-- frametask_editor_role.yaml
-- frametask_viewer_role.yaml
-- framealert_admin_role.yaml
-- framealert_viewer_role.yaml
-- framealertsubscription_admin_role.yaml
-- framealertsubscription_viewer_role.yaml
-- framemachine_admin_role.yaml
-- framemachine_editor_role.yaml
-- framemachine_viewer_role.yaml
-- frameinstall_admin_role.yaml
-- frameinstall_editor_role.yaml
-- frameinstall_viewer_role.yaml
-- framestorage_admin_role.yaml
-- framestorage_editor_role.yaml
-- framestorage_viewer_role.yaml
-# FrameDiskClaim's editor role is scaffolded but deliberately unlabelled, same
-# pattern and reason as frameinstall above: creating a FrameDiskClaim destroys
+# stops the lower tiers writing a hash, not reading one. See the header of hearthuser_editor_role.yaml.
+- hearthuser_admin_role.yaml
+- hearthuser_editor_role.yaml
+- hearthuser_viewer_role.yaml
+- hearthtask_admin_role.yaml
+- hearthtask_editor_role.yaml
+- hearthtask_viewer_role.yaml
+- hearthalert_admin_role.yaml
+- hearthalert_viewer_role.yaml
+- hearthalertsubscription_admin_role.yaml
+- hearthalertsubscription_viewer_role.yaml
+- hearthmachine_admin_role.yaml
+- hearthmachine_editor_role.yaml
+- hearthmachine_viewer_role.yaml
+- hearthinstall_admin_role.yaml
+- hearthinstall_editor_role.yaml
+- hearthinstall_viewer_role.yaml
+- hearthstorage_admin_role.yaml
+- hearthstorage_editor_role.yaml
+- hearthstorage_viewer_role.yaml
+# HearthDiskClaim's editor role is scaffolded but deliberately unlabelled, same
+# pattern and reason as hearthinstall above: creating a HearthDiskClaim destroys
 # data, so only the admin and viewer tiers are meant to see it. See the header
-# of framediskclaim_editor_role.yaml.
-- framediskclaim_admin_role.yaml
-- framediskclaim_editor_role.yaml
-- framediskclaim_viewer_role.yaml
-# FrameOSDReplacement: same as FrameDiskClaim (admin and viewer tiers only),
-# it purges an OSD and wipes a disk. See frameosdreplacement_editor_role.yaml.
-- frameosdreplacement_admin_role.yaml
-- frameosdreplacement_editor_role.yaml
-- frameosdreplacement_viewer_role.yaml
-# FrameCephAction: admin and viewer tiers only (out, restart, noout lower
-# redundancy for a while). See framecephaction_editor_role.yaml.
-- framecephaction_admin_role.yaml
-- framecephaction_editor_role.yaml
-- framecephaction_viewer_role.yaml
-# FrameUpdate: admin and viewer tiers only (an update restarts the platform).
-# FrameRelease: viewer tier only, written by the updater alone.
-- frameupdate_admin_role.yaml
-- frameupdate_editor_role.yaml
-- frameupdate_viewer_role.yaml
-- framerelease_admin_role.yaml
-- framerelease_editor_role.yaml
-- framerelease_viewer_role.yaml
+# of hearthdiskclaim_editor_role.yaml.
+- hearthdiskclaim_admin_role.yaml
+- hearthdiskclaim_editor_role.yaml
+- hearthdiskclaim_viewer_role.yaml
+# HearthOSDReplacement: same as HearthDiskClaim (admin and viewer tiers only),
+# it purges an OSD and wipes a disk. See hearthosdreplacement_editor_role.yaml.
+- hearthosdreplacement_admin_role.yaml
+- hearthosdreplacement_editor_role.yaml
+- hearthosdreplacement_viewer_role.yaml
+# HearthCephAction: admin and viewer tiers only (out, restart, noout lower
+# redundancy for a while). See hearthcephaction_editor_role.yaml.
+- hearthcephaction_admin_role.yaml
+- hearthcephaction_editor_role.yaml
+- hearthcephaction_viewer_role.yaml
+# HearthUpdate: admin and viewer tiers only (an update restarts the platform).
+# HearthRelease: viewer tier only, written by the updater alone.
+- hearthupdate_admin_role.yaml
+- hearthupdate_editor_role.yaml
+- hearthupdate_viewer_role.yaml
+- hearthrelease_admin_role.yaml
+- hearthrelease_editor_role.yaml
+- hearthrelease_viewer_role.yaml
 

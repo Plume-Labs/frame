@@ -222,7 +222,7 @@ describe('the create dialog never shows the serial it asks for', () => {
   })
 })
 
-// Creating a FrameInstall wipes disks. The editor tier does not get it, and
+// Creating a HearthInstall wipes disks. The editor tier does not get it, and
 // the screen must agree with the RBAC rather than offer a button the
 // apiserver will refuse. Two inputs, both reachable from the one call site:
 // the previous string-tier signature had 'editor' and 'viewer' cases no

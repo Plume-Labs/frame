@@ -4,7 +4,7 @@
  * phases the API already gives; nothing here estimates a quantity or a duration.
  */
 import type { MessageKey } from '@/i18n'
-import type { UpdateRequestView } from '@/lib/frame-sdk'
+import type { UpdateRequestView } from '@/lib/hearthrack-sdk'
 import type { Progress } from '@/lib/inference-manager'
 import { PHASE_ORDER, type Install, type InstallPhase } from '@/lib/installs'
 import { currentStepIndex, REPLACEMENT_STEPS, type OSDReplacement } from '@/lib/osd-replacement'

@@ -1,6 +1,6 @@
-// Package objects provides FrameService type "objects": one S3 bucket, asked
+// Package objects provides HearthService type "objects": one S3 bucket, asked
 // for through a Rook ObjectBucketClaim on the ceph-bucket StorageClass. The
-// object store itself stays outside Frame.
+// object store itself stays outside Hearthrack.
 //
 // The rules are the postgres provider's, for the same reason: the claim holds
 // data, since its storage class deletes the bucket with it.
@@ -10,7 +10,7 @@
 //   - A claim that exists is taken only by adoptUID, its real UID, compared on
 //     every pass. Adoption writes metadata (label, annotations) and never the
 //     spec, which is immutable and belongs to whoever rendered it.
-//   - A claim is created only with create="true", for a FrameService that never
+//   - A claim is created only with create="true", for a HearthService that never
 //     served. One that served and lost its claim degrades; a new claim would
 //     be an empty bucket under the same name.
 package objects
@@ -37,7 +37,7 @@ import (
 // a backup brings the label back under a new UID.
 const bindingNone = "none"
 
-const ClaimedUIDAnnotation = "services.plume-labs.io/claimed-uid"
+const ClaimedUIDAnnotation = "services.hearthrack.com/claimed-uid"
 
 // Reasons, all of which wait for a person except Pending and Bound.
 const (
@@ -76,18 +76,18 @@ func (p *Provider) ParameterSchema() *provider.Schema {
 			},
 			"create": {
 				Type:        "string",
-				Description: "true creates the claim if this FrameService never served. Without it, nothing is ever created.",
+				Description: "true creates the claim if this HearthService never served. Without it, nothing is ever created.",
 				Enum:        []apiextensionsv1.JSON{{Raw: []byte(`"true"`)}},
 			},
 			"claimName": {
 				Type: "string",
-				Description: "Name of the ObjectBucketClaim, and of its ConfigMap and Secret. Defaults to the FrameService name, " +
+				Description: "Name of the ObjectBucketClaim, and of its ConfigMap and Secret. Defaults to the HearthService name, " +
 					"which the binding Secret also defaults to: name the existing claim here, or move spec.binding.secretName.",
 				Pattern: `^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`, // at most 63: the schema subset has no MaxLength
 			},
 			"bucketName": {
 				Type:        "string",
-				Description: "generateBucketName of a claim being created: the prefix of the bucket's name. Defaults to the FrameService name. Ignored on adoption.",
+				Description: "generateBucketName of a claim being created: the prefix of the bucket's name. Defaults to the HearthService name. Ignored on adoption.",
 				Pattern:     `^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`,
 			},
 			"binding": {
@@ -113,7 +113,7 @@ func degraded(reason, format string, args ...any) provider.Result {
 }
 
 // Reconcile converges the claim, or says why it will not.
-func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Result, error) {
+func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Result, error) {
 	params := provider.Params(svc.Spec.Parameters)
 	adoptUID, create := params["adoptUID"], params["create"] == "true"
 
@@ -138,12 +138,12 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	}
 
 	if other := obc.GetLabels()[bucketclaim.OwnerLabel]; other != "" && other != svc.Name {
-		return degraded(ReasonNotOwned, "the bucket claim %s belongs to FrameService %s: not taken", name, other), nil
+		return degraded(ReasonNotOwned, "the bucket claim %s belongs to HearthService %s: not taken", name, other), nil
 	}
 	claimed := obc.GetLabels()[bucketclaim.OwnerLabel] == svc.Name && obc.GetAnnotations()[ClaimedUIDAnnotation] == string(obc.GetUID())
 	if adoptUID != string(obc.GetUID()) && (adoptUID != "" || !create || !claimed) {
 		return degraded(ReasonNotOwned,
-			"a bucket claim %s exists (UID %s) and this FrameService does not claim it: set adoptUID to take it over",
+			"a bucket claim %s exists (UID %s) and this HearthService does not claim it: set adoptUID to take it over",
 			obc.GetName(), obc.GetUID()), nil
 	}
 	if class, _, _ := unstructured.NestedString(obc.Object, "spec", "storageClassName"); class != bucketclaim.Class {
@@ -178,7 +178,7 @@ func (p *Provider) Reconcile(ctx context.Context, svc *servicesv1beta1.FrameServ
 	return provider.Result{Ready: true, Reason: ReasonBound, Message: fmt.Sprintf("bucket claim %s bound", obc.GetName())}, nil
 }
 
-func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.FrameService, name, adoptUID string, create bool, prefix string, none bool) (provider.Result, error) {
+func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.HearthService, name, adoptUID string, create bool, prefix string, none bool) (provider.Result, error) {
 	switch {
 	case adoptUID != "":
 		return degraded(ReasonAdoptionMissing, "bucket claim %s (UID %s) does not exist: nothing created", name, adoptUID), nil
@@ -229,9 +229,9 @@ func (p *Provider) reconcileAbsent(ctx context.Context, svc *servicesv1beta1.Fra
 	return degraded(ReasonProvisioning, "bucket claim %s created, waiting for it to bind", name), nil
 }
 
-// claim marks the claim as this FrameService's. Metadata only: the spec is
+// claim marks the claim as this HearthService's. Metadata only: the spec is
 // immutable and not ours.
-func (p *Provider) claim(ctx context.Context, obc *unstructured.Unstructured, svc *servicesv1beta1.FrameService) error {
+func (p *Provider) claim(ctx context.Context, obc *unstructured.Unstructured, svc *servicesv1beta1.HearthService) error {
 	err := bucketclaim.Merge(ctx, p.client, obc, map[string]any{"metadata": map[string]any{
 		"labels": map[string]any{bucketclaim.OwnerLabel: svc.Name},
 		"annotations": map[string]any{
@@ -266,7 +266,7 @@ func (e *incompleteError) Error() string { return e.what }
 // read gets the claim's data, as far as it goes: a partial answer comes back
 // with its error. Both Bind and Reconcile use it, so they cannot disagree on
 // what a usable claim is.
-func (p *Provider) read(ctx context.Context, svc *servicesv1beta1.FrameService, withSecret bool) (claimData, error) {
+func (p *Provider) read(ctx context.Context, svc *servicesv1beta1.HearthService, withSecret bool) (claimData, error) {
 	var d claimData
 	var cm corev1.ConfigMap
 	key := client.ObjectKey{Namespace: svc.Namespace, Name: claimName(svc)}
@@ -301,14 +301,14 @@ func (p *Provider) read(ctx context.Context, svc *servicesv1beta1.FrameService, 
 }
 
 // claimName is the claim's name, and its ConfigMap's and Secret's.
-func claimName(svc *servicesv1beta1.FrameService) string {
+func claimName(svc *servicesv1beta1.HearthService) string {
 	return cmp.Or(provider.Params(svc.Spec.Parameters)["claimName"], svc.Name)
 }
 
 // Bind publishes the keys an ObjectBucketClaim gives its consumers, so a
 // consumer's own mapping keeps working, plus endpoint: the internal URL. It
 // refuses, publishing nothing, when a key a consumer needs is missing.
-func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.FrameService) (provider.Binding, error) {
+func (p *Provider) Bind(ctx context.Context, svc *servicesv1beta1.HearthService) (provider.Binding, error) {
 	none := provider.Params(svc.Spec.Parameters)["binding"] == bindingNone
 	d, err := p.read(ctx, svc, !none)
 	if err != nil {

@@ -8,8 +8,8 @@ import {
   RegistryAlert,
   alertRegistryPath,
   alertSubscriptionsPath,
-  createFrameClient,
-} from '@/lib/frame-sdk'
+  createHearthrackClient,
+} from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -32,7 +32,7 @@ import { BellSlash, BellRinging } from '@phosphor-icons/react'
 import { useI18n } from '@/i18n/context'
 import { PageHeader } from '@/components/Primitives'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const DURATIONS = [
   { label: '15m', minutes: 15 },
@@ -51,20 +51,20 @@ const TONE: Record<string, string> = {
 export function AlertsView() {
   const { t, tn, locale } = useI18n()
   // Alertmanager's own API, not a Kubernetes object — nothing to watch.
-  const { state, reload } = useLiveResource<AlertsStatus | null>(() => frame.cluster.alerts(), [], [], 30_000)
+  const { state, reload } = useLiveResource<AlertsStatus | null>(() => hearthrack.cluster.alerts(), [], [], 30_000)
   const { state: silenceState, reload: reloadSilences } = useLiveResource<AlertSilence[]>(
-    () => frame.cluster.silences(),
+    () => hearthrack.cluster.silences(),
     [],
     [],
     30_000,
   )
   const { state: registryState } = useLiveResource<RegistryAlert[]>(
-    () => frame.cluster.alertRegistry(),
+    () => hearthrack.cluster.alertRegistry(),
     [],
     [alertRegistryPath()],
   )
   const { state: subsState } = useLiveResource<AlertSubscriptionHealth[]>(
-    () => frame.cluster.alertSubscriptions(),
+    () => hearthrack.cluster.alertSubscriptions(),
     [],
     [alertSubscriptionsPath()],
   )
@@ -95,7 +95,7 @@ export function AlertsView() {
     if (!silenceTarget) return
     setBusy(true)
     try {
-      await frame.cluster.silenceAlert(silenceTarget, duration, 'frame-ui')
+      await hearthrack.cluster.silenceAlert(silenceTarget, duration, 'hearthrack-ui')
       toast.success(t('al.silenced', { name: silenceTarget.name }))
       setSilenceTarget(null)
       reloadAll()
@@ -109,7 +109,7 @@ export function AlertsView() {
   async function expire(s: AlertSilence) {
     setExpiring(s.id)
     try {
-      await frame.cluster.expireSilence(s.id)
+      await hearthrack.cluster.expireSilence(s.id)
       toast.success(t('al.lifted'), { description: s.matchers })
       reloadAll()
     } catch (e) {

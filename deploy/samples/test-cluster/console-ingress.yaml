@@ -14,23 +14,23 @@
 # WAN. Point the DNS A record at a private address, so the name resolves
 # everywhere and answers only on the LAN.
 #
-# The certificate is issued by `frame-auth-ca`, the same in-cluster CA that
+# The certificate is issued by `hearthrack-auth-ca`, the same in-cluster CA that
 # already issues authd's serving certificate, rather than by a new one — one
 # root to trust on each device you sign in from instead of two.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: frame-console-tls
+  name: hearthrack-console-tls
   namespace: cluster-control
 spec:
-  secretName: frame-console-tls
+  secretName: hearthrack-console-tls
   duration: 8760h # 1 year
   renewBefore: 720h # 30 days
   commonName: console.example.com
   dnsNames:
     - console.example.com
   issuerRef:
-    name: frame-auth-ca
+    name: hearthrack-auth-ca
     kind: Issuer
     group: cert-manager.io
 ---
@@ -46,7 +46,7 @@ spec:
   tls:
     - hosts:
         - console.example.com
-      secretName: frame-console-tls
+      secretName: hearthrack-console-tls
   rules:
     - host: console.example.com
       http:

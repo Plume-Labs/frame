@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // write lays out a file under root, the way sysfs presents it.
@@ -290,13 +290,13 @@ func TestABondSaysWhetherAnyoneBroughtItUp(t *testing.T) {
 func TestAHungReadDoesNotHoldTheCaller(t *testing.T) {
 	release := make(chan struct{})
 	var inFlight, overlaps atomic.Int32
-	c := &NetworkCollector{read: func() *framev1beta1.MachineNetwork {
+	c := &NetworkCollector{read: func() *hearthrackv1beta1.MachineNetwork {
 		if inFlight.Add(1) > 1 { // one at a time: nothing else runs while the first hangs
 			overlaps.Add(1)
 		}
 		defer inFlight.Add(-1)
 		<-release
-		return &framev1beta1.MachineNetwork{Error: "done"}
+		return &hearthrackv1beta1.MachineNetwork{Error: "done"}
 	}}
 	if got := c.Latest(time.Millisecond); got != nil {
 		t.Fatalf("%+v", got)
@@ -317,12 +317,12 @@ func TestAReadThatHangsLeavesTheLastReport(t *testing.T) {
 	block := make(chan struct{})
 	defer close(block)
 	first := true
-	c := &NetworkCollector{read: func() *framev1beta1.MachineNetwork {
+	c := &NetworkCollector{read: func() *hearthrackv1beta1.MachineNetwork {
 		if !first {
 			<-block
 		}
 		first = false
-		return &framev1beta1.MachineNetwork{Error: "first"}
+		return &hearthrackv1beta1.MachineNetwork{Error: "first"}
 	}}
 	if got := c.Latest(time.Second); got == nil || got.Error != "first" {
 		t.Fatalf("%+v", got)
@@ -339,9 +339,9 @@ func TestAReadThatHangsLeavesTheLastReport(t *testing.T) {
 
 func TestEachCallAfterAFinishedReadStartsAnother(t *testing.T) {
 	var reads atomic.Int32
-	c := &NetworkCollector{read: func() *framev1beta1.MachineNetwork {
+	c := &NetworkCollector{read: func() *hearthrackv1beta1.MachineNetwork {
 		reads.Add(1)
-		return &framev1beta1.MachineNetwork{}
+		return &hearthrackv1beta1.MachineNetwork{}
 	}}
 	c.Latest(time.Second)
 	c.Latest(time.Second)

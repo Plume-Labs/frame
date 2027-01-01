@@ -15,18 +15,18 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
 // emailPattern mirrors the CRD's own validation
-// (`+kubebuilder:validation:Pattern` on FrameUserSpec.Email in
-// api/frame/v1beta1/frameuser_types.go): no '@' or whitespace on either side of
+// (`+kubebuilder:validation:Pattern` on HearthUserSpec.Email in
+// api/hearthrack/v1beta1/hearthuser_types.go): no '@' or whitespace on either side of
 // exactly one '@'. Checking it here means a malformed email is rejected with
 // a clean 400 instead of surfacing as an opaque admission-webhook failure
 // after the Secret has already been consulted.
 var emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
 
-// handleBootstrap creates the very first FrameUser, as an admin, then deletes
+// handleBootstrap creates the very first HearthUser, as an admin, then deletes
 // the one-shot Secret that authorized it.
 //
 // Two independent locks close this door, deliberately: AdminCount() > 0
@@ -35,7 +35,7 @@ var emailPattern = regexp.MustCompile(`^[^@\s]+@[^@\s]+$`)
 // a stale Secret still can't use it. Neither lock alone is enough: the count
 // check is what makes a second call 404 instead of leaking whether a stale
 // token is "merely" wrong; the Secret delete is what makes the token itself
-// worthless afterward, independent of the FrameUser being deleted, edited or
+// worthless afterward, independent of the HearthUser being deleted, edited or
 // never created (Store.Create failing halfway through the request would
 // otherwise leave a permanently valid token around, e.g. after a rollback).
 func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
@@ -77,26 +77,26 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
-	name := frameUserNameForEmail(body.Email)
+	name := hearthUserNameForEmail(body.Email)
 	if name == "" {
 		http.Error(w, "invalid request", http.StatusBadRequest)
 		return
 	}
 
-	user := &framev1beta1.FrameUser{
+	user := &hearthrackv1beta1.HearthUser{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: s.cfg.Namespace},
-		Spec: framev1beta1.FrameUserSpec{
+		Spec: hearthrackv1beta1.HearthUserSpec{
 			Email: body.Email,
-			Role:  framev1beta1.RoleAdmin,
+			Role:  hearthrackv1beta1.RoleAdmin,
 			// The first admin enrols a passkey next (POST /auth/register/*,
 			// once they have a session); it does not get a password by
 			// default.
-			PasswordAuth: framev1beta1.PasswordDisabled,
+			PasswordAuth: hearthrackv1beta1.PasswordDisabled,
 		},
 	}
 	if err := s.cfg.Store.Create(r.Context(), user); err != nil {
 		// Never log the token; this is a Kubernetes API error about the
-		// FrameUser object, not the request body.
+		// HearthUser object, not the request body.
 		slog.Error("bootstrap: failed to create the first admin", "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
@@ -111,7 +111,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	// already spent — AdminCount() > 0 now closes /auth/bootstrap for good.
 	// Returning 204 without a session would leave the freshly-created admin
 	// unreachable: no password (authd serves no password login), no credential yet,
-	// and no way back in short of hand-editing the FrameUser's status or
+	// and no way back in short of hand-editing the HearthUser's status or
 	// deleting the ValidatingWebhookConfiguration that guards the last
 	// admin.
 	if !s.setSession(w, user) {
@@ -120,7 +120,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// deleteBootstrapSecret is best-effort on purpose: the FrameUser already
+// deleteBootstrapSecret is best-effort on purpose: the HearthUser already
 // exists by the time this runs, and the AdminCount guard above closes
 // /auth/bootstrap regardless of whether this delete succeeds. A failure here
 // is logged for an operator to clean up by hand, not returned as a request
@@ -145,7 +145,7 @@ func (s *Server) deleteBootstrapSecret(r *http.Request) {
 	}
 }
 
-// frameUserNameForEmail derives a deterministic, valid Kubernetes object name
+// hearthUserNameForEmail derives a deterministic, valid Kubernetes object name
 // from an email address. An email is not a legal object name (RFC 1123
 // subdomain: lowercase alphanumerics, '-' and '.', starting/ending
 // alphanumeric) — most obviously because of the '@' — so this lowercases the
@@ -165,7 +165,7 @@ func (s *Server) deleteBootstrapSecret(r *http.Request) {
 // email-uniqueness check — see the invite route's own case-insensitive
 // lookup — it only keeps the *name* collision-free once uniqueness has
 // already been established by email.
-func frameUserNameForEmail(email string) string {
+func hearthUserNameForEmail(email string) string {
 	lower := strings.ToLower(email)
 	spelled := strings.ReplaceAll(lower, "@", "-at-")
 

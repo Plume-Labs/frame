@@ -1,4 +1,4 @@
-import { CapacityResource, ForecastStatus, coreListPath, createFrameClient } from '@/lib/frame-sdk'
+import { CapacityResource, ForecastStatus, coreListPath, createHearthrackClient } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -12,7 +12,7 @@ import type { MessageKey } from '@/i18n'
 import { PageHeader } from '@/components/Primitives'
 import { fixed } from '@/i18n'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 // Resource and forecast metric names come from the SDK; map the known ones.
 const RESOURCE_LABEL: Record<string, MessageKey> = {
@@ -28,7 +28,7 @@ const tone = (p: number) => inverseScoreClass(p, 75, 90)
 export function CapacityView() {
   const { t } = useI18n()
   const { state, reload } = useLiveResource<CapacityResource[]>(
-    () => frame.cluster.capacity(),
+    () => hearthrack.cluster.capacity(),
     [],
     // Allocatable/requested come straight from Node and Pod objects, watched.
     [coreListPath('nodes'), coreListPath('pods')],
@@ -97,7 +97,7 @@ function ForecastCard() {
   const { t } = useI18n()
   // A Prometheus projection over a 3h history — a "days to full" number that
   // does not need to be fresher than a minute, unlike the gauges above it.
-  const { state } = useLiveResource<ForecastStatus | null>(() => frame.cluster.forecast(), [], [], 60_000)
+  const { state } = useLiveResource<ForecastStatus | null>(() => hearthrack.cluster.forecast(), [], [], 60_000)
   const fc = state.phase === 'ready' ? state.data : null
   return (
     <Card>

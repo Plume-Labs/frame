@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { bmcEvent, filterEvents } from '@/lib/bmc-events'
-import type { ClusterEvent } from '@/lib/frame-sdk'
+import type { ClusterEvent } from '@/lib/hearthrack-sdk'
 
 const ev = (reason: string, involvedObject: string): ClusterEvent => ({
   reason,
@@ -13,8 +13,8 @@ const ev = (reason: string, involvedObject: string): ClusterEvent => ({
 describe('filterEvents', () => {
   const events = [
     ...Array.from({ length: 300 }, (_, i) => ({ ...ev('Pulled', `Pod/p-${i}`), type: 'Normal' })),
-    ev('BMCWarning', 'FrameMachine/machine-a'),
-    ev('BMCCritical', 'FrameMachine/machine-b'),
+    ev('BMCWarning', 'HearthMachine/machine-a'),
+    ev('BMCCritical', 'HearthMachine/machine-b'),
     ev('BackOff', 'Pod/machine-b-agent'),
   ]
 
@@ -32,19 +32,19 @@ describe('filterEvents', () => {
 
   it('cherche une machine dans le nom de l’objet, sans casse', () => {
     const got = filterEvents(events, 'all', ' MACHINE-B ', 1000)
-    expect(got.map((e) => e.involvedObject)).toEqual(['FrameMachine/machine-b', 'Pod/machine-b-agent'])
+    expect(got.map((e) => e.involvedObject)).toEqual(['HearthMachine/machine-b', 'Pod/machine-b-agent'])
   })
 })
 
 describe('bmcEvent', () => {
   it('lit la sévérité et la machine d’un événement BMC', () => {
-    expect(bmcEvent(ev('BMCCritical', 'FrameMachine/machine-a'))).toEqual({ severity: 'critical', machine: 'machine-a' })
-    expect(bmcEvent(ev('BMCWarning', 'FrameMachine/machine-a'))?.severity).toBe('warning')
+    expect(bmcEvent(ev('BMCCritical', 'HearthMachine/machine-a'))).toEqual({ severity: 'critical', machine: 'machine-a' })
+    expect(bmcEvent(ev('BMCWarning', 'HearthMachine/machine-a'))?.severity).toBe('warning')
   })
 
   it('ignore tout autre événement, même sur une machine', () => {
-    expect(bmcEvent(ev('PowerAction', 'FrameMachine/machine-a'))).toBeNull()
+    expect(bmcEvent(ev('PowerAction', 'HearthMachine/machine-a'))).toBeNull()
     expect(bmcEvent(ev('BMCCritical', 'Pod/machine-a'))).toBeNull()
-    expect(bmcEvent(ev('BMCCritical', 'FrameMachine'))).toBeNull()
+    expect(bmcEvent(ev('BMCCritical', 'HearthMachine'))).toBeNull()
   })
 })

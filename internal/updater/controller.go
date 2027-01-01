@@ -23,18 +23,18 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	framev1beta1 "github.com/hearthrack/hearthrack/api/frame/v1beta1"
+	hearthrackv1beta1 "github.com/hearthrack/hearthrack/api/hearthrack/v1beta1"
 )
 
-// SetupWithManager runs the reconciler for every FrameUpdate. One worker, on
+// SetupWithManager runs the reconciler for every HearthUpdate. One worker, on
 // purpose: the "one update at a time" check in Reconcile reads the other
 // requests before writing its own Applying, which is only safe when no second
 // reconcile can be between the read and the write. Leader election keeps the
 // same promise across replicas.
 func (r *Reconciler) SetupWithManager(mgr ctrl.Manager) error {
 	return ctrl.NewControllerManagedBy(mgr).
-		For(&framev1beta1.FrameUpdate{}).
-		Named("frameupdate-updater").
+		For(&hearthrackv1beta1.HearthUpdate{}).
+		Named("hearthupdate-updater").
 		WithOptions(controller.Options{MaxConcurrentReconciles: 1}).
 		Complete(reconcile.Func(func(ctx context.Context, req reconcile.Request) (reconcile.Result, error) {
 			after, err := r.Reconcile(ctx, req.Name)

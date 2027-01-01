@@ -31,9 +31,9 @@ const (
 	endpointParam      = "endpoint"
 
 	// allowAdoptionAnnotation, "true", is the Deployment's own consent. Without
-	// it, the right to create a FrameService would be the right to edit any
+	// it, the right to create a HearthService would be the right to edit any
 	// Deployment beside it, by the manager's hand.
-	allowAdoptionAnnotation = "services.plume-labs.io/allow-adoption"
+	allowAdoptionAnnotation = "services.hearthrack.com/allow-adoption"
 )
 
 // managedElsewhere are the labels and annotations by which another tool says an
@@ -50,11 +50,11 @@ var managedElsewhere = []string{
 // adopt manages a Deployment this provider did not create. All it ever writes is the
 // image and arguments of its one container, and only as parameters.acceptChanges
 // approves. Nothing is marked as ours, and nothing gets an owner reference: with one,
-// deleting the FrameService with --cascade=foreground would collect the server.
+// deleting the HearthService with --cascade=foreground would collect the server.
 //
 // nolint:gocyclo // one refusal after another, before the only write
 func (p *Provider) adopt(
-	ctx context.Context, svc *servicesv1beta1.FrameService, cacheName string, m model, args []string,
+	ctx context.Context, svc *servicesv1beta1.HearthService, cacheName string, m model, args []string,
 ) (provider.Result, error) {
 	var d appsv1.Deployment
 	if err := p.client.Get(ctx, client.ObjectKeyFromObject(svc), &d); apierrors.IsNotFound(err) {
@@ -214,16 +214,16 @@ func sameImage(a, b string) bool {
 
 // foreignObject is an object where this instance would write one, and that it did
 // not make. Writing it would lend the manager's rights to whoever may create a
-// FrameService.
+// HearthService.
 type foreignObject struct{ kind, name string }
 
 func (f *foreignObject) Error() string {
-	return fmt.Sprintf("%s %s exists and is not this FrameService's: delete it, or name the FrameService otherwise. "+
+	return fmt.Sprintf("%s %s exists and is not this HearthService's: delete it, or name the HearthService otherwise. "+
 		"Only a Deployment set up by hand can be taken over, with parameters.adopt", f.kind, f.name)
 }
 
 // ensureOwn refuses an object that exists and that svc does not control.
-func ensureOwn(svc *servicesv1beta1.FrameService, kind string, o client.Object) error {
+func ensureOwn(svc *servicesv1beta1.HearthService, kind string, o client.Object) error {
 	if o.GetResourceVersion() != "" && !metav1.IsControlledBy(o, svc) && !keyGiven(svc, o) {
 		return &foreignObject{kind, o.GetName()}
 	}
@@ -232,7 +232,7 @@ func ensureOwn(svc *servicesv1beta1.FrameService, kind string, o client.Object) 
 
 // ensureOwnAll checks everything Reconcile writes before it writes any of it. Each
 // write checks again, on what it is about to overwrite.
-func (p *Provider) ensureOwnAll(ctx context.Context, svc *servicesv1beta1.FrameService) error {
+func (p *Provider) ensureOwnAll(ctx context.Context, svc *servicesv1beta1.HearthService) error {
 	for _, o := range []struct {
 		kind, name string
 		object     client.Object

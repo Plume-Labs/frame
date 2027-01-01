@@ -4,8 +4,8 @@ Operating the Hearthrack operator: what healthy looks like, what breaks, and wha
 to do about it. Every timing and command here was measured against the k3s
 test cluster, not inferred from the manifests.
 
-Throughout: the manager is the Deployment `frame-controller-manager` in
-namespace `frame-system`.
+Throughout: the manager is the Deployment `hearthrack-controller-manager` in
+namespace `hearthrack-system`.
 
 ## Is it healthy?
 
@@ -13,20 +13,20 @@ Four things, in the order they fail:
 
 ```bash
 # 1. The manager is running.
-kubectl get deploy -n frame-system frame-controller-manager
+kubectl get deploy -n hearthrack-system hearthrack-controller-manager
 
 # 2. Exactly one replica holds the leader lease, and it is being renewed.
-kubectl get lease -n frame-system b9bf5a0e.plume-labs.io \
+kubectl get lease -n hearthrack-system b9bf5a0e.hearthrack.com \
   -o custom-columns='HOLDER:.spec.holderIdentity,TRANSITIONS:.spec.leaseTransitions,RENEW:.spec.renewTime'
 
 # 3. The webhook certificate is issued and not near expiry.
-kubectl get certificate -n frame-system \
+kubectl get certificate -n hearthrack-system \
   -o custom-columns='NAME:.metadata.name,READY:.status.conditions[?(@.type=="Ready")].status,NOTAFTER:.status.notAfter,RENEW:.status.renewalTime'
 
 # 4. The CA in the webhook configurations matches the certificate that was issued.
-CA=$(kubectl get secret -n frame-system webhook-server-cert -o jsonpath='{.data.ca\.crt}')
+CA=$(kubectl get secret -n hearthrack-system webhook-server-cert -o jsonpath='{.data.ca\.crt}')
 for k in validatingwebhookconfiguration mutatingwebhookconfiguration; do
-  for n in $(kubectl get $k -o name | grep frame); do
+  for n in $(kubectl get $k -o name | grep hearthrack); do
     B=$(kubectl get $n -o jsonpath='{.webhooks[0].clientConfig.caBundle}')
     [ "$B" = "$CA" ] && echo "$n OK" || echo "$n MISMATCH"
   done
@@ -37,7 +37,7 @@ The single check that covers all four at once, because it exercises the whole
 path — apiserver to webhook over TLS, with `failurePolicy: Fail` behind it:
 
 ```bash
-kubectl apply --dry-run=server -f config/samples/frame_v1beta1_framejob.yaml
+kubectl apply --dry-run=server -f config/samples/hearthrack_v1beta1_hearthjob.yaml
 ```
 
 A success means the apiserver reached both the mutating and the validating
@@ -55,37 +55,22 @@ If you must write a CR while the manager is unrecoverable, delete the webhook
 configurations, do the write, and reinstall them:
 
 ```bash
-kubectl delete validatingwebhookconfiguration frame-validating-webhook-configuration
-kubectl delete mutatingwebhookconfiguration frame-mutating-webhook-configuration
+kubectl delete validatingwebhookconfiguration hearthrack-validating-webhook-configuration
+kubectl delete mutatingwebhookconfiguration hearthrack-mutating-webhook-configuration
 # ... write the CR, unvalidated and undefaulted ...
-make deploy-production IMG=<registry>/frame-controller:<tag> \
-  IMG_PROVISIOND=<registry>/frame-provisiond:<tag>             # or: helm upgrade, which recreates both
+make deploy-production IMG=<registry>/hearthrack-controller:<tag> \
+  IMG_PROVISIOND=<registry>/hearthrack-provisiond:<tag>             # or: helm upgrade, which recreates both
 ```
 
 Reach for this only when the alternative is worse. The defaulting webhook is
 what fills in fields the controllers assume are set, so an object written this
 way can be one the reconcile loop has never had to handle.
 
-**That escape hatch does not cover conversion, and conversion is worse.** Each
-CRD also declares `conversion.strategy: Webhook` pointing at the same
-manager's `/convert`, and CRD conversion is configured *on the CRD*, not in a
-`ValidatingWebhookConfiguration` you can delete. With the manager
-unreachable, every read and write of a Hearthrack kind fails at **both** versions —
-including `kubectl get`, which the paragraph above says is unaffected. It is
-unaffected only for the single-version CRDs of the pre-freeze install.
-
-There is no safe local escape hatch for that: setting `strategy: None` on a
-live CRD makes the apiserver hand back stored `v1beta1` bytes to a `v1alpha1`
-client unconverted, which is how fields get silently dropped. Fix the manager
-instead; that is what `failurePolicy` and the leader lease's takeover
-are for, and it is the argument for `replicaCount: 2` restated in
-sharper terms.
-
 ## Failover
 
 Leader election is wired (`--leader-elect`) and 2 replicas is a supported
 configuration — `replicaCount: 2` in the chart, or
-`kubectl scale deploy -n frame-system frame-controller-manager --replicas=2`.
+`kubectl scale deploy -n hearthrack-system hearthrack-controller-manager --replicas=2`.
 
 Measured behaviour, force-deleting the leader pod (no graceful lease release,
 the worst case):
@@ -111,12 +96,12 @@ where *nobody can write a Hearthrack CR at all*.
 Helm installs for production should start from
 `charts/hearthrack/values-production.yaml` (`replicaCount: 2` and a
 PodDisruptionBudget). The kustomize path (`make deploy-production`) stays at one
-replica: scale it with `kubectl scale deploy -n frame-system
-frame-controller-manager --replicas=2` and add your own PodDisruptionBudget.
+replica: scale it with `kubectl scale deploy -n hearthrack-system
+hearthrack-controller-manager --replicas=2` and add your own PodDisruptionBudget.
 
 ## Certificates
 
-cert-manager issues the webhook cert from the `frame-selfsigned-issuer`
+cert-manager issues the webhook cert from the `hearthrack-selfsigned-issuer`
 Issuer, and the cainjector keeps the CA bundle in both webhook configurations
 in sync. Certificates are 90-day, renewed at 60 days — check `renewalTime`
 above, not `notAfter`.
@@ -125,82 +110,18 @@ If a cert is stuck, force reissue by deleting the Secret; cert-manager
 recreates it and the cainjector re-injects:
 
 ```bash
-kubectl delete secret -n frame-system webhook-server-cert
-kubectl rollout restart deploy -n frame-system frame-controller-manager
+kubectl delete secret -n hearthrack-system webhook-server-cert
+kubectl rollout restart deploy -n hearthrack-system hearthrack-controller-manager
 ```
 
 The restart matters: the manager reads the cert from a mounted volume, and
 kubelet's Secret refresh is not immediate.
 
-> `frame-metrics-certs` is also issued and auto-renewed, but the manager does
+> `hearthrack-metrics-certs` is also issued and auto-renewed, but the manager does
 > not mount it — the metrics cert patch is commented out in
 > `config/default/kustomization.yaml`, so metrics are served with
 > controller-runtime's own self-signed cert. The Certificate is currently dead
 > weight rather than a misconfiguration, but it looks load-bearing and is not.
-
-## Migrating the storage version
-
-`.status.storedVersions` on a CRD only grows. The apiserver appends the new
-storage version the moment an apply makes it the storage version — whether or
-not anything is ever stored at it — and **never removes an entry**: not on its
-own, not once the last object at the old version has been rewritten, not ever.
-A version cannot be dropped from `spec.versions` while it appears in
-`storedVersions`, so the list has to be pruned by hand, and that patch is a
-*claim* that nothing is stored at the old version any more. Objects are
-rewritten at the storage version on any write, so a no-op annotation patch is
-enough; a kind with **zero** objects has nothing to rewrite and the status
-patch is its whole migration.
-
-Order matters. Apply the CRDs and roll out the manager that serves `/convert`
-**first**: a two-version CRD with `strategy: Webhook` and nothing answering
-`/convert` fails every read and write of that kind.
-
-> **Experimental.** This migration has been rehearsed on a throwaway Kind cluster
-> only, never on a long-lived one. Back up first, and run the dry run before
-> `--apply`. See [known-limitations.md](known-limitations.md).
-
-```bash
-./hack/migrate-storage-version.sh            # dry run, changes nothing
-./hack/migrate-storage-version.sh --apply
-```
-
-**Run it as a cluster administrator.** It needs `patch` on every Hearthrack
-resource *and* `patch` on `customresourcedefinitions/status` — none of the
-`*-admin-role` tiers grant the latter, and none should: that one verb changes
-which version is stored for *any* CRD in the cluster, for any operator. There
-is deliberately no narrow, bindable role for this; see "Running the
-storage-version migration" in [deployment.md](deployment.md).
-
-The script fails loudly rather than half-finishing: it refuses to touch a CRD
-whose storage version is not the one it is migrating to, it aborts rather than
-treat a failed listing as "no objects", and it exits non-zero if a CRD does not
-end at a single stored version — in which case that CRD's old version must not
-be removed.
-
-**Check the Argo Workflows before running it against a cluster with completed
-FrameJobs on it.** Rewriting a FrameJob re-triggers its controller, which is
-wanted — the legacy stored `status.phase` does not survive conversion, and only
-a reconcile puts a real `Ready` condition in its place — but if a job's Workflow
-has been garbage-collected the controller's `IsNotFound` branch creates a new
-one and silently re-runs a completed job.
-
-```bash
-kubectl get framejobs -A \
-  -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,WF:.status.argoWorkflowName
-kubectl get workflows.argoproj.io -A
-```
-
-Afterwards, confirm the objects still read correctly through both versions and
-that the projected phases came back:
-
-```bash
-kubectl get framejobs -A -o wide     # PHASE from the Ready condition's reason
-kubectl get framenodes -A -o wide
-```
-
-A blank `PHASE` means the `Ready` condition carries a reason outside the
-projection's vocabulary — compare what the controller wrote against the
-`…PhaseFromConditions` helper for that kind.
 
 ## Backup and restore
 
@@ -208,7 +129,7 @@ The operator is stateless. Everything worth restoring is CRs in etcd, which
 Velero handles as ordinary API objects — no volume snapshots, no plugins.
 
 Schedule it with `deploy/resilience/velero-hearthrack.yaml` (hourly, every
-Hearthrack kind). The `frame-system` Secrets and ConfigMaps hold credentials:
+Hearthrack kind). The `hearthrack-system` Secrets and ConfigMaps hold credentials:
 back them up only to an encrypted location, with the opt-in
 `velero-hearthrack-secrets.yaml.example`. A test
 fails if a CRD under `config/crd/bases` is missing from that list, so a new
@@ -218,10 +139,10 @@ kind cannot ship unbacked. An ad-hoc restore of a backup looks like:
 kubectl apply -f - <<'YAML'
 apiVersion: velero.io/v1
 kind: Restore
-metadata: {name: frame-crs-restore, namespace: velero}
+metadata: {name: hearthrack-crs-restore, namespace: velero}
 spec:
   scheduleName: hearthrack-resources   # restores from its latest backup
-  # Without this, status is NOT restored: FrameUser passkeys and password
+  # Without this, status is NOT restored: HearthUser passkeys and password
   # hashes live in status, and every account would come back without a credential.
   restoreStatus:
     includedResources: ["*"]
@@ -245,25 +166,25 @@ because a restore is into a cluster where Hearthrack is installed and the chart 
 the schema — restoring a stale CRD over a newer one would be a downgrade, not a
 recovery. And `status` is restored as recorded (only with `restoreStatus`, as
 above), so an object mid-operation comes back describing a world that has moved on; the controllers correct it on
-the next reconcile, but a `FrameInstall` restored mid-install deserves a look
+the next reconcile, but a `HearthInstall` restored mid-install deserves a look
 before you trust its status.
 
 ## Logs and metrics
 
 ```bash
-kubectl logs -n frame-system deploy/frame-controller-manager -f
-kubectl logs -n frame-system deploy/frame-controller-manager --previous   # after a crash
+kubectl logs -n hearthrack-system deploy/hearthrack-controller-manager -f
+kubectl logs -n hearthrack-system deploy/hearthrack-controller-manager --previous   # after a crash
 ```
 
 Metrics are served on `:8443` over TLS and require a bearer token with
-`get` on `/metrics` — the `frame-metrics-reader` ClusterRole exists for this.
+`get` on `/metrics` — the `hearthrack-metrics-reader` ClusterRole exists for this.
 Health and readiness are plain HTTP on `:8081` (`/healthz`, `/readyz`).
 
 Log lines carry `controller`, `controllerKind`, the object's
 namespace/name, and a `reconcileID` that ties every line of one reconcile
 together — grep that, not the object name, when two reconciles interleave.
 
-## A node no longer advertises its GPU (`FrameNodeGPUNotAdvertised`)
+## A node no longer advertises its GPU (`HearthNodeGPUNotAdvertised`)
 
 The node stays `Ready`, GPU pods stay `Pending` with `Insufficient nvidia.com/gpu`. Read, in order:
 `kubectl get pods -n gpu-operator -o wide`, then, if the driver pod is `Ready` and the other pods of
@@ -287,7 +208,7 @@ kernel on GPU nodes and upgrade it on purpose, after checking the tag:
 
 Alertmanager's webhook tells the manager each resolution once. One it withholds (the alert was
 silenced or inhibited at that moment) or loses in a restart never comes again. Every 5 minutes the
-leader therefore asks Alertmanager which alerts it holds and closes the FrameAlerts it does not.
+leader therefore asks Alertmanager which alerts it holds and closes the HearthAlerts it does not.
 Point-in-time events (Falco) close the same way, once Alertmanager's `resolve_timeout` has passed.
 Subscribers get the resolution like any other.
 
@@ -299,14 +220,14 @@ An alert is closed only when all of this holds:
 - the manager has not received the alert for 15 minutes, nor while it was asking;
 - the alert came from Alertmanager. Those Hearthrack raises itself (disks) are closed by their own reads.
 
-A resolved FrameAlert that Alertmanager holds as active is opened again: after a gap in Prometheus,
+A resolved HearthAlert that Alertmanager holds as active is opened again: after a gap in Prometheus,
 Alertmanager says nothing about an alert that comes back before `repeat_interval`.
 
 **When Alertmanager, or one of its replicas, cannot be reached, nothing is closed or reopened.** The
-manager logs `Left the FrameAlerts unchecked` with the reason, and counts
-`frame_alert_stale_checks_total{result="skipped"}`. `frame_alerts_stale_resolved_total` counts the
+manager logs `Left the HearthAlerts unchecked` with the reason, and counts
+`hearthrack_alert_stale_checks_total{result="skipped"}`. `hearthrack_alerts_stale_resolved_total` counts the
 alerts closed; one that keeps rising means resolutions keep getting lost.
-`frame_alerts_reopened_total` counts those opened again.
+`hearthrack_alerts_reopened_total` counts those opened again.
 
 `--alertmanager-url` (chart: `alerting.alertmanagerURL`) defaults to
 `http://alertmanager-operated.monitoring.svc:9093`, the headless Service the Prometheus Operator
@@ -350,15 +271,15 @@ kubectl get nodetuning <name> \
   -o jsonpath='{range .status.nodes[*]}{.name}{"\t"}{.phase}{"\t"}{.realization}{"\t"}{.message}{"\n"}{end}'
 
 # The agent, one pod per node.
-kubectl -n kube-system get ds frame-node-tuning-agent
-kubectl -n kube-system logs ds/frame-node-tuning-agent --tail=50
+kubectl -n kube-system get ds hearthrack-node-tuning-agent
+kubectl -n kube-system logs ds/hearthrack-node-tuning-agent --tail=50
 ```
 
 | Symptom | Cause |
 |---|---|
 | Every node stuck `Drifted`, status never moves | No agent. It is not in the Helm chart — run `deploy/scripts/node-tuning-install.sh --apply` |
 | One node `Failed`, message names `tuned-adm` | `tuned` is not installed on that node. It cannot ship in the agent image; the install script does it |
-| Node stuck `RebootPending` forever | Working as designed. It waits for `frame.plume-labs.io/tuning-approved=<generation>` on the node, and the value must equal the **current** generation — approving generation 4 does nothing for generation 5 |
+| Node stuck `RebootPending` forever | Working as designed. It waits for `hearthrack.com/tuning-approved=<generation>` on the node, and the value must equal the **current** generation — approving generation 4 does nothing for generation 5 |
 | Rollout stopped, one node cordoned | A failure halts the whole campaign on purpose. Read that node's `message`, fix, then uncordon by hand |
 | A node is refused with a message about two NodeTunings | Two objects' selectors both match it. The agent will not pick a winner — narrow one selector |
 | `phase: InSync` but `realization: Effective` | The live knobs took; the restart-gated ones have not. Approve the restart, or accept that only newly-created containers get the setting |
@@ -379,12 +300,12 @@ live knobs on its next 30 s tick. Anything restart-gated needs another approved
 restart to actually revert — a drop-in removed from disk is no more in effect
 than a drop-in added to it.
 
-## FrameMachine (hardware over Redfish)
+## HearthMachine (hardware over Redfish)
 
 Lot 1, 2026-09-10. **Nothing below has been exercised against a live BMC** —
 see [deployment.md](deployment.md), "The check that has never once been run
 end to end", for what would prove it. What follows is measured against the
-controller's and the console's own logic (`internal/controller/frame/framemachine_controller.go`,
+controller's and the console's own logic (`internal/controller/hearthrack/hearthmachine_controller.go`,
 `internal/redfish/client.go`, `src/lib/machines.ts`) and against 26 HTTP
 responses captured from a real HP ProLiant ML350 Gen9 (iLO 4 v2.77) in
 `internal/redfish/testdata/ilo4-real/`.
@@ -400,11 +321,11 @@ responses captured from a real HP ProLiant ML350 Gen9 (iLO 4 v2.77) in
 | `Timeout` | The BMC did not answer inside the client's 20-second budget, or the request otherwise timed out. | Check layer-3 reachability from wherever the controller runs — see [deployment.md](deployment.md), "Registering a machine's BMC", for the two prerequisites. |
 | `ConnectionRefused` | The address is routed and something answered, but it refused the TCP connection on the Redfish port: the BMC's web service is down, its management port is disabled, or the BMC is mid-reset — or a firewall on the path rejects rather than drops (Linux reports both as `ECONNREFUSED`). Distinct from `Timeout` (nothing answered in time) and from `ProbeFailed` (it answered, Hearthrack could not read it). "No route to host" and a reset connection still land in `ProbeFailed`. | Check the BMC itself first: open its web console on the same address and port, or reset the BMC from the host (`ipmitool mc reset cold`). A reset BMC refuses connections for a minute or two before answering again. |
 | `Unsupported` | The address answered, but what's there does not look like a Redfish service: `/redfish/v1/` returned `404`, or it decoded with no `Systems` collection at all (`Probe` in `internal/redfish/client.go`). | Confirm `spec.bmc.address` is actually the BMC's management port, not the host OS or something else that happens to answer HTTPS on that IP; retrying will not help — this is a diagnosis, not a transient gap. |
-| `CredentialsUnavailable` | The controller could not even build a client: `credentialsRef` names a Secret that does not exist, or is missing a key. | Check the Secret exists in the `FrameMachine`'s own namespace and holds both `username` and `password`. |
-| `ProbeFailed` | Anything else — a malformed response, an unexpected HTTP status, a decode failure. | Read `status.conditions[].message`, then `kubectl logs -n frame-system deploy/frame-controller-manager` for the underlying error. |
+| `CredentialsUnavailable` | The controller could not even build a client: `credentialsRef` names a Secret that does not exist, or is missing a key. | Check the Secret exists in the `HearthMachine`'s own namespace and holds both `username` and `password`. |
+| `ProbeFailed` | Anything else — a malformed response, an unexpected HTTP status, a decode failure. | Read `status.conditions[].message`, then `kubectl logs -n hearthrack-system deploy/hearthrack-controller-manager` for the underlying error. |
 | `Probed` | Success. Not a failure — this is what `Reachable=True` carries. | — |
 
-(`probeFailureReason` in `internal/controller/frame/framemachine_controller.go`.)
+(`probeFailureReason` in `internal/controller/hearthrack/hearthmachine_controller.go`.)
 
 **A power action can fail while `Reachable` stays `True`.** The failure of a
 `spec.powerRequest` — including the `403 Base.0.10.InsufficientPrivilege` an
@@ -444,7 +365,7 @@ after being unplugged in a 20°C room
 (`internal/redfish/testdata/ilo4-real/PROVENANCE.md`). Nothing in the
 reading, its reported health, or the sensor count tells a measurement from a
 memory. So the controller only ever stores a reading it can vouch for
-(`applySnapshot` in `internal/controller/frame/framemachine_controller.go`),
+(`applySnapshot` in `internal/controller/hearthrack/hearthmachine_controller.go`),
 clearing `status.sensors` to nil in every other case — the console's
 `sensorAvailability` (`src/lib/machines.ts`) distinguishes six states, and a
 missing sensor block is the *normal* rendering for five of them:
@@ -510,23 +431,23 @@ authentication in front of it at all, and its `kubectl proxy` sidecar
 carried a cluster-wide ServiceAccount directly, so anyone who could reach it
 was that SA. Per-user identity (2026-09-08, per-user identity and tasks lot
 — see [deployment.md](deployment.md)'s RBAC section) closed that specific
-hole: `frame-uiproxy` now validates authd's token before doing anything at
+hole: `hearthrack-uiproxy` now validates authd's token before doing anything at
 all, and the pod ServiceAccount itself carries only `impersonate` plus its
-own direct write access to `frametasks` — not the write actions on Hearthrack's
-other resources directly. (The `frametasks` grant is deliberate, not a
+own direct write access to `hearthtasks` — not the write actions on Hearthrack's
+other resources directly. (The `hearthtasks` grant is deliberate, not a
 leftover: it is what lets a viewer's refused write still leave the trace of
 its own 403, since a viewer's own impersonated identity cannot create a
-`FrameTask`.)
+`HearthTask`.)
 
 That does not make this section obsolete; it changes what it is for.
 Per-user auth and containment answer different questions. Impersonation
 narrows **who the caller is** — a real person, evaluated under their own
 RBAC tier, once they've presented a valid token. Containment narrows
 **what the pod can reach**, regardless of who it is currently acting as. A
-compromised `frame-uiproxy` — a container escape, a bug in the proxy
+compromised `hearthrack-uiproxy` — a container escape, a bug in the proxy
 itself, anything that does not require stealing someone's token — still
 holds the ServiceAccount's `impersonate` grant on `users` (unbounded) and
-the three `frame:` groups; per-user auth does not touch that risk at all,
+the three `hearthrack:` groups; per-user auth does not touch that risk at all,
 because from the apiserver's point of view a compromised proxy impersonating
 correctly *is* a legitimate request. The NetworkPolicy half of this section
 is what stops that compromise being reachable from somewhere unexpected in
@@ -546,7 +467,7 @@ justified keeping the rest: `.superpowers/ui-containment-report.md`.
 
 **What this does and does not do, now.** It does not add per-user
 authentication — that already shipped, separately (see above). What it
-still does: it removes the path from a compromised `frame-uiproxy` to node
+still does: it removes the path from a compromised `hearthrack-uiproxy` to node
 root, and it stops a compromised pod elsewhere in the cluster from reaching
 the UI, or the apiserver through it, at all. Both jobs stay necessary even
 with impersonation live, for the reason above — containment is a second,
@@ -596,14 +517,14 @@ landing at the same time — not that it's still pending.** `deploy/kubernetes/b
 as committed no longer binds `cluster-control-viewer`/`cluster-control-operator`
 to the SA at all; the SA's only direct grant left in that file is
 `impersonate` (`cluster-control-impersonator`). Applying step 1/3 below on a
-cluster that has not also picked up `frame-uiproxy` (`deployment.yaml`) and
+cluster that has not also picked up `hearthrack-uiproxy` (`deployment.yaml`) and
 the tier bindings (`rbac-tier-bindings.yaml`) removes the SA's ability to
 act directly and gives it nothing to replace it with — the UI goes dark,
 not narrowed. Do this as part of, not ahead of,
 [deployment.md](deployment.md)'s "Rollout order."
 
 ```bash
-cd /path/to/frame
+cd /path/to/hearthrack
 export KUBECONFIG=/path/to/your/kubeconfig
 
 # Keep a rollback copy of live state first.

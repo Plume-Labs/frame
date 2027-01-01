@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { PostureStatus, TetragonActivity, createFrameClient, crdListPath } from '@/lib/frame-sdk'
+import { PostureStatus, TetragonActivity, createHearthrackClient, crdListPath } from '@/lib/hearthrack-sdk'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { useLiveResource } from '@/hooks/useLiveResource'
@@ -9,7 +9,7 @@ import { useI18n } from '@/i18n/context'
 import type { MessageKey } from '@/i18n'
 import { PageHeader } from '@/components/Primitives'
 import { useListWindow } from '@/components/ListWindow'
-import { expectedActivity } from '@/lib/frame-config'
+import { expectedActivity } from '@/lib/hearthrack-config'
 import {
   actorOf,
   groupDetections,
@@ -20,7 +20,7 @@ import {
   type SeenAt,
 } from '@/lib/security-groups'
 
-const frame = createFrameClient()
+const hearthrack = createHearthrackClient()
 
 const SEV_TONE: Record<string, string> = {
   critical: 'text-destructive',
@@ -52,11 +52,11 @@ export function SecurityView() {
   const { t, tn, locale } = useI18n()
   // Falco's Prometheus metrics, not a Kubernetes object — nothing to watch.
   // The page is one line per pod and rule, so large on a large cluster: once a minute, on a visible tab.
-  const { state, reload } = useLiveResource<SecurityStatus | null>(() => frame.cluster.security(), [], [], 60_000, true)
+  const { state, reload } = useLiveResource<SecurityStatus | null>(() => hearthrack.cluster.security(), [], [], 60_000, true)
   const sec = state.phase === 'ready' ? state.data : null
   // A day of history per counter: heavier still, and precise to five minutes anyway.
   const { state: timesState, reload: reloadTimes } = useLiveResource<SecurityTimes | null>(
-    () => frame.cluster.securityTimes(),
+    () => hearthrack.cluster.securityTimes(),
     [],
     [],
     300_000,
@@ -72,7 +72,7 @@ export function SecurityView() {
   const events = (gs: SecurityGroup[]) => gs.reduce((n, g) => n + g.count, 0).toLocaleString(locale)
   // trivy-operator's VulnerabilityReport/ConfigAuditReport are real CRs.
   const { state: postureState, reload: reloadPosture } = useLiveResource<PostureStatus | null>(
-    () => frame.cluster.posture(),
+    () => hearthrack.cluster.posture(),
     [],
     [
       crdListPath('aquasecurity.github.io', 'v1alpha1', 'vulnerabilityreports'),
@@ -82,7 +82,7 @@ export function SecurityView() {
   const posture = postureState.phase === 'ready' ? postureState.data : null
   // Tetragon's own Prometheus metrics — nothing to watch, same cadence as Falco.
   const { state: tetraState, reload: reloadTetra } = useLiveResource<TetragonActivity | null>(
-    () => frame.cluster.tetragon(),
+    () => hearthrack.cluster.tetragon(),
     [],
     [],
     20_000,

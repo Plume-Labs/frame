@@ -45,38 +45,8 @@ import (
 	// +kubebuilder:scaffold:imports
 )
 
-// crdRenderRelativeRoot is the path from this package back to the repo root.
-var crdRenderRelativeRoot = filepath.Join("..", "..", "..", "..")
-
-// renderedCRDPath is bin/crd-render, where `make crd-render` writes the CRDs
-// as kustomize builds them — conversion stanza included.
-//
-// The suites used to read config/crd/bases directly. Those are only
-// controller-gen's half: controller-gen has no marker that emits
-// spec.conversion, so the stanza exists solely as a kustomize patch, and the
-// bases are a shape no install ever applies. Reading the rendered output is
-// what keeps this suite pointed at the schema that ships — including any
-// future patch that changes one.
-//
-// It is NOT what makes conversion work here, and the earlier wording of this
-// comment said the inverse of the truth. envtest does not need a CRD to
-// declare strategy: Webhook. Environment.Start generates a serving CA
-// unconditionally (PrepWithoutInstalling, before InstallCRDs) and
-// modifyConversionWebhooks then *overwrites* spec.conversion on every CRD
-// whose GroupKind is convertible in the scheme, creating the stanza where the
-// manifest has none. It reads the Go types, not the manifests.
-//
-// The consequence is worth stating plainly, because it is a permanent hole in
-// `make test`: strip all eight conversion stanzas out of bin/crd-render and
-// both envtest suites stay 100% green. No envtest can notice a missing
-// shipped stanza, whichever directory it reads, because the field it would
-// assert on is the field envtest has already rewritten. hack/helm-parity.sh
-// (manifest-level, in CI) and test/e2e (a real apiserver, not in CI) are the
-// only guards on the shipped side.
-func renderedCRDPath() string {
-	// The number of ".." segments differs per suite; see crdRenderRelativeRoot above.
-	return filepath.Join(crdRenderRelativeRoot, "bin", "crd-render")
-}
+// crdPath is where controller-gen writes the CRDs an install applies.
+var crdPath = filepath.Join("..", "..", "..", "..", "config", "crd", "bases")
 
 // These tests use Ginkgo (BDD-style Go testing framework). Refer to
 // http://onsi.github.io/ginkgo/ to learn more about Ginkgo.
@@ -108,7 +78,7 @@ var _ = BeforeSuite(func() {
 
 	By("bootstrapping test environment")
 	testEnv = &envtest.Environment{
-		CRDDirectoryPaths:     []string{renderedCRDPath()},
+		CRDDirectoryPaths:     []string{crdPath},
 		ErrorIfCRDPathMissing: false,
 
 		WebhookInstallOptions: envtest.WebhookInstallOptions{
@@ -121,9 +91,9 @@ var _ = BeforeSuite(func() {
 		testEnv.BinaryAssetsDirectory = getFirstFoundEnvTestBinaryDir()
 	}
 
-	if _, err := os.Stat(renderedCRDPath()); err != nil {
-		Fail(fmt.Sprintf("%s is missing — run `make crd-render` (or `make test`, which does): %v",
-			renderedCRDPath(), err))
+	if _, err := os.Stat(crdPath); err != nil {
+		Fail(fmt.Sprintf("%s is missing — run `make manifests` (or `make test`, which does): %v",
+			crdPath, err))
 	}
 
 	// cfg is defined in this file globally.
@@ -149,7 +119,7 @@ var _ = BeforeSuite(func() {
 	})
 	Expect(err).NotTo(HaveOccurred())
 
-	err = SetupFrameServiceWebhookWithManager(mgr, provider.NewRegistry(inference.New(7680, mgr.GetClient(), mgr.GetAPIReader())))
+	err = SetupHearthServiceWebhookWithManager(mgr, provider.NewRegistry(inference.New(7680, mgr.GetClient(), mgr.GetAPIReader())))
 	Expect(err).NotTo(HaveOccurred())
 
 	err = SetupInferenceModelWebhookWithManager(mgr, inference.New(7680, nil, mgr.GetAPIReader()))

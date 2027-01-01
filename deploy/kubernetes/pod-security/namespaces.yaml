@@ -44,7 +44,7 @@
 # --dry-run=server` has been run against every namespace below and come back
 # clean. See docs/deployment.md, "Turning Pod Security on".
 #
-# `enforce` is set here for both namespaces Frame ships with, after
+# `enforce` is set here for both namespaces Hearthrack ships with, after
 # `kubectl label --dry-run=server` came back clean for them. A namespace that
 # does not exist yet carries `enforce` from the moment it is created, so the
 # first pod ever admitted into it is already checked. `warn` and `audit` are
@@ -53,7 +53,7 @@
 #
 # ── YOUR OWN APPLICATION NAMESPACES ──────────────────────────────────────────
 #
-# Frame ships only `default` and `inference`. A site that wants restart,
+# Hearthrack ships only `default` and `inference`. A site that wants restart,
 # scale and the manifest editor in its own application namespaces adds, in its
 # own overlay (not in this file): the Namespace with these six labels, the two
 # RoleBindings ../base/rbac-workload-operator.yaml gives `default`, and the

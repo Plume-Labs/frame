@@ -1,4 +1,4 @@
-import { config } from './frame-config'
+import { config } from './hearthrack-config'
 import type { Message } from '@/i18n'
 
 /**
@@ -101,7 +101,7 @@ export const INFRASTRUCTURE_NAMESPACES: readonly string[] = [
   'cert-manager',
   'cluster-control',
   'falco',
-  'frame-system',
+  'hearthrack-system',
   'gpu-operator',
   'ingress-nginx',
   'jupyterhub',
@@ -172,7 +172,7 @@ export function canOperateWorkloads(
  * True where the YAML editor's Apply button may actually succeed.
  *
  * Two independent gates, both required. `admin` is the tier
- * `cluster-control-workload-admin` is bound to — `frame:admins` only, per
+ * `cluster-control-workload-admin` is bound to — `hearthrack:admins` only, per
  * `test/manifests/rbac_workload_operator_test.go:53` — and
  * `canOperateWorkloads(namespace)` is the namespace that grant's RoleBindings
  * actually reach. Whole-branch review Important 3: `YamlTab.tsx` used to gate

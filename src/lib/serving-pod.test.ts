@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { servingPod } from './frame-sdk'
+import { servingPod } from './hearthrack-sdk'
 
 const pod = (name: string, phase?: string, deleting = false) => ({
   metadata: { name, ...(deleting ? { deletionTimestamp: '2026-09-15T19:00:00Z' } : {}) },

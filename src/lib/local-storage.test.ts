@@ -115,7 +115,7 @@ describe('bandeau', () => {
       objects: objectHealth(prom, pools),
       mdArrays: mdArrays(prom.mdDisks, prom.mdRequired, prom.mdState),
       machines,
-      frameStorageCount: 1,
+      hearthStorageCount: 1,
       certificateNotAfter: null,
       now: 0,
     }

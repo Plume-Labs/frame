@@ -99,7 +99,7 @@
 #
 # NOT NEEDED, and deliberately absent: egress to Prometheus, Alertmanager,
 # node-exporter, DCGM and the rest. Every one of those is reached THROUGH the
-# apiserver's pod-proxy subresource (`frame-sdk.ts:617 integrationProxy()`
+# apiserver's pod-proxy subresource (`hearthrack-sdk.ts:617 integrationProxy()`
 # builds `/api/v1/namespaces/{ns}/pods/{pod}:{port}/proxy{path}`). The browser
 # calls nginx, nginx forwards to the `kubectl proxy` sidecar over pod-local
 # loopback — which NetworkPolicy does not see — and the apiserver, not this
@@ -153,7 +153,7 @@ spec:
 ---
 # 3/6 — The apiserver. See trap 1 in the header: node IPs on 6443, because the
 # rule is matched after DNAT. This is what the `kubectl proxy` sidecar needs,
-# and (once Stage 2 of authd lands) what authd needs to read FrameUsers.
+# and (once Stage 2 of authd lands) what authd needs to read HearthUsers.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

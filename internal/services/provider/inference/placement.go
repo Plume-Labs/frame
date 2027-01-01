@@ -42,11 +42,11 @@ const (
 	// modelsNamespaceLabel marks a namespace set aside for placed instances. Whoever
 	// discovers instances in a namespace finds one more there: it is the
 	// administrator who says which namespace nobody looks into.
-	modelsNamespaceLabel = "services.plume-labs.io/added-models"
+	modelsNamespaceLabel = "services.hearthrack.com/added-models"
 	// TryAsAnnotation, on a dry run of a model, says where it would go, as
 	// <namespace>/<serviceClass>/cpu: a model not in the catalog yet cannot
-	// be asked about through a FrameService.
-	TryAsAnnotation = "services.plume-labs.io/try-as"
+	// be asked about through a HearthService.
+	TryAsAnnotation = "services.hearthrack.com/try-as"
 
 	// DoesNotFit opens the warning of a dry run of a model no instance could serve.
 	DoesNotFit = "inference estimate: does not fit: "
@@ -121,7 +121,7 @@ func validatePlacement(params map[string]string, m model) error {
 // Admit refuses a placed instance the machine has no room for, and a Strata one whose
 // card is taken. It is asked at admission:
 // later, its pod would wait, or take what another needs.
-func (p *Provider) Admit(ctx context.Context, svc *servicesv1beta1.FrameService, sizing provider.Sizing) error {
+func (p *Provider) Admit(ctx context.Context, svc *servicesv1beta1.HearthService, sizing provider.Sizing) error {
 	placement := string(svc.Spec.Parameters[placementParam])
 	if placement == "" {
 		// Size has reported a model that cannot be read.
@@ -234,7 +234,7 @@ func (p *Provider) room(ctx context.Context, self client.ObjectKey, class string
 // promised is what other placed instances of the class were told they may take, and whose
 // pods do not say so yet. It counts on every node: none is chosen before a pod is.
 func (p *Provider) promised(ctx context.Context, self client.ObjectKey, class string, pods []corev1.Pod) (corev1.ResourceList, error) {
-	var list servicesv1beta1.FrameServiceList
+	var list servicesv1beta1.HearthServiceList
 	if err := p.client.List(ctx, &list); err != nil {
 		return nil, fmt.Errorf("listing instances: %w", err)
 	}
@@ -418,7 +418,7 @@ func placedCacheName(svcName string) string { return svcName + "-models" }
 // free beside each, of a filesystem that keeps some of the volume to itself. It only
 // grows. It is owned, unlike data: anyone may download it again,
 // and no other instance can mount it (checkModelCache).
-func (p *Provider) ensureCache(ctx context.Context, svc *servicesv1beta1.FrameService, m model) error {
+func (p *Provider) ensureCache(ctx context.Context, svc *servicesv1beta1.HearthService, m model) error {
 	size := 2*diskMiB(m) + cpuOverheadMiB
 	if m.HFRevision != "" {
 		size = 2 * (diskMiB(m) + fetchMarginMiB) * 11 / 10

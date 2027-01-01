@@ -17,12 +17,12 @@ import (
 // RedfishBMC adapts lot 1's redfish.Client to the BMC interface Install
 // drives, and supplies the calls that client's public interface has no
 // reason to carry: Serial, Reset, ClearLog and SetIndicatorLED exist because
-// FrameMachine -- redfish.Client's only consumer before this lot -- polls
+// HearthMachine -- redfish.Client's only consumer before this lot -- polls
 // sensors and drives power, never virtual media or a boot override. Those
 // two are new here.
 //
-// It lives in internal/provision, not beside the FrameInstall controller,
-// for the reason install.go's package comment states: Task 10's frame
+// It lives in internal/provision, not beside the HearthInstall controller,
+// for the reason install.go's package comment states: Task 10's hearthrack
 // bootstrap command has no cluster to run inside and cannot import a
 // package that imports Kubernetes, and internal/redfish already carries no
 // such import. internal/provision/imports_test.go covers this file the same
@@ -107,7 +107,7 @@ const virtualMediaPath = "/redfish/v1/Managers/1/VirtualMedia/2/"
 // Oem.Hp.Actions#HpiLOVirtualMedia.InsertVirtualMedia, POSTed with
 // {"Image": url} -- so this cannot go through redfish.Client's public
 // Probe/Reset/ClearLog/SetIndicatorLED surface, which lot 1 never exported
-// because FrameMachine never needed a write here.
+// because HearthMachine never needed a write here.
 //
 // A successful response here is not the same as media actually being
 // attached: install.go's MediaAttached phase re-reads MediaInserted after

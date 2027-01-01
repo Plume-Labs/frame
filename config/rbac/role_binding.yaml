@@ -2,7 +2,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   labels:
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
     app.kubernetes.io/managed-by: kustomize
   name: manager-rolebinding
 roleRef:
@@ -15,13 +15,13 @@ subjects:
   namespace: system
 ---
 # The manager's own namespace: alert tokens, the ceph-mgr account and its
-# state Secret, a FrameInstall's kubeconfig. Nothing on Secrets is bound
+# state Secret, a HearthInstall's kubeconfig. Nothing on Secrets is bound
 # cluster-wide (see secret_access_roles.yaml).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   labels:
-    app.kubernetes.io/name: frame
+    app.kubernetes.io/name: hearthrack
     app.kubernetes.io/managed-by: kustomize
   name: manager-rolebinding
   namespace: system
