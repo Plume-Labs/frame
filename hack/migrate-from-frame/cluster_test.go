@@ -395,7 +395,8 @@ func TestAnAgentStuckOnADeadNodeIsNotWaitedFor(t *testing.T) {
 		deleting bool
 		wait     bool
 	}{
-		"dead node": {"Unknown", true, false}, "node up": {"True", true, true}, "not being deleted": {"Unknown", false, true},
+		"silent node": {"Unknown", true, false}, "node up": {"True", true, true}, "node not ready": {"False", true, true},
+		"no such node": {"", true, false}, "not being deleted": {"Unknown", false, true},
 	} {
 		pod := mk("v1", "Pod", kubeSystem, "agent-x", "p", map[string]any{"spec": map[string]any{"nodeName": "n1"}})
 		pod.SetLabels(map[string]string{"app": "a"})
@@ -405,9 +406,70 @@ func TestAnAgentStuckOnADeadNodeIsNotWaitedFor(t *testing.T) {
 		}
 		node := mk("v1", "Node", "", "n1", "n", map[string]any{"status": map[string]any{
 			"conditions": []any{map[string]any{"type": "Ready", "status": tc.ready}}}})
-		left, err := rig(t, ds.DeepCopy(), pod, node).running(context.Background(), oldWriters)
+		objs := []runtime.Object{ds.DeepCopy(), pod}
+		if tc.ready != "" {
+			objs = append(objs, node)
+		}
+		left, err := rig(t, objs...).running(context.Background(), oldWriters)
 		if err != nil || (left != nil) != tc.wait {
 			t.Errorf("%s: waits for %v, err %v", name, left, err)
+		}
+	}
+}
+
+// A cleanup cut short, then its backup lost: what is left is saved again and goes.
+func TestACleanupEndsWithoutItsBackup(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		begun   bool
+		objs    []runtime.Object
+		deletes bool
+	}{
+		"begun":                  {true, []runtime.Object{oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser()}, true},
+		"begun, one never moved": {true, []runtime.Object{oldUser(nil)}, false},
+		"not begun":              {false, []runtime.Object{oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser()}, false},
+	} {
+		tl := ready(t, append(tc.objs, manager())...)
+		if tc.begun {
+			if err := tl.markCleaning(ctx, "true"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		tl.backup = t.TempDir() + "/lost"
+		err := tl.cleanup(ctx)
+		if tl.has(oldU) == tc.deletes || (!tc.deletes && err == nil) {
+			t.Errorf("%s: old object there: %v, err: %v", name, tl.has(oldU), err)
+		}
+		if saved, _ := tl.saved("frameusers.frame.plume-labs.io"); tc.deletes && len(saved) != 1 {
+			t.Errorf("%s: deleted without being saved again", name)
+		}
+	}
+}
+
+// On a cluster that never moved, a rollback would only stop the console.
+func TestRollbackNeedsSomethingToRollBack(t *testing.T) {
+	ctx := context.Background()
+	console := func() *unstructured.Unstructured {
+		return mk("apps/v1", "Deployment", "cluster-control", "cluster-control-ui", "ui", map[string]any{"spec": map[string]any{
+			"replicas": int64(3), "selector": map[string]any{"matchLabels": map[string]any{"app": "ui"}}}})
+	}
+	halted := mk("apps/v1", "Deployment", oldNS, "frame-controller-manager", "d", map[string]any{"spec": map[string]any{"replicas": int64(0)}})
+	halted.SetAnnotations(map[string]string{stoppedKey: "1"})
+	for name, tc := range map[string]struct {
+		objs []runtime.Object
+		goes bool
+	}{
+		"never moved":                 {[]runtime.Object{oldUser(nil), console()}, false},
+		"a rollback cut after copies": {[]runtime.Object{oldUser(nil), console(), halted}, true},
+		"moved":                       {[]runtime.Object{oldUser(map[string]string{movedAnnotation: "new"}), copyOfUser(), console()}, true},
+	} {
+		tl := ready(t, tc.objs...)
+		tl.backup = t.TempDir() + "/lost"
+		err := tl.rollback(ctx)
+		o, _ := tl.get(ctx, deployments, "cluster-control", "cluster-control-ui")
+		n, _, _ := unstructured.NestedInt64(o.Object, "spec", "replicas")
+		if (err == nil) != tc.goes || (n == 0) != tc.goes {
+			t.Errorf("%s: err %v, console at %d", name, err, n)
 		}
 	}
 }

@@ -493,11 +493,11 @@ func (t *tool) running(ctx context.Context, ws []workload) (*unstructured.Unstru
 			p := &l.Items[i]
 			if w.gvr == daemonsets && p.GetDeletionTimestamp() != nil {
 				name, _, _ := unstructured.NestedString(p.Object, "spec", "nodeName")
-				up, err := t.nodeUp(ctx, name)
+				silent, err := t.nodeSilent(ctx, name)
 				if err != nil {
 					return nil, err
 				}
-				if !up {
+				if silent {
 					t.say("note: %s is stuck on %s, which does not answer: not waited for", ref(p), name)
 					continue
 				}
@@ -508,16 +508,37 @@ func (t *tool) running(ctx context.Context, ws []workload) (*unstructured.Unstru
 	return nil, nil
 }
 
-func (t *tool) nodeUp(ctx context.Context, name string) (bool, error) {
+// nodeSilent says whether a node is gone, or its kubelet has stopped answering
+// (Unknown). One that says it is not ready still answers, and still ends its pods.
+func (t *tool) nodeSilent(ctx context.Context, name string) (bool, error) {
 	n, err := t.get(ctx, nodes, "", name)
 	if err != nil || n == nil {
-		return false, err
+		return n == nil, err
 	}
 	conditions, _, _ := unstructured.NestedSlice(n.Object, "status", "conditions")
 	return slices.ContainsFunc(conditions, func(c any) bool {
 		m, _ := c.(map[string]any)
-		return m["type"] == "Ready" && m["status"] == "True"
+		return m["type"] == "Ready" && m["status"] == "Unknown"
 	}), nil
+}
+
+// stopped says whether a writer of ws is as stop leaves it. Not the console nor the
+// sign-in: they keep the mark when another version's manifests are applied.
+func (t *tool) stopped(ctx context.Context, ws []workload) (bool, error) {
+	for _, w := range ws {
+		o, err := t.get(ctx, w.gvr, w.ns, w.name)
+		if err != nil {
+			return false, err
+		}
+		if o == nil || w == consoleAuth || w == consoleUI {
+			continue
+		}
+		pin, _, _ := unstructured.NestedString(o.Object, "spec", "template", "spec", "nodeSelector", stoppedKey)
+		if pin != "" || o.GetAnnotations()[stoppedKey] != "" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // start brings back what stop stopped. The console and the sign-in only when
@@ -554,9 +575,13 @@ func (t *tool) start(ctx context.Context, ws []workload, console bool) error {
 // cluster because a backup directory can be lost.
 const cleanupKey = "hearthrack.com/frame-cleanup-begun"
 
-func (t *tool) cleaning(ctx context.Context) error {
+func (t *tool) cleanupBegun(ctx context.Context) (bool, error) {
 	ks, err := t.get(ctx, namespaces, "", kubeSystem)
-	if err != nil || ks == nil || ks.GetAnnotations()[cleanupKey] == "" {
+	return ks != nil && ks.GetAnnotations()[cleanupKey] != "", err
+}
+
+func (t *tool) refuseOnceCleaning(ctx context.Context) error {
+	if begun, err := t.cleanupBegun(ctx); err != nil || !begun {
 		return err
 	}
 	return errors.New("a cleanup has begun, there is no way back: run cleanup again to finish it")
@@ -596,7 +621,7 @@ func (t *tool) ownBackup(ctx context.Context, create bool) error {
 	case !errors.Is(err, os.ErrNotExist):
 		return err
 	case !create:
-		return fmt.Errorf("%s is not a backup made by move", t.backup)
+		return fmt.Errorf("%s is not a backup made by move; if that one is lost, rollback works without it, then move makes another", t.backup)
 	}
 	if files, err := os.ReadDir(t.backup); err == nil && len(files) > 0 {
 		return fmt.Errorf("%s is not empty and is not a backup of this cluster: name a fresh directory", t.backup)
@@ -707,7 +732,7 @@ func (t *tool) refuse(why []string) error {
 }
 
 func (t *tool) move(ctx context.Context) error {
-	if err := t.cleaning(ctx); err != nil {
+	if err := t.refuseOnceCleaning(ctx); err != nil {
 		return err
 	}
 	if o, err := t.get(ctx, deployments, newNS, "hearthrack-controller-manager"); err != nil {
@@ -1150,9 +1175,8 @@ func (t *tool) reportRoles(ctx context.Context) error {
 }
 
 // orphans are the copies whose old object is gone: a cleanup has begun, and they
-// are all that is left.
-func (t *tool) orphans(ctx context.Context) ([]string, error) {
-	var out []string
+// are all that is left. It counts the copies too.
+func (t *tool) orphans(ctx context.Context) (out []string, copies int, err error) {
 	for oldGroup, newGroup := range groups {
 		rl, err := t.disco.ServerResourcesForGroupVersion(newGroup + "/v1beta1")
 		served := []string{}
@@ -1163,7 +1187,7 @@ func (t *tool) orphans(ctx context.Context) ([]string, error) {
 				}
 			}
 		} else if !apierrors.IsNotFound(err) {
-			return nil, err
+			return nil, 0, err
 		}
 		for _, k := range t.kinds {
 			if k.new.Group == newGroup && !slices.Contains(served, k.new.Resource) {
@@ -1175,7 +1199,7 @@ func (t *tool) orphans(ctx context.Context) ([]string, error) {
 			if apierrors.IsNotFound(err) {
 				continue
 			} else if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			from := schema.GroupVersionResource{Group: oldGroup, Version: "v1beta1", Resource: resource}
 			if rest, ok := strings.CutPrefix(resource, "hearth"); ok {
@@ -1186,9 +1210,10 @@ func (t *tool) orphans(ctx context.Context) ([]string, error) {
 				if mark == "" {
 					continue
 				}
+				copies++
 				old, err := t.source(ctx, from, &items[i])
 				if err != nil {
-					return nil, err
+					return nil, 0, err
 				}
 				if old == nil || (mark != markPending && string(old.GetUID()) != mark) {
 					out = append(out, ref(&items[i])+" is all that is left: the object it was copied from is gone")
@@ -1196,7 +1221,7 @@ func (t *tool) orphans(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
-	return out, nil
+	return out, copies, nil
 }
 
 // source is the object of the same name in the old group, nil without one.
@@ -1232,10 +1257,10 @@ func (t *tool) copiedSecrets(ctx context.Context) (made []unstructured.Unstructu
 
 // nolint:gocyclo // every refusal first, then the way back, in the order that loses nothing
 func (t *tool) rollback(ctx context.Context) error {
-	if err := t.cleaning(ctx); err != nil {
+	if err := t.refuseOnceCleaning(ctx); err != nil {
 		return err
 	}
-	why, err := t.orphans(ctx)
+	why, copies, err := t.orphans(ctx)
 	if err != nil {
 		return err
 	}
@@ -1245,6 +1270,14 @@ func (t *tool) rollback(ctx context.Context) error {
 	}
 	if err := t.refuse(append(why, alone...)); err != nil {
 		return fmt.Errorf("a cleanup has begun, there is no way back: %w", err)
+	}
+	// Going back stops the console: not on a cluster with nothing to go back from.
+	halted, err := t.stopped(ctx, oldWriters)
+	if err != nil {
+		return err
+	}
+	if copies == 0 && len(made) == 0 && !halted {
+		return errors.New("nothing to roll back: no copy here, and the old version is not stopped")
 	}
 	// The way back rests on the originals, all there. The backup only adds the webhooks.
 	_, err = os.Stat(t.backup)
@@ -1386,8 +1419,27 @@ func (t *tool) cleanup(ctx context.Context) error {
 	if n, _, _ := unstructured.NestedInt64(mapOf(o), "status", "availableReplicas"); n == 0 {
 		return errors.New("the new manager is not running: install the new version and check it first")
 	}
-	if err := t.ownBackup(ctx, false); err != nil {
+	begun, err := t.cleanupBegun(ctx)
+	if err != nil {
 		return err
+	}
+	// Once begun, a cleanup was sure of its backup. If that is lost since, there is no
+	// other way than on: what is left is saved again, then goes through the same checks.
+	_, err = os.Stat(t.backup)
+	again := begun && errors.Is(err, os.ErrNotExist)
+	if err := t.ownBackup(ctx, again); err != nil {
+		if begun {
+			return fmt.Errorf("%w. A cleanup has begun: if its backup is lost, name a directory that does not exist, "+
+				"and what is left is saved there first", err)
+		}
+		return err
+	}
+	if again {
+		for _, k := range t.kinds {
+			if err := t.save(backupName(k), t.old[k.name]); err != nil {
+				return err
+			}
+		}
 	}
 
 	// Everything that is not safe to delete, or still held by the old names, before the first deletion.
@@ -1395,7 +1447,9 @@ func (t *tool) cleanup(ctx context.Context) error {
 	for _, k := range t.kinds {
 		for i := range t.old[k.name] {
 			old := &t.old[k.name][i]
-			if err := t.covered(backupName(k), []unstructured.Unstructured{*old}); err != nil {
+			if again && !t.apply {
+				// it would have been saved just before
+			} else if err := t.covered(backupName(k), []unstructured.Unstructured{*old}); err != nil {
 				held = append(held, err.Error())
 			}
 			if skipped[k.name] != "" {

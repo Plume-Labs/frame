@@ -309,6 +309,9 @@ migrate move >"$tmp/dry"
 grep -q 'would create HearthUser cluster-control/ada-example-test' "$tmp/dry" || { cat "$tmp/dry"; fail "the dry run does not say what it would do"; }
 if k get namespace hearthrack-system >/dev/null 2>&1 || [ -e "$tmp/backup" ] || [ "$(k get hearthnodes,hearthusers -A -o name | wc -l)" != 0 ]; then fail "the dry run wrote something"; fi
 
+if migrate -apply rollback >"$tmp/early" 2>&1; then fail "a rollback was accepted with nothing to roll back"; fi
+grep -q 'nothing to roll back' "$tmp/early" || { cat "$tmp/early"; fail "the rollback stopped for another reason"; }
+
 log "Moving, cut short, then taken up again"
 for at in 'stop Deployment frame-system/frame-controller-manager' 'create HearthNode' 'create SchedulingPolicy' 'create Secret' 'update .*: .*owner'; do cut_at move "$at"; done
 migrate -apply move >"$tmp/resumed"
@@ -408,6 +411,7 @@ cut_at cleanup 'delete FrameNode'
 if migrate -apply rollback >"$tmp/late" 2>&1; then fail "a rollback was accepted once a cleanup had begun"; fi
 grep -q 'a cleanup has begun' "$tmp/late" || { cat "$tmp/late"; fail "the rollback stopped for another reason"; }
 same "the refused rollback"
+rm -rf "$tmp/backup" # lost: the cleanup saves what is left, and ends
 migrate -apply cleanup | tail -12
 wait_for "the old CRDs gone" sh -c '! kubectl get crd -o name | grep plume-labs' # deleted a moment after the call returns
 k get nodes,ns,deploy,pvc,secrets,postgresql -A -o json | jq -r '.items[] | select(.metadata.namespace != "frame-system" and .metadata.name != "frame-system") | (.metadata.labels // {}) + (.metadata.annotations // {} | del(.["kubectl.kubernetes.io/last-applied-configuration"])) | keys[]' | grep plume-labs && fail "an old key is left"
